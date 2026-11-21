@@ -382,7 +382,10 @@ mod tests {
     #[test]
     fn an_engine_the_user_stopped_keeps_saying_so() {
         let quiet = json!({ "status": "unreachable", "version": "", "port": 0 });
-        assert_eq!(settle(quiet.clone(), Some("stopped".into()))["status"], "stopped");
+        assert_eq!(
+            settle(quiet.clone(), Some("stopped".into()))["status"],
+            "stopped"
+        );
         assert_eq!(
             settle(quiet.clone(), Some("starting".into()))["status"],
             "unreachable"

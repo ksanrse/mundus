@@ -103,7 +103,7 @@
           "code": [
             "runtime/crates/engine-dictation/src/hotkey_hook.rs",
             "runtime/crates/engine-dictation/src/macos_native.rs#set_hotkey_active",
-            "runtime/crates/engine-dictation/src/host_queue.rs"
+            "runtime/crates/engine-dictation/src/host_capture.rs"
           ]
         },
         {
@@ -156,8 +156,8 @@
           "code": ["runtime/crates/engine-dictation/src/audio_duck.rs"]
         },
         {
-          "id": "cloud-stt",
-          "name": "Cloud speech-to-text",
+          "id": "hex-stt",
+          "name": "Hex local API speech-to-text (/dictations and /transcriptions)",
           "status": {
             "windows": "yes",
             "macos": "yes",
@@ -166,24 +166,9 @@
             "ios": "no"
           },
           "boundary": "portable",
-          "code": ["runtime/crates/engine-dictation/src/groq.rs"]
-        },
-        {
-          "id": "local-stt",
-          "name": "Local speech-to-text",
-          "status": {
-            "windows": "yes",
-            "macos": "no",
-            "linux": "unverified",
-            "android": "no",
-            "ios": "no"
-          },
-          "note": { "macos": "macOS release build omits the local-dictation feature" },
-          "boundary": "scattered",
           "code": [
-            "desktop/scripts/build-backend.mjs",
-            "desktop/scripts/build-macos-native.mjs",
-            "runtime/crates/engine-dictation/src/local_sidecar.rs"
+            "runtime/crates/engine-dictation/src/hex.rs",
+            "runtime/crates/engine-dictation/src/hex/hotkey.rs"
           ]
         }
       ]

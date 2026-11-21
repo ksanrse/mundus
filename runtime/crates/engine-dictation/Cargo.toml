@@ -15,38 +15,12 @@ default = []
 # test constructor (DictationHost::new_for_test) to downstream crates'
 # test builds via dev-dependency feature unification.
 test-support = []
-# KOS-337: local dictation backend (whisper.cpp sidecar/direct + Parakeet
-# ONNX through transcribe-rs/ort). Off by default so dev/agent builds do not
-# compile the ONNX stack; the full gate and release builds enable it via
-# `engine/local-dictation`. Without it every local transcribe/preload entry
-# returns LocalError::NotBuiltWithLocalDictation; cloud (groq) is unaffected.
-local-dictation = ["dep:transcribe-rs", "dep:ort"]
 
 [dependencies]
 engine-base = { path = "../engine-base" }
-# STT backends (local-dictation feature only).
-transcribe-rs = { version = "0.3.11", features = ["onnx"], optional = true }
-# KOS-345 → macOS fix: статическая линковка вместо load-dynamic. ort-sys
-# download-binaries в build script кладёт libonnxruntime.a в бинарь —
-# рантайме ничего искать не нужно (dlopen libonnxruntime.dylib на macOS
-# умирал по SIGKILL через com.apple.provenance, а error-path орта
-# дедлокился на OnceLock). transcribe-rs не пробрасывает эту feature,
-# поэтому ort объявлен напрямую (та же версия, feature unification).
-ort = { version = "2.0.0-rc.12", optional = true }
-# Inject/capture.
 arboard = "3"
-libloading = "0.8"
-# Secrets + DNS.
-keyring.workspace = true
-hickory-resolver = { version = "0.25", default-features = false, features = ["tokio", "https-ring", "webpki-roots"] }
-# HTTP/audio plumbing.
 base64.workspace = true
 reqwest.workspace = true
-# Model archives.
-zip.workspace = true
-flate2 = "1"
-tar = "0.4"
-# Shared workspace deps.
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

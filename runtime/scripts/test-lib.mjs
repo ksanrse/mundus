@@ -37,12 +37,7 @@ function run(cwd, args) {
 // One feature set for the whole gate (KOS-270): the gate must test exactly
 // what ships, so every crate is compiled once with the same flags.
 // kernel needs no feature flags: iroh is a regular dependency now.
-const GATE_FEATURES = [
-  "--features",
-  // KOS-337: engine/local-dictation — the gate must test what ships, and
-  // release builds compile the local dictation backend in.
-  "engine/local-dictation",
-];
+const GATE_FEATURES = [];
 
 // Build the engine binaries explicitly with the same feature set so the test
 // run reuses the artifacts instead of recompiling.

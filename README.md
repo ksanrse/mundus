@@ -233,10 +233,6 @@ through [cargo-nextest](https://nexte.st), one process per test
 elevated Windows service entrypoints, but unprivileged hooks do not run them;
 library tests cover their logic.
 
-Local dictation (whisper.cpp, Parakeet/ONNX) builds only with the
-`engine/local-dictation` feature. `pnpm run clippy` enables it; CI and normal
-builds do not.
-
 </details>
 
 ## Release pipeline

@@ -117,7 +117,11 @@ pub(super) fn add_external_storage(value: &mut Value, data_dir: &Path, package_r
 }
 
 fn add_model_assets(value: &mut Value, data_dir: &Path, counted: &mut Vec<PathBuf>) {
-    let assets = crate::dictation::local_models::default_shared_assets_root();
+    let Some(assets) = crate::data_dir::mundus_local_data_dir()
+        .or_else(|| crate::data_dir::mundus_config_dir().ok())
+    else {
+        return;
+    };
     let models = assets.join("models/dictation");
     if let Ok(entries) = std::fs::read_dir(models) {
         for entry in entries.flatten() {
@@ -128,21 +132,7 @@ fn add_model_assets(value: &mut Value, data_dir: &Path, counted: &mut Vec<PathBu
     if let Some(parent) = tools.parent() {
         add_root(value, parent, Category::Tools, counted);
     }
-    for root in [
-        Some(data_dir.to_path_buf()),
-        crate::data_dir::mundus_config_dir().ok(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let config = crate::dictation::config::load_from(&root.join("dictation-config.json"));
-        if let Some(path) = config
-            .local_model_path
-            .filter(|path| !path.trim().is_empty())
-        {
-            add_root(value, Path::new(&path), Category::DictationModels, counted);
-        }
-    }
+    let _ = data_dir;
 }
 
 #[cfg(test)]

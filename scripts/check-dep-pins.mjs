@@ -17,10 +17,6 @@ const ALLOWED = new Map([
   // replication test fixtures): the 3.x line carries the API noq/iroh need; no
   // stable 3.x exists yet. Revisit on the first stable 3.x release.
   ["Cargo.toml::ed25519-dalek", "=3.0.0-rc.0"],
-  // ort 2.0.0-rc.12 (engine-dictation, local-dictation only): transcribe-rs
-  // 0.3.11 builds against this rc and does not re-export the load-dynamic
-  // feature, so the same rc is declared directly for feature unification.
-  ["runtime/crates/engine-dictation/Cargo.toml::ort", "2.0.0-rc.12"],
   // hpke =0.14.1: the iroh/noq stack pins the same RustCrypto draft suite;
   // a caret bump splits the crypto traits.
   ["Cargo.toml::hpke", "=0.14.1"],

@@ -5,10 +5,12 @@ How the Engine + dictation-gpui dev loop is wired on macOS. Verified
 
 ## Processes
 
+- Hex service:
+  Run Hex (`apiVersion == "2"`) so it writes `local-api.json` (`port`, `token`, `apiVersion`, `pid`) into the Hex application support directory (`~/Library/Application Support/hex` on macOS, `%APPDATA%\hex` on Windows, `$XDG_DATA_HOME/hex` or `~/.local/share/hex` on Linux; overridable with `HEX_APPLICATION_SUPPORT_DIR`).
 - Engine watcher (from `cortex/`):
-  `mbx watch -E MUNDUS_SKIP_SYNC=1 -x "run -p engine --features local-dictation --bin mundus-engine"`
+  `mbx watch -E MUNDUS_SKIP_SYNC=1 -x "run -p engine --bin mundus-engine"`
   (spawns `mundus-engine` plus a `--core-worker` child; log `/tmp/engine-watch.log`).
-- App watcher (from `dictation/gpui/`):
+- Pill HUD watcher (from `plugins/dictation/`):
   `mbx watch -E MUNDUS_DATA_DIR=/Users/user/.config/Mundus -x run`
   (log `/tmp/dictation-watch.log`).
 

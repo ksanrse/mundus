@@ -13,7 +13,8 @@ actions!(mundus, [QuitApp, CloseWindow, MinimizeWindow, HideApp]);
 // The quit handler's subscription: dropping it would cancel the handler. The
 // app runs on one thread, and a subscription cannot cross threads.
 thread_local! {
-    static KEPT: std::cell::RefCell<Vec<gpui::Subscription>> = const { std::cell::RefCell::new(Vec::new()) };
+    static KEPT: std::cell::RefCell<Vec<gpui::Subscription>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Places the menu bar and binds the shortcuts a person expects.
@@ -56,7 +57,9 @@ pub fn install(cx: &mut App) {
     });
     cx.on_action(|_: &CloseWindow, cx: &mut App| {
         if let Some(handle) = cx.active_window() {
-            let _ = handle.update(cx, |_, window, cx| crate::lifecycle::request_close(window, cx));
+            let _ = handle.update(cx, |_, window, cx| {
+                crate::lifecycle::request_close(window, cx)
+            });
         }
     });
 }

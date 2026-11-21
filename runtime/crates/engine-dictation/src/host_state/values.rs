@@ -1,6 +1,3 @@
-//! The shapes the wire and the pages read: state names, config, stats and the
-//! predicates that decide whether the saved provider can transcribe at all.
-
 use serde_json::{json, Value};
 
 use super::*;
@@ -22,25 +19,12 @@ pub fn config_to_value(cfg: &DictationConfig) -> Value {
             TriggerMode::Toggle => "toggle",
             TriggerMode::PushToTalk => "push_to_talk",
         },
-        "language": cfg.language,
         "injectMode": match cfg.inject_mode {
             InjectMode::AutoPaste => "auto_paste",
             InjectMode::ClipboardOnly => "clipboard_only",
         },
-        "networkProfile": network_profile_to_value(&cfg.network_profile),
-        "httpProxy": cfg.http_proxy,
-        "transcriptionPrompt": cfg.transcription_prompt,
-        "provider": cfg.provider,
-        "providerEnabled": cfg.provider_enabled,
-        "duckAudioDuringRecording": cfg.duck_audio_during_recording,
-        "model": cfg.model,
-        "localEngine": cfg.local_engine,
-        "localModelPath": cfg.local_model_path,
-        "localCommandPath": cfg.local_command_path,
-        "localModel": cfg.local_model,
-        "localModelId": cfg.local_model,
         "microphoneDeviceId": cfg.microphone_device_id,
-        "localIdleUnloadMs": cfg.local_idle_unload_ms,
+        "duckAudioDuringRecording": cfg.duck_audio_during_recording,
     })
 }
 
@@ -54,20 +38,6 @@ pub fn stats_to_value(s: &DictationStats) -> Value {
         "days": s.days,
     })
 }
-
-pub fn network_profile_to_value(profile: &NetworkProfile) -> Value {
-    match profile {
-        NetworkProfile::System => json!({ "kind": "system" }),
-        NetworkProfile::CloudflareDoh => json!({ "kind": "cloudflare_doh" }),
-        NetworkProfile::GoogleDoh => json!({ "kind": "google_doh" }),
-        NetworkProfile::CustomDoh { url } => json!({ "kind": "custom_doh", "url": url }),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Response wrapper — same shape as the other host dispatchers for a uniform
-// wire response.
-// ---------------------------------------------------------------------------
 
 pub struct DictationResponse {
     pub ok: bool,
@@ -92,124 +62,262 @@ impl DictationResponse {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Errors (internal). Конвертируются в DictationResponse::err строки.
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Error)]
-pub enum SubmitError {
-    #[error("audio payload base64 decode failed: {0}")]
-    AudioDecode(#[from] base64::DecodeError),
-    #[error("network: {0}")]
-    Network(#[from] network::NetworkError),
-    #[error("local: {0}")]
-    Local(#[from] local::LocalError),
-    #[error("groq: {0}")]
-    Groq(#[from] GroqError),
-    #[error("inject: {0}")]
-    Inject(#[from] InjectError),
-}
-
-pub fn provider_uses_local_runtime(provider: &str) -> bool {
-    provider == "local"
-}
-
-pub fn provider_needs_api_key(cfg: &DictationConfig) -> bool {
-    if provider_uses_local_runtime(&cfg.provider) {
-        return false;
-    }
-    mock_dictation_transcript_override(&cfg.provider, Some(cfg.transcription_prompt.as_str()))
-        .is_none()
-}
-
-pub fn effective_model_for_submit(cfg: &DictationConfig) -> String {
-    if provider_uses_local_runtime(&cfg.provider) {
-        return cfg
-            .local_model
-            .clone()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| cfg.model.clone());
-    }
-    cfg.model.clone()
-}
-
-pub const LOCAL_MODEL_NOT_READY_MSG: &str =
-    "Локальная модель не подготовлена. Скачайте модель заново в Settings -> AI.";
-
-/// Is the *selected* local model usable on disk — independent of
-/// `provider_enabled`. A disabled provider with a surviving selection is
-/// the user's own off-switch, not a broken config.
-pub fn local_selection_valid(cfg: &DictationConfig) -> bool {
-    if !provider_uses_local_runtime(&cfg.provider) {
-        return true;
-    }
-    let model_ok = cfg.local_model_path.as_deref().is_some_and(|path| {
-        let path = std::path::Path::new(path);
-        if path.is_file() {
-            return true;
-        }
-        if !path.is_dir() {
-            return false;
-        }
-        // Multi-file directory models count only once every declared file
-        // exists — a half-downloaded dir is not a usable selection.
-        cfg.local_model
-            .as_deref()
-            .and_then(|id| {
-                local_models::MODEL_CATALOG
-                    .iter()
-                    .find(|spec| spec.id == id)
-            })
-            .filter(|spec| spec.directory && !spec.files.is_empty())
-            .map(|spec| {
-                spec.files
-                    .iter()
-                    .all(|(_, local)| path.join(local).is_file())
-            })
-            .unwrap_or(true)
-    });
-    if cfg.local_engine == "parakeet" {
-        return model_ok;
-    }
-    let command_ok = cfg
-        .local_command_path
-        .as_deref()
-        .is_some_and(|path| std::path::Path::new(path).is_file());
-    model_ok && command_ok
-}
-
-pub fn local_config_is_ready(_data_dir: &std::path::Path, cfg: &DictationConfig) -> bool {
-    !cfg.provider_enabled
-        || !provider_uses_local_runtime(&cfg.provider)
-        || local_selection_valid(cfg)
-}
-
-pub fn clear_local_selection(cfg: &mut DictationConfig) {
-    cfg.provider_enabled = false;
-    cfg.local_model = None;
-    cfg.local_model_path = None;
-    cfg.local_command_path = None;
-}
-
-/// Runtime reconcile for a broken local selection: prefer auto-selecting a
-/// downloaded model (a deleted file is recoverable when another model is
-/// on disk); only with nothing downloaded does the provider get disabled.
-pub async fn reconcile_unready_local_config(host: &DictationHost) -> bool {
+pub async fn op_update_config(params: Value, host: &DictationHost) -> DictationResponse {
     let mut cfg = host.config.lock().await;
-    if local_config_is_ready(&host.data_dir, &cfg) {
-        return false;
+    let mut proposed_hotkey = cfg.hotkey.clone();
+    if let Some(s) = params.get("hotkey").and_then(Value::as_str) {
+        proposed_hotkey = s.to_owned();
     }
-    if !autoselect_local_model(&host.data_dir, &mut cfg) {
-        clear_local_selection(&mut cfg);
+    if let Some(s) = params.get("triggerMode").and_then(Value::as_str) {
+        cfg.trigger_mode = match s {
+            "toggle" => TriggerMode::Toggle,
+            "push_to_talk" => TriggerMode::PushToTalk,
+            other => {
+                return DictationResponse::err(format!(
+                    "update_config: invalid triggerMode '{other}'"
+                ));
+            }
+        };
     }
+    if let Some(s) = params.get("injectMode").and_then(Value::as_str) {
+        cfg.inject_mode = match s {
+            "auto_paste" => InjectMode::AutoPaste,
+            "clipboard_only" => InjectMode::ClipboardOnly,
+            other => {
+                return DictationResponse::err(format!(
+                    "update_config: invalid injectMode '{other}'"
+                ));
+            }
+        };
+    }
+    if let Some(s) = params.get("pillStyle").and_then(Value::as_str) {
+        if !matches!(s, "large" | "compact") {
+            return DictationResponse::err(format!("update_config: invalid pillStyle '{s}'"));
+        }
+    }
+    if params.get("microphoneDeviceId").is_some() {
+        cfg.microphone_device_id = params
+            .get("microphoneDeviceId")
+            .and_then(|v| {
+                if v.is_null() {
+                    None
+                } else {
+                    v.as_str().map(|s| {
+                        let trimmed = s.trim();
+                        if trimmed.is_empty() {
+                            None
+                        } else {
+                            Some(trimmed.to_owned())
+                        }
+                    })
+                }
+            })
+            .unwrap_or(None);
+    }
+    if let Some(enabled) = params
+        .get("duckAudioDuringRecording")
+        .and_then(Value::as_bool)
+    {
+        cfg.duck_audio_during_recording = enabled;
+    }
+
+    if params.get("hotkey").is_some() {
+        let client = crate::hex::build_client();
+        let record = crate::hex::read_discovery(&host.hex_support_dir).ok();
+        if let Err(err) = crate::hex::check_hotkey_conflict(
+            &client,
+            &host.hex_support_dir,
+            record.as_ref(),
+            &proposed_hotkey,
+        )
+        .await
+        {
+            return DictationResponse::err(err);
+        }
+        cfg.hotkey = proposed_hotkey;
+    }
+
     if let Err(e) = save_config_in(&host.data_dir, &cfg) {
-        tracing::warn!(error = %e, "failed to save cleared dictation local config");
+        return DictationResponse::err(format!("update_config: save failed: {e}"));
     }
+    let snapshot = cfg.clone();
     drop(cfg);
+    apply_ptt_hook(&snapshot, &host.events_tx);
     host.emit_config_changed();
-    true
+    DictationResponse::ok(json!({ "config": config_to_value(&snapshot) }))
 }
 
-// ---------------------------------------------------------------------------
-// Dispatch: dictation.<subop>
-// ---------------------------------------------------------------------------
+pub async fn op_insert_text(params: Value, host: &DictationHost) -> DictationResponse {
+    let Some(text) = params
+        .get("text")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return DictationResponse::err("input.insert_text: missing text");
+    };
+    let Some(target) = params.get("targetWindow").and_then(Value::as_str) else {
+        return DictationResponse::err("input.insert_text: missing targetWindow");
+    };
+    let matches = {
+        let mut token = host
+            .contract_window_id
+            .lock()
+            .expect("window mutex poisoned");
+        let matches = token.as_deref() == Some(target);
+        if matches {
+            *token = None;
+        }
+        matches
+    };
+    if !matches {
+        return DictationResponse::err("window_unavailable");
+    }
+    let prev_hwnd = host.state.lock().await.prev_hwnd;
+    match tokio::task::spawn_blocking(move || {
+        inject::inject_blocking(&text, InjectMode::AutoPaste, prev_hwnd)
+    })
+    .await
+    {
+        Ok(Ok(())) => DictationResponse::ok(json!({ "inserted": true, "method": "paste" })),
+        Ok(Err(error)) => DictationResponse::err(format!("input.insert_text: {error}")),
+        Err(error) => DictationResponse::err(format!("input.insert_text: {error}")),
+    }
+}
+
+pub async fn handle_engine_trigger(host: &Arc<DictationHost>, event: &Value) {
+    match event.get("event").and_then(Value::as_str) {
+        Some("dictation_capture_key") | Some("dictation_capture_cancelled") => {
+            if let Ok(mut slot) = host.last_capture.lock() {
+                *slot = Some(event.clone());
+            }
+        }
+        Some("dictation_escape_cancel") => {
+            let _ = op_cancel(host).await;
+        }
+        Some("dictation.trigger") => {
+            let kind = event
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("toggle");
+            let phase = event.get("phase").and_then(Value::as_str).unwrap_or("down");
+            match (kind, phase) {
+                ("ptt", "down") => engine_begin_capture(host).await,
+                ("ptt", "up") => engine_finish_capture(host).await,
+                ("toggle", "down") => {
+                    let is_recording =
+                        matches!(host.state.lock().await.name, DictationStateName::Recording);
+                    if is_recording {
+                        engine_finish_capture(host).await;
+                    } else {
+                        engine_begin_capture(host).await;
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+pub async fn route_trigger_event<Invoke, InvokeFut, AppAlive, Engine, EngineFut, E>(
+    event: &Value,
+    invoke_worker: Invoke,
+    app_alive: AppAlive,
+    engine_handle: Engine,
+) where
+    Invoke: FnOnce(Value) -> InvokeFut,
+    InvokeFut: std::future::Future<Output = Result<Value, E>>,
+    E: std::fmt::Display,
+    AppAlive: FnOnce() -> bool,
+    Engine: FnOnce(Value) -> EngineFut,
+    EngineFut: std::future::Future<Output = ()>,
+{
+    match event.get("event").and_then(Value::as_str) {
+        Some("dictation.trigger") => {
+            let params = json!({
+                "kind": event.get("kind").and_then(Value::as_str),
+                "phase": event.get("phase").and_then(Value::as_str),
+            });
+            match invoke_worker(params).await {
+                Ok(_) => {}
+                Err(error) if app_alive() => {
+                    tracing::debug!(
+                        error = %error,
+                        "dictation trigger worker unavailable; app is running"
+                    );
+                }
+                Err(error) => {
+                    tracing::debug!(
+                        error = %error,
+                        "dictation trigger: no worker, no app; handling in-engine"
+                    );
+                    engine_handle(event.clone()).await;
+                }
+            }
+        }
+        Some("dictation_escape_cancel") => engine_handle(event.clone()).await,
+        _ => {}
+    }
+}
+
+pub async fn engine_begin_capture(host: &Arc<DictationHost>) {
+    let _ = op_capture_foreground(host).await;
+    let cfg = host.snapshot_config().await;
+    match crate::hex::start_dictation(&host.hex_support_dir, &cfg.hotkey).await {
+        Ok(session) => {
+            *host.active_hex.lock().await = Some(session);
+            let mut s = host.state.lock().await;
+            s.name = DictationStateName::Recording;
+            s.last_error = None;
+            let snap = s.clone();
+            drop(s);
+            host.emit_state(&snap).await;
+            crate::audio_duck::duck_if_enabled(cfg.duck_audio_during_recording);
+        }
+        Err(user_msg) => {
+            host.set_error(&user_msg).await;
+        }
+    }
+}
+
+pub async fn engine_finish_capture(host: &Arc<DictationHost>) {
+    let hex_session = host.active_hex.lock().await.take();
+    let Some(hex_session) = hex_session else {
+        let _ = op_cancel(host).await;
+        return;
+    };
+    crate::audio_duck::restore();
+    let uuid = uuid::Uuid::new_v4().to_string();
+    let prev_hwnd = {
+        let mut s = host.state.lock().await;
+        let prev = s.prev_hwnd;
+        s.name = DictationStateName::Transcribing;
+        s.active_uuid = Some(uuid.clone());
+        s.last_error = None;
+        let snap = s.clone();
+        drop(s);
+        host.emit_state(&snap).await;
+        prev
+    };
+
+    match crate::hex::finish_dictation(hex_session).await {
+        Ok(result) => {
+            let cfg = host.snapshot_config().await;
+            let record_seconds = (result.duration_ms as f32 / 1000.0).max(1.0);
+            let _ = deliver_transcript(
+                host,
+                &uuid,
+                &result.transcript,
+                result.duration_ms,
+                record_seconds,
+                prev_hwnd,
+                cfg.inject_mode,
+                Arc::new(inject::SystemInjector),
+            )
+            .await;
+        }
+        Err(user_msg) => {
+            host.set_error(&user_msg).await;
+        }
+    }
+}

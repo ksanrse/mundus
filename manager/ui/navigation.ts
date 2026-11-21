@@ -61,13 +61,6 @@ export const navigation: NavGroup[] = [
     ],
   },
   {
-    id: "data",
-    entries: [
-      { route: "keys", label: "Ключи", icon: "key", accent: "#f79411", accentTo: "#fa6710" },
-      { route: "models", label: "Модели", icon: "chip", accent: "#fb3499", accentTo: "#915bfc" },
-    ],
-  },
-  {
     id: "config",
     entries: [
       {

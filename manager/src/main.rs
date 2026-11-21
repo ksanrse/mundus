@@ -195,45 +195,50 @@ fn main() {
         // process already showing the window: reveal it and leave.
         // `MUNDUS_TRACE_TITLE` only exists so a soak run can open its own window
         // next to the running one instead of revealing it.
-        let title = std::env::var("MUNDUS_TRACE_TITLE").unwrap_or_else(|_| WINDOW_TITLE.to_string());
+        let title =
+            std::env::var("MUNDUS_TRACE_TITLE").unwrap_or_else(|_| WINDOW_TITLE.to_string());
         if lifecycle::reveal_existing(&title) {
             std::process::exit(0);
         }
         boot_trace(&boot, "hotkey mirror");
-        let opened = cx.open_window(options, |window, cx| {
-            window.set_window_title(title.as_str());
-            boot_trace(&boot, "window object");
-            let view = cx.new(|cx| {
-                let view =
-                    imago_nsh::AppView::new(nsh_platform_gpui::AppOptions::default(), window, cx);
-                view.register_component(
-                    "manager.bridge",
-                    std::rc::Rc::new(|context| Box::new(bridge::ManagerBridge::new(context))),
-                );
-                view.on_error(|message| eprintln!("Manager nsh: {message}"));
-                // Atlas passes its first snapshot as params; the Manager sends
-                // the same state as a `state` event, so an empty map is enough —
-                // but it must exist, because the pages read `host.params`.
-                view.host().set_params(serde_json::Map::new());
-                if let Ok(url) = std::env::var("MUNDUS_NSH_DEV_SERVER") {
-                    view.connect_dev_server(url, cx);
-                } else {
-                    view.load(NshApp::Js(Bundle::source(
-                        include_str!("../ui/bundle.js").to_owned(),
-                    )));
-                }
-                view
-            });
-            boot_trace(&boot, "nsh view");
-            // gpui-component widgets (the pages' inputs and menus) need a Root,
-            // and the caption buttons sit above it: they belong to the window,
-            // not to the pages (see `chrome`).
-            let root = cx.new(|cx| gpui_component::Root::new(view, window, cx));
-            let shell = cx.new(|_| Shell { root });
-            boot_trace(&boot, "shell");
-            shell
-        })
-        .expect("the Manager window opens");
+        let opened = cx
+            .open_window(options, |window, cx| {
+                window.set_window_title(title.as_str());
+                boot_trace(&boot, "window object");
+                let view = cx.new(|cx| {
+                    let view = imago_nsh::AppView::new(
+                        nsh_platform_gpui::AppOptions::default(),
+                        window,
+                        cx,
+                    );
+                    view.register_component(
+                        "manager.bridge",
+                        std::rc::Rc::new(|context| Box::new(bridge::ManagerBridge::new(context))),
+                    );
+                    view.on_error(|message| eprintln!("Manager nsh: {message}"));
+                    // Atlas passes its first snapshot as params; the Manager sends
+                    // the same state as a `state` event, so an empty map is enough —
+                    // but it must exist, because the pages read `host.params`.
+                    view.host().set_params(serde_json::Map::new());
+                    if let Ok(url) = std::env::var("MUNDUS_NSH_DEV_SERVER") {
+                        view.connect_dev_server(url, cx);
+                    } else {
+                        view.load(NshApp::Js(Bundle::source(
+                            include_str!("../ui/bundle.js").to_owned(),
+                        )));
+                    }
+                    view
+                });
+                boot_trace(&boot, "nsh view");
+                // gpui-component widgets (the pages' inputs and menus) need a Root,
+                // and the caption buttons sit above it: they belong to the window,
+                // not to the pages (see `chrome`).
+                let root = cx.new(|cx| gpui_component::Root::new(view, window, cx));
+                let shell = cx.new(|_| Shell { root });
+                boot_trace(&boot, "shell");
+                shell
+            })
+            .expect("the Manager window opens");
         // Closing hides the window instead of ending the process, so the tray's
         // «Открыть интерфейс» is instant. Dictation does not depend on either:
         // its hotkey and pill live outside this process.

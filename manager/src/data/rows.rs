@@ -55,30 +55,18 @@ pub(crate) fn bool_at(value: &Value, paths: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn model_row(model: &Value) -> Value {
-    // The Engine states a model's weight in megabytes (`sizeMb`), not bytes.
-    let megabytes = first(model, &["/sizeMb", "/size_mb"]).and_then(|value| value.as_f64());
+pub(crate) fn hex_status(data: &Value) -> Value {
     json!({
-        "id": text(model, &["/id", "/name", "/model_id"]).unwrap_or_default(),
-        "name": text(model, &["/name", "/display_name", "/id"]).unwrap_or_default(),
-        "size": match megabytes {
-            Some(megabytes) => size((megabytes * 1_000_000.0) as u64),
-            None => text(model, &["/size_label"]).unwrap_or_default(),
-        },
-        "downloaded": bool_at(model, &["/downloaded"]),
-        "downloading": bool_at(model, &["/downloading"]),
-        "selected": bool_at(model, &["/selected"]),
-        "percent": model.get("downloadPercent").and_then(Value::as_f64).unwrap_or(0.0),
-    })
-}
-
-/// `dictation.get_config` exposes no secrets — only whether one is stored.
-pub(crate) fn keys(data: &Value) -> Value {
-    json!({
-        "hasApiKey": bool_at(data, &["/hasApiKey", "/has_api_key"]),
-        "engine": text(data, &["/config/localEngine"]).unwrap_or_default(),
-        "language": text(data, &["/config/language"]).unwrap_or_default(),
-        "model": text(data, &["/config/localModelId", "/config/localModel"]).unwrap_or_default(),
+        "state": text(data, &["/state"]).unwrap_or_else(|| "not_installed".into()),
+        "installed": bool_at(data, &["/installed"]),
+        "running": bool_at(data, &["/running"]),
+        "compatible": bool_at(data, &["/compatible"]),
+        "version": text(data, &["/version"]),
+        "apiVersion": text(data, &["/apiVersion", "/api_version"]),
+        "model": text(data, &["/model"]),
+        "hotkeyConflict": bool_at(data, &["/hotkeyConflict", "/hotkey_conflict"]),
+        "hexHotkey": text(data, &["/hexHotkey", "/hex_hotkey"]),
+        "error": text(data, &["/error"]),
     })
 }
 

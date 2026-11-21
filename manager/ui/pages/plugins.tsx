@@ -42,8 +42,17 @@ export function hasNewer(installedVersion: string, latest?: string): boolean {
  * under «Доступные» because its old name is still in the catalog.
  */
 function samePlugin(a: string, b: string): boolean {
-  const bare = (id: string) => id.replace(/^(com\.kosmos|computer\.mundus)\./, "");
+  const bare = (id: string) =>
+    id.startsWith("com.kosmos.")
+      ? id.slice("com.kosmos.".length)
+      : id.startsWith("computer.mundus.")
+        ? id.slice("computer.mundus.".length)
+        : id;
   return a === b || bare(a) === bare(b);
+}
+
+function isDictationPlugin(id: string): boolean {
+  return samePlugin(id, "computer.mundus.dictation");
 }
 
 /**
@@ -71,86 +80,91 @@ export function PluginsPage(props: PageProps) {
   };
   return (
     <Page colors={props.colors} title="Плагины">
-      <Pending cold={!isRead(props.state(), "plugins.installed")} colors={props.colors} rows={1} avatar>
-      <View>
-        <SectionLabel colors={props.colors}>Установленные</SectionLabel>
-        <Card colors={props.colors}>
-          {installed().length ? (
-            installed().map((plugin, index) => (
-              <InstalledRow
-                key={plugin.id}
-                plugin={plugin}
+      <Pending
+        cold={!isRead(props.state(), "plugins.installed")}
+        colors={props.colors}
+        rows={1}
+        avatar
+      >
+        <View>
+          <SectionLabel colors={props.colors}>Установленные</SectionLabel>
+          <Card colors={props.colors}>
+            {installed().length ? (
+              installed().map((plugin, index) => (
+                <InstalledRow
+                  key={plugin.id}
+                  plugin={plugin}
+                  colors={props.colors}
+                  last={index === installed().length - 1}
+                  latest={newer(plugin)}
+                  onConfigure={() => props.onCommand("route", { route: `plugin/${plugin.id}` })}
+                  onUpdate={() => props.onCommand("plugins.install", { id: plugin.id })}
+                  onRemove={() => props.onCommand("plugins.remove", { id: plugin.id })}
+                />
+              ))
+            ) : (
+              <CardRow
                 colors={props.colors}
-                last={index === installed().length - 1}
-                latest={newer(plugin)}
-                onConfigure={() => props.onCommand("route", { route: `plugin/${plugin.id}` })}
-                onUpdate={() => props.onCommand("plugins.install", { id: plugin.id })}
-                onRemove={() => props.onCommand("plugins.remove", { id: plugin.id })}
+                icon="plug"
+                iconFill={props.colors.raised}
+                accent={props.colors.muted}
+                title="Пока ничего не установлено"
+                subtitle="Выберите плагин из списка ниже"
+                last
               />
-            ))
-          ) : (
-            <CardRow
-              colors={props.colors}
-              icon="plug"
-              iconFill={props.colors.raised}
-              accent={props.colors.muted}
-              title="Пока ничего не установлено"
-              subtitle="Выберите плагин из списка ниже"
-              last
-            />
-          )}
-        </Card>
-      </View>
+            )}
+          </Card>
+        </View>
 
-      {/* Everything the catalog lists is already installed: the section has
+        {/* Everything the catalog lists is already installed: the section has
           nothing to offer, and «Всё установлено» is not news — so it is not
           drawn at all, not even its label. */}
-      {available().length && !rest().length ? null : (
-      <View>
-        <SectionLabel
-          colors={props.colors}
-          right={
-            state().catalog.stale ? (
-              <Text style={{ fontSize: 12, color: props.colors.muted }}>
-                Список сохранён: Engine не смог обновить его
-              </Text>
-            ) : null
-          }
-        >
-          Доступные
-        </SectionLabel>
-        <Card colors={props.colors}>
-          {rest().length ? (
-            rest().map((plugin, index) => (
-              <AvailableRow
-                key={plugin.id}
-                plugin={plugin}
-                colors={props.colors}
-                last={index === rest().length - 1}
-                onInstall={() => props.onCommand("plugins.install", { id: plugin.id })}
-              />
-            ))
-          ) : (
-            <CardRow
+        {available().length && !rest().length ? null : (
+          <View>
+            <SectionLabel
               colors={props.colors}
-              icon="check"
-              iconFill={props.colors.raised}
-              accent={props.colors.muted}
-              title="Список пуст"
-              subtitle="Engine не получил каталог плагинов"
-              last
-            />
-          )}
-        </Card>
-        {rest().length ? (
-          <View style={{ marginTop: 8, paddingLeft: 12 }}>
-            <Text style={{ fontSize: 12, lineHeight: 16, color: props.colors.muted }}>
-              Загрузка идёт в фоне — плагин появится в списке выше, когда Engine его установит.
-            </Text>
+              right={
+                state().catalog.stale ? (
+                  <Text style={{ fontSize: 12, color: props.colors.muted }}>
+                    Список сохранён: Engine не смог обновить его
+                  </Text>
+                ) : null
+              }
+            >
+              Доступные
+            </SectionLabel>
+            <Card colors={props.colors}>
+              {rest().length ? (
+                rest().map((plugin, index) => (
+                  <AvailableRow
+                    key={plugin.id}
+                    plugin={plugin}
+                    colors={props.colors}
+                    last={index === rest().length - 1}
+                    onInstall={() => props.onCommand("plugins.install", { id: plugin.id })}
+                  />
+                ))
+              ) : (
+                <CardRow
+                  colors={props.colors}
+                  icon="check"
+                  iconFill={props.colors.raised}
+                  accent={props.colors.muted}
+                  title="Список пуст"
+                  subtitle="Engine не получил каталог плагинов"
+                  last
+                />
+              )}
+            </Card>
+            {rest().length ? (
+              <View style={{ marginTop: 8, paddingLeft: 12 }}>
+                <Text style={{ fontSize: 12, lineHeight: 16, color: props.colors.muted }}>
+                  Загрузка идёт в фоне — плагин появится в списке выше, когда Engine его установит.
+                </Text>
+              </View>
+            ) : null}
           </View>
-        ) : null}
-      </View>
-      )}
+        )}
       </Pending>
     </Page>
   );
@@ -272,6 +286,41 @@ export function PluginPage(props: PageProps & { id: string }) {
             />
           </Card>
         </View>
+
+        {isDictationPlugin(props.id) ? (
+          <View>
+            <SectionLabel colors={props.colors}>Hex</SectionLabel>
+            <Card colors={props.colors}>
+              {(() => {
+                const hex = props.state().hex;
+                const ready = hex?.state === "ready";
+                const subtitle = !hex
+                  ? "Проверяем статус Hex"
+                  : hex.error
+                    ? hex.error
+                    : hex.model
+                      ? `Запущен · модель ${hex.model}`
+                      : hex.running
+                        ? "Запущен"
+                        : hex.installed
+                          ? "Установлен, но не запущен"
+                          : "Установи Hex";
+                return (
+                  <CardRow
+                    colors={props.colors}
+                    icon="chip"
+                    iconFill={props.colors.raised}
+                    accent={ready ? props.colors.success : props.colors.muted}
+                    title="Движок распознавания Hex"
+                    subtitle={subtitle}
+                    last
+                    right={<StatusDot colors={props.colors} tone={ready ? "success" : "muted"} />}
+                  />
+                );
+              })()}
+            </Card>
+          </View>
+        ) : null}
 
         {stats() ? <StatsBlock stats={stats()!} colors={props.colors} /> : null}
 

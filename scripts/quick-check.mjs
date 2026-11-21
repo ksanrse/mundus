@@ -88,11 +88,8 @@ if (!packages.length && !manager) {
 // and markdown-bridge fixture features are gone.
 const ENGINE_FEATURES = [];
 
-// KOS-337: default builds skip the ONNX stack, so the local backend only
-// compiles with the feature — mirror the full gate, which builds with it.
 const PACKAGE_FEATURES = {
   engine: ENGINE_FEATURES,
-  "engine-dictation": ["--features", "local-dictation"],
 };
 
 for (const pkg of packages) {

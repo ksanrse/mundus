@@ -85,7 +85,6 @@ reqwest = { version = "0.13", default-features = false, features = [
 # client, which engine_base::http does.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 base64 = "0.22"
-keyring = { version = "3", features = ["windows-native", "apple-native"] }
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
 # Unix release assets are `.tar.gz` (zip handles the Windows ones).
 flate2 = { version = "1", default-features = false }

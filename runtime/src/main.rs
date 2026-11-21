@@ -35,8 +35,8 @@ use engine::{
     engine_supervisor::{self, ProcessMode},
     lock_file::{self, EngineLockFile, ENGINE_LOCK_FILE_FORMAT_VERSION},
     manager_api::ManagerState,
-    plugins,
     observability::{self, CORRELATION_ID_ENV},
+    plugins,
     protocol_usage::ProtocolUsageStore,
     protocol_version::{API_VERSION, API_VERSION_CURRENT, PROTOCOL_VERSION},
     singleton::SingletonGuard,
@@ -519,8 +519,7 @@ async fn setup() -> Result<SetupState, DynError> {
                 Ok(event) => {
                     let recording = event.get("event").and_then(|value| value.as_str())
                         == Some("dictation_state_changed")
-                        && event.get("state").and_then(|value| value.as_str())
-                            == Some("recording");
+                        && event.get("state").and_then(|value| value.as_str()) == Some("recording");
                     if recording {
                         tokio::task::spawn_blocking(plugins::pill::ensure_running);
                     }
@@ -1240,9 +1239,6 @@ mod tests {
         // The packaged build enables the windows-subsystem feature so the
         // shipped binary does not allocate a console.
         assert!(package_build.contains("\"windows-gui-subsystem\""));
-        // release ships the local dictation backend — the packaged
-        // build must keep enabling the feature dev builds skip.
-        assert!(package_build.contains("\"local-dictation\""));
         // And it must never enable the test-only fixture feature — the
         // compile_error in lib.rs backs this check at compile time.
         assert!(!package_build.contains("package-worker-fixture"));

@@ -33,10 +33,6 @@ pub fn capture_foreground_window() -> Option<isize> {
     (raw != 0).then_some(raw)
 }
 
-/// macOS: frontmost app PID without any TCC permission — `lsappinfo front`
-/// returns the frontmost app's ASN, `lsappinfo info -only pid <ASN>` reports
-/// its pid. Unlike the System Events osascript path this needs no Automation
-/// grant and does not stall on a permission prompt.
 #[cfg(target_os = "macos")]
 fn lsappinfo_frontmost_pid() -> Option<isize> {
     let out = std::process::Command::new("/usr/bin/lsappinfo")
@@ -57,7 +53,6 @@ fn lsappinfo_frontmost_pid() -> Option<isize> {
     if !out.status.success() {
         return None;
     }
-    // Output looks like: `pid = 74310 !cgsConnection ...`
     let text = String::from_utf8_lossy(&out.stdout);
     let after_pid = &text[text.find("pid")? + "pid".len()..];
     let after_eq = &after_pid[after_pid.find('=')? + 1..];
@@ -69,9 +64,6 @@ fn lsappinfo_frontmost_pid() -> Option<isize> {
     digits.parse::<isize>().ok()
 }
 
-/// macOS: frontmost app PID — stored as prev_hwnd and used to reactivate
-/// the target before Cmd+V at delivery time. lsappinfo first (no TCC
-/// permission), osascript System Events as fallback.
 #[cfg(target_os = "macos")]
 pub fn capture_foreground_window() -> Option<isize> {
     if let Some(pid) = lsappinfo_frontmost_pid() {
@@ -107,8 +99,6 @@ pub fn capture_foreground_window() -> Option<isize> {
     None
 }
 
-/// Reactivate the app captured at recording start so the paste keystroke
-/// lands in the user's editor, not in the dictation window itself.
 #[cfg(target_os = "macos")]
 fn activate_pid(pid: isize) -> Result<(), InjectError> {
     let script = format!(
@@ -139,43 +129,44 @@ fn window_class_name(raw: isize) -> Option<String> {
 }
 
 #[cfg(windows)]
+fn make_key_input(vk: u16, key_up: bool) -> windows::Win32::UI::Input::KeyboardAndMouse::INPUT {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+    };
+    let flags = if key_up {
+        KEYEVENTF_KEYUP
+    } else {
+        KEYBD_EVENT_FLAGS(0)
+    };
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+#[cfg(windows)]
 fn send_paste_shortcut(shortcut: PasteShortcut) -> Result<(), InjectError> {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
-        VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_SHIFT,
+        SendInput, INPUT, VK_CONTROL, VK_INSERT, VK_SHIFT,
     };
-
     const VK_V: u16 = 0x56;
-
-    fn make_key(vk: u16, key_up: bool) -> INPUT {
-        let flags = if key_up {
-            KEYEVENTF_KEYUP
-        } else {
-            KEYBD_EVENT_FLAGS(0)
-        };
-        INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: VIRTUAL_KEY(vk),
-                    wScan: 0,
-                    dwFlags: flags,
-                    time: 0,
-                    dwExtraInfo: 0,
-                },
-            },
-        }
-    }
-
     let (modifier, key) = match shortcut {
         PasteShortcut::CtrlV => (VK_CONTROL.0, VK_V),
         PasteShortcut::ShiftInsert => (VK_SHIFT.0, VK_INSERT.0),
     };
     let inputs = [
-        make_key(modifier, false),
-        make_key(key, false),
-        make_key(key, true),
-        make_key(modifier, true),
+        make_key_input(modifier, false),
+        make_key_input(key, false),
+        make_key_input(key, true),
+        make_key_input(modifier, true),
     ];
     let cb = std::mem::size_of::<INPUT>() as i32;
     let injected = unsafe { SendInput(&inputs, cb) };
@@ -188,39 +179,14 @@ fn send_paste_shortcut(shortcut: PasteShortcut) -> Result<(), InjectError> {
     Ok(())
 }
 
-/// Windows only lets a process activate a foreign window when it already owns
-/// the foreground, shares its input queue, or was the last to receive input.
-/// A dictation injector is none of those, so SetForegroundWindow alone usually
-/// returns success while the target stays behind. An ALT tap marks this process
-/// as input-owning, which makes the follow-up call actually work.
+/// An ALT tap marks this process as input-owning so SetForegroundWindow activates the target.
 #[cfg(windows)]
 fn send_alt_tap() {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
-        VIRTUAL_KEY, VK_MENU,
-    };
-
-    fn make_key(vk: u16, key_up: bool) -> INPUT {
-        let flags = if key_up {
-            KEYEVENTF_KEYUP
-        } else {
-            KEYBD_EVENT_FLAGS(0)
-        };
-        INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: VIRTUAL_KEY(vk),
-                    wScan: 0,
-                    dwFlags: flags,
-                    time: 0,
-                    dwExtraInfo: 0,
-                },
-            },
-        }
-    }
-
-    let inputs = [make_key(VK_MENU.0, false), make_key(VK_MENU.0, true)];
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, VK_MENU};
+    let inputs = [
+        make_key_input(VK_MENU.0, false),
+        make_key_input(VK_MENU.0, true),
+    ];
     let cb = std::mem::size_of::<INPUT>() as i32;
     unsafe { SendInput(&inputs, cb) };
 }
@@ -456,7 +422,8 @@ pub(crate) fn inject_with_adapter(
     #[cfg(not(target_os = "macos"))]
     {
         let Some(hwnd) = prev_hwnd else {
-            tracing::warn!(target: "dictation::inject", "delivery=clipboard_fallback reason=no target window");
+            let msg = "delivery=clipboard_fallback reason=no target window";
+            tracing::warn!(target: "dictation::inject", "{msg}");
             return Ok(DeliveryResult {
                 delivery: Delivery::ClipboardFallback {
                     reason: InjectError::MissingTarget.safe_reason(),

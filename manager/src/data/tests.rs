@@ -112,15 +112,23 @@ fn usage_counts_minutes_from_the_engines_milliseconds() {
 }
 
 #[test]
-fn a_model_states_its_size_in_megabytes() {
-    let models = json!({
-        "models": [
-            { "id": "whisper-small", "name": "Whisper Small", "sizeMb": 466, "downloaded": true },
-        ],
-    });
-    let rows = shape("models", models);
-    assert_eq!(rows[0]["size"], "466 МБ");
-    assert_eq!(rows[0]["downloaded"], true);
+fn hex_status_carries_readiness_model_and_errors() {
+    let hex = shape(
+        "hex",
+        json!({
+            "state": "ready",
+            "installed": true,
+            "running": true,
+            "compatible": true,
+            "model": "whisper-large-v3-turbo",
+            "hotkeyConflict": false,
+            "hexHotkey": "Ctrl+Space",
+        }),
+    );
+    assert_eq!(hex["state"], "ready");
+    assert_eq!(hex["installed"], true);
+    assert_eq!(hex["running"], true);
+    assert_eq!(hex["model"], "whisper-large-v3-turbo");
 }
 
 #[test]
@@ -153,16 +161,6 @@ fn updates_say_what_the_channel_offers() {
     let updates = shape("updates", status);
     assert_eq!(updates["newVersion"], "0.10.27");
     assert_eq!(updates["canInstall"], true);
-}
-
-#[test]
-fn keys_never_leak_a_secret() {
-    let keys = shape(
-        "keys",
-        json!({ "hasApiKey": true, "config": { "language": "ru" } }),
-    );
-    assert_eq!(keys["hasApiKey"], true);
-    assert!(keys.get("key").is_none());
 }
 
 #[test]

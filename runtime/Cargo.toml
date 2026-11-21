@@ -11,10 +11,6 @@ default-run = "mundus-engine"
 default = ["handle-relative-fs-serde"]
 handle-relative-fs-serde = ["engine-base/handle-relative-fs-serde"]
 windows-gui-subsystem = []
-# KOS-337: local dictation backend (whisper.cpp + Parakeet ONNX via
-# transcribe-rs/ort). Off by default — dev/agent builds skip the ONNX stack;
-# the full gate (test-lib GATE_FEATURES) and release builds enable it.
-local-dictation = ["engine-dictation/local-dictation"]
 
 [lib]
 name = "engine"
@@ -117,8 +113,3 @@ httpmock.workspace = true
 
 [lints]
 workspace = true
-
-[[bin]]
-name = "mundus-local-stt"
-path = "src/bin/mundus-local-stt.rs"
-required-features = ["local-dictation"]

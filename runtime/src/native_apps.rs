@@ -49,44 +49,23 @@ pub fn normalize_path(path: &Path) -> Option<String> {
 }
 
 pub fn is_reserved_name(component: &str) -> bool {
-    let component = component.split('.').next().unwrap_or(component);
-    matches!(
-        component
-            .trim_end_matches(['.', ' '])
-            .to_ascii_uppercase()
-            .as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    )
+    let name = component
+        .split('.')
+        .next()
+        .unwrap_or(component)
+        .trim_end_matches(['.', ' '])
+        .to_ascii_uppercase();
+    matches!(name.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || name
+            .strip_prefix("COM")
+            .or_else(|| name.strip_prefix("LPT"))
+            .is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"))
 }
 
 const STATE_FORMAT_VERSION: u32 = 1;
 const INSTALL_FILE: &str = "install.json";
 static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Unique temp name inside an app dir: pid + monotonic counter + nanos, so
-/// a pid-reused second process can never collide with (or merge into) a
-/// leftover sibling.
 pub fn unique_temp_name(prefix: &str) -> String {
     let counter = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let nanos = std::time::SystemTime::now()
@@ -330,13 +309,6 @@ impl NativeAppStore {
         self.app_dir(id).join(INSTALL_FILE)
     }
 
-    /// Moves installs made under an id that has since been renamed.
-    ///
-    /// Idempotent and offline: the directory is renamed, and the `id` inside
-    /// `install.json` / `plugin.json` is rewritten so the record still
-    /// validates against the new name. Both names present is left alone — a
-    /// hand-made second install is not something to guess about — and a locked
-    /// executable (the app is running) is retried on the next start.
     pub fn migrate_renamed_ids(&self) {
         for (old, new) in RENAMED_IDS {
             let from = self.app_dir(old);
@@ -370,11 +342,6 @@ impl NativeAppStore {
         }
     }
 
-    /// Deletes installs of components the product no longer has.
-    ///
-    /// Nothing can act on such a directory: no descriptor, no manifest, no
-    /// settings page. A running executable holds its files, so the removal is
-    /// retried on every start rather than reported as an error.
     pub fn retire_removed_components(&self) {
         for id in RETIRED_IDS {
             let dir = self.app_dir(id);
@@ -402,8 +369,6 @@ impl NativeAppStore {
         match fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice::<NativeAppInstall>(&bytes) {
                 Ok(record) if record.valid() && record.id == id => Ok(Some(record)),
-                // Corrupt or tampered records fail closed: the install is
-                // treated as absent (the dir is reclaimable via uninstall).
                 _ => Ok(None),
             },
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -411,14 +376,10 @@ impl NativeAppStore {
         }
     }
 
-    /// Current record for `id` — the `current` pointer. I/O errors
-    /// propagate: the running-app probes in `install_archive`/`uninstall`
-    /// must not mistake an unreadable record for "not installed".
     pub fn current(&self, id: &str) -> Result<Option<NativeAppInstall>> {
         self.read_record(id)
     }
 
-    /// All records with a well-formed install.json, sorted by id.
     pub fn list(&self) -> Vec<NativeAppInstall> {
         let Ok(entries) = fs::read_dir(&self.root) else {
             return Vec::new();
@@ -440,30 +401,21 @@ impl NativeAppStore {
         records
     }
 
-    /// Absolute path of the current executable, if the record and file agree.
     pub fn executable_path(&self, id: &str) -> Option<PathBuf> {
         let record = self.current(id).ok().flatten()?;
         let exe = self
             .app_dir(id)
             .join(&record.version)
             .join(&record.executable);
-        if exe.is_file() {
-            Some(exe)
-        } else {
-            None
-        }
+        exe.is_file().then_some(exe)
     }
 
-    /// The install spec's expected exe, for the running-app probe.
     fn record_executable_path(&self, record: &NativeAppInstall) -> PathBuf {
         self.app_dir(&record.id)
             .join(&record.version)
             .join(&record.executable)
     }
 
-    /// True while the recorded current executable is a live process image.
-    /// Record read errors propagate — callers must not treat "cannot read"
-    /// as "not running".
     pub fn app_is_running(&self, id: &str) -> Result<bool> {
         let Some(record) = self.current(id)? else {
             return Ok(false);
@@ -472,9 +424,6 @@ impl NativeAppStore {
         Ok(exe.is_file() && exe_in_use(&exe))
     }
 
-    /// The launchable executable for `desc`: the dev `MUNDUS_*_EXECUTABLE`
-    /// override wins (unit tests never honor it), else the recorded install
-    /// path. Shared by `apps.launch` and the tray so both agree.
     pub fn executable_for(&self, desc: &NativeAppDescriptor) -> Option<PathBuf> {
         #[cfg(not(test))]
         if let Some(path) = crate::brand::env_os(desc.env_override).map(PathBuf::from) {
@@ -483,6 +432,41 @@ impl NativeAppStore {
             }
         }
         self.executable_path(desc.id)
+    }
+
+    pub fn uninstall(&self, id: &str) -> Result<()> {
+        let _guard = self.mutation.lock().unwrap_or_else(|e| e.into_inner());
+        if !valid_app_id(id) {
+            return Err(NativeAppError::Invalid("app id"));
+        }
+        let app_dir = self.app_dir(id);
+        if app_dir.parent() != Some(self.root.as_path()) {
+            return Err(NativeAppError::Invalid("app id"));
+        }
+        if self.app_is_running(id)? {
+            return Err(NativeAppError::Running);
+        }
+        if !app_dir.exists() {
+            return Ok(());
+        }
+        let tombstone = self.root.join(unique_temp_name(".tombstone-"));
+        match retry_io(|| fs::rename(&app_dir, &tombstone)) {
+            Ok(()) => {
+                if let Err(error) = fs::remove_dir_all(&tombstone) {
+                    tracing::warn!(
+                        target: "native_apps",
+                        %id,
+                        %error,
+                        "app dir tombstoned; deferred sweep will reclaim it"
+                    );
+                }
+                Ok(())
+            }
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                Err(NativeAppError::Running)
+            }
+            Err(error) => Err(error.into()),
+        }
     }
 }
 
@@ -497,57 +481,6 @@ pub use launch::{spawn_detached, spawn_detached_with};
 #[cfg(test)]
 use shortcuts::{link_path, link_points_at, same_path};
 pub use shortcuts::{reconcile_shortcuts, start_menu_dir, sync_shortcut};
-
-impl NativeAppStore {
-    /// Remove the whole `<root>/<id>` tree: record + every version dir. User
-    /// data lives elsewhere and is never touched. Refuses while the recorded
-    /// executable is running.
-    ///
-    /// The dir is renamed to a tombstone first: if a running exe (or a busy
-    /// handle) blocks the move, nothing was deleted and the app stays
-    /// installed; once renamed, the record is already unlinked from the live
-    /// tree so a partial sweep cannot leave a half-installed `<id>` visible.
-    pub fn uninstall(&self, id: &str) -> Result<()> {
-        let _guard = self.mutation.lock().unwrap_or_else(|e| e.into_inner());
-        if !valid_app_id(id) {
-            return Err(NativeAppError::Invalid("app id"));
-        }
-        let app_dir = self.app_dir(id);
-        // A validated id is a plain relative name — the join can never escape
-        // the store root. Assert the invariant the `..` guard is about.
-        if app_dir.parent() != Some(self.root.as_path()) {
-            return Err(NativeAppError::Invalid("app id"));
-        }
-        if self.app_is_running(id)? {
-            return Err(NativeAppError::Running);
-        }
-        if !app_dir.exists() {
-            return Ok(());
-        }
-        let tombstone = self.root.join(unique_temp_name(".tombstone-"));
-        match retry_io(|| fs::rename(&app_dir, &tombstone)) {
-            Ok(()) => {
-                // Already detached — a lingering locked file inside only
-                // delays reclamation, never leaves a live-looking install.
-                if let Err(error) = fs::remove_dir_all(&tombstone) {
-                    tracing::warn!(
-                        target: "native_apps",
-                        %id,
-                        %error,
-                        "app dir tombstoned; deferred sweep will reclaim it"
-                    );
-                }
-                Ok(())
-            }
-            // A live exe deep in the tree surfaces as PermissionDenied —
-            // report it as a running-app refusal, not a bare io error.
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-                Err(NativeAppError::Running)
-            }
-            Err(error) => Err(error.into()),
-        }
-    }
-}
 
 #[cfg(test)]
 #[path = "native_apps/launch_tests.rs"]

@@ -192,12 +192,9 @@ fn the_published_catalog_parses_and_mirrors_the_dictation_config() {
         keys,
         [
             "hotkey",
-            "providerEnabled",
+            "triggerMode",
             "injectMode",
-            "duckAudioDuringRecording",
-            "language",
-            "localModel",
-            "localIdleUnloadMs"
+            "duckAudioDuringRecording"
         ]
     );
     // Every key is a field of the config the app reads, and the page's edits

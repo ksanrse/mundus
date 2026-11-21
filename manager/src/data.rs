@@ -26,15 +26,17 @@ type Call = (&'static str, &'static str, Value);
 fn calls(route: &str) -> Vec<Call> {
     // One plugin's page: its manifest and its stored settings.
     if let Some(id) = route.strip_prefix("plugin/") {
-        return vec![(
+        let mut out = vec![(
             "plugins.current",
             "plugins.settings.get",
             json!({ "id": id }),
         )];
+        if id == "computer.mundus.dictation" || id == "com.kosmos.dictation" {
+            out.push(("hex", "dictation.hex_status", json!({})));
+        }
+        return out;
     }
     match route {
-        "models" => vec![("models", "dictation.list_local_models", json!({}))],
-        "keys" => vec![("keys", "dictation.get_config", json!({}))],
         "devices" => vec![("sync", "get_sync_snapshot", json!({}))],
         "storage" => vec![
             ("backups", "manager.db_backups.list", json!({})),
@@ -59,6 +61,7 @@ fn calls(route: &str) -> Vec<Call> {
             ("plugins.catalog", "plugins.catalog", json!({})),
             ("plugins.installed", "plugins.list", json!({})),
             ("plugins.releases", "plugins.releases", json!({})),
+            ("hex", "dictation.hex_status", json!({})),
         ],
         "settings" => vec![
             ("settings", "engine.settings.get", json!({})),
@@ -298,13 +301,7 @@ fn shape(key: &str, data: Value) -> Value {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         ),
-        "models" => Value::Array(
-            array(&data, &["/models", "/data/models"])
-                .iter()
-                .map(model_row)
-                .collect(),
-        ),
-        "keys" => keys(&data),
+        "hex" => hex_status(&data),
         "sync" => sync(&data),
         "connectors" => Value::Array(
             array(&data, &["/providers", "/data/providers"])

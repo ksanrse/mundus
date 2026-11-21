@@ -18,8 +18,6 @@ export const MANAGER_MAC_BIN = "Mundus";
 
 /** Engine binary stem on Unix hosts. */
 export const ENGINE_BINARY_UNIX = "mundus-engine";
-/** Local speech-to-text sidecar: the Engine spawns it, so it sits beside it. */
-export const LOCAL_STT_BINARY = "mundus-local-stt";
 
 /** Per-user install dir: `%LOCALAPPDATA%\Programs\Mundus`. */
 export const PROGRAMS_DIR_NAME = PRODUCT_NAME;

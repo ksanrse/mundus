@@ -16,7 +16,6 @@ import { Cancel, Confirm, Modal, note } from "./modal";
 import { ServerPage } from "./pages/server";
 import { ActivityPage, PreferencesPage } from "./pages/system";
 import { StoragePage } from "./pages/storage";
-import { KeysPage, ModelsPage } from "./pages/library";
 import { PluginPage, PluginsPage } from "./pages/plugins";
 import { BrowserPage, DevicesPage, IntegrationsPage } from "./pages/network";
 
@@ -122,10 +121,6 @@ function renderPage(page: string) {
       return <DevicesPage {...props} />;
     case "browser":
       return <BrowserPage {...props} />;
-    case "keys":
-      return <KeysPage {...props} />;
-    case "models":
-      return <ModelsPage {...props} />;
     case "settings":
       return <PreferencesPage {...props} />;
     default: {

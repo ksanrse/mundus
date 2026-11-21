@@ -16,7 +16,7 @@ use crate::data::Loader;
 use crate::engine::{self, Engine};
 
 /// Which page the sidebar is on. The pages ask for it and mirror what we say.
-const ROUTES: [&str; 10] = [
+const ROUTES: [&str; 8] = [
     "server",
     "plugins",
     "integrations",
@@ -24,14 +24,12 @@ const ROUTES: [&str; 10] = [
     "activity",
     "devices",
     "browser",
-    "keys",
-    "models",
     "settings",
 ];
 
 /// Routes whose data keeps moving while a job runs (a download, an update):
 /// the page is re-read until the job says it is done.
-const FOLLOW: [&str; 1] = ["models"];
+const FOLLOW: [&str; 0] = [];
 
 pub struct ManagerBridge {
     context: ComponentContext,
@@ -123,7 +121,11 @@ impl ManagerBridge {
     /// Runs one Engine lifecycle step on its own thread and publishes what came
     /// of it: a step that fails says nothing about the Engine itself, so the
     /// status falls back to what the poller will report.
-    fn engine_step(&self, step: impl FnOnce() -> Result<(), String> + Send + 'static, done: &'static str) {
+    fn engine_step(
+        &self,
+        step: impl FnOnce() -> Result<(), String> + Send + 'static,
+        done: &'static str,
+    ) {
         let state = Arc::clone(&self.state);
         let context = self.context.clone();
         std::thread::spawn(move || {
@@ -188,11 +190,6 @@ fn is_busy(route: &str, state: &Arc<Mutex<Value>>) -> bool {
         Err(_) => return false,
     };
     match route {
-        "models" => state["models"].as_array().is_some_and(|models| {
-            models
-                .iter()
-                .any(|model| model["downloading"] == json!(true))
-        }),
         "server" => {
             let percent = state["updates"]["percent"].as_f64().unwrap_or(0.0);
             let downloading = state["updates"]["state"]
@@ -294,43 +291,6 @@ impl NativeComponent for ManagerBridge {
                 "disconnect_peer",
                 json!({ "device_id": Self::id(args) }),
                 "devices",
-            ),
-
-            // Dictation: the Engine stores the key and never hands it back.
-            "keys.save" => loader.then_reload(
-                "keys",
-                "dictation.set_api_key",
-                json!({ "key": Self::id(args) }),
-                "keys",
-            ),
-            "keys.verify" => loader.call(
-                "keys",
-                "dictation.verify_api_key",
-                json!({ "key": Self::id(args) }),
-                None,
-            ),
-
-            // Local dictation models.
-            "models.download" => {
-                loader.then_reload(
-                    "models",
-                    "dictation.download_local_model",
-                    json!({ "modelId": Self::id(args), "select": true }),
-                    "models",
-                );
-                self.follow("models", loader.clone(), self.state.clone());
-            }
-            "models.select" => loader.then_reload(
-                "models",
-                "dictation.update_config",
-                json!({ "localModelId": Self::id(args) }),
-                "models",
-            ),
-            "models.delete" => loader.then_reload(
-                "models",
-                "dictation.delete_local_model",
-                json!({ "modelId": Self::id(args) }),
-                "models",
             ),
 
             // Backups: create, then restore the one the user picked.
@@ -438,7 +398,10 @@ impl NativeComponent for ManagerBridge {
                 // permission, so the request alone is the whole job.
                 #[cfg(target_os = "macos")]
                 {
-                    const INPUT_MONITORING: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent";
+                    const INPUT_MONITORING: &str = concat!(
+                        "x-apple.systempreferences:",
+                        "com.apple.preference.security?Privacy_ListenEvent"
+                    );
                     let _ = std::process::Command::new("open")
                         .arg(INPUT_MONITORING)
                         .spawn();
@@ -477,8 +440,7 @@ fn snapshot() -> Value {
             "capturing": false,
             "held": [],
         },
-        "models": [],
-        "keys": { "hasApiKey": false, "engine": "", "language": "", "model": "" },
+        "hex": Value::Null,
         "usage": { "todayMinutes": 0, "weekMinutes": 0, "top": [] },
         "storage": { "dataDir": data_directory(), "size": "" },
         "backups": [],

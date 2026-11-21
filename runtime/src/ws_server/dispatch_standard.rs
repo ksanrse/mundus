@@ -86,10 +86,7 @@ pub(super) async fn dispatch_standard(
             }
         }
         if rest == "settings.get" && result.ok {
-            // The numbers its page shows arrive with the manifest, already
-            // resolved: the page names no operation of its own.
             plugin_stats(&mut result.data, &dictation_host).await;
-            plugin_model_options(&mut result.data, &dictation_host).await;
         }
         LocalResponse {
             ok: result.ok,
@@ -263,68 +260,6 @@ async fn apply_plugin_settings(
         }
     }
     Ok(())
-}
-
-/// A model picker is not a fixed list. The field that applies through
-/// `dictation.use_local_model` gets the models the Engine can actually run:
-/// downloaded, and able to transcribe.
-async fn plugin_model_options(data: &mut Value, dictation_host: &Arc<DictationHost>) {
-    let Some(settings) = data
-        .pointer("/manifest/settings")
-        .and_then(Value::as_array)
-        .cloned()
-    else {
-        return;
-    };
-    let mut next = settings;
-    let mut changed = false;
-    for field in &mut next {
-        if field.pointer("/apply/op").and_then(Value::as_str) != Some("dictation.use_local_model") {
-            continue;
-        }
-        let answer =
-            handle_dictation_op("list_local_models", serde_json::json!({}), dictation_host).await;
-        if !answer.ok {
-            continue;
-        }
-        let command = answer
-            .data
-            .get("commandInstalled")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let options: Vec<Value> = answer
-            .data
-            .get("models")
-            .and_then(Value::as_array)
-            .map(|models| {
-                models
-                    .iter()
-                    .filter(|model| {
-                        let id = model.get("id").and_then(Value::as_str).unwrap_or("");
-                        model.get("downloaded").and_then(Value::as_bool) == Some(true)
-                            && model.get("transcriptionSupported").and_then(Value::as_bool)
-                                == Some(true)
-                            && (id.starts_with("parakeet") || command)
-                    })
-                    .map(|model| {
-                        serde_json::json!({
-                            "value": model.get("id").cloned().unwrap_or(Value::Null),
-                            "label": model.get("name").and_then(Value::as_str).unwrap_or(""),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        if let Some(kind) = field.get_mut("kind") {
-            kind["options"] = Value::Array(options);
-            changed = true;
-        }
-    }
-    if changed {
-        if let Some(settings) = data.pointer_mut("/manifest/settings") {
-            *settings = Value::Array(next);
-        }
-    }
 }
 
 /// The numbers a plugin's page shows. The manifest names the operation and the

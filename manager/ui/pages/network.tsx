@@ -137,20 +137,6 @@ export function IntegrationsPage(props: PageProps) {
         <Card colors={props.colors}>
           <CardRow
             colors={props.colors}
-            icon="key"
-            iconFill={props.colors.raised}
-            title="Доступы и ключи"
-            subtitle="Диктовка и распознавание речи"
-            right={
-              <PillButton
-                colors={props.colors}
-                label="Открыть"
-                onPress={() => props.onCommand("route", { route: "keys" })}
-              />
-            }
-          />
-          <CardRow
-            colors={props.colors}
             icon="pulse"
             iconFill={props.colors.raised}
             title="Синхронизировать сейчас"

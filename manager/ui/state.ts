@@ -25,14 +25,17 @@ export type DeviceRow = {
 /** A device that Hello'd us and waits for «Принять / Отклонить» (KOS-369). */
 export type PairingRequest = { id: string; name: string; platform: string; appVersion: string };
 
-export type ModelRow = {
-  id: string;
-  name: string;
-  size: string;
-  downloaded: boolean;
-  downloading: boolean;
-  selected: boolean;
-  percent: number;
+export type HexStatus = {
+  state: string;
+  installed: boolean;
+  running: boolean;
+  compatible: boolean;
+  version?: string | null;
+  apiVersion?: string | null;
+  model?: string | null;
+  hotkeyConflict: boolean;
+  hexHotkey?: string | null;
+  error?: string | null;
 };
 
 /** One piece of the data folder. `detail` is the Engine's own split of it. */
@@ -159,8 +162,7 @@ export type ManagerState = {
     incoming: PairingRequest[];
     peers: DeviceRow[];
   };
-  models: ModelRow[];
-  keys: { hasApiKey: boolean; engine: string; language: string; model: string };
+  hex?: HexStatus | null;
   usage: { todayMinutes: number; weekMinutes: number; top: { name: string; minutes: number }[] };
   /** `parts` is the Engine's own list of what the data folder holds. */
   storage: { dataDir: string; size: string; parts: StoragePart[] };
@@ -203,27 +205,18 @@ export const demoState: ManagerState = {
       { id: "phone", name: "Pixel 9", status: "offline", platform: "android", current: false },
     ],
   },
-  models: [
-    {
-      id: "whisper-small",
-      name: "Whisper Small",
-      size: "466 МБ",
-      downloaded: true,
-      downloading: false,
-      selected: true,
-      percent: 0,
-    },
-    {
-      id: "whisper-medium",
-      name: "Whisper Medium",
-      size: "1.5 ГБ",
-      downloaded: false,
-      downloading: false,
-      selected: false,
-      percent: 0,
-    },
-  ],
-  keys: { hasApiKey: false, engine: "whisper.cpp", language: "ru", model: "whisper-small" },
+  hex: {
+    state: "ready",
+    installed: true,
+    running: true,
+    compatible: true,
+    version: "0.2.0",
+    apiVersion: "2",
+    model: "whisper-large-v3-turbo",
+    hotkeyConflict: false,
+    hexHotkey: "Ctrl+Space",
+    error: null,
+  },
   usage: {
     todayMinutes: 214,
     weekMinutes: 1_486,

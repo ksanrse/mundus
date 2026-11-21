@@ -22,13 +22,7 @@ import {
 import { homedir } from "node:os";
 import path, { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  dmgName,
-  ENGINE_BINARY_UNIX,
-  LOCAL_STT_BINARY,
-  MANAGER_MAC_BIN,
-  PRODUCT_NAME,
-} from "./brand.mjs";
+import { dmgName, ENGINE_BINARY_UNIX, MANAGER_MAC_BIN, PRODUCT_NAME } from "./brand.mjs";
 import {
   BUNDLE_ID,
   logGatekeeperAssessment,
@@ -59,18 +53,6 @@ function engineBinaryCandidates() {
   return [
     path.join(targetDir, "release", ENGINE_BINARY_UNIX),
     path.join(cortexRoot, "target", "release", ENGINE_BINARY_UNIX),
-  ];
-}
-
-/** The local speech-to-text sidecar the Engine spawns; its absence is the
- * difference between a transcript and silence. */
-function localSttCandidates() {
-  const targetDir = process.env.CARGO_TARGET_DIR
-    ? path.resolve(process.env.CARGO_TARGET_DIR)
-    : path.join(cortexRoot, "target");
-  return [
-    path.join(targetDir, "release", LOCAL_STT_BINARY),
-    path.join(cortexRoot, "target", "release", LOCAL_STT_BINARY),
   ];
 }
 
@@ -169,7 +151,6 @@ function writeInfoPlist(appContents, version) {
  * Layout matches Manager's engine_candidates + Engine's native helper lookup:
  *   Contents/MacOS/Mundus
  *   Contents/MacOS/mundus-engine
- *   Contents/MacOS/mundus-local-stt
  *   Contents/MacOS/native/macos/<helpers>
  */
 export function stageMacosApp({ version, stageDir }) {
@@ -190,12 +171,6 @@ export function stageMacosApp({ version, stageDir }) {
   copyFileSync(managerSrc, managerDst);
   chmodSync(engineDst, 0o755);
   chmodSync(managerDst, 0o755);
-
-  // Local dictation: without this file the Engine transcribes into nothing.
-  const sttSrc = findBinary(localSttCandidates(), LOCAL_STT_BINARY);
-  const sttDst = path.join(macos, LOCAL_STT_BINARY);
-  copyFileSync(sttSrc, sttDst);
-  chmodSync(sttDst, 0o755);
 
   const helpersSrc = path.join(desktopRoot, ".tmp", "native", "macos");
   if (existsSync(helpersSrc)) {

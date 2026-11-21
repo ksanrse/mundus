@@ -57,17 +57,50 @@ fn purpose(id: &str) -> &'static str {
     }
 }
 
+const LEGACY_MODELS: &[(&str, &str, &str)] = &[
+    (
+        "parakeet-tdt-0.6b-v3-ultra-int8",
+        "Parakeet Ultra",
+        "Локальная модель распознавания речи Parakeet Ultra.",
+    ),
+    (
+        "parakeet-tdt-0.6b-v3-int8",
+        "Parakeet v3",
+        "Локальная модель распознавания речи Parakeet v3.",
+    ),
+    (
+        "ggml-large-v3.bin",
+        "Whisper Large v3",
+        "Локальная модель Whisper Large v3.",
+    ),
+    (
+        "ggml-large-v3-turbo.bin",
+        "Whisper Large v3 Turbo",
+        "Локальная модель Whisper Large v3 Turbo.",
+    ),
+    (
+        "ggml-medium.bin",
+        "Whisper Medium",
+        "Локальная модель Whisper Medium.",
+    ),
+    (
+        "ggml-small.bin",
+        "Whisper Small",
+        "Локальная модель Whisper Small.",
+    ),
+];
+
 fn file_label(path: &Path, category: &str) -> String {
     if let Some(label) = provenance::sqlite_label(path) {
         return label;
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     if category == "dictation_models" {
-        if let Some(model) = crate::dictation::local_models::MODEL_CATALOG
+        if let Some((_, label, _)) = LEGACY_MODELS
             .iter()
-            .find(|model| model.filename == name)
+            .find(|(filename, _, _)| *filename == name)
         {
-            return model.name.into();
+            return (*label).into();
         }
     }
     if category == "installations" {
@@ -105,7 +138,7 @@ fn file_label(path: &Path, category: &str) -> String {
         "mundus-device-id.txt" => "Идентификатор устройства для синхронизации",
         "protocol-usage.json" => "Сведения о версиях API клиентов",
         "engine-supervisor-state.json" => "Состояние фонового Engine",
-        "engine-supervisor-control.json" => "Команды управления фоновым Engine",
+        "engine-supervisor-control.json" => "Команды управления фонового Engine",
         "engine.lock.json" => "Подключение приложений к Engine",
         "mundus-migration.json" => "Результат перехода на новую версию",
         "legacy-quarantine" => "Файлы предыдущей версии Mundus",
@@ -133,15 +166,13 @@ pub(super) fn describe(value: &mut Value) {
                     detail["label"] = json!(file_label(&path, &id));
                     let model = (id == "dictation_models")
                         .then(|| {
-                            crate::dictation::local_models::MODEL_CATALOG
-                                .iter()
-                                .find(|model| {
-                                    path.file_name().is_some_and(|name| name == model.filename)
-                                })
+                            LEGACY_MODELS.iter().find(|(filename, _, _)| {
+                                path.file_name().is_some_and(|name| name == *filename)
+                            })
                         })
                         .flatten();
                     detail["description"] =
-                        json!(model.map_or_else(|| purpose(&id), |model| model.description));
+                        json!(model.map_or_else(|| purpose(&id), |(_, _, desc)| *desc));
                 } else if detail.get("description").is_none() {
                     detail["description"] =
                         json!(purpose(detail["id"].as_str().unwrap_or_default()));
@@ -173,9 +204,11 @@ mod tests {
 
     #[test]
     fn models_use_catalogue_names_and_service_files_explain_their_purpose() {
+        let model_path = "/models/parakeet-tdt-0.6b-v3-ultra-int8";
+        let dev_path = "/data/mundus-device-id.txt";
         let mut value = json!({"categories":[
-            {"id":"dictation_models", "detail":[{"path":"/models/parakeet-tdt-0.6b-v3-ultra-int8", "bytes":637}]},
-            {"id":"runtime_state", "detail":[{"path":"/data/mundus-device-id.txt", "bytes":16}]}
+            {"id":"dictation_models", "detail":[{"path": model_path, "bytes":637}]},
+            {"id":"runtime_state", "detail":[{"path": dev_path, "bytes":16}]}
         ]});
         describe(&mut value);
         assert_eq!(
@@ -190,10 +223,12 @@ mod tests {
 
     #[test]
     fn visible_fields_never_use_paths_or_other_as_a_placeholder() {
+        let app_path = "/private/data/appearance-settings.json";
+        let schema_label = "Структура и служебные таблицы";
         let mut value = json!({"categories":[
             {"id":"other", "bytes":7, "detail":[{"path":"/private/data/extra.bin", "bytes":7}]},
-            {"id":"settings", "detail":[{"path":"/private/data/appearance-settings.json", "bytes":12}]},
-            {"id":"database", "detail":[{"id":"schema", "label":"Структура и служебные таблицы", "bytes":123}]}
+            {"id":"settings", "detail":[{"path": app_path, "bytes":12}]},
+            {"id":"database", "detail":[{"id":"schema", "label": schema_label, "bytes":123}]}
         ]});
         describe(&mut value);
         assert!(!value["categories"]

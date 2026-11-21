@@ -41,6 +41,8 @@ pub fn guard_close(window: &Window, cx: &App) {
 pub fn remember(window: &Window) {
     #[cfg(target_os = "windows")]
     windows::remember(window);
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
 }
 
 /// True when another Manager already runs: it is shown and this process should

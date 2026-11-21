@@ -87,10 +87,7 @@ CI на GitHub запускается на каждый PR и на push в `main
   Для `engine` добавляй
   `--features package-worker-fixture,markdown-bridge-fixture`. Manager:
   `pnpm run check:manager`. Полный гейт обязателен перед push.
-- Локальная диктовка (whisper.cpp, Parakeet/ONNX) собирается только с фичей
-  `engine/local-dictation`: её включает `pnpm run clippy`, а CI и обычные
-  сборки нет. Правя `runtime/crates/engine-dictation/src/local/`, проверяй с
-  фичей (`docs/dictation-dev.md`, `docs/experiments/2026-10-04-local-dictation-feature.md`).
+- Диктовка в `engine-dictation` работает через локальный HTTP API Hex (`runtime/crates/engine-dictation/src/hex.rs`, `docs/dictation-dev.md`).
 - Линкер и флаги кодогенерации держи в `.cargo/config.toml`, не в
   `RUSTFLAGS`: тогда кеш сборки общий у всех рабочих копий.
 

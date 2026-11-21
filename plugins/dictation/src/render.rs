@@ -314,6 +314,7 @@ impl Renderer {
         }
         drop(mapped);
         self.readback.unmap();
-        ImageBuffer::<Rgba<u8>, _>::from_raw(WIDTH, HEIGHT, pixels).context("invalid WGPU frame buffer")
+        ImageBuffer::<Rgba<u8>, _>::from_raw(WIDTH, HEIGHT, pixels)
+            .context("invalid WGPU frame buffer")
     }
 }

@@ -7,7 +7,7 @@ import { platform } from "os";
 setup(null, null, null, null, "{\"id\":\"computer.mundus.app\",\"name\":\"Mundus\",\"version\":\"0.1.0\",\"build\":1,\"development\":true}");
 
 //#endregion
-//#region ../../../imago/.fix-worktrees/nsh-051/crates/imago-nsh/ui/types.ts
+//#region ../../../../../../../.cargo/git/checkouts/imago-d185abc11eb82a54/9dd5fc9/crates/imago-nsh/ui/types.ts
 /** Metrics of the settings shell the Manager and NSH preference panes wear. */
 const settingsMetrics = {
 	sidebarWidth: 240,
@@ -42,7 +42,7 @@ const settingsMetrics = {
 };
 
 //#endregion
-//#region ../../../imago/.fix-worktrees/nsh-051/crates/imago-nsh/ui/icons.ts
+//#region ../../../../../../../.cargo/git/checkouts/imago-d185abc11eb82a54/9dd5fc9/crates/imago-nsh/ui/icons.ts
 const icons = {
 	mundus: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20854%20841%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M848.85895%20312.15771C833.823%20246.3922%20789.67505%20200.34573%20750.2724%20209.29922C719.13416%20216.38741%20414.19922%20453.55243%20336.24701%20504.18228C403.00226%20439.42935%20679.25177%20166.39703%20693.11469%20137.61795C710.65662%20101.21774%20675.57306%2047.923195%20614.73621%2018.664467C553.89935%20-10.594261%20490.39661%20-4.8384075%20472.80139%2031.615091C458.93848%2060.394169%20320.19763%20399.6716%20311.18674%20492.19101C302.17584%20399.6716%20394.95541%2060.447464%20381.0925%2031.615091C363.5506%20-4.8384075%20299.99451%20-10.594261%20239.15767%2018.664467C178.32083%2047.923195%20143.23724%20101.21774%20160.77916%20137.61795C174.64207%20166.39703%20219.37186%20439.48267%20286.12711%20504.18228C208.12158%20453.55243%20134.75906%20216.38741%20103.62083%20209.29922C64.164856%20200.29243%2020.016878%20246.3389%205.0342722%20312.15771C-10.001652%20377.92322%209.7798576%20438.57248%2049.235832%20447.57925C80.374062%20454.66742%20187.75366%20543.08728%20279.99533%20531.3092C191.75259%20560.6745%2094.663284%20517.02222%2069.656731%20536.95441C38.038635%20562.16272%2046.516647%20625.37006%2088.638565%20678.13171C130.70715%20730.89337%20190.47778%20753.22388%20222.09589%20728.01556C247.10245%20708.08337%20249.01703%20632.46222%20297.32394%20553C265.2793%20640.29651%20304.74017%20735.79651%20304.74017%20767.77325C304.74017%20808.22388%20359.44498%20841%20427%20841C494.55502%20841%20549.2605%20808.22388%20549.2605%20767.77325C549.2605%20735.84979%20357.2009%20640.29651%20325.15625%20553C373.46317%20632.46222%20606.89819%20708.08337%20631.90472%20728.01556C663.52283%20753.22388%20723.29346%20730.89337%20765.36206%20678.13171C807.43066%20625.37006%20815.96136%20562.16272%20784.34326%20536.95441C759.33673%20517.02222%20430.72763%20560.6745%20342.48489%20531.3092C434.72656%20543.08728%20773.57263%20454.66742%20804.76416%20447.57925C844.22015%20438.57248%20864.00165%20377.97653%20848.9657%20312.15771L848.85895%20312.15771Z%22%20fill%3D%22currentColor%22%20fill-rule%3D%22nonzero%22%2F%3E%3C%2Fsvg%3E",
 	about: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M16%202V6M8%202V6%22%20stroke%3D%22currentColor%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.5%22%2F%3E%3Cpath%20d%3D%22M13%204H11C7.22876%204%205.34315%204%204.17157%205.17157C3%206.34315%203%208.22876%203%2012V14C3%2017.7712%203%2019.6569%204.17157%2020.8284C5.34315%2022%207.22876%2022%2011%2022H13C16.7712%2022%2018.6569%2022%2019.8284%2020.8284C21%2019.6569%2021%2017.7712%2021%2014V12C21%208.22876%2021%206.34315%2019.8284%205.17157C18.6569%204%2016.7712%204%2013%204Z%22%20stroke%3D%22currentColor%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.5%22%2F%3E%3Cpath%20d%3D%22M3%2010H21%22%20stroke%3D%22currentColor%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.5%22%2F%3E%3Cpath%20d%3D%22M10%2018.5002L9.99999%2013.8474C9.99999%2013.6557%209.86325%2013.5002%209.69458%2013.5002H9M14%2018.4983L15.4855%2013.8923C15.4951%2013.8626%2015.5%2013.8315%2015.5%2013.8002C15.5%2013.6346%2015.3657%2013.5002%2015.2%2013.5002L13%2013.5%22%20stroke%3D%22currentColor%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.5%22%2F%3E%3C%2Fsvg%3E",
@@ -85,7 +85,7 @@ const icons = {
 };
 
 //#endregion
-//#region ../../../imago/.fix-worktrees/nsh-051/crates/imago-nsh/ui/components.tsx
+//#region ../../../../../../../.cargo/git/checkouts/imago-d185abc11eb82a54/9dd5fc9/crates/imago-nsh/ui/components.tsx
 function Icon(props) {
 	return (() => {
 		const __nsh_hv0 = element("image");
@@ -100,7 +100,7 @@ function Icon(props) {
 }
 
 //#endregion
-//#region ../../../imago/.fix-worktrees/nsh-051/crates/imago-nsh/ui/palettes.ts
+//#region ../../../../../../../.cargo/git/checkouts/imago-d185abc11eb82a54/9dd5fc9/crates/imago-nsh/ui/palettes.ts
 /**
 * Cobalt Foundry: forged steel greys lit by a cobalt arc. The Manager wears it
 * as its signature scheme; every consumer may ship its own palettes next to
@@ -246,7 +246,7 @@ const darkThemes = [
 ];
 
 //#endregion
-//#region ../../../imago/.fix-worktrees/nsh-051/crates/imago-nsh/ui/settings.tsx
+//#region ../../../../../../../.cargo/git/checkouts/imago-d185abc11eb82a54/9dd5fc9/crates/imago-nsh/ui/settings.tsx
 /** One hex colour nudged toward another: the sheen and the shade of a tile. */
 function mix(hex, toward, amount) {
 	const parse = (value) => {
@@ -758,22 +758,6 @@ const navigation = [
 		}]
 	},
 	{
-		id: "data",
-		entries: [{
-			route: "keys",
-			label: "Ключи",
-			icon: "key",
-			accent: "#f79411",
-			accentTo: "#fa6710"
-		}, {
-			route: "models",
-			label: "Модели",
-			icon: "chip",
-			accent: "#fb3499",
-			accentTo: "#915bfc"
-		}]
-	},
-	{
 		id: "config",
 		entries: [{
 			route: "settings",
@@ -1164,28 +1148,17 @@ const demoState = {
 			current: false
 		}]
 	},
-	models: [{
-		id: "whisper-small",
-		name: "Whisper Small",
-		size: "466 МБ",
-		downloaded: true,
-		downloading: false,
-		selected: true,
-		percent: 0
-	}, {
-		id: "whisper-medium",
-		name: "Whisper Medium",
-		size: "1.5 ГБ",
-		downloaded: false,
-		downloading: false,
-		selected: false,
-		percent: 0
-	}],
-	keys: {
-		hasApiKey: false,
-		engine: "whisper.cpp",
-		language: "ru",
-		model: "whisper-small"
+	hex: {
+		state: "ready",
+		installed: true,
+		running: true,
+		compatible: true,
+		version: "0.2.0",
+		apiVersion: "2",
+		model: "whisper-large-v3-turbo",
+		hotkeyConflict: false,
+		hexHotkey: "Ctrl+Space",
+		error: null
 	},
 	usage: {
 		todayMinutes: 214,
@@ -2463,291 +2436,6 @@ function StoragePage(props) {
 }
 
 //#endregion
-//#region pages/library.tsx
-function ModelsPage(props) {
-	const models = () => props.state().models;
-	const stateOf = (model) => {
-		if (model.downloading) return `Загружается · ${Math.round(model.percent)}%`;
-		if (model.downloaded) return model.selected ? `${model.size} · выбрана` : `${model.size} · загружена`;
-		return `${model.size} · не загружена`;
-	};
-	return component(Page, {
-		get colors() {
-			return props.colors;
-		},
-		title: "Модели",
-		get children() {
-			return [(() => {
-				const __nsh_hv0 = element("view");
-				insert(__nsh_hv0, [component(SectionLabel, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return "Локальные модели";
-					}
-				}), component(Card, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return models().length ? models().map((model, index) => component(CardRow, {
-							get key() {
-								return model.id;
-							},
-							get colors() {
-								return props.colors;
-							},
-							icon: "chip",
-							get iconFill() {
-								return props.colors.raised;
-							},
-							get accent() {
-								return props.colors.muted;
-							},
-							get title() {
-								return model.name;
-							},
-							get subtitle() {
-								return stateOf(model);
-							},
-							get last() {
-								return index === models().length - 1;
-							},
-							get right() {
-								return (() => {
-									const __nsh_hv1 = element("view");
-									prop(__nsh_hv1, "class", "flex-row items-center gap-2");
-									insert(__nsh_hv1, () => model.downloading ? (() => {
-										const __nsh_hv2 = element("text");
-										bindProp(__nsh_hv2, "style", () => ({
-											fontSize: 12.5,
-											color: props.colors.muted
-										}));
-										insert(__nsh_hv2, () => `${Math.round(model.percent)}%`);
-										return __nsh_hv2;
-									})() : model.downloaded ? [
-										() => model.selected ? component(StatusDot, { get colors() {
-											return props.colors;
-										} }) : null,
-										() => !model.selected ? component(PillButton, {
-											get colors() {
-												return props.colors;
-											},
-											tone: "accent",
-											label: "Выбрать",
-											onPress: () => props.onCommand("models.select", { id: model.id })
-										}) : null,
-										component(PillButton, {
-											get colors() {
-												return props.colors;
-											},
-											tone: "danger",
-											label: "Удалить",
-											onPress: () => props.onCommand("models.delete", { id: model.id })
-										})
-									] : component(PillButton, {
-										get colors() {
-											return props.colors;
-										},
-										tone: "accent",
-										label: "Скачать",
-										onPress: () => props.onCommand("models.download", { id: model.id })
-									}));
-									return __nsh_hv1;
-								})();
-							}
-						})) : component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							title: "Список пуст",
-							subtitle: "Engine не предложил ни одной модели",
-							last: true
-						});
-					}
-				})]);
-				return __nsh_hv0;
-			})(), (() => {
-				const __nsh_hv3 = element("text");
-				bindProp(__nsh_hv3, "style", () => ({
-					fontSize: 12,
-					color: props.colors.faint
-				}));
-				const __nsh_hv4 = text("Модели распознавания живут на этом компьютере: звук не уходит в сеть.");
-				append(__nsh_hv3, __nsh_hv4);
-				return __nsh_hv3;
-			})()];
-		}
-	});
-}
-const draft = signal("");
-const verifyNote = signal("");
-function KeysPage(props) {
-	const keys = () => props.state().keys;
-	const save = () => {
-		const value = draft();
-		if (!value.trim()) return;
-		props.onCommand("keys.save", { value });
-		draft.set("");
-		verifyNote.set("Ключ отправлен в Engine");
-	};
-	return component(Page, {
-		get colors() {
-			return props.colors;
-		},
-		title: "Ключи",
-		get children() {
-			return [
-				(() => {
-					const __nsh_hv5 = element("view");
-					insert(__nsh_hv5, [component(SectionLabel, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return "Диктовка";
-						}
-					}), component(Card, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return [
-								component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									icon: "key",
-									get iconFill() {
-										return props.colors.raised;
-									},
-									get accent() {
-										return keys().hasApiKey ? props.colors.success : props.colors.muted;
-									},
-									title: "Ключ распознавания",
-									get subtitle() {
-										return keys().hasApiKey ? "Сохранён в Engine" : "Не сохранён — работает только локальная модель";
-									},
-									get right() {
-										return component(StatusDot, {
-											get colors() {
-												return props.colors;
-											},
-											get tone() {
-												return keys().hasApiKey ? "success" : "muted";
-											}
-										});
-									}
-								}),
-								component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									title: "Движок",
-									get subtitle() {
-										return keys().engine || "локальный";
-									}
-								}),
-								component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									title: "Язык",
-									get subtitle() {
-										return keys().language || "не выбран";
-									},
-									get last() {
-										return !verifyNote();
-									}
-								}),
-								() => verifyNote() ? component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									title: "Проверка",
-									get subtitle() {
-										return verifyNote();
-									},
-									last: true
-								}) : null
-							];
-						}
-					})]);
-					return __nsh_hv5;
-				})(),
-				(() => {
-					const __nsh_hv6 = element("view");
-					insert(__nsh_hv6, [component(SectionLabel, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return keys().hasApiKey ? "Заменить ключ" : "Добавить ключ";
-						}
-					}), component(Card, {
-						get colors() {
-							return props.colors;
-						},
-						padded: true,
-						get children() {
-							return (() => {
-								const __nsh_hv7 = element("view");
-								prop(__nsh_hv7, "style", { gap: 10 });
-								const __nsh_hv8 = element("view");
-								prop(__nsh_hv8, "class", "flex-row items-center justify-end gap-2");
-								insert(__nsh_hv8, [component(PillButton, {
-									get colors() {
-										return props.colors;
-									},
-									label: "Проверить",
-									onPress: () => props.onCommand("keys.verify", { value: draft() })
-								}), component(PillButton, {
-									get colors() {
-										return props.colors;
-									},
-									tone: "accent",
-									label: "Сохранить",
-									onPress: save
-								})]);
-								append(__nsh_hv7, __nsh_hv8);
-								insert(__nsh_hv7, component(TextInput, {
-									get colors() {
-										return props.colors;
-									},
-									get value() {
-										return draft();
-									},
-									placeholder: "Вставьте ключ",
-									accessibilityLabel: "Ключ диктовки",
-									onChange: (value) => {
-										draft.set(value);
-										verifyNote.set("");
-									},
-									onSubmit: save
-								}), __nsh_hv8);
-								return __nsh_hv7;
-							})();
-						}
-					})]);
-					return __nsh_hv6;
-				})(),
-				(() => {
-					const __nsh_hv9 = element("text");
-					bindProp(__nsh_hv9, "style", () => ({
-						fontSize: 12,
-						color: props.colors.faint
-					}));
-					const __nsh_hv10 = text("Ключ хранится в связке ключей Engine. Manager его не читает и нигде не показывает.");
-					append(__nsh_hv9, __nsh_hv10);
-					return __nsh_hv9;
-				})()
-			];
-		}
-	});
-}
-
-//#endregion
 //#region pages/plugin-fields.tsx
 /** A choice as a row of buttons: one is on, the rest ask to be. */
 function ChoiceRow(props) {
@@ -3221,8 +2909,11 @@ function hasNewer(installedVersion, latest) {
 * under «Доступные» because its old name is still in the catalog.
 */
 function samePlugin(a, b) {
-	const bare = (id) => id.replace(/^(com\.kosmos|computer\.mundus)\./, "");
+	const bare = (id) => id.startsWith("com.kosmos.") ? id.slice(11) : id.startsWith("computer.mundus.") ? id.slice(16) : id;
 	return a === b || bare(a) === bare(b);
+}
+function isDictationPlugin(id) {
+	return samePlugin(id, "computer.mundus.dictation");
 }
 /**
 * What Mundus can gain and what it already has.
@@ -3569,6 +3260,52 @@ function PluginPage(props) {
 					})]);
 					return __nsh_hv8;
 				})(),
+				() => isDictationPlugin(props.id) ? (() => {
+					const __nsh_hv10 = element("view");
+					insert(__nsh_hv10, [component(SectionLabel, {
+						get colors() {
+							return props.colors;
+						},
+						get children() {
+							return "Hex";
+						}
+					}), component(Card, {
+						get colors() {
+							return props.colors;
+						},
+						get children() {
+							return (() => {
+								const hex = props.state().hex;
+								const ready = hex?.state === "ready";
+								const subtitle = !hex ? "Проверяем статус Hex" : hex.error ? hex.error : hex.model ? `Запущен · модель ${hex.model}` : hex.running ? "Запущен" : hex.installed ? "Установлен, но не запущен" : "Установи Hex";
+								return component(CardRow, {
+									get colors() {
+										return props.colors;
+									},
+									icon: "chip",
+									get iconFill() {
+										return props.colors.raised;
+									},
+									get accent() {
+										return ready ? props.colors.success : props.colors.muted;
+									},
+									title: "Движок распознавания Hex",
+									subtitle,
+									last: true,
+									get right() {
+										return component(StatusDot, {
+											get colors() {
+												return props.colors;
+											},
+											tone: ready ? "success" : "muted"
+										});
+									}
+								});
+							})();
+						}
+					})]);
+					return __nsh_hv10;
+				})() : null,
 				() => stats() ? component(StatsBlock, {
 					get stats() {
 						return stats();
@@ -3578,8 +3315,8 @@ function PluginPage(props) {
 					}
 				}) : null,
 				(() => {
-					const __nsh_hv10 = element("view");
-					insert(__nsh_hv10, [
+					const __nsh_hv11 = element("view");
+					insert(__nsh_hv11, [
 						component(SectionLabel, {
 							get colors() {
 								return props.colors;
@@ -3769,7 +3506,7 @@ function PluginPage(props) {
 						}),
 						() => shown.settings.length ? null : note(props.colors, "У этого плагина нет настроек.")
 					]);
-					return __nsh_hv10;
+					return __nsh_hv11;
 				})()
 			];
 		}
@@ -4033,26 +3770,7 @@ function IntegrationsPage(props) {
 						return props.colors;
 					},
 					get children() {
-						return [component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							icon: "key",
-							get iconFill() {
-								return props.colors.raised;
-							},
-							title: "Доступы и ключи",
-							subtitle: "Диктовка и распознавание речи",
-							get right() {
-								return component(PillButton, {
-									get colors() {
-										return props.colors;
-									},
-									label: "Открыть",
-									onPress: () => props.onCommand("route", { route: "keys" })
-								});
-							}
-						}), component(CardRow, {
+						return component(CardRow, {
 							get colors() {
 								return props.colors;
 							},
@@ -4073,7 +3791,7 @@ function IntegrationsPage(props) {
 									onPress: () => props.onCommand("connectors.syncNow")
 								});
 							}
-						})];
+						});
 					}
 				}));
 				return __nsh_hv5;
@@ -4229,8 +3947,6 @@ function renderPage(page) {
 		case "activity": return component(ActivityPage, props);
 		case "devices": return component(DevicesPage, props);
 		case "browser": return component(BrowserPage, props);
-		case "keys": return component(KeysPage, props);
-		case "models": return component(ModelsPage, props);
 		case "settings": return component(PreferencesPage, props);
 		default: {
 			const id = page.startsWith("plugin/") ? page.slice(7) : "";

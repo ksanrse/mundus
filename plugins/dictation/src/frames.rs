@@ -120,9 +120,7 @@ impl Frames {
             .send(Message::Text(hello.to_string().into()))
             .map_err(|error| format!("ws hello: {error}"))?;
         loop {
-            let message = socket
-                .read()
-                .map_err(|error| format!("ws read: {error}"))?;
+            let message = socket.read().map_err(|error| format!("ws read: {error}"))?;
             let Message::Text(text) = message else {
                 continue;
             };
