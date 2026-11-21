@@ -124,7 +124,10 @@ pub struct Answer {
     pub url: String,
 }
 
-fn answer(catalog: Catalog, fetched_at: u64, stale: bool) -> Answer {
+fn answer(mut catalog: Catalog, fetched_at: u64, stale: bool) -> Answer {
+    for plugin in &mut catalog.plugins {
+        super::hex::normalize_dictation_manifest(plugin);
+    }
     Answer {
         catalog,
         fetched_at,

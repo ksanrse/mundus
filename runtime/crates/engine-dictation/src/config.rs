@@ -3,6 +3,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 pub const CONFIG_FILENAME: &str = "dictation-config.json";
+// TODO(unified-dictation): sync shared dictation settings (hotkey, trigger/inject mode,
+// audio ducking) across Hex and future providers.
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

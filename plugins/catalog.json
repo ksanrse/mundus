@@ -8,9 +8,10 @@
       "summary": "Речь в текст по горячей клавише через Hex и вставка в активное окно.",
       "source": {
         "kind": "release",
-        "repository": "makekosmos/cortex",
-        "tag_prefix": "dictation-v",
-        "asset": "dictation"
+        "repository": "anomalyco/hex",
+        "tag_prefix": "v",
+        "asset": "hex",
+        "bundle": "Hex"
       },
       "settings_file": "dictation-config.json",
       "overlay": {
@@ -20,47 +21,7 @@
         "config_op": "dictation.get_config",
         "cancel_op": "dictation.cancel"
       },
-      "settings": [
-        {
-          "key": "hotkey",
-          "label": "Хоткей",
-          "kind": {
-            "type": "text"
-          },
-          "value": "Ctrl+Shift+;",
-          "hint": "Горячая клавиша диктовки Mundus (не должна совпадать с клавишей Hex)"
-        },
-        {
-          "key": "triggerMode",
-          "label": "Нажал — говорю, нажал ещё раз — готово",
-          "kind": {
-            "type": "switch",
-            "on": "toggle",
-            "off": "push_to_talk"
-          },
-          "value": "toggle",
-          "hint": "Выключено — запись идёт, пока клавиша зажата"
-        },
-        {
-          "key": "injectMode",
-          "label": "Вставлять текст автоматически",
-          "kind": {
-            "type": "switch",
-            "on": "auto_paste",
-            "off": "clipboard_only"
-          },
-          "value": "auto_paste",
-          "hint": "Выключено — текст остаётся в буфере обмена"
-        },
-        {
-          "key": "duckAudioDuringRecording",
-          "label": "Приглушать звук при записи",
-          "kind": {
-            "type": "toggle"
-          },
-          "value": false
-        }
-      ],
+      "settings": [],
       "settings_op": "dictation.update_config",
       "stats": {
         "op": "dictation.get_stats",

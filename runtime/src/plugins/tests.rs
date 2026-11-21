@@ -151,8 +151,8 @@ fn keys_the_file_already_has_are_kept_when_another_view_sets_one() {
     assert_eq!(stored["model"], json!("whisper-large-v3"));
 }
 
-#[test]
-fn a_plugin_that_is_not_installed_has_nothing_to_show() {
+#[tokio::test]
+async fn a_plugin_that_is_not_installed_has_nothing_to_show() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(&dir);
     assert!(store.installed().is_empty());
@@ -163,12 +163,15 @@ fn a_plugin_that_is_not_installed_has_nothing_to_show() {
         .expect("record")
         .is_none());
     // Removing what is not there is not an error.
-    store.remove("computer.mundus.dictation").expect("no-op");
+    store
+        .remove("computer.mundus.dictation")
+        .await
+        .expect("no-op");
 }
 
 /// The catalog this repository publishes is the one the Engine will fetch:
-/// it has to parse, and the dictation settings have to keep the spelling the
-/// dictation config file uses (`camelCase`, its own `serde` rename).
+/// it has to parse cleanly and point `computer.mundus.dictation` to Hex with
+/// empty settings (managed directly in Hex).
 #[test]
 fn the_published_catalog_parses_and_mirrors_the_dictation_config() {
     let text = include_str!("../../../plugins/catalog.json");
@@ -182,60 +185,38 @@ fn the_published_catalog_parses_and_mirrors_the_dictation_config() {
         dictation.settings_file.as_deref(),
         Some("dictation-config.json")
     );
-    let keys: Vec<&str> = dictation
-        .settings
-        .iter()
-        .map(|field| field.key.as_str())
-        .collect();
-    // What the dictation app's own settings page shows, in its order.
+    assert!(dictation.settings.is_empty());
     assert_eq!(
-        keys,
-        [
-            "hotkey",
-            "triggerMode",
-            "injectMode",
-            "duckAudioDuringRecording"
-        ]
-    );
-    // Every key is a field of the config the app reads, and the page's edits
-    // are applied by the operation that owns that config.
-    let config = serde_json::to_value(crate::dictation::config::DictationConfig::default())
-        .expect("config as json");
-    for key in &keys {
-        assert!(config.get(*key).is_some(), "{key} is not a dictation field");
-    }
-    assert_eq!(
-        dictation.settings_op.as_deref(),
-        Some("dictation.update_config")
+        dictation.source.target().map(|t| t.repository),
+        Some("anomalyco/hex")
     );
 }
 
-/// The dictation app this Engine already installs predates the catalog: it has
-/// `install.json` but no `plugin.json`. The catalog says who it is, and the
-/// copy is kept beside the install so the page opens once, not once per visit.
+/// A Hex install that predates `plugin.json` takes the catalog manifest on
+/// adopt and preserves its metadata.
 #[test]
 fn an_install_without_a_manifest_takes_the_catalogs() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(&dir);
     let app = dir.path().join("Apps").join("computer.mundus.dictation");
-    std::fs::create_dir_all(app.join("0.5.2")).unwrap();
+    std::fs::create_dir_all(app.join("0.9.5")).unwrap();
     std::fs::write(
         app.join("install.json"),
         json!({
             "schema_version": 1,
             "id": "computer.mundus.dictation",
-            "version": "0.5.2",
-            "executable": "dictation-gpui.exe",
+            "version": "0.9.5",
+            "executable": "hex.exe",
             "sha256": "0".repeat(64),
             "size": 4_200_000,
-            "repository": "makekosmos/dictation",
-            "release_tag": "gpui-v0.5.2",
+            "repository": "anomalyco/hex",
+            "release_tag": "v0.9.5",
             "installed_at": 1_794_000_000_000u64,
         })
         .to_string(),
     )
     .unwrap();
-    std::fs::write(app.join("0.5.2").join("dictation-gpui.exe"), b"MZ").unwrap();
+    std::fs::write(app.join("0.9.5").join("hex.exe"), b"MZ").unwrap();
     assert_eq!(store.manifest("computer.mundus.dictation"), None);
     assert!(store.record("computer.mundus.dictation").unwrap().is_some());
 
@@ -245,13 +226,40 @@ fn an_install_without_a_manifest_takes_the_catalogs() {
     let adopted =
         super::ops::adopt(&store, &catalog, "computer.mundus.dictation").expect("adopted");
     assert_eq!(adopted.name, "Диктовка");
-    // Kept: the next read does not need the catalog.
     assert_eq!(store.manifest("computer.mundus.dictation"), Some(adopted));
     let installed = store.installed();
     assert_eq!(
         installed[0].manifest.as_ref().map(|m| m.name.as_str()),
         Some("Диктовка")
     );
-    // And its settings are the ones the dictation stack already wrote.
-    assert_eq!(installed[0].settings["hotkey"], json!("Ctrl+Shift+;"));
+    assert!(installed[0].settings.is_empty());
+}
+
+#[test]
+fn legacy_dictation_gpui_install_is_automatically_cleaned_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(&dir);
+    let app = dir.path().join("Apps").join("computer.mundus.dictation");
+    std::fs::create_dir_all(app.join("0.4.4")).unwrap();
+    std::fs::write(
+        app.join("install.json"),
+        json!({
+            "schema_version": 1,
+            "id": "computer.mundus.dictation",
+            "version": "0.4.4",
+            "executable": "dictation-gpui.exe",
+            "sha256": "0".repeat(64),
+            "size": 4_200_000,
+            "repository": "makekosmos/dictation",
+            "release_tag": "gpui-v0.4.4",
+            "installed_at": 1_794_000_000_000u64,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(app.join("0.4.4").join("dictation-gpui.exe"), b"MZ").unwrap();
+
+    assert!(store.installed().is_empty());
+    assert!(!app.join("install.json").exists());
+    assert!(!app.join("0.4.4").exists());
 }

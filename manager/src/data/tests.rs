@@ -120,7 +120,15 @@ fn hex_status_carries_readiness_model_and_errors() {
             "installed": true,
             "running": true,
             "compatible": true,
-            "model": "whisper-large-v3-turbo",
+            "model": "parakeet_ultra",
+            "models": [{
+                "id": "parakeet_ultra",
+                "name": "Parakeet Ultra",
+                "installed": true,
+                "verified": true,
+                "selected": true,
+                "downloadBytes": 420_000_000u64,
+            }],
             "hotkeyConflict": false,
             "hexHotkey": "Ctrl+Space",
         }),
@@ -128,7 +136,11 @@ fn hex_status_carries_readiness_model_and_errors() {
     assert_eq!(hex["state"], "ready");
     assert_eq!(hex["installed"], true);
     assert_eq!(hex["running"], true);
-    assert_eq!(hex["model"], "whisper-large-v3-turbo");
+    assert_eq!(hex["model"], "parakeet_ultra");
+    assert_eq!(hex["models"][0]["id"], "parakeet_ultra");
+    assert_eq!(hex["models"][0]["name"], "Parakeet Ultra");
+    assert_eq!(hex["models"][0]["selected"], true);
+    assert_eq!(hex["models"][0]["downloadBytes"], 420_000_000u64);
 }
 
 #[test]

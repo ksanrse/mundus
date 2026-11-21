@@ -20,6 +20,7 @@ export function InstalledRow(props: {
   /** The newest release the registry names, when it names one newer than the
    * install — nothing to press otherwise. */
   latest?: string;
+  onLaunch?: () => void;
   onConfigure: () => void;
   onUpdate: () => void;
   onRemove: () => void;
@@ -41,11 +42,13 @@ export function InstalledRow(props: {
       right={
         <View class="flex-row items-center gap-2">
           {props.latest ? (
+            <PillButton colors={colors} tone="accent" label="Обновить" onPress={props.onUpdate} />
+          ) : null}
+          {props.onLaunch ? (
             <PillButton
               colors={colors}
-              tone="accent"
-              label="Обновить"
-              onPress={props.onUpdate}
+              label={plugin.running ? "Открыть" : "Запустить"}
+              onPress={props.onLaunch}
             />
           ) : null}
           <PillButton colors={colors} label="Настроить" onPress={props.onConfigure} />

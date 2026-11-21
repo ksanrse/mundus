@@ -37,8 +37,19 @@ pub fn ensure_running() {
     if plugin.running {
         return;
     }
-    match store.launch(&plugin.id) {
-        Ok(()) => tracing::info!(id = %plugin.id, "pill process started"),
-        Err(error) => tracing::warn!(id = %plugin.id, %error, "pill process did not start"),
-    }
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let id = plugin.id.clone();
+    handle.spawn(async move {
+        let res = if id == super::hex::DICTATION_PLUGIN_ID {
+            super::hex::ensure_running_silent(&store, &id).await
+        } else {
+            store.launch(&id).await
+        };
+        match res {
+            Ok(()) => tracing::info!(%id, "pill process started"),
+            Err(error) => tracing::warn!(%id, %error, "pill process did not start"),
+        }
+    });
 }

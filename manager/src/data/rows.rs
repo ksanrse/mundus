@@ -56,6 +56,22 @@ pub(crate) fn bool_at(value: &Value, paths: &[&str]) -> bool {
 }
 
 pub(crate) fn hex_status(data: &Value) -> Value {
+    let models: Vec<Value> = array(data, &["/models"])
+        .iter()
+        .filter_map(|model| {
+            let id = text(model, &["/id"])?;
+            let download_bytes =
+                first(model, &["/downloadBytes", "/download_bytes"]).and_then(|v| v.as_u64());
+            Some(json!({
+                "id": id,
+                "name": text(model, &["/name"]).unwrap_or_default(),
+                "installed": bool_at(model, &["/installed"]),
+                "verified": bool_at(model, &["/verified"]),
+                "selected": bool_at(model, &["/selected"]),
+                "downloadBytes": download_bytes,
+            }))
+        })
+        .collect();
     json!({
         "state": text(data, &["/state"]).unwrap_or_else(|| "not_installed".into()),
         "installed": bool_at(data, &["/installed"]),
@@ -64,6 +80,7 @@ pub(crate) fn hex_status(data: &Value) -> Value {
         "version": text(data, &["/version"]),
         "apiVersion": text(data, &["/apiVersion", "/api_version"]),
         "model": text(data, &["/model"]),
+        "models": models,
         "hotkeyConflict": bool_at(data, &["/hotkeyConflict", "/hotkey_conflict"]),
         "hexHotkey": text(data, &["/hexHotkey", "/hex_hotkey"]),
         "error": text(data, &["/error"]),

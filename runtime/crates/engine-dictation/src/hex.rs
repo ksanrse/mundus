@@ -7,8 +7,25 @@ use tokio::sync::oneshot;
 
 #[path = "hex/hotkey.rs"]
 mod hotkey;
-pub use hotkey::{
-    check_hotkey_conflict, hotkeys_match, normalize_hotkey, probe_status, read_hex_hotkey,
+#[path = "hex/install.rs"]
+mod install;
+#[path = "hex/models.rs"]
+mod models;
+#[path = "hex/sync.rs"]
+mod sync;
+
+pub use hotkey::{check_hotkey_conflict, hotkeys_match, normalize_hotkey, read_hex_hotkey};
+pub use install::{
+    download_and_stage_hex, fetch_release_manifest, find_system_hex_executable, hex_executable_rel,
+    hex_release_target, quit_hex, resolve_release_url, InstalledHexArtifact,
+};
+pub use models::{
+    open_settings, probe_status, probe_status_with_data_dir, resolve_active_model, select_model,
+    HexModelEntry,
+};
+pub use sync::{
+    ensure_hex_parakeet_ultra_enabled, ensure_parakeet_ultra_on_disk,
+    persist_selected_model_on_disk, sync_shared_models, sync_shared_models_in,
 };
 
 pub const EXPECTED_API_VERSION: &str = "2";
@@ -39,6 +56,8 @@ pub struct HexStatus {
     pub version: Option<String>,
     pub api_version: Option<String>,
     pub model: Option<String>,
+    #[serde(default)]
+    pub models: Vec<HexModelEntry>,
     pub hotkey_conflict: bool,
     pub hex_hotkey: Option<String>,
     pub error: Option<String>,
@@ -237,74 +256,6 @@ pub(super) async fn verify_health(
     Ok((version, api_version))
 }
 
-pub async fn resolve_active_model(
-    client: &reqwest::Client,
-    support_dir: &Path,
-    record: &DiscoveryRecord,
-) -> Result<String, String> {
-    let configured = hotkey::read_configured_model(client, support_dir, record).await;
-    let url = format!("{}/models", base_url(record.port));
-    let resp = client
-        .get(&url)
-        .bearer_auth(&record.token)
-        .send()
-        .await
-        .map_err(|_| ERR_INSTALL_HEX.to_string())?;
-    let status = resp.status();
-    let body: Value = resp.json().await.unwrap_or(Value::Null);
-    if !status.is_success() {
-        return Err(map_hex_http_error(status, &body));
-    }
-    let models = body
-        .get("models")
-        .and_then(Value::as_array)
-        .or_else(|| body.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let is_installed = |m: &Value| {
-        m.get("installed")
-            .and_then(Value::as_bool)
-            .or_else(|| m.get("downloaded").and_then(Value::as_bool))
-            .unwrap_or(false)
-    };
-    let is_verified = |m: &Value| m.get("verified").and_then(Value::as_bool).unwrap_or(true);
-    let model_id = |m: &Value| {
-        m.get("id")
-            .or_else(|| m.get("model"))
-            .or_else(|| m.get("name"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
-    if let Some(ref cfg_model) = configured {
-        if models
-            .iter()
-            .any(|m| is_installed(m) && model_id(m).as_deref() == Some(cfg_model.as_str()))
-        {
-            return Ok(cfg_model.clone());
-        }
-    }
-    if let Some(selected) = models.iter().find(|m| {
-        is_installed(m)
-            && (m.get("selected").and_then(Value::as_bool) == Some(true)
-                || m.get("active").and_then(Value::as_bool) == Some(true))
-    }) {
-        if let Some(id) = model_id(selected) {
-            return Ok(id);
-        }
-    }
-    if let Some(first_verified) = models.iter().find(|m| is_installed(m) && is_verified(m)) {
-        if let Some(id) = model_id(first_verified) {
-            return Ok(id);
-        }
-    }
-    if let Some(first_installed) = models.iter().find(|m| is_installed(m)) {
-        if let Some(id) = model_id(first_installed) {
-            return Ok(id);
-        }
-    }
-    Err(ERR_SELECT_MODEL.to_string())
-}
-
 pub async fn start_dictation(
     support_dir: &Path,
     mundus_hotkey: &str,
@@ -474,3 +425,7 @@ pub async fn transcribe_wav(
         duration_ms,
     })
 }
+
+#[cfg(test)]
+#[path = "hex/install_tests.rs"]
+mod install_tests;

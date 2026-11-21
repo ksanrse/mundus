@@ -35,8 +35,38 @@ pub async fn handle_dictation_op(
         "get_state" => DictationResponse::ok(host.current_state().await),
         "hex_status" => {
             let cfg = host.snapshot_config().await;
-            let status = crate::hex::probe_status(&host.hex_support_dir, &cfg.hotkey).await;
+            let status = crate::hex::probe_status_with_data_dir(
+                &host.hex_support_dir,
+                Some(&host.data_dir),
+                &cfg.hotkey,
+            )
+            .await;
             DictationResponse::ok(json!(status))
+        }
+        "hex_select_model" => {
+            let model_id = params.get("model").and_then(Value::as_str).unwrap_or("");
+            let cfg = host.snapshot_config().await;
+            match crate::hex::select_model(
+                &host.hex_support_dir,
+                &host.data_dir,
+                &cfg.hotkey,
+                model_id,
+            )
+            .await
+            {
+                Ok(status) => DictationResponse::ok(json!(status)),
+                Err(err) => DictationResponse::err(err),
+            }
+        }
+        "hex_open_settings" => {
+            let pane = params
+                .get("pane")
+                .and_then(Value::as_str)
+                .unwrap_or("settings");
+            match crate::hex::open_settings(&host.hex_support_dir, &host.data_dir, pane).await {
+                Ok(val) => DictationResponse::ok(val),
+                Err(err) => DictationResponse::err(err),
+            }
         }
         "get_config" => {
             let cfg = host.snapshot_config().await;

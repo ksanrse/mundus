@@ -28,6 +28,8 @@ export type CommandArgs = {
   values?: Record<string, SettingValue>;
   /** The Engine's `appearance.set` patch, already named. */
   patch?: { dark_theme?: string; light_theme?: string; follow_apps?: boolean };
+  /** Hex window pane to open (`settings` or `models`). */
+  pane?: string;
 };
 
 export type Command = (name: string, args?: CommandArgs) => void;

@@ -208,7 +208,12 @@ impl DictationHost {
             )
         };
         let cfg = self.config.lock().await.clone();
-        let hex_status = crate::hex::probe_status(&self.hex_support_dir, &cfg.hotkey).await;
+        let hex_status = crate::hex::probe_status_with_data_dir(
+            &self.hex_support_dir,
+            Some(&self.data_dir),
+            &cfg.hotkey,
+        )
+        .await;
         json!({
             "state": state_name,
             "lastError": last_error,

@@ -78,9 +78,9 @@ enum Job {
         op: String,
         params: Value,
         transform: Option<fn(Value) -> Value>,
-        /// Ask the page to re-read itself once the call is done (a download
-        /// changes a row the call's own answer does not carry).
-        reload: Option<String>,
+        /// Ask pages to re-read themselves once the call is done (a download
+        /// changes rows the call's own answer does not carry).
+        reload: Vec<String>,
     },
 }
 
@@ -112,7 +112,7 @@ impl Loader {
                         reload,
                     } => {
                         run(&engine, &context, &state, &key, &op, params, transform);
-                        if let Some(route) = reload {
+                        for route in reload {
                             for (key, op, params) in calls(&route) {
                                 run(&engine, &context, &state, key, op, params, None);
                             }
@@ -136,18 +136,23 @@ impl Loader {
             op: op.to_owned(),
             params,
             transform,
-            reload: None,
+            reload: Vec::new(),
         });
     }
 
     /// A call after which `route` must be read again (downloads, restores).
     pub fn then_reload(&self, key: &str, op: &str, params: Value, route: &str) {
+        self.then_reload_all(key, op, params, vec![route.to_owned()]);
+    }
+
+    /// A call after which multiple routes must be read again.
+    pub fn then_reload_all(&self, key: &str, op: &str, params: Value, routes: Vec<String>) {
         let _ = self.jobs.send(Job::Rpc {
             key: key.to_owned(),
             op: op.to_owned(),
             params,
             transform: None,
-            reload: Some(route.to_owned()),
+            reload: routes,
         });
     }
 }

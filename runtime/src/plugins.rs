@@ -35,6 +35,7 @@ use serde_json::{Map, Value};
 use crate::native_apps::{self, NativeAppInstall, NativeAppStore, NativeInstallSpec, MAX_ARCHIVE};
 
 pub mod catalog;
+mod hex;
 pub mod manifest;
 pub mod ops;
 pub mod pill;
@@ -130,6 +131,7 @@ impl PluginStore {
 
     /// Every `<id>` with an `install.json`, with its manifest and settings.
     pub fn installed(&self) -> Vec<InstalledPlugin> {
+        hex::sweep_legacy_dictation(&self.apps);
         self.apps
             .list()
             .into_iter()
@@ -138,6 +140,9 @@ impl PluginStore {
     }
 
     pub fn record(&self, id: &str) -> Result<Option<NativeAppInstall>> {
+        if id == hex::DICTATION_PLUGIN_ID {
+            hex::sweep_legacy_dictation(&self.apps);
+        }
         self.apps
             .current(id)
             .map_err(|error| PluginError::Install(error.to_string()))
@@ -152,7 +157,7 @@ impl PluginStore {
         (manifest.id == id).then_some(manifest)
     }
 
-    fn describe(&self, record: &NativeAppInstall) -> InstalledPlugin {
+    pub(crate) fn describe(&self, record: &NativeAppInstall) -> InstalledPlugin {
         let manifest = self.manifest(&record.id);
         let settings = manifest
             .as_ref()
@@ -181,6 +186,9 @@ impl PluginStore {
     /// beside the install so the pages do not need the catalog to describe it.
     pub async fn install(&self, manifest: &PluginManifest) -> Result<InstalledPlugin> {
         manifest.validate()?;
+        if manifest.id == hex::DICTATION_PLUGIN_ID {
+            return hex::install_hex(self, manifest).await;
+        }
         let release = manifest
             .source
             .target()
@@ -256,7 +264,10 @@ impl PluginStore {
 
     /// Remove the install. Settings are the person's, not the archive's, so
     /// they stay where they are — reinstalling picks them up again.
-    pub fn remove(&self, id: &str) -> Result<()> {
+    pub async fn remove(&self, id: &str) -> Result<()> {
+        if id == hex::DICTATION_PLUGIN_ID {
+            return hex::remove_hex(self, id).await;
+        }
         self.apps.uninstall(id).map_err(|error| match error {
             native_apps::NativeAppError::Running => PluginError::Running,
             other => PluginError::Install(other.to_string()),
@@ -269,7 +280,10 @@ impl PluginStore {
 
     /// Start the plugin's program, telling it which plugin it is and where its
     /// settings are. A plugin without a program (`builtin`) has nothing to do.
-    pub fn launch(&self, id: &str) -> Result<()> {
+    pub async fn launch(&self, id: &str) -> Result<()> {
+        if id == hex::DICTATION_PLUGIN_ID {
+            return hex::launch_hex(self, id).await;
+        }
         let Some(executable) = self.executable(id) else {
             return Err(PluginError::NotInstalled);
         };

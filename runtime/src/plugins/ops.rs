@@ -17,8 +17,8 @@ pub async fn handle_plugin_op(subop: &str, params: Value) -> crate::plugins::OpR
         // compare it with the install to name an update.
         "releases" => releases().await,
         "install" => install(&params).await,
-        "remove" => remove(&params),
-        "launch" => launch(&params),
+        "remove" => remove(&params).await,
+        "launch" => launch(&params).await,
         "settings.get" => settings_get(&params).await,
         "settings.set" => settings_set(&params),
         other => Err(PluginError::Manifest(format!(
@@ -164,17 +164,17 @@ async fn resolve_manifest(store: &PluginStore, params: &Value) -> Result<PluginM
     Ok(manifest)
 }
 
-fn remove(params: &Value) -> Result<Value> {
+async fn remove(params: &Value) -> Result<Value> {
     let store = PluginStore::new()?;
     let id = param_id(params)?;
-    store.remove(&id)?;
+    store.remove(&id).await?;
     Ok(serde_json::json!({ "removed": id }))
 }
 
-fn launch(params: &Value) -> Result<Value> {
+async fn launch(params: &Value) -> Result<Value> {
     let store = PluginStore::new()?;
     let id = param_id(params)?;
-    store.launch(&id)?;
+    store.launch(&id).await?;
     Ok(serde_json::json!({ "launched": id }))
 }
 

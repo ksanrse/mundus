@@ -102,6 +102,31 @@ pub async fn latest(manifests: &[PluginManifest]) -> BTreeMap<String, LatestRele
         }
     };
     for manifest in manifests {
+        if manifest.id == super::hex::DICTATION_PLUGIN_ID {
+            match crate::dictation::hex::fetch_release_manifest().await {
+                Ok((info, _)) => {
+                    let version = info.version.trim().trim_start_matches('v').to_owned();
+                    if !version.is_empty() {
+                        releases.insert(
+                            manifest.id.clone(),
+                            LatestRelease {
+                                tag: format!("v{version}"),
+                                version,
+                            },
+                        );
+                    }
+                }
+                Err(error) => {
+                    tracing::debug!(
+                        target: "plugins",
+                        plugin = %manifest.id,
+                        %error,
+                        "latest Hex release unknown"
+                    );
+                }
+            }
+            continue;
+        }
         let Some(release) = manifest.source.target() else {
             // A builtin is part of this program: there is nothing to update.
             releases.remove(&manifest.id);
@@ -120,7 +145,12 @@ pub async fn latest(manifests: &[PluginManifest]) -> BTreeMap<String, LatestRele
             // A conditional fetch we did not condition: keep what we knew.
             Ok(crate::native_apps::releases::ReleaseCheck::NotModified) => {}
             Err(error) => {
-                tracing::debug!(target: "plugins", plugin = %manifest.id, %error, "latest release unknown");
+                tracing::debug!(
+                    target: "plugins",
+                    plugin = %manifest.id,
+                    %error,
+                    "latest release unknown"
+                );
             }
         }
     }

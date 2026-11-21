@@ -343,24 +343,29 @@ impl NativeComponent for ManagerBridge {
             // Plugins: the Engine installs from the catalog and keeps the
             // settings, so every one of these is a call and a re-read.
             // A download is one blocking call: the page shows its press as
-            // spent and reads the list again when the Engine answers.
-            "plugins.install" => loader.then_reload(
-                "plugins.installed",
-                "plugins.install",
-                json!({ "id": Self::id(args) }),
-                "plugins",
+            "plugins.install" | "plugins.remove" | "plugins.launch" => {
+                let mut routes = vec!["plugins".to_owned()];
+                if self.route == "plugin/computer.mundus.dictation" {
+                    routes.push(self.route.clone());
+                }
+                loader.then_reload_all(
+                    "plugins.installed",
+                    name,
+                    json!({ "id": Self::id(args) }),
+                    routes,
+                );
+            }
+            "hex.selectModel" => loader.then_reload(
+                "hex",
+                "dictation.hex_select_model",
+                json!({ "model": Self::id(args) }),
+                "plugin/computer.mundus.dictation",
             ),
-            "plugins.remove" => loader.then_reload(
-                "plugins.installed",
-                "plugins.remove",
-                json!({ "id": Self::id(args) }),
-                "plugins",
-            ),
-            "plugins.launch" => loader.then_reload(
-                "plugins.installed",
-                "plugins.launch",
-                json!({ "id": Self::id(args) }),
-                "plugins",
+            "hex.openSettings" => loader.then_reload(
+                "hexAction",
+                "dictation.hex_open_settings",
+                json!({ "pane": args.get("pane").and_then(Value::as_str).unwrap_or("settings") }),
+                "plugin/computer.mundus.dictation",
             ),
             // A page whose answer never came asks for it again.
             "route.reload" => loader.open(&self.route),

@@ -106,7 +106,7 @@ impl Engine {
         let lock = self.lock()?;
         params["operation"] = json!(operation);
         params["_req_id"] = json!(request_id());
-        let response = self
+        let mut request = self
             .agent()
             .post(&format!("http://127.0.0.1:{}/v1/rpc", lock.http_port))
             .set("Authorization", &format!("Bearer {}", lock.auth_token))
@@ -116,7 +116,14 @@ impl Engine {
                 crate::identity::CLIENT_CLASS,
             )
             .set("X-Kosmos-Client-Version", env!("CARGO_PKG_VERSION"))
-            .set("X-Kosmos-Client-Pid", &std::process::id().to_string())
+            .set("X-Kosmos-Client-Pid", &std::process::id().to_string());
+        if matches!(
+            operation,
+            "plugins.install" | "dictation.hex_select_model" | "updater.download"
+        ) {
+            request = request.timeout(Duration::from_secs(600));
+        }
+        let response = request
             .send_json(params)
             .map_err(|error| format!("no reply from the Engine: {error}"))?;
         let value: Value = response

@@ -25,6 +25,15 @@ export type DeviceRow = {
 /** A device that Hello'd us and waits for «Принять / Отклонить» (KOS-369). */
 export type PairingRequest = { id: string; name: string; platform: string; appVersion: string };
 
+export type HexModelEntry = {
+  id: string;
+  name: string;
+  installed: boolean;
+  verified: boolean;
+  selected: boolean;
+  downloadBytes?: number | null;
+};
+
 export type HexStatus = {
   state: string;
   installed: boolean;
@@ -33,6 +42,7 @@ export type HexStatus = {
   version?: string | null;
   apiVersion?: string | null;
   model?: string | null;
+  models?: HexModelEntry[];
   hotkeyConflict: boolean;
   hexHotkey?: string | null;
   error?: string | null;
@@ -210,9 +220,27 @@ export const demoState: ManagerState = {
     installed: true,
     running: true,
     compatible: true,
-    version: "0.2.0",
+    version: "0.9.5",
     apiVersion: "2",
-    model: "whisper-large-v3-turbo",
+    model: "parakeet_ultra",
+    models: [
+      {
+        id: "parakeet_ultra",
+        name: "Parakeet Ultra",
+        installed: true,
+        verified: true,
+        selected: true,
+        downloadBytes: 420_000_000,
+      },
+      {
+        id: "parakeet-v3",
+        name: "Parakeet v3",
+        installed: false,
+        verified: false,
+        selected: false,
+        downloadBytes: 640_000_000,
+      },
+    ],
     hotkeyConflict: false,
     hexHotkey: "Ctrl+Space",
     error: null,

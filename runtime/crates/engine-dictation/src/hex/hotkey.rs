@@ -2,11 +2,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::{
-    base_url, build_client, read_discovery, resolve_active_model, verify_health, DiscoveryRecord,
-    HexStatus, DISCOVERY_FILENAME, ERR_HOTKEY_CONFLICT, ERR_INSTALL_HEX, ERR_SELECT_MODEL,
-    ERR_UPDATE_HEX, SETTINGS_FILENAME,
-};
+use super::{base_url, DiscoveryRecord, ERR_HOTKEY_CONFLICT, SETTINGS_FILENAME};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NormalizedHotkey {
@@ -289,140 +285,6 @@ pub(crate) fn extract_control_setting_string(body: &Value) -> Option<String> {
     body.get("value").and_then(parse_hotkey_value)
 }
 
-pub async fn probe_status(support_dir: &Path, mundus_hotkey: &str) -> HexStatus {
-    let has_discovery = support_dir.join(DISCOVERY_FILENAME).is_file();
-    let has_settings = support_dir.join(SETTINGS_FILENAME).is_file();
-    let installed = has_discovery || has_settings;
-    let hex_hotkey_fallback = read_hex_hotkey_from_disk(support_dir);
-
-    let record = match read_discovery(support_dir) {
-        Ok(r) => r,
-        Err(err) => {
-            if err == ERR_UPDATE_HEX {
-                let raw_api = std::fs::read_to_string(support_dir.join(DISCOVERY_FILENAME))
-                    .ok()
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                    .and_then(|v| {
-                        v.get("apiVersion")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned)
-                    });
-                return HexStatus {
-                    state: "incompatible".into(),
-                    installed: true,
-                    running: true,
-                    compatible: false,
-                    version: None,
-                    api_version: raw_api,
-                    model: None,
-                    hotkey_conflict: false,
-                    hex_hotkey: Some(hex_hotkey_fallback),
-                    error: Some(ERR_UPDATE_HEX.into()),
-                };
-            }
-            let state = if installed {
-                "not_running"
-            } else {
-                "not_installed"
-            };
-            return HexStatus {
-                state: state.into(),
-                installed,
-                running: false,
-                compatible: false,
-                version: None,
-                api_version: None,
-                model: None,
-                hotkey_conflict: false,
-                hex_hotkey: installed.then_some(hex_hotkey_fallback),
-                error: Some(ERR_INSTALL_HEX.into()),
-            };
-        }
-    };
-
-    let client = build_client();
-    let (version, api_version) = match verify_health(&client, &record).await {
-        Ok(res) => res,
-        Err(err) => {
-            if err == ERR_UPDATE_HEX {
-                return HexStatus {
-                    state: "incompatible".into(),
-                    installed: true,
-                    running: true,
-                    compatible: false,
-                    version: None,
-                    api_version: Some(record.api_version),
-                    model: None,
-                    hotkey_conflict: false,
-                    hex_hotkey: Some(hex_hotkey_fallback),
-                    error: Some(ERR_UPDATE_HEX.into()),
-                };
-            }
-            return HexStatus {
-                state: "not_running".into(),
-                installed: true,
-                running: false,
-                compatible: false,
-                version: None,
-                api_version: None,
-                model: None,
-                hotkey_conflict: false,
-                hex_hotkey: Some(hex_hotkey_fallback),
-                error: Some(ERR_INSTALL_HEX.into()),
-            };
-        }
-    };
-
-    let hex_hotkey = read_hex_hotkey(&client, support_dir, Some(&record)).await;
-    let hotkey_conflict = hotkeys_match(mundus_hotkey, &hex_hotkey);
-    let model = resolve_active_model(&client, support_dir, &record)
-        .await
-        .ok();
-
-    if hotkey_conflict {
-        return HexStatus {
-            state: "hotkey_conflict".into(),
-            installed: true,
-            running: true,
-            compatible: true,
-            version,
-            api_version: Some(api_version),
-            model,
-            hotkey_conflict: true,
-            hex_hotkey: Some(hex_hotkey),
-            error: Some(ERR_HOTKEY_CONFLICT.into()),
-        };
-    }
-
-    if model.is_none() {
-        return HexStatus {
-            state: "model_not_ready".into(),
-            installed: true,
-            running: true,
-            compatible: true,
-            version,
-            api_version: Some(api_version),
-            model: None,
-            hotkey_conflict: false,
-            hex_hotkey: Some(hex_hotkey),
-            error: Some(ERR_SELECT_MODEL.into()),
-        };
-    }
-
-    HexStatus {
-        state: "ready".into(),
-        installed: true,
-        running: true,
-        compatible: true,
-        version,
-        api_version: Some(api_version),
-        model,
-        hotkey_conflict: false,
-        hex_hotkey: Some(hex_hotkey),
-        error: None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,7 +304,12 @@ mod tests {
 
         let legacy = serde_json::json!({
             "dictation_hotkey": {
-                "modifiers": { "control": null, "option": "either", "shift": null, "command": null },
+                "modifiers": {
+                    "control": null,
+                    "option": "either",
+                    "shift": null,
+                    "command": null
+                },
                 "key": { "code": 49, "label": "Space" }
             }
         });
