@@ -11,6 +11,8 @@ mod hotkey;
 mod install;
 #[path = "hex/models.rs"]
 mod models;
+#[path = "hex/settings_sync.rs"]
+mod settings_sync;
 #[path = "hex/store.rs"]
 mod store;
 #[path = "hex/sync.rs"]
@@ -25,15 +27,18 @@ pub use models::{
     open_settings, probe_status, probe_status_with_data_dir, resolve_active_model, select_model,
     HexModelEntry,
 };
+pub use settings_sync::{
+    ensure_hex_parakeet_ultra_enabled, ensure_parakeet_ultra_on_disk,
+    persist_selected_model_on_disk, read_show_dock_icon_from_disk, set_launch_on_login,
+    set_show_dock_icon, set_show_dock_icon_on_disk,
+};
 pub use store::{
     delete_local_model, list_local_models, list_local_models_with_active, LocalModelEntry,
     LocalModelsInventory,
 };
 pub use sync::{
-    ensure_hex_parakeet_ultra_enabled, ensure_parakeet_ultra_on_disk,
-    persist_selected_model_on_disk, resolve_mundus_format_dir, resolve_mundus_models_dir,
-    resolve_mundus_models_root, set_launch_on_login, sync_shared_models, sync_shared_models_in,
-    MODEL_FORMATS,
+    resolve_mundus_format_dir, resolve_mundus_models_dir, resolve_mundus_models_root,
+    sync_shared_models, sync_shared_models_in, MODEL_FORMATS,
 };
 
 pub const EXPECTED_API_VERSION: &str = "2";
@@ -70,6 +75,8 @@ pub struct HexStatus {
     pub hex_hotkey: Option<String>,
     #[serde(default = "crate::config::default_launch_on_login")]
     pub launch_on_login: bool,
+    #[serde(default)]
+    pub show_dock_icon: bool,
     pub error: Option<String>,
 }
 

@@ -1181,6 +1181,7 @@ const demoState = {
 		hotkeyConflict: false,
 		hexHotkey: "Ctrl+Space",
 		launchOnLogin: false,
+		showDockIcon: false,
 		error: null
 	},
 	models: {
@@ -2986,81 +2987,103 @@ function HexPluginTopCard(props) {
 				return props.colors;
 			},
 			get children() {
-				return [component(CardRow, {
-					get colors() {
-						return props.colors;
-					},
-					icon: "plug",
-					get accent() {
-						return props.colors.accent;
-					},
-					get accentTo() {
-						return props.colors.accent;
-					},
-					get title() {
-						return props.name;
-					},
-					get subtitle() {
-						return props.summary;
-					},
-					get right() {
-						return (() => {
-							const __nsh_hv1 = element("view");
-							prop(__nsh_hv1, "class", "flex-row items-center gap-2");
-							insert(__nsh_hv1, [() => props.running ? component(StatusDot, { get colors() {
-								return props.colors;
-							} }) : null, component(HexPluginActions, {
-								get id() {
-									return props.id;
-								},
-								get hasRow() {
-									return props.hasRow;
-								},
-								get installed() {
-									return props.installed;
-								},
-								get running() {
-									return props.running;
-								},
-								get colors() {
+				return [
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						icon: "plug",
+						get accent() {
+							return props.colors.accent;
+						},
+						get accentTo() {
+							return props.colors.accent;
+						},
+						get title() {
+							return props.name;
+						},
+						get subtitle() {
+							return props.summary;
+						},
+						get right() {
+							return (() => {
+								const __nsh_hv1 = element("view");
+								prop(__nsh_hv1, "class", "flex-row items-center gap-2");
+								insert(__nsh_hv1, [() => props.running ? component(StatusDot, { get colors() {
 									return props.colors;
-								},
-								get onCommand() {
-									return props.onCommand;
-								}
-							})]);
-							return __nsh_hv1;
-						})();
-					}
-				}), component(CardRow, {
-					get colors() {
-						return props.colors;
-					},
-					title: "Запускать при входе",
-					get subtitle() {
-						return props.running ? "Запускать Hex в фоне при входе в систему (без открытия окна)" : "Запустите Hex, чтобы управлять запуском при входе";
-					},
-					last: true,
-					get right() {
-						return (() => {
-							const __nsh_hv2 = element("view");
-							bindProp(__nsh_hv2, "style", () => ({ opacity: props.running ? 1 : .45 }));
-							insert(__nsh_hv2, component(Switch, {
+								} }) : null, component(HexPluginActions, {
+									get id() {
+										return props.id;
+									},
+									get hasRow() {
+										return props.hasRow;
+									},
+									get installed() {
+										return props.installed;
+									},
+									get running() {
+										return props.running;
+									},
+									get colors() {
+										return props.colors;
+									},
+									get onCommand() {
+										return props.onCommand;
+									}
+								})]);
+								return __nsh_hv1;
+							})();
+						}
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Запускать при входе",
+						get subtitle() {
+							return props.running ? "Запускать Hex в фоне при входе в систему (без открытия окна)" : "Запустите Hex, чтобы управлять запуском при входе";
+						},
+						get right() {
+							return (() => {
+								const __nsh_hv2 = element("view");
+								bindProp(__nsh_hv2, "style", () => ({ opacity: props.running ? 1 : .45 }));
+								insert(__nsh_hv2, component(Switch, {
+									get colors() {
+										return props.colors;
+									},
+									get value() {
+										return props.hex?.launchOnLogin ?? false;
+									},
+									accessibilityLabel: "Запускать при входе",
+									onChange: (value) => {
+										if (props.running) props.onCommand("hex.setLaunchOnLogin", { value });
+									}
+								}));
+								return __nsh_hv2;
+							})();
+						}
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Показывать иконку в Dock",
+						subtitle: "Оставлять иконку приложения диктовки в Dock после закрытия окна",
+						last: true,
+						get right() {
+							return component(Switch, {
 								get colors() {
 									return props.colors;
 								},
 								get value() {
-									return props.hex?.launchOnLogin ?? false;
+									return props.hex?.showDockIcon ?? false;
 								},
-								accessibilityLabel: "Запускать при входе",
-								onChange: (value) => {
-									if (props.running) props.onCommand("hex.setLaunchOnLogin", { value });
-								}
-							}));
-							return __nsh_hv2;
-						})();
-					}
-				})];
+								accessibilityLabel: "Показывать иконку в Dock",
+								onChange: (value) => props.onCommand("hex.setShowDockIcon", { value })
+							});
+						}
+					})
+				];
 			}
 		})]);
 		return __nsh_hv0;

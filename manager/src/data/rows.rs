@@ -77,6 +77,11 @@ pub(crate) fn hex_status(data: &Value) -> Value {
         .or_else(|| data.get("launch_on_login"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let show_dock_icon = data
+        .get("showDockIcon")
+        .or_else(|| data.get("show_dock_icon"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     json!({
         "state": text(data, &["/state"]).unwrap_or_else(|| "not_installed".into()),
         "installed": bool_at(data, &["/installed"]),
@@ -89,6 +94,7 @@ pub(crate) fn hex_status(data: &Value) -> Value {
         "hotkeyConflict": bool_at(data, &["/hotkeyConflict", "/hotkey_conflict"]),
         "hexHotkey": text(data, &["/hexHotkey", "/hex_hotkey"]),
         "launchOnLogin": launch_on_login,
+        "showDockIcon": show_dock_icon,
         "error": text(data, &["/error"]),
     })
 }

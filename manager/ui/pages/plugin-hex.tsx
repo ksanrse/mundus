@@ -53,7 +53,6 @@ export function HexPluginTopCard(props: {
               ? "Запускать Hex в фоне при входе в систему (без открытия окна)"
               : "Запустите Hex, чтобы управлять запуском при входе"
           }
-          last
           right={
             <View style={{ opacity: props.running ? 1 : 0.45 }}>
               <Switch
@@ -65,6 +64,20 @@ export function HexPluginTopCard(props: {
                 }}
               />
             </View>
+          }
+        />
+        <CardRow
+          colors={props.colors}
+          title="Показывать иконку в Dock"
+          subtitle="Оставлять иконку приложения диктовки в Dock после закрытия окна"
+          last
+          right={
+            <Switch
+              colors={props.colors}
+              value={props.hex?.showDockIcon ?? false}
+              accessibilityLabel="Показывать иконку в Dock"
+              onChange={(value) => props.onCommand("hex.setShowDockIcon", { value })}
+            />
           }
         />
       </Card>

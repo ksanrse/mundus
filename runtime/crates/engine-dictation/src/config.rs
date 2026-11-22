@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 pub const CONFIG_FILENAME: &str = "dictation-config.json";
 // TODO(unified-dictation): sync shared dictation settings (hotkey, trigger/inject mode,
-// audio ducking) across Hex and future providers.
+// audio ducking, launch_on_login, show_dock_icon) across Hex and future providers (e.g. Handy).
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -38,6 +38,8 @@ pub struct DictationConfig {
     pub duck_audio_during_recording: bool,
     #[serde(default = "default_launch_on_login")]
     pub launch_on_login: bool,
+    #[serde(default)]
+    pub show_dock_icon: bool,
 }
 
 impl Default for DictationConfig {
@@ -49,6 +51,7 @@ impl Default for DictationConfig {
             microphone_device_id: None,
             duck_audio_during_recording: false,
             launch_on_login: default_launch_on_login(),
+            show_dock_icon: false,
         }
     }
 }
@@ -154,6 +157,7 @@ fn deserialize_lenient(value: &serde_json::Value) -> DictationConfig {
     field!("microphoneDeviceId", cfg.microphone_device_id);
     field!("duckAudioDuringRecording", cfg.duck_audio_during_recording);
     field!("launchOnLogin", cfg.launch_on_login);
+    field!("showDockIcon", cfg.show_dock_icon);
     cfg
 }
 

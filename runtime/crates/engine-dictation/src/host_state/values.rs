@@ -26,6 +26,7 @@ pub fn config_to_value(cfg: &DictationConfig) -> Value {
         "microphoneDeviceId": cfg.microphone_device_id,
         "duckAudioDuringRecording": cfg.duck_audio_during_recording,
         "launchOnLogin": cfg.launch_on_login,
+        "showDockIcon": cfg.show_dock_icon,
     })
 }
 

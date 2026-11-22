@@ -376,6 +376,12 @@ impl NativeComponent for ManagerBridge {
                 json!({ "enabled": flag }),
                 "plugin/computer.mundus.dictation",
             ),
+            "hex.setShowDockIcon" => loader.then_reload(
+                "hex",
+                "dictation.hex_set_show_dock_icon",
+                json!({ "enabled": flag }),
+                "plugin/computer.mundus.dictation",
+            ),
             "hex.openSettings" => loader.then_reload(
                 "hexAction",
                 "dictation.hex_open_settings",

@@ -28,6 +28,7 @@ test("an installed plugin with a newer release offers «Обновить»", asy
   await app.waitFor("Обновить");
   await app.press("Диктовка");
   await app.waitFor("Запускать при входе");
+  await app.waitFor("Показывать иконку в Dock");
   await app.waitFor("Модели распознавания (общий пул Mundus + Hex)");
   await app.waitFor("Выбрана");
   await app.waitFor("Скачать и выбрать");

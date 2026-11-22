@@ -132,6 +132,7 @@ fn hex_status_carries_readiness_model_and_errors() {
             "hotkeyConflict": false,
             "hexHotkey": "Ctrl+Space",
             "launchOnLogin": true,
+            "showDockIcon": true,
         }),
     );
     assert_eq!(hex["state"], "ready");
@@ -139,6 +140,7 @@ fn hex_status_carries_readiness_model_and_errors() {
     assert_eq!(hex["running"], true);
     assert_eq!(hex["model"], "parakeet_ultra");
     assert_eq!(hex["launchOnLogin"], true);
+    assert_eq!(hex["showDockIcon"], true);
     assert_eq!(hex["models"][0]["id"], "parakeet_ultra");
     assert_eq!(hex["models"][0]["name"], "Parakeet Ultra");
     assert_eq!(hex["models"][0]["selected"], true);
@@ -146,6 +148,7 @@ fn hex_status_carries_readiness_model_and_errors() {
 
     let default_hex = shape("hex", json!({ "state": "not_running" }));
     assert_eq!(default_hex["launchOnLogin"], false);
+    assert_eq!(default_hex["showDockIcon"], false);
 }
 
 #[test]

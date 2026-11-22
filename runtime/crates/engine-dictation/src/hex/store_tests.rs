@@ -16,6 +16,7 @@ fn test_cfg() -> DictationConfig {
         microphone_device_id: None,
         duck_audio_during_recording: false,
         launch_on_login: true,
+        show_dock_icon: false,
     }
 }
 
@@ -223,17 +224,152 @@ async fn hex_set_launch_on_login_uses_hex_control_launch_at_login_and_persists_c
     assert!(disk_cfg.launch_on_login);
 
     assert_eq!(
-        sync::parse_launch_at_login_reply(&json!({"message": "Launch at login is off"})),
+        settings_sync::parse_launch_at_login_reply(&json!({"message": "Launch at login is off"})),
         Some(false)
     );
     assert_eq!(
-        sync::parse_launch_at_login_reply(&json!({"message": "Launch at login is already on"})),
+        settings_sync::parse_launch_at_login_reply(&json!({
+            "message": "Launch at login is already on"
+        })),
         Some(true)
     );
     assert_eq!(
-        sync::parse_launch_at_login_reply(&json!({"enabled": false})),
+        settings_sync::parse_launch_at_login_reply(&json!({"enabled": false})),
         Some(false)
     );
+}
+
+#[tokio::test]
+async fn hex_set_show_dock_icon_reads_live_settings_and_persists_disk_and_config() {
+    let tmp = TempDir::new().unwrap();
+    let offline_host =
+        DictationHost::new_for_test(tmp.path().join("offline"), String::new(), test_cfg());
+    let offline_ok = handle_dictation_op(
+        "hex_set_show_dock_icon",
+        json!({"enabled": true}),
+        &offline_host,
+    )
+    .await;
+    assert!(offline_ok.ok, "unexpected error: {:?}", offline_ok.error);
+    assert_eq!(offline_ok.data["showDockIcon"], true);
+    let offline_settings: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(offline_host.hex_support_dir().join(SETTINGS_FILENAME)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(offline_settings["show_dock_icon"], json!(true));
+    assert!(
+        config::load_from(&tmp.path().join("offline").join(config::CONFIG_FILENAME)).show_dock_icon
+    );
+
+    let read_server = MockServer::start_async().await;
+    let _r_health = read_server
+        .mock_async(|when, then| {
+            when.method(GET).path("/health");
+            then.status(200).json_body(json!({"apiVersion": "2"}));
+        })
+        .await;
+    let _r_models = read_server
+        .mock_async(|when, then| {
+            when.method(GET).path("/models");
+            then.status(200).json_body(json!({"models": []}));
+        })
+        .await;
+    let live_get_true = read_server
+        .mock_async(|when, then| {
+            when.method(POST).path("/control").json_body(json!({
+                "version": 4,
+                "command": "settings-get",
+                "key": "show_dock_icon",
+            }));
+            then.status(200).json_body(json!({
+                "version": 4,
+                "status": "settings",
+                "settings": [{
+                    "key": "show_dock_icon",
+                    "value": true,
+                    "kind": "bool",
+                    "writable": true,
+                }],
+            }));
+        })
+        .await;
+    let read_host = DictationHost::new_for_test(
+        tmp.path().join("live-read"),
+        read_server.base_url(),
+        test_cfg(),
+    );
+    let before = handle_dictation_op("hex_status", json!({}), &read_host).await;
+    assert!(before.ok);
+    assert_eq!(before.data["showDockIcon"], true);
+    live_get_true.assert_calls_async(1).await;
+
+    let write_server = MockServer::start_async().await;
+    let _w_health = write_server
+        .mock_async(|when, then| {
+            when.method(GET).path("/health");
+            then.status(200).json_body(json!({"apiVersion": "2"}));
+        })
+        .await;
+    let _w_models = write_server
+        .mock_async(|when, then| {
+            when.method(GET).path("/models");
+            then.status(200).json_body(json!({"models": []}));
+        })
+        .await;
+    let live_set = write_server
+        .mock_async(|when, then| {
+            when.method(POST).path("/control").json_body(json!({
+                "version": 4,
+                "command": "settings-set",
+                "key": "show_dock_icon",
+                "value": "false",
+            }));
+            then.status(200).json_body(json!({
+                "version": 4,
+                "status": "done",
+                "message": "Set show_dock_icon",
+                "changed": true,
+            }));
+        })
+        .await;
+    let live_get_false = write_server
+        .mock_async(|when, then| {
+            when.method(POST).path("/control").json_body(json!({
+                "version": 4,
+                "command": "settings-get",
+                "key": "show_dock_icon",
+            }));
+            then.status(200).json_body(json!({
+                "version": 4,
+                "status": "settings",
+                "settings": [{"key": "show_dock_icon", "value": false}],
+            }));
+        })
+        .await;
+
+    let host = DictationHost::new_for_test(
+        tmp.path().join("live-write"),
+        write_server.base_url(),
+        DictationConfig {
+            show_dock_icon: true,
+            ..test_cfg()
+        },
+    );
+    let resp =
+        handle_dictation_op("hex_set_show_dock_icon", json!({"enabled": false}), &host).await;
+    assert!(resp.ok, "unexpected error: {:?}", resp.error);
+    assert_eq!(resp.data["showDockIcon"], false);
+    live_set.assert_calls_async(1).await;
+    live_get_false.assert_calls_async(1).await;
+
+    let hex_settings: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(host.hex_support_dir().join(SETTINGS_FILENAME)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(hex_settings["show_dock_icon"], json!(false));
+
+    let disk_cfg = config::load_from(&tmp.path().join("live-write").join(config::CONFIG_FILENAME));
+    assert!(!disk_cfg.show_dock_icon);
 }
 
 #[tokio::test]

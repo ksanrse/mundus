@@ -46,6 +46,7 @@ export type HexStatus = {
   hotkeyConflict: boolean;
   hexHotkey?: string | null;
   launchOnLogin?: boolean;
+  showDockIcon?: boolean;
   error?: string | null;
 };
 
@@ -268,6 +269,7 @@ export const demoState: ManagerState = {
     hotkeyConflict: false,
     hexHotkey: "Ctrl+Space",
     launchOnLogin: false,
+    showDockIcon: false,
     error: null,
   },
   models: {

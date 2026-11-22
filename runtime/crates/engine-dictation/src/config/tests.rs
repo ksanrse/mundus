@@ -15,6 +15,7 @@ fn load_returns_default_when_missing() {
     assert_eq!(cfg.microphone_device_id, None);
     assert!(!cfg.duck_audio_during_recording);
     assert!(!cfg.launch_on_login);
+    assert!(!cfg.show_dock_icon);
 }
 
 #[test]
@@ -28,6 +29,7 @@ fn save_then_load_roundtrip() {
         microphone_device_id: Some("mic-42".into()),
         duck_audio_during_recording: true,
         launch_on_login: false,
+        show_dock_icon: true,
     };
     save_to(&path, &cfg).expect("save");
     let loaded = load_from(&path);
