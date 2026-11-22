@@ -46,10 +46,15 @@ pub fn install(cx: &mut App) {
         },
     ]);
     cx.on_action(|_: &QuitApp, cx: &mut App| cx.quit());
-    // Nothing is handed over on quit: the global hotkey is the Engine's for the
-    // life of the session, so dictation keeps working with only the tray icon
-    // left and needs no word from this window.
-    cx.on_action(|_: &HideApp, cx: &mut App| cx.hide());
+    // Nothing is handed over on quit or hide: Engine, `engine-menu-bar`, and
+    // Hex live outside this GUI process, so quitting on macOS removes the
+    // window and Dock icon while dictation keeps working in the background.
+    cx.on_action(|_: &HideApp, cx: &mut App| {
+        #[cfg(target_os = "macos")]
+        cx.quit();
+        #[cfg(not(target_os = "macos"))]
+        cx.hide();
+    });
     cx.on_action(|_: &MinimizeWindow, cx: &mut App| {
         if let Some(handle) = cx.active_window() {
             let _ = handle.update(cx, |_, window, _| window.minimize_window());

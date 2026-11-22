@@ -2,28 +2,41 @@
 //!
 //! The Manager is only the interface: closing its window must not touch
 //! dictation, which lives in the Engine, nor the pill, which is a plugin
-//! process of its own. On macOS that is the whole point of a menu-bar app: the
-//! window closes, the icon stays, dictation keeps working. Windows has no
-//! menu-bar icon of its own — the tray belongs to the Engine — so the same rule
-//! has to be spelled out: closing the window hides it and the process stays
-//! behind, dictation unaffected. A second launch (the tray's «Открыть
-//! интерфейс», a double click on the shortcut) finds the window the first
-//! process still owns and shows it.
+//! process of its own. On macOS, Engine and `engine-menu-bar` live outside
+//! the Manager process, so closing or hiding the window (`×`, `Cmd+W`,
+//! `Cmd+H`, `Cmd+Q`) quits only the Manager GUI process (`cx.quit()`),
+//! removing both the window and the Dock icon immediately while Engine, the
+//! menu bar, and Hex continue running in the background («Открыть интерфейс»
+//! opens a fresh Manager window). Windows has no separate menu-bar helper
+//! process — the tray belongs to the Engine — so closing the window hides it
+//! and the process stays behind, dictation unaffected; a second launch finds
+//! the window and reveals it.
 
 use gpui::{App, Window};
 
 /// Close request: the caption button, the app menu, the taskbar, Alt+F4.
 pub fn request_close(window: &mut Window, cx: &mut App) {
-    let _ = cx;
     #[cfg(target_os = "windows")]
-    windows::hide(window);
-    #[cfg(not(target_os = "windows"))]
-    window.remove_window();
+    {
+        let _ = cx;
+        windows::hide(window);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window;
+        cx.quit();
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = cx;
+        window.remove_window();
+    }
 }
 
-/// The platform asks before it takes the window away; a hidden window is what
-/// keeps the interface one key press away, so the answer on Windows is always
-/// "no".
+/// The platform asks before it takes the window away: on Windows the answer is
+/// always "no" so the hidden window keeps the interface one click away; on
+/// macOS closing the window quits the Manager GUI process cleanly so no empty
+/// Dock icon lingers behind.
 pub fn guard_close(window: &Window, cx: &App) {
     #[cfg(target_os = "windows")]
     {
@@ -32,7 +45,20 @@ pub fn guard_close(window: &Window, cx: &App) {
             false
         });
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        window.on_window_should_close(cx, |_window, cx| {
+            cx.quit();
+            true
+        });
+        cx.on_window_closed(|cx, _window_id| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = (window, cx);
 }
 
