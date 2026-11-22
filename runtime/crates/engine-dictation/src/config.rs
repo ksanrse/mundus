@@ -26,6 +26,10 @@ pub fn default_launch_on_login() -> bool {
     false
 }
 
+pub fn default_show_menu_bar_icon() -> bool {
+    false
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DictationConfig {
@@ -40,6 +44,8 @@ pub struct DictationConfig {
     pub launch_on_login: bool,
     #[serde(default)]
     pub show_dock_icon: bool,
+    #[serde(default = "default_show_menu_bar_icon")]
+    pub show_menu_bar_icon: bool,
 }
 
 impl Default for DictationConfig {
@@ -52,6 +58,7 @@ impl Default for DictationConfig {
             duck_audio_during_recording: false,
             launch_on_login: default_launch_on_login(),
             show_dock_icon: false,
+            show_menu_bar_icon: default_show_menu_bar_icon(),
         }
     }
 }
@@ -158,6 +165,7 @@ fn deserialize_lenient(value: &serde_json::Value) -> DictationConfig {
     field!("duckAudioDuringRecording", cfg.duck_audio_during_recording);
     field!("launchOnLogin", cfg.launch_on_login);
     field!("showDockIcon", cfg.show_dock_icon);
+    field!("showMenuBarIcon", cfg.show_menu_bar_icon);
     cfg
 }
 

@@ -22,6 +22,7 @@ fn test_cfg() -> DictationConfig {
         duck_audio_during_recording: false,
         launch_on_login: true,
         show_dock_icon: false,
+        show_menu_bar_icon: false,
     }
 }
 

@@ -115,11 +115,16 @@ pub async fn install_hex(
     if !cfg!(test) {
         crate::dictation::hex::ensure_hex_parakeet_ultra_enabled();
     }
-    let show_dock_icon = crate::dictation::config::load_from(
+    let cfg = crate::dictation::config::load_from(
         &store.data_dir.join(crate::dictation::CONFIG_FILENAME),
-    )
-    .show_dock_icon;
-    let _ = crate::dictation::hex::set_show_dock_icon_on_disk(&support_dir, show_dock_icon);
+    );
+    let _ = crate::dictation::hex::set_show_dock_icon_on_disk(&support_dir, cfg.show_dock_icon);
+    if crate::dictation::hex::read_show_menu_bar_icon_from_disk(&support_dir).is_none() {
+        let _ = crate::dictation::hex::set_show_menu_bar_icon_on_disk(
+            &support_dir,
+            cfg.show_menu_bar_icon,
+        );
+    }
     crate::dictation::hex::sync_shared_models_in(&store.data_dir, &support_dir);
 
     if let Err(err) = spawn_hex_hidden(store, &manifest.id) {

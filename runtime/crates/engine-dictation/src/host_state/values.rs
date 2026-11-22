@@ -27,6 +27,7 @@ pub fn config_to_value(cfg: &DictationConfig) -> Value {
         "duckAudioDuringRecording": cfg.duck_audio_during_recording,
         "launchOnLogin": cfg.launch_on_login,
         "showDockIcon": cfg.show_dock_icon,
+        "showMenuBarIcon": cfg.show_menu_bar_icon,
     })
 }
 

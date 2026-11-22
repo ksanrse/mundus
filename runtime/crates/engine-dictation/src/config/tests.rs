@@ -16,6 +16,7 @@ fn load_returns_default_when_missing() {
     assert!(!cfg.duck_audio_during_recording);
     assert!(!cfg.launch_on_login);
     assert!(!cfg.show_dock_icon);
+    assert!(!cfg.show_menu_bar_icon);
 }
 
 #[test]
@@ -30,6 +31,7 @@ fn save_then_load_roundtrip() {
         duck_audio_during_recording: true,
         launch_on_login: false,
         show_dock_icon: true,
+        show_menu_bar_icon: true,
     };
     save_to(&path, &cfg).expect("save");
     let loaded = load_from(&path);

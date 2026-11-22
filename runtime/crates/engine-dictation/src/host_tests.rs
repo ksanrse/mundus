@@ -12,10 +12,8 @@ fn test_cfg() -> DictationConfig {
         hotkey: "Ctrl+Shift+;".into(),
         trigger_mode: TriggerMode::Toggle,
         inject_mode: InjectMode::ClipboardOnly,
-        microphone_device_id: None,
-        duck_audio_during_recording: false,
         launch_on_login: true,
-        show_dock_icon: false,
+        ..Default::default()
     }
 }
 

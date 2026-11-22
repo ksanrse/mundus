@@ -11,6 +11,7 @@ use super::install::{find_installed_hex_executable, spawn_hex_detached};
 use super::settings_sync::{
     ensure_parakeet_ultra_live, ensure_parakeet_ultra_on_disk, persist_selected_model_on_disk,
     read_launch_at_login_live, read_show_dock_icon_from_disk, read_show_dock_icon_live,
+    read_show_menu_bar_icon_from_disk, read_show_menu_bar_icon_live,
 };
 use super::sync::{resolve_hex_models_dir, resolve_mundus_models_root, sync_shared_models_in};
 use super::{
@@ -96,6 +97,17 @@ fn fallback_show_dock_icon(support_dir: &Path, data_dir: Option<&Path>) -> bool 
         .unwrap_or(false)
 }
 
+fn fallback_show_menu_bar_icon(support_dir: &Path, data_dir: Option<&Path>) -> bool {
+    if let Some(enabled) = read_show_menu_bar_icon_from_disk(support_dir) {
+        return enabled;
+    }
+    data_dir
+        .map(|dir| {
+            crate::config::load_from(&dir.join(crate::config::CONFIG_FILENAME)).show_menu_bar_icon
+        })
+        .unwrap_or(false)
+}
+
 pub async fn probe_status(support_dir: &Path, mundus_hotkey: &str) -> HexStatus {
     probe_status_with_data_dir(support_dir, None, mundus_hotkey).await
 }
@@ -124,6 +136,7 @@ pub async fn probe_status_with_data_dir(
     let hex_hotkey_fallback = read_hex_hotkey_from_disk(support_dir);
     let fallback_launch = fallback_launch_on_login(data_dir);
     let fallback_dock = fallback_show_dock_icon(support_dir, data_dir);
+    let fallback_menu_bar = fallback_show_menu_bar_icon(support_dir, data_dir);
 
     let record = match read_discovery(support_dir) {
         Ok(r) => r,
@@ -142,6 +155,7 @@ pub async fn probe_status_with_data_dir(
                     Some(hex_hotkey_fallback),
                     fallback_launch,
                     fallback_dock,
+                    fallback_menu_bar,
                 );
             }
             let state = if installed {
@@ -155,6 +169,7 @@ pub async fn probe_status_with_data_dir(
                 installed.then_some(hex_hotkey_fallback),
                 fallback_launch,
                 fallback_dock,
+                fallback_menu_bar,
             );
         }
     };
@@ -169,6 +184,7 @@ pub async fn probe_status_with_data_dir(
                     Some(hex_hotkey_fallback),
                     fallback_launch,
                     fallback_dock,
+                    fallback_menu_bar,
                 );
             }
             return offline_status(
@@ -177,6 +193,7 @@ pub async fn probe_status_with_data_dir(
                 Some(hex_hotkey_fallback),
                 fallback_launch,
                 fallback_dock,
+                fallback_menu_bar,
             );
         }
     };
@@ -195,6 +212,9 @@ pub async fn probe_status_with_data_dir(
     let show_dock_icon = read_show_dock_icon_live(&client, &record)
         .await
         .unwrap_or(fallback_dock);
+    let show_menu_bar_icon = read_show_menu_bar_icon_live(&client, &record)
+        .await
+        .unwrap_or(fallback_menu_bar);
     let hotkey_conflict = hotkeys_match(mundus_hotkey, &hex_hotkey);
 
     let (state, error) = if hotkey_conflict {
@@ -218,6 +238,7 @@ pub async fn probe_status_with_data_dir(
         hex_hotkey: Some(hex_hotkey),
         launch_on_login,
         show_dock_icon,
+        show_menu_bar_icon,
         error,
     }
 }
@@ -227,6 +248,7 @@ fn incompatible_status(
     hex_hotkey: Option<String>,
     launch_on_login: bool,
     show_dock_icon: bool,
+    show_menu_bar_icon: bool,
 ) -> HexStatus {
     HexStatus {
         state: "incompatible".into(),
@@ -241,6 +263,7 @@ fn incompatible_status(
         hex_hotkey,
         launch_on_login,
         show_dock_icon,
+        show_menu_bar_icon,
         error: Some(ERR_UPDATE_HEX.into()),
     }
 }
@@ -251,6 +274,7 @@ fn offline_status(
     hex_hotkey: Option<String>,
     launch_on_login: bool,
     show_dock_icon: bool,
+    show_menu_bar_icon: bool,
 ) -> HexStatus {
     HexStatus {
         state: state.into(),
@@ -265,6 +289,7 @@ fn offline_status(
         hex_hotkey,
         launch_on_login,
         show_dock_icon,
+        show_menu_bar_icon,
         error: Some(ERR_INSTALL_HEX.into()),
     }
 }

@@ -1182,6 +1182,7 @@ const demoState = {
 		hexHotkey: "Ctrl+Space",
 		launchOnLogin: false,
 		showDockIcon: false,
+		showMenuBarIcon: false,
 		error: null
 	},
 	models: {
@@ -3230,6 +3231,25 @@ function HexPluginTopCard(props) {
 								onChange: (value) => {
 									if (props.running) props.onCommand("hex.setLaunchOnLogin", { value });
 								}
+							});
+						}
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Показывать иконку в строке меню",
+						subtitle: "Показывать иконку Hex в верхней панели macOS",
+						get right() {
+							return component(Switch, {
+								get colors() {
+									return props.colors;
+								},
+								get value() {
+									return props.hex?.showMenuBarIcon ?? false;
+								},
+								accessibilityLabel: "Показывать иконку в строке меню",
+								onChange: (value) => props.onCommand("hex.setShowMenuBarIcon", { value })
 							});
 						}
 					}),

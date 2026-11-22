@@ -120,6 +120,32 @@ pub async fn handle_dictation_op(
             host.emit_config_changed();
             DictationResponse::ok(json!(status))
         }
+        "hex_set_show_menu_bar_icon" => {
+            let enabled = params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let hotkey = host.snapshot_config().await.hotkey;
+            let status = match crate::hex::set_show_menu_bar_icon(
+                &host.hex_support_dir,
+                &host.data_dir,
+                &hotkey,
+                enabled,
+            )
+            .await
+            {
+                Ok(status) => status,
+                Err(err) => return DictationResponse::err(err),
+            };
+            let mut cfg = host.config.lock().await;
+            cfg.show_menu_bar_icon = status.show_menu_bar_icon;
+            if let Err(err) = save_config_in(&host.data_dir, &cfg) {
+                return DictationResponse::err(format!("hex_set_show_menu_bar_icon: {err}"));
+            }
+            drop(cfg);
+            host.emit_config_changed();
+            DictationResponse::ok(json!(status))
+        }
         "get_config" => {
             let cfg = host.snapshot_config().await;
             DictationResponse::ok(json!({

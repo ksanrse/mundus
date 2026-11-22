@@ -29,8 +29,9 @@ pub use models::{
 };
 pub use settings_sync::{
     ensure_hex_parakeet_ultra_enabled, ensure_parakeet_ultra_on_disk,
-    persist_selected_model_on_disk, read_show_dock_icon_from_disk, set_launch_on_login,
-    set_show_dock_icon, set_show_dock_icon_on_disk,
+    persist_selected_model_on_disk, read_show_dock_icon_from_disk,
+    read_show_menu_bar_icon_from_disk, set_launch_on_login, set_show_dock_icon,
+    set_show_dock_icon_on_disk, set_show_menu_bar_icon, set_show_menu_bar_icon_on_disk,
 };
 pub use store::{
     delete_local_model, list_local_models, list_local_models_with_active, LocalModelEntry,
@@ -77,6 +78,8 @@ pub struct HexStatus {
     pub launch_on_login: bool,
     #[serde(default)]
     pub show_dock_icon: bool,
+    #[serde(default)]
+    pub show_menu_bar_icon: bool,
     pub error: Option<String>,
 }
 
@@ -455,6 +458,10 @@ pub async fn detect_live_active_model(support_dir: &Path) -> Option<String> {
 #[cfg(test)]
 #[path = "hex/install_tests.rs"]
 mod install_tests;
+
+#[cfg(test)]
+#[path = "hex/settings_sync_tests.rs"]
+mod settings_sync_tests;
 
 #[cfg(test)]
 #[path = "hex/store_tests.rs"]

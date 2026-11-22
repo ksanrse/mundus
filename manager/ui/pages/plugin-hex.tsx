@@ -115,6 +115,19 @@ export function HexPluginTopCard(props: {
         />
         <CardRow
           colors={props.colors}
+          title="Показывать иконку в строке меню"
+          subtitle="Показывать иконку Hex в верхней панели macOS"
+          right={
+            <Switch
+              colors={props.colors}
+              value={props.hex?.showMenuBarIcon ?? false}
+              accessibilityLabel="Показывать иконку в строке меню"
+              onChange={(value) => props.onCommand("hex.setShowMenuBarIcon", { value })}
+            />
+          }
+        />
+        <CardRow
+          colors={props.colors}
           title="Показывать иконку в Dock"
           subtitle="Оставлять иконку приложения диктовки в Dock после закрытия окна"
           last
