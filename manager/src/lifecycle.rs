@@ -14,6 +14,15 @@
 
 use gpui::{App, Window};
 
+/// Quits the Manager GUI process. On macOS, drops back to `Accessory` first so
+/// the Dock tile vanishes immediately while `mundus-engine` keeps running as
+/// a background `UIElement`.
+pub fn quit_gui(cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
+    cx.quit();
+}
+
 /// Close request: the caption button, the app menu, the taskbar, Alt+F4.
 pub fn request_close(window: &mut Window, cx: &mut App) {
     #[cfg(target_os = "windows")]
@@ -24,7 +33,7 @@ pub fn request_close(window: &mut Window, cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
         let _ = window;
-        cx.quit();
+        quit_gui(cx);
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
@@ -48,13 +57,18 @@ pub fn guard_close(window: &Window, cx: &App) {
     #[cfg(target_os = "macos")]
     {
         window.on_window_should_close(cx, |_window, cx| {
-            cx.quit();
+            quit_gui(cx);
             true
         });
         cx.on_window_closed(|cx, _window_id| {
             if cx.windows().is_empty() {
-                cx.quit();
+                quit_gui(cx);
             }
+        })
+        .detach();
+        cx.on_app_quit(|cx| {
+            cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
+            async {}
         })
         .detach();
     }

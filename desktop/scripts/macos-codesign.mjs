@@ -45,32 +45,15 @@ export function listMachOFiles(appRoot) {
   return found.sort((a, b) => b.depth - a.depth).map(({ file }) => file);
 }
 
-/** Every nested `.app` bundle inside `appRoot`, deepest paths first. */
-export function listNestedBundles(appRoot) {
-  const found = [];
-  const walk = (dir, depth) => {
-    for (const name of readdirSync(dir)) {
-      const entry = path.join(dir, name);
-      if (!statSync(entry).isDirectory()) continue;
-      if (name.endsWith(".app")) found.push({ entry, depth });
-      walk(entry, depth + 1);
-    }
-  };
-  walk(appRoot, 0);
-  return found.sort((a, b) => b.depth - a.depth).map(({ entry }) => entry);
-}
-
 /**
  * The ordered codesign invocations for `appRoot`. Every Mach-O except the
- * main executable is signed first, then any nested `.app` bundles deepest
- * first; the outer bundle seal (which re-signs the main executable and writes
- * CodeResources) is always last so no file can change after the seal exists.
- * `identity` undefined selects the ad-hoc path.
+ * main executable is signed first; the bundle seal (which re-signs the main
+ * executable and writes CodeResources) is always last so no file can change
+ * after the seal exists. `identity` undefined selects the ad-hoc path.
  */
 export function signingCommands({
   appRoot,
   machos,
-  nestedBundles = [],
   mainExecutableName,
   identity,
   keychain,
@@ -108,12 +91,6 @@ export function signingCommands({
         ],
       };
     });
-  for (const bundle of nestedBundles) {
-    commands.push({
-      target: bundle,
-      args: ["--force", ...flags, ...store, "--sign", sign, bundle],
-    });
-  }
   commands.push({
     target: appRoot,
     args: [
@@ -155,7 +132,6 @@ export function signMacosApp(
   for (const { args } of signingCommands({
     appRoot,
     machos: listMachOFiles(appRoot),
-    nestedBundles: listNestedBundles(appRoot),
     mainExecutableName,
     identity,
     keychain,

@@ -43,9 +43,6 @@ test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () =>
     const trayHelper = path.join(helpersDir, "engine-menu-bar");
     const createdTrayHelper = !existsSync(trayHelper);
     if (createdTrayHelper) await writeFakeBinary(trayHelper, "tray-helper");
-    const launcherHelper = path.join(helpersDir, "engine-launcher");
-    const createdLauncherHelper = !existsSync(launcherHelper);
-    if (createdLauncherHelper) await writeFakeBinary(launcherHelper, "launcher-helper");
 
     try {
       const stageDir = path.join(root, "stage");
@@ -64,21 +61,6 @@ test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () =>
         existsSync(path.join(appPath, "Contents", "MacOS", "native", "macos", "engine-menu-bar")),
         true,
       );
-      assert.equal(
-        existsSync(path.join(appPath, "Contents", "MacOS", "native", "macos", "engine-launcher")),
-        false,
-      );
-      const helperBundle = path.join(appPath, "Contents", "Helpers", "MundusEngine.app");
-      assert.equal(
-        existsSync(path.join(helperBundle, "Contents", "MacOS", "engine-launcher")),
-        true,
-      );
-      const helperPlist = await readFile(path.join(helperBundle, "Contents", "Info.plist"), "utf8");
-      assert.match(
-        helperPlist,
-        /<key>CFBundleIdentifier<\/key>\s*<string>computer\.mundus\.app\.engine<\/string>/,
-      );
-      assert.match(helperPlist, /<key>LSUIElement<\/key>\s*<true\/>/);
       const plist = await readFile(path.join(appPath, "Contents", "Info.plist"), "utf8");
       assert.match(plist, /<key>CFBundleIconFile<\/key>\s*<string>mundus<\/string>/);
       assert.match(plist, /<key>LSUIElement<\/key>\s*<true\/>/);
@@ -88,7 +70,6 @@ test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () =>
     } finally {
       if (createdHelper) await rm(helper, { force: true });
       if (createdTrayHelper) await rm(trayHelper, { force: true });
-      if (createdLauncherHelper) await rm(launcherHelper, { force: true });
     }
   } finally {
     if (previous === undefined) delete process.env.CARGO_TARGET_DIR;
