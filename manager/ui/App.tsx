@@ -16,6 +16,7 @@ import { Cancel, Confirm, Modal, note } from "./modal";
 import { ServerPage } from "./pages/server";
 import { ActivityPage, PreferencesPage } from "./pages/system";
 import { StoragePage } from "./pages/storage";
+import { ModelsPage } from "./pages/models";
 import { PluginPage, PluginsPage } from "./pages/plugins";
 import { BrowserPage, DevicesPage, IntegrationsPage } from "./pages/network";
 
@@ -29,6 +30,7 @@ const search = signal("");
 const confirmStop = signal(false);
 const confirmInstall = signal(false);
 const restoreId = signal("");
+const deleteModel = signal<{ id: string; name: string } | null>(null);
 /// The pairing code the user types to reach another device.
 const connectOpen = signal(false);
 const connectCode = signal("");
@@ -81,6 +83,12 @@ function command(name: string, args: CommandArgs = {}) {
     case "backups.restore":
       restoreId.set(String(args.id ?? ""));
       return;
+    case "models.delete":
+      deleteModel.set({
+        id: String(args.id ?? ""),
+        name: String(args.name ?? args.id ?? ""),
+      });
+      return;
     case "connect.open":
       connectOpen.set(true);
       return;
@@ -111,6 +119,8 @@ function renderPage(page: string) {
   switch (page) {
     case "plugins":
       return <PluginsPage {...props} />;
+    case "models":
+      return <ModelsPage {...props} />;
     case "integrations":
       return <IntegrationsPage {...props} />;
     case "storage":
@@ -350,6 +360,31 @@ function App() {
             colors(),
             `База заменится копией ${restoreId()}. Всё, что записано после неё, пропадёт.`,
           )}
+        </Modal>
+      ) : null}
+
+      {deleteModel() ? (
+        <Modal
+          title="Удалить модель?"
+          colors={colors()}
+          onDismiss={() => deleteModel.set(null)}
+          footer={
+            <>
+              <Cancel colors={colors()} onPress={() => deleteModel.set(null)} />
+              <Confirm
+                colors={colors()}
+                tone="danger"
+                label="Удалить"
+                onPress={() => {
+                  const target = deleteModel();
+                  deleteModel.set(null);
+                  if (target) dispatch("models.delete", { id: target.id });
+                }}
+              />
+            </>
+          }
+        >
+          {note(colors(), `Файл модели «${deleteModel()!.name}» будет удалён с диска.`)}
         </Modal>
       ) : null}
 

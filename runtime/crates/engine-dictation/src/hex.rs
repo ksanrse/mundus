@@ -11,6 +11,8 @@ mod hotkey;
 mod install;
 #[path = "hex/models.rs"]
 mod models;
+#[path = "hex/store.rs"]
+mod store;
 #[path = "hex/sync.rs"]
 mod sync;
 
@@ -23,9 +25,15 @@ pub use models::{
     open_settings, probe_status, probe_status_with_data_dir, resolve_active_model, select_model,
     HexModelEntry,
 };
+pub use store::{
+    delete_local_model, list_local_models, list_local_models_with_active, LocalModelEntry,
+    LocalModelsInventory,
+};
 pub use sync::{
     ensure_hex_parakeet_ultra_enabled, ensure_parakeet_ultra_on_disk,
-    persist_selected_model_on_disk, sync_shared_models, sync_shared_models_in,
+    persist_selected_model_on_disk, read_hex_enable_on_launch, resolve_mundus_format_dir,
+    resolve_mundus_models_dir, resolve_mundus_models_root, set_hex_enable_on_launch_on_disk,
+    set_launch_on_login, sync_shared_models, sync_shared_models_in, MODEL_FORMATS,
 };
 
 pub const EXPECTED_API_VERSION: &str = "2";
@@ -60,6 +68,8 @@ pub struct HexStatus {
     pub models: Vec<HexModelEntry>,
     pub hotkey_conflict: bool,
     pub hex_hotkey: Option<String>,
+    #[serde(default = "crate::config::default_launch_on_login")]
+    pub launch_on_login: bool,
     pub error: Option<String>,
 }
 
@@ -426,6 +436,19 @@ pub async fn transcribe_wav(
     })
 }
 
+pub async fn detect_live_active_model(support_dir: &Path) -> Option<String> {
+    let record = read_discovery(support_dir).ok()?;
+    let client = build_client();
+    verify_health(&client, &record).await.ok()?;
+    resolve_active_model(&client, support_dir, &record)
+        .await
+        .ok()
+}
+
 #[cfg(test)]
 #[path = "hex/install_tests.rs"]
 mod install_tests;
+
+#[cfg(test)]
+#[path = "hex/store_tests.rs"]
+mod store_tests;

@@ -22,6 +22,10 @@ pub enum InjectMode {
     ClipboardOnly,
 }
 
+pub fn default_launch_on_login() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DictationConfig {
@@ -32,6 +36,8 @@ pub struct DictationConfig {
     pub microphone_device_id: Option<String>,
     #[serde(default)]
     pub duck_audio_during_recording: bool,
+    #[serde(default = "default_launch_on_login")]
+    pub launch_on_login: bool,
 }
 
 impl Default for DictationConfig {
@@ -42,6 +48,7 @@ impl Default for DictationConfig {
             inject_mode: InjectMode::AutoPaste,
             microphone_device_id: None,
             duck_audio_during_recording: false,
+            launch_on_login: default_launch_on_login(),
         }
     }
 }
@@ -146,6 +153,7 @@ fn deserialize_lenient(value: &serde_json::Value) -> DictationConfig {
     field!("injectMode", cfg.inject_mode);
     field!("microphoneDeviceId", cfg.microphone_device_id);
     field!("duckAudioDuringRecording", cfg.duck_audio_during_recording);
+    field!("launchOnLogin", cfg.launch_on_login);
     cfg
 }
 

@@ -72,6 +72,11 @@ pub(crate) fn hex_status(data: &Value) -> Value {
             }))
         })
         .collect();
+    let launch_on_login = data
+        .get("launchOnLogin")
+        .or_else(|| data.get("launch_on_login"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     json!({
         "state": text(data, &["/state"]).unwrap_or_else(|| "not_installed".into()),
         "installed": bool_at(data, &["/installed"]),
@@ -83,7 +88,50 @@ pub(crate) fn hex_status(data: &Value) -> Value {
         "models": models,
         "hotkeyConflict": bool_at(data, &["/hotkeyConflict", "/hotkey_conflict"]),
         "hexHotkey": text(data, &["/hexHotkey", "/hex_hotkey"]),
+        "launchOnLogin": launch_on_login,
         "error": text(data, &["/error"]),
+    })
+}
+
+pub(crate) fn models(data: &Value) -> Value {
+    let total_bytes = first(data, &["/totalBytes", "/total_bytes"])
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let formats: Vec<Value> = array(data, &["/formats"])
+        .into_iter()
+        .filter_map(|v| v.as_str().map(|s| json!(s)))
+        .collect();
+    let rows: Vec<Value> = array(data, &["/models"])
+        .iter()
+        .filter_map(|item| {
+            let id = text(item, &["/id"])?;
+            let bytes = first(item, &["/sizeBytes", "/size_bytes"])
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            Some(json!({
+                "id": id,
+                "name": text(item, &["/name"]).unwrap_or_else(|| id.clone()),
+                "fileName": text(item, &["/fileName", "/file_name"]).unwrap_or_default(),
+                "format": text(item, &["/format"]).unwrap_or_default(),
+                "path": text(item, &["/path"]).unwrap_or_default(),
+                "sizeBytes": bytes,
+                "size": size(bytes),
+                "active": bool_at(item, &["/active"]),
+                "system": bool_at(item, &["/system"]),
+                "deletable": item
+                    .get("deletable")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(!bool_at(item, &["/system"])),
+                "isDir": bool_at(item, &["/isDir", "/is_dir"]),
+            }))
+        })
+        .collect();
+    json!({
+        "root": text(data, &["/root"]).unwrap_or_default(),
+        "totalBytes": total_bytes,
+        "totalSize": size(total_bytes),
+        "formats": formats,
+        "models": rows,
     })
 }
 

@@ -259,7 +259,7 @@ pub(super) async fn read_configured_model(
     extract_control_setting_string(&body)
 }
 
-fn read_model_from_settings_file(support_dir: &Path) -> Option<String> {
+pub(super) fn read_model_from_settings_file(support_dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(support_dir.join(SETTINGS_FILENAME)).ok()?;
     let val: Value = serde_json::from_str(&text).ok()?;
     val.pointer("/transcription/model")

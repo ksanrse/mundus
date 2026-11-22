@@ -1,5 +1,5 @@
 import { View } from "nsh";
-import { Card, CardRow, PillButton, SectionLabel, StatusDot } from "@makekosmos/imago-nsh";
+import { Card, CardRow, PillButton, SectionLabel, StatusDot, Switch } from "@makekosmos/imago-nsh";
 import type { ApplicationTheme } from "@makekosmos/imago-nsh";
 import type { Command } from "../commands";
 import { note } from "../modal";
@@ -7,6 +7,61 @@ import type { HexStatus } from "../state";
 
 export function isDictationPlugin(id: string): boolean {
   return id === "computer.mundus.dictation" || id === "com.kosmos.dictation";
+}
+
+export function HexPluginTopCard(props: {
+  id: string;
+  name: string;
+  summary?: string;
+  hasRow: boolean;
+  installed: boolean;
+  running: boolean;
+  hex?: HexStatus | null;
+  colors: ApplicationTheme;
+  onCommand: Command;
+}) {
+  return (
+    <View>
+      <SectionLabel colors={props.colors}>Плагин</SectionLabel>
+      <Card colors={props.colors}>
+        <CardRow
+          colors={props.colors}
+          icon="plug"
+          accent={props.colors.accent}
+          accentTo={props.colors.accent}
+          title={props.name}
+          subtitle={props.summary}
+          right={
+            <View class="flex-row items-center gap-2">
+              {props.running ? <StatusDot colors={props.colors} /> : null}
+              <HexPluginActions
+                id={props.id}
+                hasRow={props.hasRow}
+                installed={props.installed}
+                running={props.running}
+                colors={props.colors}
+                onCommand={props.onCommand}
+              />
+            </View>
+          }
+        />
+        <CardRow
+          colors={props.colors}
+          title="Запускать при входе"
+          subtitle="Автоматически запускать Hex вместе с системой и Mundus"
+          last
+          right={
+            <Switch
+              colors={props.colors}
+              value={props.hex?.launchOnLogin ?? true}
+              accessibilityLabel="Запускать при входе"
+              onChange={(value) => props.onCommand("hex.setLaunchOnLogin", { value })}
+            />
+          }
+        />
+      </Card>
+    </View>
+  );
 }
 
 export function HexPluginActions(props: {
@@ -146,9 +201,16 @@ export function HexSections(props: {
       </View>
 
       <View>
-        <SectionLabel colors={props.colors}>
-          Модели распознавания (общий пул Mundus + Hex)
-        </SectionLabel>
+        <View class="flex-row items-center justify-between">
+          <SectionLabel colors={props.colors}>
+            Модели распознавания (общий пул Mundus + Hex)
+          </SectionLabel>
+          <PillButton
+            colors={props.colors}
+            label="Все модели"
+            onPress={() => props.onCommand("route", { route: "models" })}
+          />
+        </View>
         <Card colors={props.colors}>
           {!models().length ? (
             <CardRow
@@ -224,7 +286,7 @@ export function HexSections(props: {
         </Card>
         {note(
           props.colors,
-          "Установленные модели связываются между Hex и общим каталогом Mundus (models/dictation) без повторного скачивания.",
+          "Установленные модели связываются между Hex и общим каталогом Mundus (models/gguf) без повторного скачивания.",
         )}
       </View>
     </>

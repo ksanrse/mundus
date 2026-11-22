@@ -228,6 +228,31 @@ impl DictationHost {
     pub(super) async fn snapshot_config(&self) -> DictationConfig {
         self.config.lock().await.clone()
     }
+
+    pub async fn list_local_models(&self) -> crate::hex::LocalModelsInventory {
+        let live_model = crate::hex::detect_live_active_model(&self.hex_support_dir).await;
+        crate::hex::list_local_models_with_active(
+            &self.data_dir,
+            &self.hex_support_dir,
+            live_model.as_deref(),
+        )
+    }
+
+    pub async fn delete_local_model(
+        &self,
+        model_id: &str,
+    ) -> Result<crate::hex::LocalModelsInventory, String> {
+        let inv = crate::hex::delete_local_model(&self.data_dir, &self.hex_support_dir, model_id)?;
+        let live_model = crate::hex::detect_live_active_model(&self.hex_support_dir).await;
+        if live_model.is_some() {
+            return Ok(crate::hex::list_local_models_with_active(
+                &self.data_dir,
+                &self.hex_support_dir,
+                live_model.as_deref(),
+            ));
+        }
+        Ok(inv)
+    }
 }
 
 pub(super) struct TextOnlyInjector;

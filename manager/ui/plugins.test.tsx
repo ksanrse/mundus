@@ -27,9 +27,16 @@ test("an installed plugin with a newer release offers «Обновить»", asy
   // version the install does not have.
   await app.waitFor("Обновить");
   await app.press("Диктовка");
+  await app.waitFor("Запускать при входе");
   await app.waitFor("Модели распознавания (общий пул Mundus + Hex)");
   await app.waitFor("Выбрана");
   await app.waitFor("Скачать и выбрать");
+  await app.press("Все модели");
+  await app.waitFor("GGUF");
+  await app.waitFor("Silero VAD (системная)");
+  await app.press("Удалить");
+  await app.waitFor("Удалить модель?");
+  await app.press("Отмена");
 });
 
 test("a plugin already on the newest release has nothing to press", async () => {

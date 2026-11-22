@@ -24,6 +24,7 @@ export const navigation: NavGroup[] = [
     id: "running",
     entries: [
       { route: "plugins", label: "Плагины", icon: "apps", accent: "#fa6710", accentTo: "#fc2d3e" },
+      { route: "models", label: "Модели", icon: "chip", accent: "#15b8a4", accentTo: "#915bfc" },
       {
         route: "integrations",
         label: "Интеграции",

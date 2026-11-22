@@ -15,10 +15,16 @@ use crate::boot;
 use crate::data::Loader;
 use crate::engine::{self, Engine};
 
+#[path = "bridge_snapshot.rs"]
+mod snapshot;
+pub use snapshot::data_directory;
+use snapshot::snapshot;
+
 /// Which page the sidebar is on. The pages ask for it and mirror what we say.
-const ROUTES: [&str; 8] = [
+const ROUTES: [&str; 9] = [
     "server",
     "plugins",
+    "models",
     "integrations",
     "storage",
     "activity",
@@ -355,10 +361,19 @@ impl NativeComponent for ManagerBridge {
                     routes,
                 );
             }
-            "hex.selectModel" => loader.then_reload(
+            "hex.selectModel" => loader.then_reload_all(
                 "hex",
                 "dictation.hex_select_model",
                 json!({ "model": Self::id(args) }),
+                vec![
+                    "plugin/computer.mundus.dictation".to_owned(),
+                    "models".to_owned(),
+                ],
+            ),
+            "hex.setLaunchOnLogin" => loader.then_reload(
+                "hex",
+                "dictation.hex_set_launch_on_login",
+                json!({ "enabled": flag }),
                 "plugin/computer.mundus.dictation",
             ),
             "hex.openSettings" => loader.then_reload(
@@ -366,6 +381,15 @@ impl NativeComponent for ManagerBridge {
                 "dictation.hex_open_settings",
                 json!({ "pane": args.get("pane").and_then(Value::as_str).unwrap_or("settings") }),
                 "plugin/computer.mundus.dictation",
+            ),
+            "models.delete" => loader.then_reload_all(
+                "models",
+                "models.delete",
+                json!({ "id": Self::id(args) }),
+                vec![
+                    "models".to_owned(),
+                    "plugin/computer.mundus.dictation".to_owned(),
+                ],
             ),
             // A page whose answer never came asks for it again.
             "route.reload" => loader.open(&self.route),
@@ -415,71 +439,4 @@ impl NativeComponent for ManagerBridge {
             _ => {}
         }
     }
-}
-
-/// What the pages see before the Engine answers. Every field is overwritten by
-/// the first poll or page load.
-fn snapshot() -> Value {
-    json!({
-        // Nothing has been answered yet: every page draws a skeleton until its
-        // own key arrives, rather than the empty states below.
-        "read": {},
-        "engine": {
-            "status": "unreachable",
-            "version": "",
-            "channel": "production",
-            // A port appears when an Engine answers; the default Engine port is
-            // not a fact the Manager may state.
-            "port": 0,
-        },
-        "client": { "name": hostname() },
-        // The product version is the Engine's to report; the crate's own version
-        // never stands in for it.
-        "product": { "bundleId": crate::identity::BUNDLE_ID },
-        "sync": { "running": false, "incoming": [], "peers": [] },
-        // The global hotkey: the Engine's, reported by it, because the Engine is
-        // the process that outlives this window.
-        "hotkey": {
-            "running": false,
-            "listenAccess": true,
-            "capturing": false,
-            "held": [],
-        },
-        "hex": Value::Null,
-        "usage": { "todayMinutes": 0, "weekMinutes": 0, "top": [] },
-        "storage": { "dataDir": data_directory(), "size": "" },
-        "backups": [],
-        "connectors": [],
-        // Until the Engine answers: nothing to install, nothing installed. The
-        // page reads these two as "не удалось получить список".
-        "plugins": {
-            "catalog": { "available": [], "stale": false, "url": "" },
-            "installed": [],
-            "current": null,
-        },
-        "updates": {
-            "state": "idle",
-            "currentVersion": "",
-            "newVersion": "",
-            "channel": "",
-            "canInstall": false,
-            "installSupported": false,
-            "percent": 0.0,
-        },
-        "settings": { "autostart": false, "telemetry": false },
-    })
-}
-
-fn hostname() -> String {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "Этот компьютер".into())
-}
-
-/// Where the Engine keeps its data, resolved the way the Engine resolves it, so
-/// the storage page names the same directory a running Engine writes to.
-pub fn data_directory() -> String {
-    crate::engine::data_home()
-        .map(|dir| dir.display().to_string())
-        .unwrap_or_default()
 }

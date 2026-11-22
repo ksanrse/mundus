@@ -14,6 +14,7 @@ fn test_cfg() -> DictationConfig {
         inject_mode: InjectMode::ClipboardOnly,
         microphone_device_id: None,
         duck_audio_during_recording: false,
+        launch_on_login: true,
     }
 }
 

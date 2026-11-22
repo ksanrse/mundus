@@ -20,6 +20,7 @@ fn test_cfg() -> DictationConfig {
         inject_mode: InjectMode::ClipboardOnly,
         microphone_device_id: None,
         duck_audio_during_recording: false,
+        launch_on_login: true,
     }
 }
 
@@ -172,11 +173,12 @@ fn parakeet_ultra_written_atomically_and_models_synced_bidirectionally() {
         assert_eq!(mode, 0o600);
     }
 
-    let mundus_models = mundus_data.join("models/dictation");
+    let legacy_models = mundus_data.join("models/dictation");
+    let mundus_gguf = resolve_mundus_models_dir(&mundus_data);
     let hex_models = support.join("models");
-    std::fs::create_dir_all(&mundus_models).unwrap();
+    std::fs::create_dir_all(&legacy_models).unwrap();
     std::fs::create_dir_all(&hex_models).unwrap();
-    std::fs::write(mundus_models.join("parakeet-ultra.gguf"), b"GGUF123").unwrap();
+    std::fs::write(legacy_models.join("parakeet-ultra.gguf"), b"GGUF123").unwrap();
     std::fs::write(hex_models.join("whisper-turbo.gguf"), b"GGUF456").unwrap();
     std::fs::write(
         hex_models.join("whisper-turbo.gguf.verified.json"),
@@ -192,10 +194,18 @@ fn parakeet_ultra_written_atomically_and_models_synced_bidirectionally() {
     )
     .unwrap();
     assert_eq!(receipt["bytes"], 7);
-    assert!(mundus_models.join("whisper-turbo.gguf").exists());
-    assert!(mundus_models
+    assert!(mundus_gguf.join("parakeet-ultra.gguf").exists());
+    assert!(mundus_gguf.join("whisper-turbo.gguf").exists());
+    assert!(mundus_gguf
         .join("whisper-turbo.gguf.verified.json")
         .is_file());
+    assert!(!legacy_models.exists());
+    #[cfg(unix)]
+    assert!(hex_models
+        .symlink_metadata()
+        .unwrap()
+        .file_type()
+        .is_symlink());
 }
 
 #[tokio::test]

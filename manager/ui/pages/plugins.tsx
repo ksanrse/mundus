@@ -25,7 +25,7 @@ import { Page, Pending } from "../page";
 import { isRead } from "../state";
 import { note } from "../modal";
 import { HotkeyRecorder } from "./plugin-hotkey";
-import { HexPluginActions, HexSections, HexSettingsNote, isDictationPlugin } from "./plugin-hex";
+import { HexPluginTopCard, HexSections, HexSettingsNote, isDictationPlugin } from "./plugin-hex";
 import { AvailableRow, InstalledRow } from "./plugin-rows";
 import { StatsBlock } from "./plugin-stats";
 
@@ -288,44 +288,39 @@ export function PluginPage(props: PageProps & { id: string }) {
             ) : null
           }
         >
-          <View>
-            <SectionLabel colors={props.colors}>Плагин</SectionLabel>
-            <Card colors={props.colors}>
-              {(() => {
-                const row = plugin();
-                const hex = props.state().hex;
-                const dictation = isDictationPlugin(props.id);
-                const isInstalled = Boolean(row || (dictation && hex?.installed));
-                const isRunning = Boolean(row?.running || (dictation && hex?.running));
-                return (
-                  <CardRow
-                    colors={props.colors}
-                    icon="plug"
-                    accent={props.colors.accent}
-                    accentTo={props.colors.accent}
-                    title={manifest()!.name}
-                    subtitle={manifest()!.summary}
-                    last
-                    right={
-                      <View class="flex-row items-center gap-2">
-                        {isRunning ? <StatusDot colors={props.colors} /> : null}
-                        {dictation ? (
-                          <HexPluginActions
-                            id={props.id}
-                            hasRow={Boolean(row)}
-                            installed={isInstalled}
-                            running={isRunning}
-                            colors={props.colors}
-                            onCommand={props.onCommand}
-                          />
-                        ) : null}
-                      </View>
-                    }
-                  />
-                );
-              })()}
-            </Card>
-          </View>
+          {isDictationPlugin(props.id) ? (
+            <HexPluginTopCard
+              id={props.id}
+              name={manifest()!.name}
+              summary={manifest()!.summary}
+              hasRow={Boolean(plugin())}
+              installed={Boolean(plugin() || props.state().hex?.installed)}
+              running={Boolean(plugin()?.running || props.state().hex?.running)}
+              hex={props.state().hex}
+              colors={props.colors}
+              onCommand={props.onCommand}
+            />
+          ) : (
+            <View>
+              <SectionLabel colors={props.colors}>Плагин</SectionLabel>
+              <Card colors={props.colors}>
+                <CardRow
+                  colors={props.colors}
+                  icon="plug"
+                  accent={props.colors.accent}
+                  accentTo={props.colors.accent}
+                  title={manifest()!.name}
+                  subtitle={manifest()!.summary}
+                  last
+                  right={
+                    <View class="flex-row items-center gap-2">
+                      {plugin()?.running ? <StatusDot colors={props.colors} /> : null}
+                    </View>
+                  }
+                />
+              </Card>
+            </View>
+          )}
 
           {isDictationPlugin(props.id) ? (
             <HexSections

@@ -68,6 +68,31 @@ pub async fn handle_dictation_op(
                 Err(err) => DictationResponse::err(err),
             }
         }
+        "hex_set_launch_on_login" => {
+            let enabled = params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let mut cfg = host.config.lock().await;
+            cfg.launch_on_login = enabled;
+            if let Err(err) = save_config_in(&host.data_dir, &cfg) {
+                return DictationResponse::err(format!("hex_set_launch_on_login: {err}"));
+            }
+            let hotkey = cfg.hotkey.clone();
+            drop(cfg);
+            host.emit_config_changed();
+            match crate::hex::set_launch_on_login(
+                &host.hex_support_dir,
+                &host.data_dir,
+                &hotkey,
+                enabled,
+            )
+            .await
+            {
+                Ok(status) => DictationResponse::ok(json!(status)),
+                Err(err) => DictationResponse::err(err),
+            }
+        }
         "get_config" => {
             let cfg = host.snapshot_config().await;
             DictationResponse::ok(json!({
@@ -108,7 +133,7 @@ pub async fn handle_dictation_op(
                 hotkey_hook::held_modifiers(),
             );
             #[cfg(not(windows))]
-            let (running, capturing, held) = (true, false, Vec::<&str>::new());
+            let (running, capturing, held) = (false, false, Vec::<&str>::new());
             DictationResponse::ok(json!({
                 "running": running,
                 "capturing": capturing,
@@ -122,9 +147,6 @@ pub async fn handle_dictation_op(
             "accelerator": op_accelerator(&params),
         })),
         "restore_hotkey" => {
-            #[cfg(target_os = "macos")]
-            crate::macos_native::restore_listeners();
-            tracing::info!(target: "dictation::hotkey", "hotkey handed back to the Engine");
             let config = host.config.lock().await.clone();
             apply_ptt_hook(&config, &host.events_tx);
             DictationResponse::ok(json!({}))

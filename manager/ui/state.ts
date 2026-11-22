@@ -45,7 +45,30 @@ export type HexStatus = {
   models?: HexModelEntry[];
   hotkeyConflict: boolean;
   hexHotkey?: string | null;
+  launchOnLogin?: boolean;
   error?: string | null;
+};
+
+export type LocalModelRow = {
+  id: string;
+  name: string;
+  fileName: string;
+  format: string;
+  path: string;
+  sizeBytes: number;
+  size: string;
+  active: boolean;
+  system: boolean;
+  deletable: boolean;
+  isDir: boolean;
+};
+
+export type ModelsState = {
+  root: string;
+  totalBytes: number;
+  totalSize: string;
+  formats: string[];
+  models: LocalModelRow[];
 };
 
 /** One piece of the data folder. `detail` is the Engine's own split of it. */
@@ -173,6 +196,7 @@ export type ManagerState = {
     peers: DeviceRow[];
   };
   hex?: HexStatus | null;
+  models: ModelsState;
   usage: { todayMinutes: number; weekMinutes: number; top: { name: string; minutes: number }[] };
   /** `parts` is the Engine's own list of what the data folder holds. */
   storage: { dataDir: string; size: string; parts: StoragePart[] };
@@ -243,7 +267,42 @@ export const demoState: ManagerState = {
     ],
     hotkeyConflict: false,
     hexHotkey: "Ctrl+Space",
+    launchOnLogin: true,
     error: null,
+  },
+  models: {
+    root: "C:\\Users\\you\\AppData\\Local\\Mundus\\models",
+    totalBytes: 420_050_000,
+    totalSize: "420 МБ",
+    formats: ["gguf"],
+    models: [
+      {
+        id: "gguf/parakeet-ultra-Q8_0.gguf",
+        name: "Parakeet Ultra",
+        fileName: "parakeet-ultra-Q8_0.gguf",
+        format: "gguf",
+        path: "C:\\Users\\you\\AppData\\Local\\Mundus\\models\\gguf\\parakeet-ultra-Q8_0.gguf",
+        sizeBytes: 420_000_000,
+        size: "420 МБ",
+        active: true,
+        system: false,
+        deletable: true,
+        isDir: false,
+      },
+      {
+        id: "gguf/silero-vad-v6.2-F32.gguf",
+        name: "Silero VAD (системная)",
+        fileName: "silero-vad-v6.2-F32.gguf",
+        format: "gguf",
+        path: "C:\\Users\\you\\AppData\\Local\\Mundus\\models\\gguf\\silero-vad-v6.2-F32.gguf",
+        sizeBytes: 50_000,
+        size: "50 КБ",
+        active: false,
+        system: true,
+        deletable: false,
+        isDir: false,
+      },
+    ],
   },
   usage: {
     todayMinutes: 214,

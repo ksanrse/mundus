@@ -1,37 +1,10 @@
 use super::*;
 
-pub(super) fn apply_ptt_hook(cfg: &DictationConfig, _tx: &broadcast::Sender<Value>) {
+pub(super) fn apply_ptt_hook(_cfg: &DictationConfig, _tx: &broadcast::Sender<Value>) {
     #[cfg(windows)]
-    {
-        let mode = match cfg.trigger_mode {
-            TriggerMode::PushToTalk => hotkey_hook::HookMode::PushToTalk,
-            TriggerMode::Toggle => hotkey_hook::HookMode::Toggle,
-        };
-        if let Some(matcher) = hotkey_hook::parse_accelerator(&cfg.hotkey) {
-            hotkey_hook::set_active(Some(matcher), Some(_tx.clone()), mode);
-        } else {
-            eprintln!(
-                "[dictation::host] hotkey '{}' не парсится — hook деактивирован",
-                cfg.hotkey
-            );
-            hotkey_hook::set_active(None, None, mode);
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        #[cfg(target_os = "macos")]
-        {
-            if let Err(e) =
-                crate::macos_native::set_hotkey_active(&cfg.hotkey, cfg.trigger_mode, _tx.clone())
-            {
-                eprintln!("[dictation::host] macOS hotkey helper unavailable: {e}");
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = cfg;
-        }
-    }
+    hotkey_hook::set_active(None, None, hotkey_hook::HookMode::Toggle);
+    #[cfg(target_os = "macos")]
+    crate::macos_native::release_listeners();
 }
 
 pub(super) async fn op_capture_foreground(host: &DictationHost) -> DictationResponse {

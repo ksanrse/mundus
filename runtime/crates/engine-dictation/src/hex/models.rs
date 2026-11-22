@@ -10,6 +10,7 @@ use super::hotkey::{
 use super::install::{find_installed_hex_executable, spawn_hex_detached};
 use super::sync::{
     ensure_parakeet_ultra_live, ensure_parakeet_ultra_on_disk, persist_selected_model_on_disk,
+    read_hex_enable_on_launch, resolve_hex_models_dir, resolve_mundus_models_root,
     sync_shared_models_in,
 };
 use super::{
@@ -17,6 +18,11 @@ use super::{
     HexStatus, DISCOVERY_FILENAME, ERR_HOTKEY_CONFLICT, ERR_INSTALL_HEX, ERR_SELECT_MODEL,
     ERR_UPDATE_HEX, SETTINGS_FILENAME,
 };
+
+#[path = "models_catalog.rs"]
+mod catalog;
+pub(crate) use catalog::pick_active_model;
+use catalog::{build_model_entries, is_installed, model_id_of, parse_raw_models};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -38,93 +44,6 @@ fn long_client() -> reqwest::Client {
         .unwrap_or_else(|_| build_client())
 }
 
-fn parse_raw_models(body: &Value) -> Vec<Value> {
-    body.get("models")
-        .and_then(Value::as_array)
-        .or_else(|| body.as_array())
-        .cloned()
-        .unwrap_or_default()
-}
-
-fn model_id_of(m: &Value) -> Option<String> {
-    m.get("id")
-        .or_else(|| m.get("model"))
-        .or_else(|| m.get("name"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
-fn model_name_of(m: &Value, id: &str) -> String {
-    let raw = m
-        .get("name")
-        .or_else(|| m.get("displayName"))
-        .or_else(|| m.get("display_name"))
-        .or_else(|| m.get("label"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    if id == "parakeet_ultra" && raw.is_none_or(|n| n == id || n == "parakeet-ultra") {
-        return "Parakeet Ultra".to_owned();
-    }
-    raw.unwrap_or(id).to_owned()
-}
-
-fn is_installed(m: &Value) -> bool {
-    m.get("installed")
-        .and_then(Value::as_bool)
-        .or_else(|| m.get("downloaded").and_then(Value::as_bool))
-        .unwrap_or(false)
-}
-
-fn is_verified(m: &Value, installed: bool) -> bool {
-    m.get("verified")
-        .and_then(Value::as_bool)
-        .unwrap_or(installed)
-}
-
-fn download_bytes_of(m: &Value) -> Option<u64> {
-    m.get("downloadBytes")
-        .or_else(|| m.get("download_bytes"))
-        .or_else(|| m.get("sizeBytes"))
-        .or_else(|| m.get("size_bytes"))
-        .or_else(|| m.get("bytes"))
-        .and_then(Value::as_u64)
-}
-
-pub(crate) fn pick_active_model(models: &[Value], configured: Option<&str>) -> Option<String> {
-    if let Some(cfg_model) = configured {
-        if models
-            .iter()
-            .any(|m| is_installed(m) && model_id_of(m).as_deref() == Some(cfg_model))
-        {
-            return Some(cfg_model.to_owned());
-        }
-    }
-    if let Some(selected) = models.iter().find(|m| {
-        is_installed(m)
-            && (m.get("selected").and_then(Value::as_bool) == Some(true)
-                || m.get("active").and_then(Value::as_bool) == Some(true))
-    }) {
-        if let Some(id) = model_id_of(selected) {
-            return Some(id);
-        }
-    }
-    if let Some(first_verified) = models
-        .iter()
-        .find(|m| is_installed(m) && is_verified(m, true))
-    {
-        if let Some(id) = model_id_of(first_verified) {
-            return Some(id);
-        }
-    }
-    models
-        .iter()
-        .find(|m| is_installed(m))
-        .and_then(model_id_of)
-}
-
 async fn get_models_raw(
     client: &reqwest::Client,
     record: &DiscoveryRecord,
@@ -144,34 +63,6 @@ async fn get_models_raw(
     Ok(parse_raw_models(&body))
 }
 
-fn build_model_entries(raw: &[Value], active: Option<&str>) -> Vec<HexModelEntry> {
-    let mut entries: Vec<HexModelEntry> = raw
-        .iter()
-        .filter_map(|m| {
-            let id = model_id_of(m)?;
-            let installed = is_installed(m);
-            let verified = is_verified(m, installed);
-            let selected = active == Some(id.as_str());
-            Some(HexModelEntry {
-                name: model_name_of(m, &id),
-                id,
-                installed,
-                verified,
-                selected,
-                download_bytes: download_bytes_of(m),
-            })
-        })
-        .collect();
-    entries.sort_by(|a, b| {
-        (!a.selected)
-            .cmp(&!b.selected)
-            .then_with(|| (!a.installed).cmp(&!b.installed))
-            .then_with(|| (a.id != "parakeet_ultra").cmp(&(b.id != "parakeet_ultra")))
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
-    entries
-}
-
 pub async fn fetch_models_status(
     client: &reqwest::Client,
     support_dir: &Path,
@@ -184,6 +75,16 @@ pub async fn fetch_models_status(
     let active = pick_active_model(&raw, configured.as_deref());
     let entries = build_model_entries(&raw, active.as_deref());
     (active, entries)
+}
+
+fn resolve_launch_on_login(support_dir: &Path, data_dir: Option<&Path>) -> bool {
+    if let Some(enabled) = read_hex_enable_on_launch(support_dir) {
+        return enabled;
+    }
+    if let Some(dir) = data_dir {
+        return crate::config::load_from(&dir.join(crate::config::CONFIG_FILENAME)).launch_on_login;
+    }
+    true
 }
 
 pub async fn probe_status(support_dir: &Path, mundus_hotkey: &str) -> HexStatus {
@@ -202,12 +103,17 @@ pub async fn probe_status_with_data_dir(
         let _ = ensure_parakeet_ultra_on_disk(support_dir);
     }
     if let Some(dir) = data_dir {
-        if installed || dir.join("models/dictation").is_dir() || support_dir.join("models").is_dir()
+        let hex_dir = resolve_hex_models_dir(support_dir);
+        if installed
+            || dir.join("models/dictation").is_dir()
+            || resolve_mundus_models_root(dir).is_dir()
+            || hex_dir.is_dir()
         {
             sync_shared_models_in(dir, support_dir);
         }
     }
     let hex_hotkey_fallback = read_hex_hotkey_from_disk(support_dir);
+    let launch_on_login = resolve_launch_on_login(support_dir, data_dir);
 
     let record = match read_discovery(support_dir) {
         Ok(r) => r,
@@ -221,14 +127,19 @@ pub async fn probe_status_with_data_dir(
                             .and_then(Value::as_str)
                             .map(str::to_owned)
                     });
-                return incompatible_status(raw_api, Some(hex_hotkey_fallback));
+                return incompatible_status(raw_api, Some(hex_hotkey_fallback), launch_on_login);
             }
             let state = if installed {
                 "not_running"
             } else {
                 "not_installed"
             };
-            return offline_status(state, installed, installed.then_some(hex_hotkey_fallback));
+            return offline_status(
+                state,
+                installed,
+                installed.then_some(hex_hotkey_fallback),
+                launch_on_login,
+            );
         }
     };
 
@@ -237,9 +148,18 @@ pub async fn probe_status_with_data_dir(
         Ok(res) => res,
         Err(err) => {
             if err == ERR_UPDATE_HEX {
-                return incompatible_status(Some(record.api_version), Some(hex_hotkey_fallback));
+                return incompatible_status(
+                    Some(record.api_version),
+                    Some(hex_hotkey_fallback),
+                    launch_on_login,
+                );
             }
-            return offline_status("not_running", true, Some(hex_hotkey_fallback));
+            return offline_status(
+                "not_running",
+                true,
+                Some(hex_hotkey_fallback),
+                launch_on_login,
+            );
         }
     };
 
@@ -272,11 +192,16 @@ pub async fn probe_status_with_data_dir(
         models,
         hotkey_conflict,
         hex_hotkey: Some(hex_hotkey),
+        launch_on_login,
         error,
     }
 }
 
-fn incompatible_status(api_version: Option<String>, hex_hotkey: Option<String>) -> HexStatus {
+fn incompatible_status(
+    api_version: Option<String>,
+    hex_hotkey: Option<String>,
+    launch_on_login: bool,
+) -> HexStatus {
     HexStatus {
         state: "incompatible".into(),
         installed: true,
@@ -288,11 +213,17 @@ fn incompatible_status(api_version: Option<String>, hex_hotkey: Option<String>) 
         models: Vec::new(),
         hotkey_conflict: false,
         hex_hotkey,
+        launch_on_login,
         error: Some(ERR_UPDATE_HEX.into()),
     }
 }
 
-fn offline_status(state: &str, installed: bool, hex_hotkey: Option<String>) -> HexStatus {
+fn offline_status(
+    state: &str,
+    installed: bool,
+    hex_hotkey: Option<String>,
+    launch_on_login: bool,
+) -> HexStatus {
     HexStatus {
         state: state.into(),
         installed,
@@ -304,6 +235,7 @@ fn offline_status(state: &str, installed: bool, hex_hotkey: Option<String>) -> H
         models: Vec::new(),
         hotkey_conflict: false,
         hex_hotkey,
+        launch_on_login,
         error: Some(ERR_INSTALL_HEX.into()),
     }
 }

@@ -16,6 +16,8 @@ declare global {
 export type CommandArgs = {
   /** The row a command acts on: a device, a model, a backup. */
   id?: string;
+  /** Human-readable name for confirmations (e.g. deleting a local model). */
+  name?: string;
   /** A switch's new position, or the text a field holds. */
   value?: string | boolean;
   /** A route to open. */

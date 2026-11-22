@@ -155,6 +155,22 @@ pub async fn ensure_running_silent(store: &PluginStore, id: &str) -> Result<()> 
     let _ = crate::dictation::hex::ensure_parakeet_ultra_on_disk(&support_dir);
     crate::dictation::hex::sync_shared_models_in(&store.data_dir, &support_dir);
 
+    let enabled =
+        crate::dictation::hex::read_hex_enable_on_launch(&support_dir).unwrap_or_else(|| {
+            crate::dictation::config::load_from(
+                &store.data_dir.join(crate::dictation::CONFIG_FILENAME),
+            )
+            .launch_on_login
+        });
+    if !enabled {
+        tracing::debug!(
+            target: "plugins",
+            id,
+            "skipping silent Hex launch because launch_on_login is disabled"
+        );
+        return Ok(());
+    }
+
     let status =
         crate::dictation::hex::probe_status_with_data_dir(&support_dir, Some(&store.data_dir), "")
             .await;

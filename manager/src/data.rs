@@ -63,6 +63,7 @@ fn calls(route: &str) -> Vec<Call> {
             ("plugins.releases", "plugins.releases", json!({})),
             ("hex", "dictation.hex_status", json!({})),
         ],
+        "models" => vec![("models", "models.list", json!({}))],
         "settings" => vec![
             ("settings", "engine.settings.get", json!({})),
             ("settings.autostart", "engine.autostart.get", json!({})),
@@ -307,6 +308,7 @@ fn shape(key: &str, data: Value) -> Value {
                 .unwrap_or(false),
         ),
         "hex" => hex_status(&data),
+        "models" => models(&data),
         "sync" => sync(&data),
         "connectors" => Value::Array(
             array(&data, &["/providers", "/data/providers"])

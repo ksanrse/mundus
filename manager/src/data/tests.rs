@@ -131,16 +131,67 @@ fn hex_status_carries_readiness_model_and_errors() {
             }],
             "hotkeyConflict": false,
             "hexHotkey": "Ctrl+Space",
+            "launchOnLogin": false,
         }),
     );
     assert_eq!(hex["state"], "ready");
     assert_eq!(hex["installed"], true);
     assert_eq!(hex["running"], true);
     assert_eq!(hex["model"], "parakeet_ultra");
+    assert_eq!(hex["launchOnLogin"], false);
     assert_eq!(hex["models"][0]["id"], "parakeet_ultra");
     assert_eq!(hex["models"][0]["name"], "Parakeet Ultra");
     assert_eq!(hex["models"][0]["selected"], true);
     assert_eq!(hex["models"][0]["downloadBytes"], 420_000_000u64);
+
+    let default_hex = shape("hex", json!({ "state": "not_running" }));
+    assert_eq!(default_hex["launchOnLogin"], true);
+}
+
+#[test]
+fn models_inventory_formats_sizes_and_deletable_flags() {
+    let models = shape(
+        "models",
+        json!({
+            "root": "/tmp/mundus/models",
+            "totalBytes": 420_050_000u64,
+            "formats": ["gguf", "onnx"],
+            "models": [
+                {
+                    "id": "gguf/parakeet-ultra-Q8_0.gguf",
+                    "name": "Parakeet Ultra",
+                    "fileName": "parakeet-ultra-Q8_0.gguf",
+                    "format": "gguf",
+                    "path": "/tmp/mundus/models/gguf/parakeet-ultra-Q8_0.gguf",
+                    "sizeBytes": 420_000_000u64,
+                    "active": true,
+                    "system": false,
+                    "deletable": true,
+                    "isDir": false
+                },
+                {
+                    "id": "gguf/silero-vad-v6.2-F32.gguf",
+                    "name": "Silero VAD (системная)",
+                    "fileName": "silero-vad-v6.2-F32.gguf",
+                    "format": "gguf",
+                    "path": "/tmp/mundus/models/gguf/silero-vad-v6.2-F32.gguf",
+                    "sizeBytes": 50_000u64,
+                    "active": false,
+                    "system": true,
+                    "deletable": false,
+                    "isDir": false
+                }
+            ]
+        }),
+    );
+    assert_eq!(models["root"], "/tmp/mundus/models");
+    assert_eq!(models["totalSize"], "420 МБ");
+    assert_eq!(models["models"][0]["size"], "420 МБ");
+    assert_eq!(models["models"][0]["active"], true);
+    assert_eq!(models["models"][0]["deletable"], true);
+    assert_eq!(models["models"][1]["size"], "50 КБ");
+    assert_eq!(models["models"][1]["system"], true);
+    assert_eq!(models["models"][1]["deletable"], false);
 }
 
 #[test]

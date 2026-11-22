@@ -719,6 +719,13 @@ const navigation = [
 				accentTo: "#fc2d3e"
 			},
 			{
+				route: "models",
+				label: "Модели",
+				icon: "chip",
+				accent: "#15b8a4",
+				accentTo: "#915bfc"
+			},
+			{
 				route: "integrations",
 				label: "Интеграции",
 				icon: "plug",
@@ -1173,7 +1180,39 @@ const demoState = {
 		}],
 		hotkeyConflict: false,
 		hexHotkey: "Ctrl+Space",
+		launchOnLogin: true,
 		error: null
+	},
+	models: {
+		root: "C:\\Users\\you\\AppData\\Local\\Mundus\\models",
+		totalBytes: 42005e4,
+		totalSize: "420 МБ",
+		formats: ["gguf"],
+		models: [{
+			id: "gguf/parakeet-ultra-Q8_0.gguf",
+			name: "Parakeet Ultra",
+			fileName: "parakeet-ultra-Q8_0.gguf",
+			format: "gguf",
+			path: "C:\\Users\\you\\AppData\\Local\\Mundus\\models\\gguf\\parakeet-ultra-Q8_0.gguf",
+			sizeBytes: 42e7,
+			size: "420 МБ",
+			active: true,
+			system: false,
+			deletable: true,
+			isDir: false
+		}, {
+			id: "gguf/silero-vad-v6.2-F32.gguf",
+			name: "Silero VAD (системная)",
+			fileName: "silero-vad-v6.2-F32.gguf",
+			format: "gguf",
+			path: "C:\\Users\\you\\AppData\\Local\\Mundus\\models\\gguf\\silero-vad-v6.2-F32.gguf",
+			sizeBytes: 5e4,
+			size: "50 КБ",
+			active: false,
+			system: true,
+			deletable: false,
+			isDir: false
+		}]
 	},
 	usage: {
 		todayMinutes: 214,
@@ -2451,6 +2490,197 @@ function StoragePage(props) {
 }
 
 //#endregion
+//#region pages/models.tsx
+const FORMAT_ORDER = [
+	"gguf",
+	"coreml",
+	"mlx",
+	"onnx"
+];
+function formatTitle(format) {
+	switch (format.toLowerCase()) {
+		case "gguf": return "GGUF";
+		case "coreml": return "CoreML";
+		case "mlx": return "MLX";
+		case "onnx": return "ONNX";
+		default: return format.toUpperCase();
+	}
+}
+function groupByFormat(models) {
+	const byFormat = /* @__PURE__ */ new Map();
+	for (const row of models) {
+		const key = (row.format || "other").toLowerCase();
+		const list = byFormat.get(key) ?? [];
+		list.push(row);
+		byFormat.set(key, list);
+	}
+	const ordered = [];
+	for (const fmt of FORMAT_ORDER) {
+		const rows = byFormat.get(fmt);
+		if (rows?.length) {
+			ordered.push({
+				format: fmt,
+				rows
+			});
+			byFormat.delete(fmt);
+		}
+	}
+	const rest = Array.from(byFormat.keys()).sort();
+	for (const fmt of rest) {
+		const rows = byFormat.get(fmt);
+		if (rows?.length) ordered.push({
+			format: fmt,
+			rows
+		});
+	}
+	return ordered;
+}
+function rowSubtitle(row) {
+	const parts = [formatTitle(row.format)];
+	if (row.size) parts.push(row.size);
+	if (row.active) parts.push("активна в Hex");
+	if (row.system) parts.push("системная");
+	if (row.fileName && row.fileName !== row.name) parts.push(row.fileName);
+	return parts.join(" · ");
+}
+/** Page showing all locally cached models grouped by format, with deletion. */
+function ModelsPage(props) {
+	const inv = () => props.state().models;
+	const groups = () => groupByFormat(inv().models);
+	return component(Page, {
+		get colors() {
+			return props.colors;
+		},
+		title: "Модели",
+		get children() {
+			return !isRead(props.state(), "models") ? component(SkeletonCard, {
+				get colors() {
+					return props.colors;
+				},
+				rows: 4
+			}) : [component(Card, {
+				get colors() {
+					return props.colors;
+				},
+				get children() {
+					return component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						icon: "chip",
+						accent: "#15b8a4",
+						accentTo: "#915bfc",
+						get title() {
+							return inv().models.length ? `${inv().models.length} мод. · ${inv().totalSize || "0 Б"}` : "Установленных моделей нет";
+						},
+						get subtitle() {
+							return inv().root || "Каталог моделей Mundus";
+						},
+						last: true
+					});
+				}
+			}), () => !inv().models.length ? component(Card, {
+				get colors() {
+					return props.colors;
+				},
+				get children() {
+					return component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						icon: "chip",
+						get iconFill() {
+							return props.colors.raised;
+						},
+						get accent() {
+							return props.colors.muted;
+						},
+						title: "Модели ещё не загружены",
+						subtitle: "Скачайте модель распознавания на странице Диктовки",
+						last: true,
+						get right() {
+							return component(PillButton, {
+								get colors() {
+									return props.colors;
+								},
+								tone: "accent",
+								label: "Открыть Диктовку",
+								onPress: () => props.onCommand("route", { route: "plugin/computer.mundus.dictation" })
+							});
+						}
+					});
+				}
+			}) : groups().map((group) => (() => {
+				const __nsh_hv0 = element("view");
+				bindProp(__nsh_hv0, "key", () => group.format);
+				insert(__nsh_hv0, [component(SectionLabel, {
+					get colors() {
+						return props.colors;
+					},
+					get children() {
+						return formatTitle(group.format);
+					}
+				}), component(Card, {
+					get colors() {
+						return props.colors;
+					},
+					get children() {
+						return group.rows.map((row, index) => component(CardRow, {
+							get key() {
+								return row.id;
+							},
+							get colors() {
+								return props.colors;
+							},
+							icon: "chip",
+							get iconFill() {
+								return props.colors.raised;
+							},
+							get accent() {
+								return row.active ? props.colors.success : props.colors.muted;
+							},
+							get title() {
+								return row.name;
+							},
+							get subtitle() {
+								return rowSubtitle(row);
+							},
+							get last() {
+								return index === group.rows.length - 1;
+							},
+							get right() {
+								return (() => {
+									const __nsh_hv1 = element("view");
+									prop(__nsh_hv1, "class", "flex-row items-center gap-2");
+									insert(__nsh_hv1, [() => row.active ? component(StatusDot, {
+										get colors() {
+											return props.colors;
+										},
+										tone: "success"
+									}) : null, () => row.deletable ? component(PillButton, {
+										get colors() {
+											return props.colors;
+										},
+										tone: "danger",
+										label: "Удалить",
+										onPress: () => props.onCommand("models.delete", {
+											id: row.id,
+											name: row.name
+										})
+									}) : null]);
+									return __nsh_hv1;
+								})();
+							}
+						}));
+					}
+				})]);
+				return __nsh_hv0;
+			})())];
+		}
+	});
+}
+
+//#endregion
 //#region pages/plugin-fields.tsx
 /** A choice as a row of buttons: one is on, the rest ask to be. */
 function ChoiceRow(props) {
@@ -2741,6 +2971,92 @@ function HotkeyRecorder(props) {
 function isDictationPlugin(id) {
 	return id === "computer.mundus.dictation" || id === "com.kosmos.dictation";
 }
+function HexPluginTopCard(props) {
+	return (() => {
+		const __nsh_hv0 = element("view");
+		insert(__nsh_hv0, [component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return "Плагин";
+			}
+		}), component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return [component(CardRow, {
+					get colors() {
+						return props.colors;
+					},
+					icon: "plug",
+					get accent() {
+						return props.colors.accent;
+					},
+					get accentTo() {
+						return props.colors.accent;
+					},
+					get title() {
+						return props.name;
+					},
+					get subtitle() {
+						return props.summary;
+					},
+					get right() {
+						return (() => {
+							const __nsh_hv1 = element("view");
+							prop(__nsh_hv1, "class", "flex-row items-center gap-2");
+							insert(__nsh_hv1, [() => props.running ? component(StatusDot, { get colors() {
+								return props.colors;
+							} }) : null, component(HexPluginActions, {
+								get id() {
+									return props.id;
+								},
+								get hasRow() {
+									return props.hasRow;
+								},
+								get installed() {
+									return props.installed;
+								},
+								get running() {
+									return props.running;
+								},
+								get colors() {
+									return props.colors;
+								},
+								get onCommand() {
+									return props.onCommand;
+								}
+							})]);
+							return __nsh_hv1;
+						})();
+					}
+				}), component(CardRow, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Запускать при входе",
+					subtitle: "Автоматически запускать Hex вместе с системой и Mundus",
+					last: true,
+					get right() {
+						return component(Switch, {
+							get colors() {
+								return props.colors;
+							},
+							get value() {
+								return props.hex?.launchOnLogin ?? true;
+							},
+							accessibilityLabel: "Запускать при входе",
+							onChange: (value) => props.onCommand("hex.setLaunchOnLogin", { value })
+						});
+					}
+				})];
+			}
+		})]);
+		return __nsh_hv0;
+	})();
+}
 function HexPluginActions(props) {
 	return [() => !props.installed ? component(PillButton, {
 		get colors() {
@@ -2818,8 +3134,8 @@ function HexSections(props) {
 		return parts.join(" · ");
 	};
 	return [(() => {
-		const __nsh_hv0 = element("view");
-		insert(__nsh_hv0, [component(SectionLabel, {
+		const __nsh_hv2 = element("view");
+		insert(__nsh_hv2, [component(SectionLabel, {
 			get colors() {
 				return props.colors;
 			},
@@ -2849,9 +3165,9 @@ function HexSections(props) {
 					last: true,
 					get right() {
 						return (() => {
-							const __nsh_hv1 = element("view");
-							prop(__nsh_hv1, "class", "flex-row items-center gap-2");
-							insert(__nsh_hv1, [component(StatusDot, {
+							const __nsh_hv3 = element("view");
+							prop(__nsh_hv3, "class", "flex-row items-center gap-2");
+							insert(__nsh_hv3, [component(StatusDot, {
 								get colors() {
 									return props.colors;
 								},
@@ -2865,30 +3181,72 @@ function HexSections(props) {
 								label: "Открыть настройки Hex",
 								onPress: () => props.onCommand("hex.openSettings", { pane: "settings" })
 							}) : null]);
-							return __nsh_hv1;
+							return __nsh_hv3;
 						})();
 					}
 				});
 			}
 		})]);
-		return __nsh_hv0;
+		return __nsh_hv2;
 	})(), (() => {
-		const __nsh_hv2 = element("view");
-		insert(__nsh_hv2, [
-			component(SectionLabel, {
-				get colors() {
-					return props.colors;
-				},
-				get children() {
-					return "Модели распознавания (общий пул Mundus + Hex)";
-				}
-			}),
-			component(Card, {
-				get colors() {
-					return props.colors;
-				},
-				get children() {
-					return !models().length ? component(CardRow, {
+		const __nsh_hv4 = element("view");
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "class", "flex-row items-center justify-between");
+		insert(__nsh_hv5, [component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return "Модели распознавания (общий пул Mundus + Hex)";
+			}
+		}), component(PillButton, {
+			get colors() {
+				return props.colors;
+			},
+			label: "Все модели",
+			onPress: () => props.onCommand("route", { route: "models" })
+		})]);
+		append(__nsh_hv4, __nsh_hv5);
+		insert(__nsh_hv4, [component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return !models().length ? component(CardRow, {
+					get colors() {
+						return props.colors;
+					},
+					icon: "chip",
+					get iconFill() {
+						return props.colors.raised;
+					},
+					get accent() {
+						return props.colors.muted;
+					},
+					get title() {
+						return hex()?.running ? "Список моделей недоступен" : "Hex не запущен";
+					},
+					get subtitle() {
+						return hex()?.installed ? "Запустите Hex, чтобы загрузить и выбрать модель распознавания" : "Установите Hex, чтобы выбирать модели распознавания";
+					},
+					last: true,
+					get right() {
+						return hex()?.installed && !hex()?.running ? component(PillButton, {
+							get colors() {
+								return props.colors;
+							},
+							tone: "accent",
+							label: "Запустить",
+							onPress: () => props.onCommand("plugins.launch", { id: props.id })
+						}) : null;
+					}
+				}) : models().map((model, index) => {
+					const sizeText = formatBytes(model.downloadBytes);
+					const subtitle = model.selected ? "Активная модель · синхронизирована в пуле Mundus" : model.installed ? "Установлена · синхронизирована в пуле Mundus" : sizeText ? `Доступна · ${sizeText}` : "Доступна для загрузки";
+					return component(CardRow, {
+						get key() {
+							return model.id;
+						},
 						get colors() {
 							return props.colors;
 						},
@@ -2897,79 +3255,43 @@ function HexSections(props) {
 							return props.colors.raised;
 						},
 						get accent() {
-							return props.colors.muted;
+							return model.selected ? props.colors.success : props.colors.muted;
 						},
 						get title() {
-							return hex()?.running ? "Список моделей недоступен" : "Hex не запущен";
+							return model.name || model.id;
 						},
-						get subtitle() {
-							return hex()?.installed ? "Запустите Hex, чтобы загрузить и выбрать модель распознавания" : "Установите Hex, чтобы выбирать модели распознавания";
+						subtitle,
+						get last() {
+							return index === models().length - 1;
 						},
-						last: true,
 						get right() {
-							return hex()?.installed && !hex()?.running ? component(PillButton, {
+							return model.selected ? component(PillButton, {
 								get colors() {
 									return props.colors;
 								},
 								tone: "accent",
-								label: "Запустить",
-								onPress: () => props.onCommand("plugins.launch", { id: props.id })
-							}) : null;
+								label: "Выбрана",
+								onPress: () => {}
+							}) : model.installed ? component(PillButton, {
+								get colors() {
+									return props.colors;
+								},
+								label: "Выбрать",
+								onPress: () => props.onCommand("hex.selectModel", { id: model.id })
+							}) : component(PillButton, {
+								get colors() {
+									return props.colors;
+								},
+								tone: "accent",
+								label: "Скачать и выбрать",
+								onPress: () => props.onCommand("hex.selectModel", { id: model.id })
+							});
 						}
-					}) : models().map((model, index) => {
-						const sizeText = formatBytes(model.downloadBytes);
-						const subtitle = model.selected ? "Активная модель · синхронизирована в пуле Mundus" : model.installed ? "Установлена · синхронизирована в пуле Mundus" : sizeText ? `Доступна · ${sizeText}` : "Доступна для загрузки";
-						return component(CardRow, {
-							get key() {
-								return model.id;
-							},
-							get colors() {
-								return props.colors;
-							},
-							icon: "chip",
-							get iconFill() {
-								return props.colors.raised;
-							},
-							get accent() {
-								return model.selected ? props.colors.success : props.colors.muted;
-							},
-							get title() {
-								return model.name || model.id;
-							},
-							subtitle,
-							get last() {
-								return index === models().length - 1;
-							},
-							get right() {
-								return model.selected ? component(PillButton, {
-									get colors() {
-										return props.colors;
-									},
-									tone: "accent",
-									label: "Выбрана",
-									onPress: () => {}
-								}) : model.installed ? component(PillButton, {
-									get colors() {
-										return props.colors;
-									},
-									label: "Выбрать",
-									onPress: () => props.onCommand("hex.selectModel", { id: model.id })
-								}) : component(PillButton, {
-									get colors() {
-										return props.colors;
-									},
-									tone: "accent",
-									label: "Скачать и выбрать",
-									onPress: () => props.onCommand("hex.selectModel", { id: model.id })
-								});
-							}
-						});
 					});
-				}
-			}),
-			() => note(props.colors, "Установленные модели связываются между Hex и общим каталогом Mundus (models/dictation) без повторного скачивания.")
-		]);
-		return __nsh_hv2;
+				});
+			}
+		}), () => note(props.colors, "Установленные модели связываются между Hex и общим каталогом Mundus (models/gguf) без повторного скачивания.")]);
+		return __nsh_hv4;
 	})()];
 }
 
@@ -3490,7 +3812,35 @@ function PluginPage(props) {
 		},
 		get children() {
 			return [
-				(() => {
+				() => isDictationPlugin(props.id) ? component(HexPluginTopCard, {
+					get id() {
+						return props.id;
+					},
+					get name() {
+						return manifest().name;
+					},
+					get summary() {
+						return manifest().summary;
+					},
+					get hasRow() {
+						return Boolean(plugin());
+					},
+					get installed() {
+						return Boolean(plugin() || props.state().hex?.installed);
+					},
+					get running() {
+						return Boolean(plugin()?.running || props.state().hex?.running);
+					},
+					get hex() {
+						return props.state().hex;
+					},
+					get colors() {
+						return props.colors;
+					},
+					get onCommand() {
+						return props.onCommand;
+					}
+				}) : (() => {
 					const __nsh_hv8 = element("view");
 					insert(__nsh_hv8, [component(SectionLabel, {
 						get colors() {
@@ -3504,57 +3854,35 @@ function PluginPage(props) {
 							return props.colors;
 						},
 						get children() {
-							return (() => {
-								const row = plugin();
-								const hex = props.state().hex;
-								const dictation = isDictationPlugin(props.id);
-								const isInstalled = Boolean(row || dictation && hex?.installed);
-								const isRunning = Boolean(row?.running || dictation && hex?.running);
-								return component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									icon: "plug",
-									get accent() {
-										return props.colors.accent;
-									},
-									get accentTo() {
-										return props.colors.accent;
-									},
-									get title() {
-										return manifest().name;
-									},
-									get subtitle() {
-										return manifest().summary;
-									},
-									last: true,
-									get right() {
-										return (() => {
-											const __nsh_hv9 = element("view");
-											prop(__nsh_hv9, "class", "flex-row items-center gap-2");
-											insert(__nsh_hv9, [() => isRunning ? component(StatusDot, { get colors() {
-												return props.colors;
-											} }) : null, () => dictation ? component(HexPluginActions, {
-												get id() {
-													return props.id;
-												},
-												get hasRow() {
-													return Boolean(row);
-												},
-												installed: isInstalled,
-												running: isRunning,
-												get colors() {
-													return props.colors;
-												},
-												get onCommand() {
-													return props.onCommand;
-												}
-											}) : null]);
-											return __nsh_hv9;
-										})();
-									}
-								});
-							})();
+							return component(CardRow, {
+								get colors() {
+									return props.colors;
+								},
+								icon: "plug",
+								get accent() {
+									return props.colors.accent;
+								},
+								get accentTo() {
+									return props.colors.accent;
+								},
+								get title() {
+									return manifest().name;
+								},
+								get subtitle() {
+									return manifest().summary;
+								},
+								last: true,
+								get right() {
+									return (() => {
+										const __nsh_hv9 = element("view");
+										prop(__nsh_hv9, "class", "flex-row items-center gap-2");
+										insert(__nsh_hv9, () => plugin()?.running ? component(StatusDot, { get colors() {
+											return props.colors;
+										} }) : null);
+										return __nsh_hv9;
+									})();
+								}
+							});
 						}
 					})]);
 					return __nsh_hv8;
@@ -4146,6 +4474,7 @@ const search = signal("");
 const confirmStop = signal(false);
 const confirmInstall = signal(false);
 const restoreId = signal("");
+const deleteModel = signal(null);
 const connectOpen = signal(false);
 const connectCode = signal("");
 const Bridge = nativeComponent("manager.bridge", {
@@ -4189,6 +4518,12 @@ function command(name, args = {}) {
 		case "backups.restore":
 			restoreId.set(String(args.id ?? ""));
 			return;
+		case "models.delete":
+			deleteModel.set({
+				id: String(args.id ?? ""),
+				name: String(args.name ?? args.id ?? "")
+			});
+			return;
 		case "connect.open":
 			connectOpen.set(true);
 			return;
@@ -4223,6 +4558,7 @@ function renderPage(page) {
 	};
 	switch (page) {
 		case "plugins": return component(PluginsPage, props);
+		case "models": return component(ModelsPage, props);
 		case "integrations": return component(IntegrationsPage, props);
 		case "storage": return component(StoragePage, props);
 		case "activity": return component(ActivityPage, props);
@@ -4472,6 +4808,35 @@ function App() {
 				},
 				get children() {
 					return note(colors(), `База заменится копией ${restoreId()}. Всё, что записано после неё, пропадёт.`);
+				}
+			}) : null,
+			() => deleteModel() ? component(Modal, {
+				title: "Удалить модель?",
+				get colors() {
+					return colors();
+				},
+				onDismiss: () => deleteModel.set(null),
+				get footer() {
+					return [component(Cancel, {
+						get colors() {
+							return colors();
+						},
+						onPress: () => deleteModel.set(null)
+					}), component(Confirm, {
+						get colors() {
+							return colors();
+						},
+						tone: "danger",
+						label: "Удалить",
+						onPress: () => {
+							const target = deleteModel();
+							deleteModel.set(null);
+							if (target) dispatch("models.delete", { id: target.id });
+						}
+					})];
+				},
+				get children() {
+					return note(colors(), `Файл модели «${deleteModel().name}» будет удалён с диска.`);
 				}
 			}) : null,
 			() => connectOpen() ? component(Modal, {

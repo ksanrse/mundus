@@ -93,6 +93,21 @@ pub(super) async fn dispatch_standard(
             data: result.data,
             error: result.error,
         }
+    } else if let Some(rest) = operation.strip_prefix("models.") {
+        match rest {
+            "list" => {
+                let inv = dictation_host.list_local_models().await;
+                LocalResponse::ok(serde_json::json!(inv))
+            }
+            "delete" => {
+                let id = params.get("id").and_then(Value::as_str).unwrap_or("");
+                match dictation_host.delete_local_model(id).await {
+                    Ok(inv) => LocalResponse::ok(serde_json::json!(inv)),
+                    Err(err) => LocalResponse::err(err),
+                }
+            }
+            other => LocalResponse::err(format!("models.{other}: unknown-operation")),
+        }
     } else if crate::hosts::is_hosts_operation(&operation) {
         crate::hosts::sync(&params)
             .map(LocalResponse::ok)
