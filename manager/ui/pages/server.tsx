@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
-import { Card, CardRow, FieldRow, PillButton, SectionLabel, Switch } from "@makekosmos/imago-nsh";
+import { Card, CardRow, FieldRow, PillButton, SectionLabel } from "@makekosmos/imago-nsh";
 import type { PageProps } from "../commands";
+import { Switch } from "../switch";
 import { productVersion, statusLabel } from "../state";
 import { Page } from "../page";
 import { updateAction } from "./updates";
@@ -17,9 +18,7 @@ export function ServerPage(props: PageProps) {
   const releaseWaiting = () => {
     const updates = state().updates;
     return (
-      updates.canInstall ||
-      !!updates.newVersion ||
-      (updates.percent > 0 && updates.percent < 100)
+      updates.canInstall || !!updates.newVersion || (updates.percent > 0 && updates.percent < 100)
     );
   };
   return (
@@ -42,13 +41,9 @@ export function ServerPage(props: PageProps) {
                 tone={engineRunning() ? "danger" : "accent"}
                 label={engineRunning() ? "Остановить" : "Запустить"}
                 disabled={engineBusy()}
-                onPress={() =>
-                  props.onCommand(engineRunning() ? "server.stop" : "server.start")
-                }
+                onPress={() => props.onCommand(engineRunning() ? "server.stop" : "server.start")}
               />
-              {releaseWaiting()
-                ? updateAction({ ...props, updates: state().updates })
-                : undefined}
+              {releaseWaiting() ? updateAction({ ...props, updates: state().updates }) : undefined}
             </View>
           }
         />

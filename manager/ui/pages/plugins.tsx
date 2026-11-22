@@ -6,11 +6,11 @@ import {
   PillButton,
   SectionLabel,
   StatusDot,
-  Switch,
   TextInput,
 } from "@makekosmos/imago-nsh";
 import type { PageProps } from "../commands";
 import type { SettingValue } from "../state";
+import { Switch } from "../switch";
 import { hotkeyCaptured } from "../state";
 import {
   CHIPS,

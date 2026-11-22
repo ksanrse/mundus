@@ -1,7 +1,8 @@
 import { View } from "nsh";
 import { platform } from "os";
-import { Card, CardRow, SectionLabel, Switch } from "@makekosmos/imago-nsh";
+import { Card, CardRow, SectionLabel } from "@makekosmos/imago-nsh";
 import type { PageProps } from "../commands";
+import { Switch } from "../switch";
 import { isRead, minutes } from "../state";
 import { Page, Pending } from "../page";
 
@@ -13,45 +14,49 @@ export function ActivityPage(props: PageProps) {
   return (
     <Page colors={props.colors} title="Активность">
       <Pending cold={cold()} colors={props.colors} rows={2}>
-      <View>
-        <SectionLabel colors={props.colors}>Экранное время</SectionLabel>
-        <Card colors={props.colors}>
-          <CardRow colors={props.colors} title="Сегодня" subtitle={minutes(usage().todayMinutes)} />
-          <CardRow
-            colors={props.colors}
-            title="За неделю"
-            subtitle={minutes(usage().weekMinutes)}
-            last
-          />
-        </Card>
-      </View>
-      <View>
-        <SectionLabel colors={props.colors}>Чаще всего</SectionLabel>
-        <Card colors={props.colors}>
-          {usage().top.length ? (
-            usage().top.map((program, index) => (
-              <CardRow
-                key={program.name}
-                colors={props.colors}
-                title={program.name}
-                subtitle={minutes(program.minutes)}
-                last={index === usage().top.length - 1}
-              />
-            ))
-          ) : (
+        <View>
+          <SectionLabel colors={props.colors}>Экранное время</SectionLabel>
+          <Card colors={props.colors}>
             <CardRow
               colors={props.colors}
-              title="Пока нечего показать"
-              subtitle={
-                platform() === "darwin"
-                  ? "Движок пока считает активность только на Windows"
-                  : "Учёт активности выключен или пуст"
-              }
+              title="Сегодня"
+              subtitle={minutes(usage().todayMinutes)}
+            />
+            <CardRow
+              colors={props.colors}
+              title="За неделю"
+              subtitle={minutes(usage().weekMinutes)}
               last
             />
-          )}
-        </Card>
-      </View>
+          </Card>
+        </View>
+        <View>
+          <SectionLabel colors={props.colors}>Чаще всего</SectionLabel>
+          <Card colors={props.colors}>
+            {usage().top.length ? (
+              usage().top.map((program, index) => (
+                <CardRow
+                  key={program.name}
+                  colors={props.colors}
+                  title={program.name}
+                  subtitle={minutes(program.minutes)}
+                  last={index === usage().top.length - 1}
+                />
+              ))
+            ) : (
+              <CardRow
+                colors={props.colors}
+                title="Пока нечего показать"
+                subtitle={
+                  platform() === "darwin"
+                    ? "Движок пока считает активность только на Windows"
+                    : "Учёт активности выключен или пуст"
+                }
+                last
+              />
+            )}
+          </Card>
+        </View>
       </Pending>
     </Page>
   );

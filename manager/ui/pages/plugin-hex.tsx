@@ -1,10 +1,11 @@
 import { View } from "nsh";
-import { Card, CardRow, PillButton, SectionLabel, StatusDot, Switch } from "@makekosmos/imago-nsh";
+import { Card, CardRow, PillButton, SectionLabel, StatusDot } from "@makekosmos/imago-nsh";
 import type { ApplicationTheme } from "@makekosmos/imago-nsh";
 import type { Command, PageProps } from "../commands";
 import { note } from "../modal";
 import { Page } from "../page";
 import type { HexStatus } from "../state";
+import { Switch } from "../switch";
 import { StatsBlock } from "./plugin-stats";
 
 export function isDictationPlugin(id: string): boolean {
@@ -16,10 +17,6 @@ export function DictationPluginPage(props: PageProps & { id: string }) {
   const plugin = () => props.state().plugins.installed.find((row) => row.id === props.id);
   const name = () =>
     (current()?.id === props.id && current()?.manifest?.name) || plugin()?.name || "Диктовка";
-  const summary = () =>
-    (current()?.id === props.id && current()?.manifest?.summary) ||
-    plugin()?.summary ||
-    "Речь в текст по горячей клавише через Hex и вставка в активное окно.";
   const stats = () => {
     const row = current();
     return row && row.id === props.id ? (row.stats ?? null) : null;
@@ -29,7 +26,6 @@ export function DictationPluginPage(props: PageProps & { id: string }) {
       <HexPluginTopCard
         id={props.id}
         name={name()}
-        summary={summary()}
         hasRow={Boolean(plugin())}
         installed={Boolean(plugin() || props.state().hex?.installed)}
         running={Boolean(plugin()?.running || props.state().hex?.running)}
@@ -61,7 +57,6 @@ export function DictationPluginPage(props: PageProps & { id: string }) {
 export function HexPluginTopCard(props: {
   id: string;
   name: string;
-  summary?: string;
   hasRow: boolean;
   installed: boolean;
   running: boolean;
@@ -79,7 +74,6 @@ export function HexPluginTopCard(props: {
           accent={props.colors.accent}
           accentTo={props.colors.accent}
           title={props.name}
-          subtitle={props.summary}
           right={
             <View class="flex-row items-center gap-2">
               {props.running ? <StatusDot colors={props.colors} /> : null}
@@ -97,11 +91,6 @@ export function HexPluginTopCard(props: {
         <CardRow
           colors={props.colors}
           title="Запускать при входе"
-          subtitle={
-            props.running
-              ? "Запускать Hex в фоне при входе в систему (без открытия окна)"
-              : "Запустите Hex, чтобы управлять запуском при входе"
-          }
           right={
             <Switch
               colors={props.colors}
@@ -116,7 +105,6 @@ export function HexPluginTopCard(props: {
         <CardRow
           colors={props.colors}
           title="Показывать иконку в строке меню"
-          subtitle="Показывать иконку Hex в верхней панели macOS"
           right={
             <Switch
               colors={props.colors}
@@ -129,7 +117,6 @@ export function HexPluginTopCard(props: {
         <CardRow
           colors={props.colors}
           title="Показывать иконку в Dock"
-          subtitle="Оставлять иконку приложения диктовки в Dock после закрытия окна"
           last
           right={
             <Switch

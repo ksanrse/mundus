@@ -370,23 +370,23 @@ impl NativeComponent for ManagerBridge {
                     "models".to_owned(),
                 ],
             ),
-            "hex.setLaunchOnLogin" => loader.then_reload(
+            "hex.setLaunchOnLogin" => loader.call(
                 "hex",
                 "dictation.hex_set_launch_on_login",
                 json!({ "enabled": flag }),
-                "plugin/computer.mundus.dictation",
+                None,
             ),
-            "hex.setShowDockIcon" => loader.then_reload(
+            "hex.setShowDockIcon" => loader.call(
                 "hex",
                 "dictation.hex_set_show_dock_icon",
                 json!({ "enabled": flag }),
-                "plugin/computer.mundus.dictation",
+                None,
             ),
-            "hex.setShowMenuBarIcon" => loader.then_reload(
+            "hex.setShowMenuBarIcon" => loader.call(
                 "hex",
                 "dictation.hex_set_show_menu_bar_icon",
                 json!({ "enabled": flag }),
-                "plugin/computer.mundus.dictation",
+                None,
             ),
             "hex.openSettings" => loader.then_reload(
                 "hexAction",

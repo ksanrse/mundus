@@ -613,68 +613,6 @@ function PillButton(props) {
 		return __nsh_hv35;
 	})();
 }
-function Switch(props) {
-	const off = !props.value;
-	const SIDE = 2;
-	const KNOB = 18;
-	return (() => {
-		const __nsh_hv37 = element("view");
-		prop(__nsh_hv37, "onPress", () => props.onChange(!props.value));
-		prop(__nsh_hv37, "role", "switch");
-		bindProp(__nsh_hv37, "accessibilityLabel", () => props.accessibilityLabel);
-		bindProp(__nsh_hv37, "accessibilityState", () => ({ checked: props.value }));
-		prop(__nsh_hv37, "class", "justify-center");
-		bindProp(__nsh_hv37, "style", () => ({
-			width: 44,
-			height: 22,
-			borderRadius: 11,
-			backgroundColor: props.value ? props.colors.accent : props.colors.input ?? props.colors.raised,
-			boxShadow: off ? [{
-				x: 0,
-				y: 0,
-				spread: 1,
-				color: "#2f3543",
-				inset: true
-			}] : void 0,
-			cursor: "pointer",
-			transitionProperty: "background-color",
-			transitionDuration: 160,
-			transitionTimingFunction: "ease-out"
-		}));
-		const __nsh_hv38 = element("view");
-		bindProp(__nsh_hv38, "style", () => ({
-			position: "absolute",
-			width: KNOB,
-			height: KNOB,
-			borderRadius: KNOB / 2,
-			left: SIDE,
-			top: SIDE,
-			backgroundColor: "#ffffff",
-			boxShadow: "0 1px 1.75px #00000038",
-			transform: `translateX(${props.value ? 22 : 0}px)`,
-			transitionProperty: "transform",
-			transitionDuration: 160,
-			transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)"
-		}));
-		append(__nsh_hv37, __nsh_hv38);
-		insert(__nsh_hv37, () => off ? (() => {
-			const __nsh_hv39 = element("view");
-			prop(__nsh_hv39, "style", {
-				position: "absolute",
-				width: 6,
-				height: 6,
-				borderRadius: 3,
-				borderWidth: .6,
-				borderColor: "#ffffff",
-				opacity: .75,
-				left: 32,
-				top: 8
-			});
-			return __nsh_hv39;
-		})() : null);
-		return __nsh_hv37;
-	})();
-}
 function StatusDot(props) {
 	const tone = props.tone ?? "success";
 	const color = tone === "success" ? props.colors.success : tone === "danger" ? props.colors.danger : props.colors.muted;
@@ -1446,6 +1384,55 @@ function Confirm(props) {
 			return props.onPress;
 		}
 	});
+}
+
+//#endregion
+//#region switch.tsx
+function Switch(props) {
+	const SIDE = 2;
+	const KNOB = 18;
+	return (() => {
+		const __nsh_hv0 = element("view");
+		prop(__nsh_hv0, "onPress", () => props.onChange(!props.value));
+		prop(__nsh_hv0, "role", "switch");
+		bindProp(__nsh_hv0, "accessibilityLabel", () => props.accessibilityLabel);
+		bindProp(__nsh_hv0, "accessibilityState", () => ({ checked: props.value }));
+		prop(__nsh_hv0, "class", "justify-center");
+		bindProp(__nsh_hv0, "style", () => ({
+			width: 44,
+			height: 22,
+			borderRadius: 11,
+			backgroundColor: props.value ? props.colors.accent : props.colors.input ?? props.colors.raised,
+			boxShadow: !props.value ? [{
+				x: 0,
+				y: 0,
+				spread: 1,
+				color: "#2f3543",
+				inset: true
+			}] : void 0,
+			cursor: "pointer",
+			transitionProperty: "background-color",
+			transitionDuration: 110,
+			transitionTimingFunction: "ease-out"
+		}));
+		const __nsh_hv1 = element("view");
+		bindProp(__nsh_hv1, "style", () => ({
+			position: "absolute",
+			width: KNOB,
+			height: KNOB,
+			borderRadius: KNOB / 2,
+			left: SIDE,
+			top: SIDE,
+			backgroundColor: "#ffffff",
+			boxShadow: "0 1px 1.75px #00000038",
+			transform: `translateX(${props.value ? 22 : 0}px)`,
+			transitionProperty: "transform",
+			transitionDuration: 110,
+			transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)"
+		}));
+		append(__nsh_hv0, __nsh_hv1);
+		return __nsh_hv0;
+	})();
 }
 
 //#endregion
@@ -3051,7 +3038,6 @@ function DictationPluginPage(props) {
 	const current = () => props.state().plugins.current;
 	const plugin = () => props.state().plugins.installed.find((row) => row.id === props.id);
 	const name = () => current()?.id === props.id && current()?.manifest?.name || plugin()?.name || "Диктовка";
-	const summary = () => current()?.id === props.id && current()?.manifest?.summary || plugin()?.summary || "Речь в текст по горячей клавише через Hex и вставка в активное окно.";
 	const stats = () => {
 		const row = current();
 		return row && row.id === props.id ? row.stats ?? null : null;
@@ -3071,9 +3057,6 @@ function DictationPluginPage(props) {
 					},
 					get name() {
 						return name();
-					},
-					get summary() {
-						return summary();
 					},
 					get hasRow() {
 						return Boolean(plugin());
@@ -3178,9 +3161,6 @@ function HexPluginTopCard(props) {
 						get title() {
 							return props.name;
 						},
-						get subtitle() {
-							return props.summary;
-						},
 						get right() {
 							return (() => {
 								const __nsh_hv2 = element("view");
@@ -3216,9 +3196,6 @@ function HexPluginTopCard(props) {
 							return props.colors;
 						},
 						title: "Запускать при входе",
-						get subtitle() {
-							return props.running ? "Запускать Hex в фоне при входе в систему (без открытия окна)" : "Запустите Hex, чтобы управлять запуском при входе";
-						},
 						get right() {
 							return component(Switch, {
 								get colors() {
@@ -3239,7 +3216,6 @@ function HexPluginTopCard(props) {
 							return props.colors;
 						},
 						title: "Показывать иконку в строке меню",
-						subtitle: "Показывать иконку Hex в верхней панели macOS",
 						get right() {
 							return component(Switch, {
 								get colors() {
@@ -3258,7 +3234,6 @@ function HexPluginTopCard(props) {
 							return props.colors;
 						},
 						title: "Показывать иконку в Dock",
-						subtitle: "Оставлять иконку приложения диктовки в Dock после закрытия окна",
 						last: true,
 						get right() {
 							return component(Switch, {
@@ -4603,6 +4578,41 @@ function command(name, args = {}) {
 				...state().sync,
 				ownCode: ""
 			} });
+			return;
+		case "settings.autostart":
+			patch({ settings: {
+				...state().settings,
+				autostart: Boolean(args.value)
+			} });
+			dispatch(name, args);
+			return;
+		case "settings.telemetry":
+			patch({ settings: {
+				...state().settings,
+				telemetry: Boolean(args.value)
+			} });
+			dispatch(name, args);
+			return;
+		case "hex.setLaunchOnLogin":
+			if (state().hex) patch({ hex: {
+				...state().hex,
+				launchOnLogin: Boolean(args.value)
+			} });
+			dispatch(name, args);
+			return;
+		case "hex.setShowMenuBarIcon":
+			if (state().hex) patch({ hex: {
+				...state().hex,
+				showMenuBarIcon: Boolean(args.value)
+			} });
+			dispatch(name, args);
+			return;
+		case "hex.setShowDockIcon":
+			if (state().hex) patch({ hex: {
+				...state().hex,
+				showDockIcon: Boolean(args.value)
+			} });
+			dispatch(name, args);
 			return;
 		case "route":
 			go(String(args.route));

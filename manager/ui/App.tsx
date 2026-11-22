@@ -95,6 +95,26 @@ function command(name: string, args: CommandArgs = {}) {
     case "pairing.hide":
       patch({ sync: { ...state().sync, ownCode: "" } });
       return;
+    case "settings.autostart":
+      patch({ settings: { ...state().settings, autostart: Boolean(args.value) } });
+      dispatch(name, args);
+      return;
+    case "settings.telemetry":
+      patch({ settings: { ...state().settings, telemetry: Boolean(args.value) } });
+      dispatch(name, args);
+      return;
+    case "hex.setLaunchOnLogin":
+      if (state().hex) patch({ hex: { ...state().hex!, launchOnLogin: Boolean(args.value) } });
+      dispatch(name, args);
+      return;
+    case "hex.setShowMenuBarIcon":
+      if (state().hex) patch({ hex: { ...state().hex!, showMenuBarIcon: Boolean(args.value) } });
+      dispatch(name, args);
+      return;
+    case "hex.setShowDockIcon":
+      if (state().hex) patch({ hex: { ...state().hex!, showDockIcon: Boolean(args.value) } });
+      dispatch(name, args);
+      return;
     case "route":
       go(String(args.route));
       return;
