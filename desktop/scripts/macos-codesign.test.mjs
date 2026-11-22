@@ -3,7 +3,13 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { isMachO, listMachOFiles, signingCommands, BUNDLE_ID } from "./macos-codesign.mjs";
+import {
+  isMachO,
+  listMachOFiles,
+  listNestedBundles,
+  signingCommands,
+  BUNDLE_ID,
+} from "./macos-codesign.mjs";
 
 test("isMachO detects Mach-O magics and rejects other files", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "mundus-macho-"));
@@ -100,4 +106,48 @@ test("Developer ID signing plan keeps hardened runtime and timestamp per binary"
     assert.ok(cmd.args.includes("Developer ID Application: Kazui"));
   }
   assert.equal(commands.at(-1).target, app);
+});
+
+test("nested .app bundles are signed deepest-first before the outer bundle without its requirement", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-nested-"));
+  try {
+    const app = path.join(root, "Mundus.app");
+    const helper = path.join(app, "Contents", "Helpers", "MundusEngine.app");
+    const deep = path.join(helper, "Contents", "Helpers", "Inner.app");
+    const macos = path.join(app, "Contents", "MacOS");
+    const helperMacos = path.join(helper, "Contents", "MacOS");
+    await mkdir(macos, { recursive: true });
+    await mkdir(helperMacos, { recursive: true });
+    await mkdir(deep, { recursive: true });
+    const macho = Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]);
+    await writeFile(path.join(macos, "Mundus"), macho);
+    await writeFile(path.join(macos, "mundus-engine"), macho);
+    await writeFile(path.join(helperMacos, "engine-launcher"), macho);
+
+    const nestedBundles = listNestedBundles(app);
+    assert.deepEqual(nestedBundles, [deep, helper]);
+
+    const requirement = 'designated => identifier "computer.mundus.app"';
+    const commands = signingCommands({
+      appRoot: app,
+      machos: listMachOFiles(app),
+      nestedBundles,
+      mainExecutableName: "Mundus",
+      requirement,
+    });
+    const targets = commands.map((c) => c.target);
+    assert.equal(targets.at(-1), app, "outer app must be signed last");
+    assert.ok(targets.indexOf(deep) < targets.indexOf(helper), "deeper bundle first");
+    assert.ok(targets.indexOf(helper) < targets.indexOf(app), "helper bundle before outer app");
+
+    const helperCmd = commands.find((c) => c.target === helper);
+    assert.ok(!helperCmd.args.includes(`-r=${requirement}`), "outer requirement stays off helper");
+    assert.ok(
+      !helperCmd.args.includes("--identifier"),
+      "helper uses Info.plist CFBundleIdentifier",
+    );
+    assert.ok(commands.at(-1).args.includes(`-r=${requirement}`), "outer app keeps requirement");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

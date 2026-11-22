@@ -131,6 +131,10 @@ function writeInfoPlist(appContents, version) {
   <string>mundus</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
+  <!-- Run as an agent by default so mundus-engine doesn't leave a Dock tile
+       behind; GPUI promotes Manager to ActivationPolicy::Regular while open. -->
+  <key>LSUIElement</key>
+  <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
   <!-- TCC refuses microphone access to a process whose bundle carries no
@@ -146,12 +150,46 @@ function writeInfoPlist(appContents, version) {
   writeFileSync(path.join(appContents, "Info.plist"), plist);
 }
 
+function writeEngineHelperInfoPlist(helperContents, version) {
+  const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>${PRODUCT_NAME} Engine</string>
+  <key>CFBundleDisplayName</key>
+  <string>${PRODUCT_NAME} Engine</string>
+  <key>CFBundleIdentifier</key>
+  <string>${BUNDLE_ID}.engine</string>
+  <key>CFBundleVersion</key>
+  <string>${version}</string>
+  <key>CFBundleShortVersionString</key>
+  <string>${version}</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleExecutable</key>
+  <string>engine-launcher</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>${PRODUCT_NAME} записывает голос, чтобы превратить его в текст.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>${PRODUCT_NAME} распознаёт записанную речь.</string>
+</dict>
+</plist>
+`;
+  writeFileSync(path.join(helperContents, "Info.plist"), plist);
+}
+
 /**
  * Stage Mundus.app under `stageDir` and return the .app path.
  * Layout matches Manager's engine_candidates + Engine's native helper lookup:
  *   Contents/MacOS/Mundus
  *   Contents/MacOS/mundus-engine
  *   Contents/MacOS/native/macos/<helpers>
+ *   Contents/Helpers/MundusEngine.app/Contents/MacOS/engine-launcher
  */
 export function stageMacosApp({ version, stageDir }) {
   rmSync(stageDir, { recursive: true, force: true });
@@ -177,6 +215,16 @@ export function stageMacosApp({ version, stageDir }) {
     for (const name of readdirSync(helpersSrc)) {
       const src = path.join(helpersSrc, name);
       if (!statSync(src).isFile()) continue;
+      if (name === "engine-launcher") {
+        const helperContents = path.join(contents, "Helpers", "MundusEngine.app", "Contents");
+        const helperMacos = path.join(helperContents, "MacOS");
+        mkdirSync(helperMacos, { recursive: true });
+        const dst = path.join(helperMacos, name);
+        copyFileSync(src, dst);
+        chmodSync(dst, 0o755);
+        writeEngineHelperInfoPlist(helperContents, version);
+        continue;
+      }
       const dst = path.join(nativeDir, name);
       copyFileSync(src, dst);
       chmodSync(dst, 0o755);

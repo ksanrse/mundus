@@ -143,6 +143,41 @@ fn wait_ready(
     Err("Engine не подтвердил готовность. Проверьте его журнал и повторите запуск.".into())
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn engine_helper_bundle(executable: &Path) -> Option<PathBuf> {
+    let macos = executable.parent()?;
+    let contents = macos.parent()?;
+    let bundle = contents.join("Helpers").join("MundusEngine.app");
+    bundle.is_dir().then_some(bundle)
+}
+
+/// Launches `MundusEngine.app` via LaunchServices (`open`) so macOS places
+/// `mundus-engine` in its own XNU coalition and does not keep a Manager
+/// "(exited-with-subordinates)" Dock tile after the GUI closes.
+#[cfg(target_os = "macos")]
+fn spawn_via_engine_bundle(bundle: &Path, log_path: &Path, data_dir: Option<&Path>) -> bool {
+    let mut command = Command::new("/usr/bin/open");
+    command
+        .args(["-g", "-n", "-o"])
+        .arg(log_path)
+        .arg("--stderr")
+        .arg(log_path);
+    if let Some(dir) = data_dir {
+        let mut env_arg = std::ffi::OsString::from("MUNDUS_DATA_DIR=");
+        env_arg.push(dir.as_os_str());
+        command.arg("--env").arg(env_arg);
+    }
+    command
+        .arg("-a")
+        .arg(bundle)
+        .args(["--args", "--start"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 /// Starts the Engine when none answers, and returns once it reports ready.
 pub fn ensure_engine() -> Result<(), String> {
     wait_ready(
@@ -153,7 +188,8 @@ pub fn ensure_engine() -> Result<(), String> {
             let directory = engine::data_home()
                 .ok_or_else(|| "Не найден каталог данных Engine.".to_string())?;
             let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-            let path = match std::env::var_os("MUNDUS_ENGINE_PATH") {
+            let engine_path_override = std::env::var_os("MUNDUS_ENGINE_PATH");
+            let path = match &engine_path_override {
                 Some(path) => PathBuf::from(path),
                 None => engine_candidates(&executable)
                     .into_iter()
@@ -168,10 +204,20 @@ pub fn ensure_engine() -> Result<(), String> {
             };
             let logs = directory.join("logs");
             std::fs::create_dir_all(&logs).map_err(|error| error.to_string())?;
+            let log_path = logs.join("manager-engine-start.log");
+            #[cfg(target_os = "macos")]
+            if engine_path_override.is_none() {
+                if let Some(bundle) = engine_helper_bundle(&executable) {
+                    let data_dir = engine_data_dir_env(&directory);
+                    if spawn_via_engine_bundle(&bundle, &log_path, data_dir) {
+                        return Ok(());
+                    }
+                }
+            }
             let log = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(logs.join("manager-engine-start.log"))
+                .open(&log_path)
                 .map_err(|error| error.to_string())?;
             let stderr = log.try_clone().map_err(|error| error.to_string())?;
             let mut command = Command::new(&path);
@@ -333,6 +379,26 @@ mod tests {
                 .join("0.10.26")
                 .join(engine_exe_name())
         )));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn engine_helper_bundle_resolves_only_when_present_in_app_helpers() {
+        let root = std::env::temp_dir().join(format!("manager-helper-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let macos = root.join("Mundus.app").join("Contents").join("MacOS");
+        let exe = macos.join("Mundus");
+        std::fs::create_dir_all(&macos).unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        assert_eq!(engine_helper_bundle(&exe), None);
+
+        let helper = root
+            .join("Mundus.app")
+            .join("Contents")
+            .join("Helpers")
+            .join("MundusEngine.app");
+        std::fs::create_dir_all(&helper).unwrap();
+        assert_eq!(engine_helper_bundle(&exe), Some(helper));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

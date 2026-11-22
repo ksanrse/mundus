@@ -70,6 +70,11 @@ const helpers = [
     sources: ["paste-text.swift"],
     frameworks: ["AppKit", "ApplicationServices", "CoreGraphics"],
   },
+  {
+    out: "engine-launcher",
+    sources: ["engine-launcher.swift"],
+    frameworks: ["Foundation"],
+  },
 ];
 
 for (const helper of helpers) {
