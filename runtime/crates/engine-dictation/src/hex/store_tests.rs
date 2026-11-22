@@ -47,6 +47,18 @@ fn migrates_legacy_dictation_folder_and_skips_symlink_while_downloading() {
         .unwrap()
         .file_type()
         .is_symlink());
+
+    // Once active .part finishes, a persistent 0-byte .download.lock must not block symlinking.
+    fs::remove_file(support.join("models/active.gguf.part")).unwrap();
+    fs::write(support.join("models/.download.lock"), b"").unwrap();
+    sync_shared_models_in(&mundus_data, &support);
+    #[cfg(unix)]
+    assert!(support
+        .join("models")
+        .symlink_metadata()
+        .unwrap()
+        .file_type()
+        .is_symlink());
 }
 
 #[test]

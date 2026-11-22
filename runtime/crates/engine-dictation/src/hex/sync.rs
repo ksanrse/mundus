@@ -382,12 +382,13 @@ fn move_entry_no_overwrite(src: &Path, dst: &Path) -> io::Result<()> {
     }
 }
 
-fn is_download_temp_name(name: &str) -> bool {
+fn is_active_download_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    lower == ".download.lock"
-        || lower.ends_with(".part")
-        || lower.ends_with(".tmp")
-        || lower.ends_with(".download")
+    lower.ends_with(".part") || lower.ends_with(".tmp") || lower.ends_with(".download")
+}
+
+fn is_download_temp_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(".download.lock") || is_active_download_file(name)
 }
 
 #[cfg(unix)]
@@ -399,7 +400,7 @@ fn has_active_download(dir: &Path) -> bool {
         entry
             .file_name()
             .to_str()
-            .is_some_and(is_download_temp_name)
+            .is_some_and(is_active_download_file)
     })
 }
 
