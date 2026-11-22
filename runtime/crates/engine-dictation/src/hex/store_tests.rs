@@ -355,6 +355,7 @@ async fn hex_set_show_dock_icon_reads_live_settings_and_persists_disk_and_config
             ..test_cfg()
         },
     );
+    settings_sync::set_show_dock_icon_on_disk(host.hex_support_dir(), true).unwrap();
     let resp =
         handle_dictation_op("hex_set_show_dock_icon", json!({"enabled": false}), &host).await;
     assert!(resp.ok, "unexpected error: {:?}", resp.error);
@@ -362,11 +363,11 @@ async fn hex_set_show_dock_icon_reads_live_settings_and_persists_disk_and_config
     live_set.assert_calls_async(1).await;
     live_get_false.assert_calls_async(1).await;
 
-    let hex_settings: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(host.hex_support_dir().join(SETTINGS_FILENAME)).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(hex_settings["show_dock_icon"], json!(false));
+    // Live set must not pre-write settings.json before Hex handles /control (Hex owns the write).
+    assert_eq!(
+        read_show_dock_icon_from_disk(host.hex_support_dir()),
+        Some(true)
+    );
 
     let disk_cfg = config::load_from(&tmp.path().join("live-write").join(config::CONFIG_FILENAME));
     assert!(!disk_cfg.show_dock_icon);

@@ -25,7 +25,7 @@ import { Page, Pending } from "../page";
 import { isRead } from "../state";
 import { note } from "../modal";
 import { HotkeyRecorder } from "./plugin-hotkey";
-import { HexPluginTopCard, HexSections, HexSettingsNote, isDictationPlugin } from "./plugin-hex";
+import { DictationPluginPage, isDictationPlugin } from "./plugin-hex";
 import { AvailableRow, InstalledRow } from "./plugin-rows";
 import { StatsBlock } from "./plugin-stats";
 
@@ -190,23 +190,15 @@ const drafts = signal<{ id: string; values: Record<string, SettingValue> }>({
  * nothing the manifest does not declare.
  */
 export function PluginPage(props: PageProps & { id: string }) {
+  if (isDictationPlugin(props.id)) {
+    return <DictationPluginPage {...props} />;
+  }
+
   const current = () => props.state().plugins.current;
   const plugin = () => props.state().plugins.installed.find((row) => row.id === props.id);
   const manifest = () => {
     const row = current();
-    if (row && row.id === props.id && row.manifest) return row.manifest;
-    if (isDictationPlugin(props.id)) {
-      const installedRow = plugin();
-      return {
-        id: props.id,
-        name: installedRow?.name || "Диктовка",
-        summary:
-          installedRow?.summary ||
-          "Речь в текст по горячей клавише через Hex и вставка в активное окно.",
-        settings: [],
-      };
-    }
-    return null;
+    return row && row.id === props.id && row.manifest ? row.manifest : null;
   };
   const stored = () => {
     const row = current();
@@ -249,8 +241,18 @@ export function PluginPage(props: PageProps & { id: string }) {
 
   return (
     <>
-      {!manifest() ? (
-        <Page colors={props.colors} title={plugin()?.name ?? "Плагин"}>
+      <Page
+        colors={props.colors}
+        title={manifest()?.name ?? plugin()?.name ?? "Плагин"}
+        actions={
+          manifest() && dirty() ? (
+            <View style={{ marginLeft: 12 }}>
+              <PillButton colors={props.colors} tone="accent" label="Сохранить" onPress={save} />
+            </View>
+          ) : null
+        }
+      >
+        {!manifest() ? (
           <Card colors={props.colors}>
             <CardRow
               colors={props.colors}
@@ -275,32 +277,8 @@ export function PluginPage(props: PageProps & { id: string }) {
               last
             />
           </Card>
-        </Page>
-      ) : (
-        <Page
-          colors={props.colors}
-          title={manifest()!.name}
-          actions={
-            dirty() ? (
-              <View style={{ marginLeft: 12 }}>
-                <PillButton colors={props.colors} tone="accent" label="Сохранить" onPress={save} />
-              </View>
-            ) : null
-          }
-        >
-          {isDictationPlugin(props.id) ? (
-            <HexPluginTopCard
-              id={props.id}
-              name={manifest()!.name}
-              summary={manifest()!.summary}
-              hasRow={Boolean(plugin())}
-              installed={Boolean(plugin() || props.state().hex?.installed)}
-              running={Boolean(plugin()?.running || props.state().hex?.running)}
-              hex={props.state().hex}
-              colors={props.colors}
-              onCommand={props.onCommand}
-            />
-          ) : (
+        ) : (
+          <>
             <View>
               <SectionLabel colors={props.colors}>Плагин</SectionLabel>
               <Card colors={props.colors}>
@@ -320,98 +298,107 @@ export function PluginPage(props: PageProps & { id: string }) {
                 />
               </Card>
             </View>
-          )}
 
-          {isDictationPlugin(props.id) ? (
-            <HexSections
-              id={props.id}
-              installed={Boolean(plugin())}
-              hex={props.state().hex}
-              colors={props.colors}
-              onCommand={props.onCommand}
-            />
-          ) : null}
+            {stats() ? <StatsBlock stats={stats()!} colors={props.colors} /> : null}
 
-          {stats() ? <StatsBlock stats={stats()!} colors={props.colors} /> : null}
-
-          <View>
-            <SectionLabel colors={props.colors}>Настройки</SectionLabel>
-            {manifest()!.settings.length ? (
-              <Card colors={props.colors}>
-                {manifest()!.settings.map((field, index) => {
-                  const last = index === manifest()!.settings.length - 1;
-                  const value = valueOf(field.key);
-                  if (field.kind.type === "toggle") {
-                    return (
-                      <CardRow
-                        key={field.key}
-                        colors={props.colors}
-                        title={field.label}
-                        subtitle={field.hint}
-                        last={last}
-                        right={
-                          <Switch
-                            colors={props.colors}
-                            value={Boolean(value)}
-                            accessibilityLabel={field.label}
-                            onChange={(on) => send(field.key, on)}
-                          />
-                        }
-                      />
-                    );
-                  }
-                  const kind = field.kind;
-                  if (kind.type === "switch") {
-                    // One switch, two stored values: the app's "insert automatically"
-                    // is `auto_paste` or `clipboard_only`, not `true`/`false`.
-                    return (
-                      <CardRow
-                        key={field.key}
-                        colors={props.colors}
-                        title={field.label}
-                        subtitle={field.hint}
-                        last={last}
-                        right={
-                          <Switch
-                            colors={props.colors}
-                            value={!same(kind.off, value) && Boolean(value)}
-                            accessibilityLabel={field.label}
-                            onChange={(on) => send(field.key, on ? kind.on : kind.off)}
-                          />
-                        }
-                      />
-                    );
-                  }
-                  if (kind.type === "choice") {
-                    const options = kind.options;
-                    if (field.key === "localModel" || options.length > CHIPS) {
+            <View>
+              <SectionLabel colors={props.colors}>Настройки</SectionLabel>
+              {manifest()!.settings.length ? (
+                <Card colors={props.colors}>
+                  {manifest()!.settings.map((field, index) => {
+                    const last = index === manifest()!.settings.length - 1;
+                    const value = valueOf(field.key);
+                    if (field.kind.type === "toggle") {
                       return (
-                        <PickerRow
+                        <CardRow
                           key={field.key}
-                          fieldKey={field.key}
+                          colors={props.colors}
+                          title={field.label}
+                          subtitle={field.hint}
+                          last={last}
+                          right={
+                            <Switch
+                              colors={props.colors}
+                              value={Boolean(value)}
+                              accessibilityLabel={field.label}
+                              onChange={(on) => send(field.key, on)}
+                            />
+                          }
+                        />
+                      );
+                    }
+                    const kind = field.kind;
+                    if (kind.type === "switch") {
+                      // One switch, two stored values: the app's "insert automatically"
+                      // is `auto_paste` or `clipboard_only`, not `true`/`false`.
+                      return (
+                        <CardRow
+                          key={field.key}
+                          colors={props.colors}
+                          title={field.label}
+                          subtitle={field.hint}
+                          last={last}
+                          right={
+                            <Switch
+                              colors={props.colors}
+                              value={!same(kind.off, value) && Boolean(value)}
+                              accessibilityLabel={field.label}
+                              onChange={(on) => send(field.key, on ? kind.on : kind.off)}
+                            />
+                          }
+                        />
+                      );
+                    }
+                    if (kind.type === "choice") {
+                      const options = kind.options;
+                      if (field.key === "localModel" || options.length > CHIPS) {
+                        return (
+                          <PickerRow
+                            key={field.key}
+                            fieldKey={field.key}
+                            label={field.label}
+                            options={options}
+                            value={value}
+                            colors={props.colors}
+                            last={last}
+                          />
+                        );
+                      }
+                      return (
+                        <ChoiceRow
+                          key={field.key}
                           label={field.label}
                           options={options}
                           value={value}
                           colors={props.colors}
                           last={last}
+                          onPick={(next) => send(field.key, next)}
                         />
                       );
                     }
-                    return (
-                      <ChoiceRow
-                        key={field.key}
-                        label={field.label}
-                        options={options}
-                        value={value}
-                        colors={props.colors}
-                        last={last}
-                        onPick={(next) => send(field.key, next)}
-                      />
-                    );
-                  }
-                  const numeric = field.kind.type === "number";
-                  if (field.key === "hotkey") {
-                    const hotkey = () => props.state().hotkey;
+                    const numeric = field.kind.type === "number";
+                    if (field.key === "hotkey") {
+                      const hotkey = () => props.state().hotkey;
+                      return (
+                        <FieldRow
+                          key={field.key}
+                          colors={props.colors}
+                          label={field.label}
+                          last={last}
+                          labelWidth={LABEL_WIDTH}
+                        >
+                          <HotkeyRecorder
+                            value={String(value ?? "")}
+                            colors={props.colors}
+                            capturing={hotkey().capturing}
+                            held={hotkey().held}
+                            listenAccess={hotkey().listenAccess}
+                            onStart={() => props.onCommand("hotkey.capture")}
+                            onOpenSettings={() => props.onCommand("hotkey.settings")}
+                          />
+                        </FieldRow>
+                      );
+                    }
                     return (
                       <FieldRow
                         key={field.key}
@@ -420,58 +407,32 @@ export function PluginPage(props: PageProps & { id: string }) {
                         last={last}
                         labelWidth={LABEL_WIDTH}
                       >
-                        <HotkeyRecorder
-                          value={String(value ?? "")}
+                        <TextInput
                           colors={props.colors}
-                          capturing={hotkey().capturing}
-                          held={hotkey().held}
-                          listenAccess={hotkey().listenAccess}
-                          onStart={() => props.onCommand("hotkey.capture")}
-                          onOpenSettings={() => props.onCommand("hotkey.settings")}
+                          value={String(value ?? "")}
+                          placeholder={numeric ? "Число" : "Не задано"}
+                          accessibilityLabel={field.label}
+                          onChange={(text) => draft(field.key, numeric ? Number(text) : text)}
+                          onSubmit={() => {
+                            const next = valueOf(field.key);
+                            if (next !== undefined) send(field.key, next);
+                            drafts.set({ id: props.id, values: {} });
+                          }}
                         />
                       </FieldRow>
                     );
-                  }
-                  return (
-                    <FieldRow
-                      key={field.key}
-                      colors={props.colors}
-                      label={field.label}
-                      last={last}
-                      labelWidth={LABEL_WIDTH}
-                    >
-                      <TextInput
-                        colors={props.colors}
-                        value={String(value ?? "")}
-                        placeholder={numeric ? "Число" : "Не задано"}
-                        accessibilityLabel={field.label}
-                        onChange={(text) => draft(field.key, numeric ? Number(text) : text)}
-                        onSubmit={() => {
-                          const next = valueOf(field.key);
-                          if (next !== undefined) send(field.key, next);
-                          drafts.set({ id: props.id, values: {} });
-                        }}
-                      />
-                    </FieldRow>
-                  );
-                })}
-              </Card>
-            ) : isDictationPlugin(props.id) ? (
-              <HexSettingsNote
-                installed={Boolean(plugin())}
-                hex={props.state().hex}
-                colors={props.colors}
-                onCommand={props.onCommand}
-              />
-            ) : (
-              <>
-                <Card colors={props.colors} />
-                {note(props.colors, "У этого плагина нет настроек.")}
-              </>
-            )}
-          </View>
-        </Page>
-      )}
+                  })}
+                </Card>
+              ) : (
+                <>
+                  <Card colors={props.colors} />
+                  {note(props.colors, "У этого плагина нет настроек.")}
+                </>
+              )}
+            </View>
+          </>
+        )}
+      </Page>
       {(() => {
         const picked = pickingField();
         return picked ? (

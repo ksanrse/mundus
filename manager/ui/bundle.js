@@ -2968,14 +2968,189 @@ function HotkeyRecorder(props) {
 }
 
 //#endregion
+//#region pages/plugin-stats.tsx
+/** Thousands separated by a space: `13 205`, not `13205`. */
+function grouped(value) {
+	const digits = String(Math.abs(Math.round(value)));
+	let out = "";
+	for (let at = 0; at < digits.length; at += 1) {
+		if (at > 0 && (digits.length - at) % 3 === 0) out += " ";
+		out += digits[at];
+	}
+	return value < 0 ? `-${out}` : out;
+}
+/** Seconds as time the way a person reads it: «2 ч 5 мин», «40 сек». */
+function asDuration(seconds) {
+	const total = Math.max(0, Math.round(seconds));
+	const hours = Math.floor(total / 3600);
+	const minutes = Math.floor(total % 3600 / 60);
+	if (hours > 0) return `${grouped(hours)} ч ${minutes} мин`;
+	if (minutes > 0) return `${minutes} мин`;
+	return `${total} сек`;
+}
+/** One number as the manifest asked for it to be printed. */
+function statValue(field) {
+	if (field.value === null || field.value === void 0) return "—";
+	const number = Number(field.value);
+	if (!Number.isFinite(number)) return String(field.value);
+	if (field.format === "duration") return asDuration(number);
+	return grouped(number);
+}
+/** The numbers a plugin reports, resolved by the Engine: a page that names no
+* operation can still show any plugin's statistics. */
+function StatsBlock(props) {
+	const { colors, stats } = props;
+	if (!stats.fields.length) return null;
+	return (() => {
+		const __nsh_hv0 = element("view");
+		insert(__nsh_hv0, [component(SectionLabel, {
+			colors,
+			get children() {
+				return stats.title || "Статистика";
+			}
+		}), component(Card, {
+			colors,
+			get children() {
+				return stats.fields.map((field, index) => component(FieldRow, {
+					get key() {
+						return field.key;
+					},
+					colors,
+					get label() {
+						return field.label;
+					},
+					labelWidth: 210,
+					get last() {
+						return index === stats.fields.length - 1;
+					},
+					get children() {
+						return (() => {
+							const __nsh_hv1 = element("text");
+							bindProp(__nsh_hv1, "style", () => ({
+								fontSize: 15,
+								color: colors.foreground
+							}));
+							insert(__nsh_hv1, () => statValue(field));
+							return __nsh_hv1;
+						})();
+					}
+				}));
+			}
+		})]);
+		return __nsh_hv0;
+	})();
+}
+
+//#endregion
 //#region pages/plugin-hex.tsx
 function isDictationPlugin(id) {
 	return id === "computer.mundus.dictation" || id === "com.kosmos.dictation";
 }
+function DictationPluginPage(props) {
+	const current = () => props.state().plugins.current;
+	const plugin = () => props.state().plugins.installed.find((row) => row.id === props.id);
+	const name = () => current()?.id === props.id && current()?.manifest?.name || plugin()?.name || "Диктовка";
+	const summary = () => current()?.id === props.id && current()?.manifest?.summary || plugin()?.summary || "Речь в текст по горячей клавише через Hex и вставка в активное окно.";
+	const stats = () => {
+		const row = current();
+		return row && row.id === props.id ? row.stats ?? null : null;
+	};
+	return component(Page, {
+		get colors() {
+			return props.colors;
+		},
+		get title() {
+			return name();
+		},
+		get children() {
+			return [
+				component(HexPluginTopCard, {
+					get id() {
+						return props.id;
+					},
+					get name() {
+						return name();
+					},
+					get summary() {
+						return summary();
+					},
+					get hasRow() {
+						return Boolean(plugin());
+					},
+					get installed() {
+						return Boolean(plugin() || props.state().hex?.installed);
+					},
+					get running() {
+						return Boolean(plugin()?.running || props.state().hex?.running);
+					},
+					get hex() {
+						return props.state().hex;
+					},
+					get colors() {
+						return props.colors;
+					},
+					get onCommand() {
+						return props.onCommand;
+					}
+				}),
+				component(HexSections, {
+					get id() {
+						return props.id;
+					},
+					get installed() {
+						return Boolean(plugin());
+					},
+					get hex() {
+						return props.state().hex;
+					},
+					get colors() {
+						return props.colors;
+					},
+					get onCommand() {
+						return props.onCommand;
+					}
+				}),
+				() => stats() ? component(StatsBlock, {
+					get stats() {
+						return stats();
+					},
+					get colors() {
+						return props.colors;
+					}
+				}) : null,
+				(() => {
+					const __nsh_hv0 = element("view");
+					insert(__nsh_hv0, [component(SectionLabel, {
+						get colors() {
+							return props.colors;
+						},
+						get children() {
+							return "Настройки";
+						}
+					}), component(HexSettingsNote, {
+						get installed() {
+							return Boolean(plugin());
+						},
+						get hex() {
+							return props.state().hex;
+						},
+						get colors() {
+							return props.colors;
+						},
+						get onCommand() {
+							return props.onCommand;
+						}
+					})]);
+					return __nsh_hv0;
+				})()
+			];
+		}
+	});
+}
 function HexPluginTopCard(props) {
 	return (() => {
-		const __nsh_hv0 = element("view");
-		insert(__nsh_hv0, [component(SectionLabel, {
+		const __nsh_hv1 = element("view");
+		insert(__nsh_hv1, [component(SectionLabel, {
 			get colors() {
 				return props.colors;
 			},
@@ -3007,9 +3182,9 @@ function HexPluginTopCard(props) {
 						},
 						get right() {
 							return (() => {
-								const __nsh_hv1 = element("view");
-								prop(__nsh_hv1, "class", "flex-row items-center gap-2");
-								insert(__nsh_hv1, [() => props.running ? component(StatusDot, { get colors() {
+								const __nsh_hv2 = element("view");
+								prop(__nsh_hv2, "class", "flex-row items-center gap-2");
+								insert(__nsh_hv2, [() => props.running ? component(StatusDot, { get colors() {
 									return props.colors;
 								} }) : null, component(HexPluginActions, {
 									get id() {
@@ -3031,7 +3206,7 @@ function HexPluginTopCard(props) {
 										return props.onCommand;
 									}
 								})]);
-								return __nsh_hv1;
+								return __nsh_hv2;
 							})();
 						}
 					}),
@@ -3044,23 +3219,18 @@ function HexPluginTopCard(props) {
 							return props.running ? "Запускать Hex в фоне при входе в систему (без открытия окна)" : "Запустите Hex, чтобы управлять запуском при входе";
 						},
 						get right() {
-							return (() => {
-								const __nsh_hv2 = element("view");
-								bindProp(__nsh_hv2, "style", () => ({ opacity: props.running ? 1 : .45 }));
-								insert(__nsh_hv2, component(Switch, {
-									get colors() {
-										return props.colors;
-									},
-									get value() {
-										return props.hex?.launchOnLogin ?? false;
-									},
-									accessibilityLabel: "Запускать при входе",
-									onChange: (value) => {
-										if (props.running) props.onCommand("hex.setLaunchOnLogin", { value });
-									}
-								}));
-								return __nsh_hv2;
-							})();
+							return component(Switch, {
+								get colors() {
+									return props.colors;
+								},
+								get value() {
+									return props.hex?.launchOnLogin ?? false;
+								},
+								accessibilityLabel: "Запускать при входе",
+								onChange: (value) => {
+									if (props.running) props.onCommand("hex.setLaunchOnLogin", { value });
+								}
+							});
 						}
 					}),
 					component(CardRow, {
@@ -3086,7 +3256,7 @@ function HexPluginTopCard(props) {
 				];
 			}
 		})]);
-		return __nsh_hv0;
+		return __nsh_hv1;
 	})();
 }
 function HexPluginActions(props) {
@@ -3436,80 +3606,6 @@ function AvailableRow(props) {
 }
 
 //#endregion
-//#region pages/plugin-stats.tsx
-/** Thousands separated by a space: `13 205`, not `13205`. */
-function grouped(value) {
-	const digits = String(Math.abs(Math.round(value)));
-	let out = "";
-	for (let at = 0; at < digits.length; at += 1) {
-		if (at > 0 && (digits.length - at) % 3 === 0) out += " ";
-		out += digits[at];
-	}
-	return value < 0 ? `-${out}` : out;
-}
-/** Seconds as time the way a person reads it: «2 ч 5 мин», «40 сек». */
-function asDuration(seconds) {
-	const total = Math.max(0, Math.round(seconds));
-	const hours = Math.floor(total / 3600);
-	const minutes = Math.floor(total % 3600 / 60);
-	if (hours > 0) return `${grouped(hours)} ч ${minutes} мин`;
-	if (minutes > 0) return `${minutes} мин`;
-	return `${total} сек`;
-}
-/** One number as the manifest asked for it to be printed. */
-function statValue(field) {
-	if (field.value === null || field.value === void 0) return "—";
-	const number = Number(field.value);
-	if (!Number.isFinite(number)) return String(field.value);
-	if (field.format === "duration") return asDuration(number);
-	return grouped(number);
-}
-/** The numbers a plugin reports, resolved by the Engine: a page that names no
-* operation can still show any plugin's statistics. */
-function StatsBlock(props) {
-	const { colors, stats } = props;
-	if (!stats.fields.length) return null;
-	return (() => {
-		const __nsh_hv0 = element("view");
-		insert(__nsh_hv0, [component(SectionLabel, {
-			colors,
-			get children() {
-				return stats.title || "Статистика";
-			}
-		}), component(Card, {
-			colors,
-			get children() {
-				return stats.fields.map((field, index) => component(FieldRow, {
-					get key() {
-						return field.key;
-					},
-					colors,
-					get label() {
-						return field.label;
-					},
-					labelWidth: 210,
-					get last() {
-						return index === stats.fields.length - 1;
-					},
-					get children() {
-						return (() => {
-							const __nsh_hv1 = element("text");
-							bindProp(__nsh_hv1, "style", () => ({
-								fontSize: 15,
-								color: colors.foreground
-							}));
-							insert(__nsh_hv1, () => statValue(field));
-							return __nsh_hv1;
-						})();
-					}
-				}));
-			}
-		})]);
-		return __nsh_hv0;
-	})();
-}
-
-//#endregion
 //#region pages/plugins.tsx
 /** Whether the registry names a release the install is not on. A plugin with
 * no version of its own (a builtin, or an install nothing recorded) has nothing
@@ -3716,21 +3812,12 @@ const drafts = signal({
 * nothing the manifest does not declare.
 */
 function PluginPage(props) {
+	if (isDictationPlugin(props.id)) return component(DictationPluginPage, props);
 	const current = () => props.state().plugins.current;
 	const plugin = () => props.state().plugins.installed.find((row) => row.id === props.id);
 	const manifest = () => {
 		const row = current();
-		if (row && row.id === props.id && row.manifest) return row.manifest;
-		if (isDictationPlugin(props.id)) {
-			const installedRow = plugin();
-			return {
-				id: props.id,
-				name: installedRow?.name || "Диктовка",
-				summary: installedRow?.summary || "Речь в текст по горячей клавише через Hex и вставка в активное окно.",
-				settings: []
-			};
-		}
-		return null;
+		return row && row.id === props.id && row.manifest ? row.manifest : null;
 	};
 	const stored = () => {
 		const row = current();
@@ -3782,15 +3869,30 @@ function PluginPage(props) {
 			options: field.kind.options
 		};
 	};
-	return [() => !manifest() ? component(Page, {
+	return [component(Page, {
 		get colors() {
 			return props.colors;
 		},
 		get title() {
-			return plugin()?.name ?? "Плагин";
+			return manifest()?.name ?? plugin()?.name ?? "Плагин";
+		},
+		get actions() {
+			return manifest() && dirty() ? (() => {
+				const __nsh_hv7 = element("view");
+				prop(__nsh_hv7, "style", { marginLeft: 12 });
+				insert(__nsh_hv7, component(PillButton, {
+					get colors() {
+						return props.colors;
+					},
+					tone: "accent",
+					label: "Сохранить",
+					onPress: save
+				}));
+				return __nsh_hv7;
+			})() : null;
 		},
 		get children() {
-			return component(Card, {
+			return !manifest() ? component(Card, {
 				get colors() {
 					return props.colors;
 				},
@@ -3818,61 +3920,8 @@ function PluginPage(props) {
 						last: true
 					});
 				}
-			});
-		}
-	}) : component(Page, {
-		get colors() {
-			return props.colors;
-		},
-		get title() {
-			return manifest().name;
-		},
-		get actions() {
-			return dirty() ? (() => {
-				const __nsh_hv7 = element("view");
-				prop(__nsh_hv7, "style", { marginLeft: 12 });
-				insert(__nsh_hv7, component(PillButton, {
-					get colors() {
-						return props.colors;
-					},
-					tone: "accent",
-					label: "Сохранить",
-					onPress: save
-				}));
-				return __nsh_hv7;
-			})() : null;
-		},
-		get children() {
-			return [
-				() => isDictationPlugin(props.id) ? component(HexPluginTopCard, {
-					get id() {
-						return props.id;
-					},
-					get name() {
-						return manifest().name;
-					},
-					get summary() {
-						return manifest().summary;
-					},
-					get hasRow() {
-						return Boolean(plugin());
-					},
-					get installed() {
-						return Boolean(plugin() || props.state().hex?.installed);
-					},
-					get running() {
-						return Boolean(plugin()?.running || props.state().hex?.running);
-					},
-					get hex() {
-						return props.state().hex;
-					},
-					get colors() {
-						return props.colors;
-					},
-					get onCommand() {
-						return props.onCommand;
-					}
-				}) : (() => {
+			}) : [
+				(() => {
 					const __nsh_hv8 = element("view");
 					insert(__nsh_hv8, [component(SectionLabel, {
 						get colors() {
@@ -3919,23 +3968,6 @@ function PluginPage(props) {
 					})]);
 					return __nsh_hv8;
 				})(),
-				() => isDictationPlugin(props.id) ? component(HexSections, {
-					get id() {
-						return props.id;
-					},
-					get installed() {
-						return Boolean(plugin());
-					},
-					get hex() {
-						return props.state().hex;
-					},
-					get colors() {
-						return props.colors;
-					},
-					get onCommand() {
-						return props.onCommand;
-					}
-				}) : null,
 				() => stats() ? component(StatsBlock, {
 					get stats() {
 						return stats();
@@ -4130,19 +4162,6 @@ function PluginPage(props) {
 									}
 								});
 							});
-						}
-					}) : isDictationPlugin(props.id) ? component(HexSettingsNote, {
-						get installed() {
-							return Boolean(plugin());
-						},
-						get hex() {
-							return props.state().hex;
-						},
-						get colors() {
-							return props.colors;
-						},
-						get onCommand() {
-							return props.onCommand;
 						}
 					}) : [component(Card, { get colors() {
 						return props.colors;

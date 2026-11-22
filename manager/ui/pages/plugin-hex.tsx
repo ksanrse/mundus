@@ -1,12 +1,61 @@
 import { View } from "nsh";
 import { Card, CardRow, PillButton, SectionLabel, StatusDot, Switch } from "@makekosmos/imago-nsh";
 import type { ApplicationTheme } from "@makekosmos/imago-nsh";
-import type { Command } from "../commands";
+import type { Command, PageProps } from "../commands";
 import { note } from "../modal";
+import { Page } from "../page";
 import type { HexStatus } from "../state";
+import { StatsBlock } from "./plugin-stats";
 
 export function isDictationPlugin(id: string): boolean {
   return id === "computer.mundus.dictation" || id === "com.kosmos.dictation";
+}
+
+export function DictationPluginPage(props: PageProps & { id: string }) {
+  const current = () => props.state().plugins.current;
+  const plugin = () => props.state().plugins.installed.find((row) => row.id === props.id);
+  const name = () =>
+    (current()?.id === props.id && current()?.manifest?.name) || plugin()?.name || "Диктовка";
+  const summary = () =>
+    (current()?.id === props.id && current()?.manifest?.summary) ||
+    plugin()?.summary ||
+    "Речь в текст по горячей клавише через Hex и вставка в активное окно.";
+  const stats = () => {
+    const row = current();
+    return row && row.id === props.id ? (row.stats ?? null) : null;
+  };
+  return (
+    <Page colors={props.colors} title={name()}>
+      <HexPluginTopCard
+        id={props.id}
+        name={name()}
+        summary={summary()}
+        hasRow={Boolean(plugin())}
+        installed={Boolean(plugin() || props.state().hex?.installed)}
+        running={Boolean(plugin()?.running || props.state().hex?.running)}
+        hex={props.state().hex}
+        colors={props.colors}
+        onCommand={props.onCommand}
+      />
+      <HexSections
+        id={props.id}
+        installed={Boolean(plugin())}
+        hex={props.state().hex}
+        colors={props.colors}
+        onCommand={props.onCommand}
+      />
+      {stats() ? <StatsBlock stats={stats()!} colors={props.colors} /> : null}
+      <View>
+        <SectionLabel colors={props.colors}>Настройки</SectionLabel>
+        <HexSettingsNote
+          installed={Boolean(plugin())}
+          hex={props.state().hex}
+          colors={props.colors}
+          onCommand={props.onCommand}
+        />
+      </View>
+    </Page>
+  );
 }
 
 export function HexPluginTopCard(props: {
@@ -54,16 +103,14 @@ export function HexPluginTopCard(props: {
               : "Запустите Hex, чтобы управлять запуском при входе"
           }
           right={
-            <View style={{ opacity: props.running ? 1 : 0.45 }}>
-              <Switch
-                colors={props.colors}
-                value={props.hex?.launchOnLogin ?? false}
-                accessibilityLabel="Запускать при входе"
-                onChange={(value) => {
-                  if (props.running) props.onCommand("hex.setLaunchOnLogin", { value });
-                }}
-              />
-            </View>
+            <Switch
+              colors={props.colors}
+              value={props.hex?.launchOnLogin ?? false}
+              accessibilityLabel="Запускать при входе"
+              onChange={(value) => {
+                if (props.running) props.onCommand("hex.setLaunchOnLogin", { value });
+              }}
+            />
           }
         />
         <CardRow

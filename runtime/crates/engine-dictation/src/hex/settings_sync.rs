@@ -9,14 +9,18 @@ use super::{
 
 pub fn ensure_hex_parakeet_ultra_enabled() {
     let support_dir = default_support_dir();
-    let _ = ensure_parakeet_ultra_on_disk(&support_dir);
-    if let Ok(record) = read_discovery(&support_dir) {
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                let client = build_client();
-                let _ = ensure_parakeet_ultra_live(&client, &record).await;
-            });
-        }
+    if let (Ok(record), Ok(handle)) = (
+        read_discovery(&support_dir),
+        tokio::runtime::Handle::try_current(),
+    ) {
+        handle.spawn(async move {
+            let client = build_client();
+            if ensure_parakeet_ultra_live(&client, &record).await.is_err() {
+                let _ = ensure_parakeet_ultra_on_disk(&support_dir);
+            }
+        });
+    } else {
+        let _ = ensure_parakeet_ultra_on_disk(&support_dir);
     }
 }
 
@@ -194,12 +198,21 @@ pub async fn set_show_dock_icon(
     mundus_hotkey: &str,
     enabled: bool,
 ) -> Result<super::HexStatus, String> {
-    set_show_dock_icon_on_disk(support_dir, enabled)?;
-    if let Ok(record) = read_discovery(support_dir) {
-        let client = build_client();
-        if super::verify_health(&client, &record).await.is_ok() {
-            set_show_dock_icon_live(&client, &record, enabled).await?;
+    let live_client = match read_discovery(support_dir) {
+        Ok(record) => {
+            let client = build_client();
+            if super::verify_health(&client, &record).await.is_ok() {
+                Some((client, record))
+            } else {
+                None
+            }
         }
+        Err(_) => None,
+    };
+    if let Some((client, record)) = live_client {
+        set_show_dock_icon_live(&client, &record, enabled).await?;
+    } else {
+        set_show_dock_icon_on_disk(support_dir, enabled)?;
     }
     Ok(super::probe_status_with_data_dir(support_dir, Some(data_dir), mundus_hotkey).await)
 }
@@ -254,5 +267,115 @@ fn read_settings_object(path: &Path) -> Map<String, Value> {
     match serde_json::from_slice::<Value>(&bytes) {
         Ok(Value::Object(map)) => map,
         _ => Map::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::json;
+    use tempfile::TempDir;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    async fn read_http_req(stream: &mut tokio::net::TcpStream) -> (String, Value) {
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 2048];
+        let header_end = loop {
+            let n = stream.read(&mut tmp).await.unwrap();
+            assert!(n > 0, "unexpected EOF reading HTTP request");
+            buf.extend_from_slice(&tmp[..n]);
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                break pos + 4;
+            }
+        };
+        let head = String::from_utf8_lossy(&buf[..header_end]);
+        let target = head.lines().next().unwrap_or("").to_owned();
+        let content_len = head
+            .lines()
+            .find_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                k.eq_ignore_ascii_case("content-length")
+                    .then(|| v.trim().parse::<usize>().ok())?
+            })
+            .unwrap_or(0);
+        while buf.len() < header_end + content_len {
+            let n = stream.read(&mut tmp).await.unwrap();
+            assert!(n > 0, "unexpected EOF reading HTTP body");
+            buf.extend_from_slice(&tmp[..n]);
+        }
+        let body = serde_json::from_slice(&buf[header_end..header_end + content_len])
+            .unwrap_or(Value::Null);
+        (target, body)
+    }
+
+    async fn write_json_resp(stream: &mut tokio::net::TcpStream, body: Value) {
+        let payload = body.to_string();
+        let resp = format!(
+            concat!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n",
+                "Connection: close\r\nContent-Length: {}\r\n\r\n{}"
+            ),
+            payload.len(),
+            payload
+        );
+        stream.write_all(resp.as_bytes()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn set_show_dock_icon_live_keeps_old_disk_value_and_offline_writes_disk() {
+        let tmp = TempDir::new().unwrap();
+        let offline_support = tmp.path().join("offline-hex");
+        let offline_data = tmp.path().join("offline-data");
+        let offline_status = set_show_dock_icon(&offline_support, &offline_data, "", true)
+            .await
+            .unwrap();
+        assert!(offline_status.show_dock_icon);
+        assert_eq!(read_show_dock_icon_from_disk(&offline_support), Some(true));
+
+        let support = tmp.path().join("live-hex");
+        let data = tmp.path().join("live-data");
+        set_show_dock_icon_on_disk(&support, false).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        super::super::write_discovery_for_endpoint(&support, &format!("http://{addr}"));
+
+        let seen = Arc::new(Mutex::new(None::<(Option<bool>, Value)>));
+        let seen_srv = Arc::clone(&seen);
+        let support_srv = support.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let (target, req) = read_http_req(&mut stream).await;
+                let resp = if target.starts_with("GET /health ") {
+                    json!({"apiVersion": "2"})
+                } else if target.starts_with("GET /models ") {
+                    json!({"models": []})
+                } else if req.get("command").and_then(Value::as_str) == Some("settings-set") {
+                    let disk_at_arrival = read_show_dock_icon_from_disk(&support_srv);
+                    *seen_srv.lock().unwrap() = Some((disk_at_arrival, req));
+                    json!({"version": 4, "status": "done", "changed": true})
+                } else {
+                    json!({
+                        "version": 4,
+                        "status": "settings",
+                        "settings": [{"key": "show_dock_icon", "value": true}],
+                    })
+                };
+                write_json_resp(&mut stream, resp).await;
+            }
+        });
+
+        let live_status = set_show_dock_icon(&support, &data, "", true).await.unwrap();
+        assert!(live_status.show_dock_icon);
+        let (disk_at_arrival, sent) = seen.lock().unwrap().take().unwrap();
+        assert_eq!(disk_at_arrival, Some(false));
+        assert_eq!(sent["key"], json!("show_dock_icon"));
+        assert_eq!(sent["value"], json!("true"));
+        server.abort();
     }
 }
