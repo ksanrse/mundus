@@ -23,7 +23,7 @@ pub enum InjectMode {
 }
 
 pub fn default_launch_on_login() -> bool {
-    true
+    false
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

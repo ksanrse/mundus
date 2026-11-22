@@ -117,7 +117,7 @@ pub async fn install_hex(
     }
     crate::dictation::hex::sync_shared_models_in(&store.data_dir, &support_dir);
 
-    if let Err(err) = launch_hex(store, &manifest.id).await {
+    if let Err(err) = spawn_hex_hidden(store, &manifest.id) {
         tracing::warn!(target: "plugins", %err, "auto-launch Hex after install failed");
     }
 
@@ -125,6 +125,18 @@ pub async fn install_hex(
         .record(&manifest.id)?
         .ok_or_else(|| PluginError::Install("установка не записалась".into()))?;
     Ok(store.describe(&stored))
+}
+
+fn spawn_hex_hidden(store: &PluginStore, id: &str) -> Result<()> {
+    let exe = store
+        .executable(id)
+        .or_else(crate::dictation::hex::find_system_hex_executable)
+        .ok_or(PluginError::NotInstalled)?;
+    let args = [
+        std::ffi::OsStr::new("app"),
+        std::ffi::OsStr::new("--hidden"),
+    ];
+    native_apps::spawn_detached_with(&exe, &args, &[]).map_err(PluginError::Io)
 }
 
 pub async fn launch_hex(store: &PluginStore, id: &str) -> Result<()> {
@@ -155,13 +167,10 @@ pub async fn ensure_running_silent(store: &PluginStore, id: &str) -> Result<()> 
     let _ = crate::dictation::hex::ensure_parakeet_ultra_on_disk(&support_dir);
     crate::dictation::hex::sync_shared_models_in(&store.data_dir, &support_dir);
 
-    let enabled =
-        crate::dictation::hex::read_hex_enable_on_launch(&support_dir).unwrap_or_else(|| {
-            crate::dictation::config::load_from(
-                &store.data_dir.join(crate::dictation::CONFIG_FILENAME),
-            )
-            .launch_on_login
-        });
+    let enabled = crate::dictation::config::load_from(
+        &store.data_dir.join(crate::dictation::CONFIG_FILENAME),
+    )
+    .launch_on_login;
     if !enabled {
         tracing::debug!(
             target: "plugins",
@@ -177,11 +186,7 @@ pub async fn ensure_running_silent(store: &PluginStore, id: &str) -> Result<()> 
     if status.running {
         return Ok(());
     }
-    let exe = store
-        .executable(id)
-        .or_else(crate::dictation::hex::find_system_hex_executable)
-        .ok_or(PluginError::NotInstalled)?;
-    native_apps::spawn_detached_with(&exe, &[], &[]).map_err(PluginError::Io)
+    spawn_hex_hidden(store, id)
 }
 
 pub async fn remove_hex(store: &PluginStore, id: &str) -> Result<()> {

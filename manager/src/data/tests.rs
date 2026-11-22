@@ -131,21 +131,21 @@ fn hex_status_carries_readiness_model_and_errors() {
             }],
             "hotkeyConflict": false,
             "hexHotkey": "Ctrl+Space",
-            "launchOnLogin": false,
+            "launchOnLogin": true,
         }),
     );
     assert_eq!(hex["state"], "ready");
     assert_eq!(hex["installed"], true);
     assert_eq!(hex["running"], true);
     assert_eq!(hex["model"], "parakeet_ultra");
-    assert_eq!(hex["launchOnLogin"], false);
+    assert_eq!(hex["launchOnLogin"], true);
     assert_eq!(hex["models"][0]["id"], "parakeet_ultra");
     assert_eq!(hex["models"][0]["name"], "Parakeet Ultra");
     assert_eq!(hex["models"][0]["selected"], true);
     assert_eq!(hex["models"][0]["downloadBytes"], 420_000_000u64);
 
     let default_hex = shape("hex", json!({ "state": "not_running" }));
-    assert_eq!(default_hex["launchOnLogin"], true);
+    assert_eq!(default_hex["launchOnLogin"], false);
 }
 
 #[test]

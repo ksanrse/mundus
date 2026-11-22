@@ -14,7 +14,7 @@ fn load_returns_default_when_missing() {
     assert_eq!(cfg.inject_mode, InjectMode::AutoPaste);
     assert_eq!(cfg.microphone_device_id, None);
     assert!(!cfg.duck_audio_during_recording);
-    assert!(cfg.launch_on_login);
+    assert!(!cfg.launch_on_login);
 }
 
 #[test]

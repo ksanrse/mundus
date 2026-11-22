@@ -31,9 +31,9 @@ pub use store::{
 };
 pub use sync::{
     ensure_hex_parakeet_ultra_enabled, ensure_parakeet_ultra_on_disk,
-    persist_selected_model_on_disk, read_hex_enable_on_launch, resolve_mundus_format_dir,
-    resolve_mundus_models_dir, resolve_mundus_models_root, set_hex_enable_on_launch_on_disk,
-    set_launch_on_login, sync_shared_models, sync_shared_models_in, MODEL_FORMATS,
+    persist_selected_model_on_disk, resolve_mundus_format_dir, resolve_mundus_models_dir,
+    resolve_mundus_models_root, set_launch_on_login, sync_shared_models, sync_shared_models_in,
+    MODEL_FORMATS,
 };
 
 pub const EXPECTED_API_VERSION: &str = "2";

@@ -10,7 +10,7 @@ use super::hotkey::{
 use super::install::{find_installed_hex_executable, spawn_hex_detached};
 use super::sync::{
     ensure_parakeet_ultra_live, ensure_parakeet_ultra_on_disk, persist_selected_model_on_disk,
-    read_hex_enable_on_launch, resolve_hex_models_dir, resolve_mundus_models_root,
+    read_launch_at_login_live, resolve_hex_models_dir, resolve_mundus_models_root,
     sync_shared_models_in,
 };
 use super::{
@@ -77,14 +77,12 @@ pub async fn fetch_models_status(
     (active, entries)
 }
 
-fn resolve_launch_on_login(support_dir: &Path, data_dir: Option<&Path>) -> bool {
-    if let Some(enabled) = read_hex_enable_on_launch(support_dir) {
-        return enabled;
-    }
-    if let Some(dir) = data_dir {
-        return crate::config::load_from(&dir.join(crate::config::CONFIG_FILENAME)).launch_on_login;
-    }
-    true
+fn fallback_launch_on_login(data_dir: Option<&Path>) -> bool {
+    data_dir
+        .map(|dir| {
+            crate::config::load_from(&dir.join(crate::config::CONFIG_FILENAME)).launch_on_login
+        })
+        .unwrap_or(false)
 }
 
 pub async fn probe_status(support_dir: &Path, mundus_hotkey: &str) -> HexStatus {
@@ -113,7 +111,7 @@ pub async fn probe_status_with_data_dir(
         }
     }
     let hex_hotkey_fallback = read_hex_hotkey_from_disk(support_dir);
-    let launch_on_login = resolve_launch_on_login(support_dir, data_dir);
+    let fallback_launch = fallback_launch_on_login(data_dir);
 
     let record = match read_discovery(support_dir) {
         Ok(r) => r,
@@ -127,7 +125,7 @@ pub async fn probe_status_with_data_dir(
                             .and_then(Value::as_str)
                             .map(str::to_owned)
                     });
-                return incompatible_status(raw_api, Some(hex_hotkey_fallback), launch_on_login);
+                return incompatible_status(raw_api, Some(hex_hotkey_fallback), fallback_launch);
             }
             let state = if installed {
                 "not_running"
@@ -138,7 +136,7 @@ pub async fn probe_status_with_data_dir(
                 state,
                 installed,
                 installed.then_some(hex_hotkey_fallback),
-                launch_on_login,
+                fallback_launch,
             );
         }
     };
@@ -151,14 +149,14 @@ pub async fn probe_status_with_data_dir(
                 return incompatible_status(
                     Some(record.api_version),
                     Some(hex_hotkey_fallback),
-                    launch_on_login,
+                    fallback_launch,
                 );
             }
             return offline_status(
                 "not_running",
                 true,
                 Some(hex_hotkey_fallback),
-                launch_on_login,
+                fallback_launch,
             );
         }
     };
@@ -171,6 +169,9 @@ pub async fn probe_status_with_data_dir(
     }
 
     let hex_hotkey = read_hex_hotkey(&client, support_dir, Some(&record)).await;
+    let launch_on_login = read_launch_at_login_live(&client, &record)
+        .await
+        .unwrap_or(fallback_launch);
     let hotkey_conflict = hotkeys_match(mundus_hotkey, &hex_hotkey);
 
     let (state, error) = if hotkey_conflict {

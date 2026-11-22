@@ -267,7 +267,7 @@ export const demoState: ManagerState = {
     ],
     hotkeyConflict: false,
     hexHotkey: "Ctrl+Space",
-    launchOnLogin: true,
+    launchOnLogin: false,
     error: null,
   },
   models: {

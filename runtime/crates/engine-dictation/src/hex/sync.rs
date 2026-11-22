@@ -66,27 +66,72 @@ pub(crate) async fn ensure_parakeet_ultra_live(
     send_settings_set_live(client, record, "labs.parakeet_ultra", "true").await
 }
 
-pub fn read_hex_enable_on_launch(support_dir: &Path) -> Option<bool> {
-    let path = support_dir.join(SETTINGS_FILENAME);
-    let root = read_settings_object(&path);
-    root.get("enable_on_launch").and_then(Value::as_bool)
+#[path = "sync_migrate.rs"]
+mod migrate;
+use migrate::migrate_legacy_dictation_models;
+
+pub(crate) fn parse_launch_at_login_reply(body: &Value) -> Option<bool> {
+    if let Some(enabled) = body.get("enabled").and_then(Value::as_bool) {
+        return Some(enabled);
+    }
+    let msg = body
+        .get("message")
+        .and_then(Value::as_str)?
+        .to_ascii_lowercase();
+    if msg.contains(" is on") || msg.contains(" already on") {
+        Some(true)
+    } else if msg.contains(" is off") || msg.contains(" already off") {
+        Some(false)
+    } else {
+        None
+    }
 }
 
-pub fn set_hex_enable_on_launch_on_disk(support_dir: &Path, enabled: bool) -> Result<(), String> {
-    let path = support_dir.join(SETTINGS_FILENAME);
-    let mut root = read_settings_object(&path);
-    root.insert("enable_on_launch".to_owned(), Value::Bool(enabled));
-    engine_base::lock_file::write_owner_only_json(&path, &Value::Object(root))
-        .map_err(|e| format!("write Hex enable_on_launch failed: {e}"))
+pub(crate) async fn read_launch_at_login_live(
+    client: &reqwest::Client,
+    record: &DiscoveryRecord,
+) -> Option<bool> {
+    let url = format!("{}/control", base_url(record.port));
+    let resp = client
+        .post(&url)
+        .bearer_auth(&record.token)
+        .json(&json!({ "version": 4, "command": "launch-at-login" }))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body: Value = resp.json().await.ok()?;
+    if body.get("status").and_then(Value::as_str) == Some("error") {
+        return None;
+    }
+    parse_launch_at_login_reply(&body)
 }
 
-pub(crate) async fn set_hex_enable_on_launch_live(
+pub(crate) async fn set_launch_at_login_live(
     client: &reqwest::Client,
     record: &DiscoveryRecord,
     enabled: bool,
-) -> Result<(), String> {
-    let value = if enabled { "true" } else { "false" };
-    send_settings_set_live(client, record, "enable_on_launch", value).await
+) -> Result<bool, String> {
+    let url = format!("{}/control", base_url(record.port));
+    let resp = client
+        .post(&url)
+        .bearer_auth(&record.token)
+        .json(&json!({
+            "version": 4,
+            "command": "launch-at-login",
+            "enabled": enabled,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Hex launch-at-login failed: {e}"))?;
+    let status = resp.status();
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    if !status.is_success() || body.get("status").and_then(Value::as_str) == Some("error") {
+        return Err(super::map_hex_http_error(status, &body));
+    }
+    Ok(parse_launch_at_login_reply(&body).unwrap_or(enabled))
 }
 
 async fn send_settings_set_live(
@@ -120,13 +165,13 @@ pub async fn set_launch_on_login(
     mundus_hotkey: &str,
     enabled: bool,
 ) -> Result<super::HexStatus, String> {
-    set_hex_enable_on_launch_on_disk(support_dir, enabled)?;
-    if let Ok(record) = read_discovery(support_dir) {
-        let client = build_client();
-        if super::verify_health(&client, &record).await.is_ok() {
-            let _ = set_hex_enable_on_launch_live(&client, &record, enabled).await;
-        }
-    }
+    let not_running = || "Запусти Hex, чтобы изменить запуск при входе".to_owned();
+    let record = read_discovery(support_dir).map_err(|_| not_running())?;
+    let client = build_client();
+    super::verify_health(&client, &record)
+        .await
+        .map_err(|_| not_running())?;
+    set_launch_at_login_live(&client, &record, enabled).await?;
     Ok(super::probe_status_with_data_dir(support_dir, Some(data_dir), mundus_hotkey).await)
 }
 
@@ -312,74 +357,6 @@ fn sync_files_bidirectionally(mundus_gguf: &Path, hex_models: &Path) {
         }
     }
     ensure_all_gguf_receipts(mundus_gguf);
-}
-
-fn migrate_legacy_dictation_models(mundus_data_dir: &Path) {
-    let root = resolve_mundus_models_root(mundus_data_dir);
-    let legacy_dir = root.join("dictation");
-    if !legacy_dir.is_dir() {
-        return;
-    }
-    let gguf_dir = resolve_mundus_format_dir(mundus_data_dir, "gguf");
-    let _ = fs::create_dir_all(&gguf_dir);
-    let Ok(entries) = fs::read_dir(&legacy_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let lower = name.to_ascii_lowercase();
-        if path.is_file() && (lower.ends_with(".gguf") || lower.ends_with(".verified.json")) {
-            let _ = move_entry_no_overwrite(&path, &gguf_dir.join(name));
-        } else if path.is_dir() && dir_contains_extension(&path, "onnx") {
-            let onnx_dir = resolve_mundus_format_dir(mundus_data_dir, "onnx");
-            if fs::create_dir_all(&onnx_dir).is_ok() {
-                let _ = move_entry_no_overwrite(&path, &onnx_dir.join(name));
-            }
-        }
-    }
-    if fs::read_dir(&legacy_dir).is_ok_and(|mut it| it.next().is_none()) {
-        let _ = fs::remove_dir(&legacy_dir);
-    }
-}
-
-fn dir_contains_extension(dir: &Path, ext: &str) -> bool {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() && dir_contains_extension(&path, ext) {
-            return true;
-        }
-        if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn move_entry_no_overwrite(src: &Path, dst: &Path) -> io::Result<()> {
-    if dst.symlink_metadata().is_ok() {
-        return Ok(());
-    }
-    match fs::rename(src, dst) {
-        Ok(()) => Ok(()),
-        Err(err) if src.is_file() => {
-            if fs::hard_link(src, dst).is_ok() || fs::copy(src, dst).is_ok() {
-                fs::remove_file(src)
-            } else {
-                Err(err)
-            }
-        }
-        Err(err) => Err(err),
-    }
 }
 
 fn is_active_download_file(name: &str) -> bool {

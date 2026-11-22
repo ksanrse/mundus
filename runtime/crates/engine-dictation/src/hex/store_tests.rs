@@ -1,7 +1,7 @@
 use std::fs;
 
 use httpmock::prelude::*;
-use serde_json::{json, Value};
+use serde_json::json;
 use tempfile::TempDir;
 
 use super::*;
@@ -135,8 +135,28 @@ fn list_and_delete_local_models_handles_formats_system_active_and_traversal() {
 }
 
 #[tokio::test]
-async fn hex_set_launch_on_login_persists_disk_config_and_sends_live_control() {
+async fn hex_set_launch_on_login_uses_hex_control_launch_at_login_and_persists_config() {
     let tmp = TempDir::new().unwrap();
+    let offline_host = DictationHost::new_for_test(
+        tmp.path().join("offline"),
+        String::new(),
+        DictationConfig {
+            launch_on_login: false,
+            ..test_cfg()
+        },
+    );
+    let offline_err = handle_dictation_op(
+        "hex_set_launch_on_login",
+        json!({"enabled": true}),
+        &offline_host,
+    )
+    .await;
+    assert!(!offline_err.ok);
+    assert!(
+        !config::load_from(&tmp.path().join("offline").join(config::CONFIG_FILENAME))
+            .launch_on_login
+    );
+
     let server = MockServer::start_async().await;
     let _health = server
         .mock_async(|when, then| {
@@ -150,33 +170,70 @@ async fn hex_set_launch_on_login_persists_disk_config_and_sends_live_control() {
             then.status(200).json_body(json!({"models": []}));
         })
         .await;
+    let live_read = server
+        .mock_async(|when, then| {
+            when.method(POST).path("/control").json_body(json!({
+                "version": 4,
+                "command": "launch-at-login",
+            }));
+            then.status(200).json_body(json!({
+                "version": 4,
+                "status": "done",
+                "message": "Launch at login is on",
+                "changed": false,
+            }));
+        })
+        .await;
     let live_set = server
         .mock_async(|when, then| {
             when.method(POST).path("/control").json_body(json!({
                 "version": 4,
-                "command": "settings-set",
-                "key": "enable_on_launch",
-                "value": "false",
+                "command": "launch-at-login",
+                "enabled": true,
             }));
-            then.status(200).json_body(json!({"ok": true}));
+            then.status(200).json_body(json!({
+                "version": 4,
+                "status": "done",
+                "message": "Launch at login is on",
+                "changed": true,
+            }));
         })
         .await;
 
-    let host = DictationHost::new_for_test(tmp.path().to_path_buf(), server.base_url(), test_cfg());
-    let resp =
-        handle_dictation_op("hex_set_launch_on_login", json!({"enabled": false}), &host).await;
-    assert!(resp.ok, "unexpected error: {:?}", resp.error);
-    assert_eq!(resp.data["launchOnLogin"], false);
-    live_set.assert_calls_async(1).await;
+    let host = DictationHost::new_for_test(
+        tmp.path().to_path_buf(),
+        server.base_url(),
+        DictationConfig {
+            launch_on_login: false,
+            ..test_cfg()
+        },
+    );
+    let status_before = handle_dictation_op("hex_status", json!({}), &host).await;
+    assert!(status_before.ok);
+    assert_eq!(status_before.data["launchOnLogin"], true);
 
-    let hex_settings: Value = serde_json::from_str(
-        &fs::read_to_string(host.hex_support_dir().join(SETTINGS_FILENAME)).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(hex_settings["enable_on_launch"], json!(false));
+    let resp =
+        handle_dictation_op("hex_set_launch_on_login", json!({"enabled": true}), &host).await;
+    assert!(resp.ok, "unexpected error: {:?}", resp.error);
+    assert_eq!(resp.data["launchOnLogin"], true);
+    live_set.assert_calls_async(1).await;
+    live_read.assert_calls_async(2).await;
 
     let disk_cfg = config::load_from(&tmp.path().join(config::CONFIG_FILENAME));
-    assert!(!disk_cfg.launch_on_login);
+    assert!(disk_cfg.launch_on_login);
+
+    assert_eq!(
+        sync::parse_launch_at_login_reply(&json!({"message": "Launch at login is off"})),
+        Some(false)
+    );
+    assert_eq!(
+        sync::parse_launch_at_login_reply(&json!({"message": "Launch at login is already on"})),
+        Some(true)
+    );
+    assert_eq!(
+        sync::parse_launch_at_login_reply(&json!({"enabled": false})),
+        Some(false)
+    );
 }
 
 #[tokio::test]

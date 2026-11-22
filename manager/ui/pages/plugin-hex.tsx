@@ -48,15 +48,23 @@ export function HexPluginTopCard(props: {
         <CardRow
           colors={props.colors}
           title="Запускать при входе"
-          subtitle="Автоматически запускать Hex вместе с системой и Mundus"
+          subtitle={
+            props.running
+              ? "Запускать Hex в фоне при входе в систему (без открытия окна)"
+              : "Запустите Hex, чтобы управлять запуском при входе"
+          }
           last
           right={
-            <Switch
-              colors={props.colors}
-              value={props.hex?.launchOnLogin ?? true}
-              accessibilityLabel="Запускать при входе"
-              onChange={(value) => props.onCommand("hex.setLaunchOnLogin", { value })}
-            />
+            <View style={{ opacity: props.running ? 1 : 0.45 }}>
+              <Switch
+                colors={props.colors}
+                value={props.hex?.launchOnLogin ?? false}
+                accessibilityLabel="Запускать при входе"
+                onChange={(value) => {
+                  if (props.running) props.onCommand("hex.setLaunchOnLogin", { value });
+                }}
+              />
+            </View>
           }
         />
       </Card>

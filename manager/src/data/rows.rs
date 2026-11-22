@@ -76,7 +76,7 @@ pub(crate) fn hex_status(data: &Value) -> Value {
         .get("launchOnLogin")
         .or_else(|| data.get("launch_on_login"))
         .and_then(Value::as_bool)
-        .unwrap_or(true);
+        .unwrap_or(false);
     json!({
         "state": text(data, &["/state"]).unwrap_or_else(|| "not_installed".into()),
         "installed": bool_at(data, &["/installed"]),

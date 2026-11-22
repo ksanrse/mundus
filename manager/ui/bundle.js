@@ -1180,7 +1180,7 @@ const demoState = {
 		}],
 		hotkeyConflict: false,
 		hexHotkey: "Ctrl+Space",
-		launchOnLogin: true,
+		launchOnLogin: false,
 		error: null
 	},
 	models: {
@@ -3037,19 +3037,28 @@ function HexPluginTopCard(props) {
 						return props.colors;
 					},
 					title: "Запускать при входе",
-					subtitle: "Автоматически запускать Hex вместе с системой и Mundus",
+					get subtitle() {
+						return props.running ? "Запускать Hex в фоне при входе в систему (без открытия окна)" : "Запустите Hex, чтобы управлять запуском при входе";
+					},
 					last: true,
 					get right() {
-						return component(Switch, {
-							get colors() {
-								return props.colors;
-							},
-							get value() {
-								return props.hex?.launchOnLogin ?? true;
-							},
-							accessibilityLabel: "Запускать при входе",
-							onChange: (value) => props.onCommand("hex.setLaunchOnLogin", { value })
-						});
+						return (() => {
+							const __nsh_hv2 = element("view");
+							bindProp(__nsh_hv2, "style", () => ({ opacity: props.running ? 1 : .45 }));
+							insert(__nsh_hv2, component(Switch, {
+								get colors() {
+									return props.colors;
+								},
+								get value() {
+									return props.hex?.launchOnLogin ?? false;
+								},
+								accessibilityLabel: "Запускать при входе",
+								onChange: (value) => {
+									if (props.running) props.onCommand("hex.setLaunchOnLogin", { value });
+								}
+							}));
+							return __nsh_hv2;
+						})();
 					}
 				})];
 			}
@@ -3134,8 +3143,8 @@ function HexSections(props) {
 		return parts.join(" · ");
 	};
 	return [(() => {
-		const __nsh_hv2 = element("view");
-		insert(__nsh_hv2, [component(SectionLabel, {
+		const __nsh_hv3 = element("view");
+		insert(__nsh_hv3, [component(SectionLabel, {
 			get colors() {
 				return props.colors;
 			},
@@ -3165,9 +3174,9 @@ function HexSections(props) {
 					last: true,
 					get right() {
 						return (() => {
-							const __nsh_hv3 = element("view");
-							prop(__nsh_hv3, "class", "flex-row items-center gap-2");
-							insert(__nsh_hv3, [component(StatusDot, {
+							const __nsh_hv4 = element("view");
+							prop(__nsh_hv4, "class", "flex-row items-center gap-2");
+							insert(__nsh_hv4, [component(StatusDot, {
 								get colors() {
 									return props.colors;
 								},
@@ -3181,18 +3190,18 @@ function HexSections(props) {
 								label: "Открыть настройки Hex",
 								onPress: () => props.onCommand("hex.openSettings", { pane: "settings" })
 							}) : null]);
-							return __nsh_hv3;
+							return __nsh_hv4;
 						})();
 					}
 				});
 			}
 		})]);
-		return __nsh_hv2;
+		return __nsh_hv3;
 	})(), (() => {
-		const __nsh_hv4 = element("view");
 		const __nsh_hv5 = element("view");
-		prop(__nsh_hv5, "class", "flex-row items-center justify-between");
-		insert(__nsh_hv5, [component(SectionLabel, {
+		const __nsh_hv6 = element("view");
+		prop(__nsh_hv6, "class", "flex-row items-center justify-between");
+		insert(__nsh_hv6, [component(SectionLabel, {
 			get colors() {
 				return props.colors;
 			},
@@ -3206,8 +3215,8 @@ function HexSections(props) {
 			label: "Все модели",
 			onPress: () => props.onCommand("route", { route: "models" })
 		})]);
-		append(__nsh_hv4, __nsh_hv5);
-		insert(__nsh_hv4, [component(Card, {
+		append(__nsh_hv5, __nsh_hv6);
+		insert(__nsh_hv5, [component(Card, {
 			get colors() {
 				return props.colors;
 			},
@@ -3291,7 +3300,7 @@ function HexSections(props) {
 				});
 			}
 		}), () => note(props.colors, "Установленные модели связываются между Hex и общим каталогом Mundus (models/gguf) без повторного скачивания.")]);
-		return __nsh_hv4;
+		return __nsh_hv5;
 	})()];
 }
 
