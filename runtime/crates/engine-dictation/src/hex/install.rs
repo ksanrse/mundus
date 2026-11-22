@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use super::{base_url, build_client, read_discovery, DISCOVERY_FILENAME};
 
 pub const HEX_RELEASE_BASE_URL_DEFAULT: &str = "https://anoma.ly";
-pub const HEX_RELEASE_MANIFEST_PATH: &str = "/release/hex/desktop/dev.json";
+pub const HEX_RELEASE_MANIFEST_PATH: &str = "/release/hex/desktop/stable.json";
 const MAX_HEX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_HEX_ZIP_ENTRIES: usize = 16_384;
 

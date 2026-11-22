@@ -2742,15 +2742,14 @@ function isDictationPlugin(id) {
 	return id === "computer.mundus.dictation" || id === "com.kosmos.dictation";
 }
 function HexPluginActions(props) {
-	if (!props.installed) return component(PillButton, {
+	return [() => !props.installed ? component(PillButton, {
 		get colors() {
 			return props.colors;
 		},
 		tone: "accent",
 		label: "Установить",
 		onPress: () => props.onCommand("plugins.install", { id: props.id })
-	});
-	return [component(PillButton, {
+	}) : [component(PillButton, {
 		get colors() {
 			return props.colors;
 		},
@@ -2766,7 +2765,7 @@ function HexPluginActions(props) {
 		tone: "danger",
 		label: "Удалить",
 		onPress: () => props.onCommand("plugins.remove", { id: props.id })
-	}) : null];
+	}) : null]];
 }
 function HexSettingsNote(props) {
 	return component(Card, {
@@ -2802,40 +2801,50 @@ function formatBytes(bytes) {
 	return `${Math.max(1, Math.round(bytes / 1e6))} МБ`;
 }
 function HexSections(props) {
-	const { hex, colors } = props;
-	const ready = hex?.state === "ready";
-	const installed = Boolean(hex?.installed || props.installed);
-	const models = hex?.models ?? [];
-	const statusParts = [];
-	if (!hex) statusParts.push("Проверяем статус Hex");
-	else if (hex.error) statusParts.push(hex.error);
-	else if (hex.running) statusParts.push("Запущен");
-	else if (hex.installed) statusParts.push("Установлен, но не запущен");
-	else statusParts.push("Не установлен");
-	if (hex?.version) statusParts.push(`v${hex.version}`);
-	if (hex?.model) statusParts.push(`модель ${hex.model}`);
+	const hex = () => props.hex;
+	const ready = () => hex()?.state === "ready";
+	const installed = () => Boolean(hex()?.installed || props.installed);
+	const models = () => hex()?.models ?? [];
+	const statusSubtitle = () => {
+		const current = hex();
+		const parts = [];
+		if (!current) parts.push("Проверяем статус Hex");
+		else if (current.error) parts.push(current.error);
+		else if (current.running) parts.push("Запущен");
+		else if (current.installed) parts.push("Установлен, но не запущен");
+		else parts.push("Не установлен");
+		if (current?.version) parts.push(`v${current.version}`);
+		if (current?.model) parts.push(`модель ${current.model}`);
+		return parts.join(" · ");
+	};
 	return [(() => {
 		const __nsh_hv0 = element("view");
 		insert(__nsh_hv0, [component(SectionLabel, {
-			colors,
+			get colors() {
+				return props.colors;
+			},
 			get children() {
 				return "Hex";
 			}
 		}), component(Card, {
-			colors,
+			get colors() {
+				return props.colors;
+			},
 			get children() {
 				return component(CardRow, {
-					colors,
+					get colors() {
+						return props.colors;
+					},
 					icon: "chip",
 					get iconFill() {
-						return colors.raised;
+						return props.colors.raised;
 					},
 					get accent() {
-						return ready ? colors.success : colors.muted;
+						return ready() ? props.colors.success : props.colors.muted;
 					},
 					title: "Движок распознавания Hex",
 					get subtitle() {
-						return statusParts.join(" · ");
+						return statusSubtitle();
 					},
 					last: true,
 					get right() {
@@ -2843,10 +2852,16 @@ function HexSections(props) {
 							const __nsh_hv1 = element("view");
 							prop(__nsh_hv1, "class", "flex-row items-center gap-2");
 							insert(__nsh_hv1, [component(StatusDot, {
-								colors,
-								tone: ready ? "success" : "muted"
-							}), () => installed ? component(PillButton, {
-								colors,
+								get colors() {
+									return props.colors;
+								},
+								get tone() {
+									return ready() ? "success" : "muted";
+								}
+							}), () => installed() ? component(PillButton, {
+								get colors() {
+									return props.colors;
+								},
 								label: "Открыть настройки Hex",
 								onPress: () => props.onCommand("hex.openSettings", { pane: "settings" })
 							}) : null]);
@@ -2859,81 +2874,101 @@ function HexSections(props) {
 		return __nsh_hv0;
 	})(), (() => {
 		const __nsh_hv2 = element("view");
-		insert(__nsh_hv2, [component(SectionLabel, {
-			colors,
-			get children() {
-				return "Модели распознавания";
-			}
-		}), component(Card, {
-			colors,
-			get children() {
-				return !models.length ? component(CardRow, {
-					colors,
-					icon: "chip",
-					get iconFill() {
-						return colors.raised;
-					},
-					get accent() {
-						return colors.muted;
-					},
-					get title() {
-						return hex?.running ? "Список моделей недоступен" : "Hex не запущен";
-					},
-					get subtitle() {
-						return hex?.installed ? "Запустите Hex, чтобы загрузить и выбрать модель распознавания" : "Установите Hex, чтобы выбирать модели распознавания";
-					},
-					last: true,
-					get right() {
-						return hex?.installed && !hex?.running ? component(PillButton, {
-							colors,
-							tone: "accent",
-							label: "Запустить",
-							onPress: () => props.onCommand("plugins.launch", { id: props.id })
-						}) : null;
-					}
-				}) : models.map((model, index) => {
-					const sizeText = formatBytes(model.downloadBytes);
-					const subtitle = model.selected ? "Активная модель" : model.installed ? "Установлена" : sizeText ? `Доступна · ${sizeText}` : "Доступна для загрузки";
-					return component(CardRow, {
-						get key() {
-							return model.id;
+		insert(__nsh_hv2, [
+			component(SectionLabel, {
+				get colors() {
+					return props.colors;
+				},
+				get children() {
+					return "Модели распознавания (общий пул Mundus + Hex)";
+				}
+			}),
+			component(Card, {
+				get colors() {
+					return props.colors;
+				},
+				get children() {
+					return !models().length ? component(CardRow, {
+						get colors() {
+							return props.colors;
 						},
-						colors,
 						icon: "chip",
 						get iconFill() {
-							return colors.raised;
+							return props.colors.raised;
 						},
 						get accent() {
-							return model.selected ? colors.success : colors.muted;
+							return props.colors.muted;
 						},
 						get title() {
-							return model.name || model.id;
+							return hex()?.running ? "Список моделей недоступен" : "Hex не запущен";
 						},
-						subtitle,
-						get last() {
-							return index === models.length - 1;
+						get subtitle() {
+							return hex()?.installed ? "Запустите Hex, чтобы загрузить и выбрать модель распознавания" : "Установите Hex, чтобы выбирать модели распознавания";
 						},
+						last: true,
 						get right() {
-							return model.selected ? component(PillButton, {
-								colors,
+							return hex()?.installed && !hex()?.running ? component(PillButton, {
+								get colors() {
+									return props.colors;
+								},
 								tone: "accent",
-								label: "Выбрана",
-								onPress: () => {}
-							}) : model.installed ? component(PillButton, {
-								colors,
-								label: "Выбрать",
-								onPress: () => props.onCommand("hex.selectModel", { id: model.id })
-							}) : component(PillButton, {
-								colors,
-								tone: "accent",
-								label: "Скачать и выбрать",
-								onPress: () => props.onCommand("hex.selectModel", { id: model.id })
-							});
+								label: "Запустить",
+								onPress: () => props.onCommand("plugins.launch", { id: props.id })
+							}) : null;
 						}
+					}) : models().map((model, index) => {
+						const sizeText = formatBytes(model.downloadBytes);
+						const subtitle = model.selected ? "Активная модель · синхронизирована в пуле Mundus" : model.installed ? "Установлена · синхронизирована в пуле Mundus" : sizeText ? `Доступна · ${sizeText}` : "Доступна для загрузки";
+						return component(CardRow, {
+							get key() {
+								return model.id;
+							},
+							get colors() {
+								return props.colors;
+							},
+							icon: "chip",
+							get iconFill() {
+								return props.colors.raised;
+							},
+							get accent() {
+								return model.selected ? props.colors.success : props.colors.muted;
+							},
+							get title() {
+								return model.name || model.id;
+							},
+							subtitle,
+							get last() {
+								return index === models().length - 1;
+							},
+							get right() {
+								return model.selected ? component(PillButton, {
+									get colors() {
+										return props.colors;
+									},
+									tone: "accent",
+									label: "Выбрана",
+									onPress: () => {}
+								}) : model.installed ? component(PillButton, {
+									get colors() {
+										return props.colors;
+									},
+									label: "Выбрать",
+									onPress: () => props.onCommand("hex.selectModel", { id: model.id })
+								}) : component(PillButton, {
+									get colors() {
+										return props.colors;
+									},
+									tone: "accent",
+									label: "Скачать и выбрать",
+									onPress: () => props.onCommand("hex.selectModel", { id: model.id })
+								});
+							}
+						});
 					});
-				});
-			}
-		})]);
+				}
+			}),
+			() => note(props.colors, "Установленные модели связываются между Hex и общим каталогом Mundus (models/dictation) без повторного скачивания.")
+		]);
 		return __nsh_hv2;
 	})()];
 }
@@ -3328,13 +3363,24 @@ const drafts = signal({
 */
 function PluginPage(props) {
 	const current = () => props.state().plugins.current;
+	const plugin = () => props.state().plugins.installed.find((row) => row.id === props.id);
 	const manifest = () => {
-		const plugin = current();
-		return plugin && plugin.id === props.id ? plugin.manifest : null;
+		const row = current();
+		if (row && row.id === props.id && row.manifest) return row.manifest;
+		if (isDictationPlugin(props.id)) {
+			const installedRow = plugin();
+			return {
+				id: props.id,
+				name: installedRow?.name || "Диктовка",
+				summary: installedRow?.summary || "Речь в текст по горячей клавише через Hex и вставка в активное окно.",
+				settings: []
+			};
+		}
+		return null;
 	};
 	const stored = () => {
-		const plugin = current();
-		return plugin && plugin.id === props.id ? plugin.values : {};
+		const row = current();
+		return row && row.id === props.id ? row.values : {};
 	};
 	const typed = () => drafts().id === props.id ? drafts().values : {};
 	const dirty = () => Object.keys(typed()).length > 0;
@@ -3367,16 +3413,14 @@ function PluginPage(props) {
 		hotkeyCaptured.set("");
 		send("hotkey", captured);
 	});
-	const plugin = () => props.state().plugins.installed.find((row) => row.id === props.id);
 	const stats = () => {
 		const row = current();
 		return row && row.id === props.id ? row.stats ?? null : null;
 	};
-	const shown = manifest();
 	/** The choice whose list is open, if any: `picking` holds its key. */
 	const pickingField = () => {
 		const key = picking().key;
-		const field = shown?.settings.find((row) => row.key === key);
+		const field = manifest()?.settings.find((row) => row.key === key);
 		if (!field || field.kind.type !== "choice") return null;
 		return {
 			key: field.key,
@@ -3384,48 +3428,50 @@ function PluginPage(props) {
 			options: field.kind.options
 		};
 	};
-	if (!shown) {
-		const waiting = current()?.id === props.id && current()?.loading;
-		return component(Page, {
-			get colors() {
-				return props.colors;
-			},
-			get title() {
-				return plugin()?.name ?? "Плагин";
-			},
-			get children() {
-				return component(Card, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							icon: "plug",
-							get iconFill() {
-								return props.colors.raised;
-							},
-							get accent() {
-								return props.colors.muted;
-							},
-							title: waiting ? "Загружаем настройки" : "Настройки недоступны",
-							subtitle: waiting ? "Ждём ответа Engine" : "Engine не сообщил описание плагина — нажмите, чтобы повторить",
-							onPress: waiting ? void 0 : () => props.onCommand("route.reload", {}),
-							last: true
-						});
-					}
-				});
-			}
-		});
-	}
-	return [component(Page, {
+	return [() => !manifest() ? component(Page, {
 		get colors() {
 			return props.colors;
 		},
 		get title() {
-			return shown.name;
+			return plugin()?.name ?? "Плагин";
+		},
+		get children() {
+			return component(Card, {
+				get colors() {
+					return props.colors;
+				},
+				get children() {
+					return component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						icon: "plug",
+						get iconFill() {
+							return props.colors.raised;
+						},
+						get accent() {
+							return props.colors.muted;
+						},
+						get title() {
+							return current()?.id === props.id && current()?.loading ? "Загружаем настройки" : "Настройки недоступны";
+						},
+						get subtitle() {
+							return current()?.id === props.id && current()?.loading ? "Ждём ответа Engine" : "Engine не сообщил описание плагина — нажмите, чтобы повторить";
+						},
+						get onPress() {
+							return current()?.id === props.id && current()?.loading ? void 0 : () => props.onCommand("route.reload", {});
+						},
+						last: true
+					});
+				}
+			});
+		}
+	}) : component(Page, {
+		get colors() {
+			return props.colors;
+		},
+		get title() {
+			return manifest().name;
 		},
 		get actions() {
 			return dirty() ? (() => {
@@ -3476,10 +3522,10 @@ function PluginPage(props) {
 										return props.colors.accent;
 									},
 									get title() {
-										return shown.name;
+										return manifest().name;
 									},
 									get subtitle() {
-										return shown.summary;
+										return manifest().summary;
 									},
 									last: true,
 									get right() {
@@ -3547,13 +3593,13 @@ function PluginPage(props) {
 						get children() {
 							return "Настройки";
 						}
-					}), () => shown.settings.length ? component(Card, {
+					}), () => manifest().settings.length ? component(Card, {
 						get colors() {
 							return props.colors;
 						},
 						get children() {
-							return shown.settings.map((field, index) => {
-								const last = index === shown.settings.length - 1;
+							return manifest().settings.map((field, index) => {
+								const last = index === manifest().settings.length - 1;
 								const value = valueOf(field.key);
 								if (field.kind.type === "toggle") return component(CardRow, {
 									get key() {

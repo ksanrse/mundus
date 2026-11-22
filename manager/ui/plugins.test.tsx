@@ -26,6 +26,10 @@ test("an installed plugin with a newer release offers «Обновить»", asy
   // The pill is the promise: it exists only because the registry named a
   // version the install does not have.
   await app.waitFor("Обновить");
+  await app.press("Диктовка");
+  await app.waitFor("Модели распознавания (общий пул Mundus + Hex)");
+  await app.waitFor("Выбрана");
+  await app.waitFor("Скачать и выбрать");
 });
 
 test("a plugin already on the newest release has nothing to press", async () => {

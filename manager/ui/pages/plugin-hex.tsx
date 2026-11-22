@@ -2,6 +2,7 @@ import { View } from "nsh";
 import { Card, CardRow, PillButton, SectionLabel, StatusDot } from "@makekosmos/imago-nsh";
 import type { ApplicationTheme } from "@makekosmos/imago-nsh";
 import type { Command } from "../commands";
+import { note } from "../modal";
 import type { HexStatus } from "../state";
 
 export function isDictationPlugin(id: string): boolean {
@@ -16,36 +17,37 @@ export function HexPluginActions(props: {
   colors: ApplicationTheme;
   onCommand: Command;
 }) {
-  if (!props.installed) {
-    return (
-      <PillButton
-        colors={props.colors}
-        tone="accent"
-        label="Установить"
-        onPress={() => props.onCommand("plugins.install", { id: props.id })}
-      />
-    );
-  }
   return (
     <>
-      <PillButton
-        colors={props.colors}
-        tone="accent"
-        label={props.running ? "Открыть Hex" : "Запустить"}
-        onPress={() =>
-          props.running
-            ? props.onCommand("hex.openSettings", { pane: "settings" })
-            : props.onCommand("plugins.launch", { id: props.id })
-        }
-      />
-      {props.hasRow ? (
+      {!props.installed ? (
         <PillButton
           colors={props.colors}
-          tone="danger"
-          label="Удалить"
-          onPress={() => props.onCommand("plugins.remove", { id: props.id })}
+          tone="accent"
+          label="Установить"
+          onPress={() => props.onCommand("plugins.install", { id: props.id })}
         />
-      ) : null}
+      ) : (
+        <>
+          <PillButton
+            colors={props.colors}
+            tone="accent"
+            label={props.running ? "Открыть Hex" : "Запустить"}
+            onPress={() =>
+              props.running
+                ? props.onCommand("hex.openSettings", { pane: "settings" })
+                : props.onCommand("plugins.launch", { id: props.id })
+            }
+          />
+          {props.hasRow ? (
+            <PillButton
+              colors={props.colors}
+              tone="danger"
+              label="Удалить"
+              onPress={() => props.onCommand("plugins.remove", { id: props.id })}
+            />
+          ) : null}
+        </>
+      )}
     </>
   );
 }
@@ -90,45 +92,49 @@ export function HexSections(props: {
   colors: ApplicationTheme;
   onCommand: Command;
 }) {
-  const { hex, colors } = props;
-  const ready = hex?.state === "ready";
-  const installed = Boolean(hex?.installed || props.installed);
-  const models = hex?.models ?? [];
+  const hex = () => props.hex;
+  const ready = () => hex()?.state === "ready";
+  const installed = () => Boolean(hex()?.installed || props.installed);
+  const models = () => hex()?.models ?? [];
 
-  const statusParts: string[] = [];
-  if (!hex) {
-    statusParts.push("Проверяем статус Hex");
-  } else if (hex.error) {
-    statusParts.push(hex.error);
-  } else if (hex.running) {
-    statusParts.push("Запущен");
-  } else if (hex.installed) {
-    statusParts.push("Установлен, но не запущен");
-  } else {
-    statusParts.push("Не установлен");
-  }
-  if (hex?.version) statusParts.push(`v${hex.version}`);
-  if (hex?.model) statusParts.push(`модель ${hex.model}`);
+  const statusSubtitle = () => {
+    const current = hex();
+    const parts: string[] = [];
+    if (!current) {
+      parts.push("Проверяем статус Hex");
+    } else if (current.error) {
+      parts.push(current.error);
+    } else if (current.running) {
+      parts.push("Запущен");
+    } else if (current.installed) {
+      parts.push("Установлен, но не запущен");
+    } else {
+      parts.push("Не установлен");
+    }
+    if (current?.version) parts.push(`v${current.version}`);
+    if (current?.model) parts.push(`модель ${current.model}`);
+    return parts.join(" · ");
+  };
 
   return (
     <>
       <View>
-        <SectionLabel colors={colors}>Hex</SectionLabel>
-        <Card colors={colors}>
+        <SectionLabel colors={props.colors}>Hex</SectionLabel>
+        <Card colors={props.colors}>
           <CardRow
-            colors={colors}
+            colors={props.colors}
             icon="chip"
-            iconFill={colors.raised}
-            accent={ready ? colors.success : colors.muted}
+            iconFill={props.colors.raised}
+            accent={ready() ? props.colors.success : props.colors.muted}
             title="Движок распознавания Hex"
-            subtitle={statusParts.join(" · ")}
+            subtitle={statusSubtitle()}
             last
             right={
               <View class="flex-row items-center gap-2">
-                <StatusDot colors={colors} tone={ready ? "success" : "muted"} />
-                {installed ? (
+                <StatusDot colors={props.colors} tone={ready() ? "success" : "muted"} />
+                {installed() ? (
                   <PillButton
-                    colors={colors}
+                    colors={props.colors}
                     label="Открыть настройки Hex"
                     onPress={() => props.onCommand("hex.openSettings", { pane: "settings" })}
                   />
@@ -140,25 +146,27 @@ export function HexSections(props: {
       </View>
 
       <View>
-        <SectionLabel colors={colors}>Модели распознавания</SectionLabel>
-        <Card colors={colors}>
-          {!models.length ? (
+        <SectionLabel colors={props.colors}>
+          Модели распознавания (общий пул Mundus + Hex)
+        </SectionLabel>
+        <Card colors={props.colors}>
+          {!models().length ? (
             <CardRow
-              colors={colors}
+              colors={props.colors}
               icon="chip"
-              iconFill={colors.raised}
-              accent={colors.muted}
-              title={hex?.running ? "Список моделей недоступен" : "Hex не запущен"}
+              iconFill={props.colors.raised}
+              accent={props.colors.muted}
+              title={hex()?.running ? "Список моделей недоступен" : "Hex не запущен"}
               subtitle={
-                hex?.installed
+                hex()?.installed
                   ? "Запустите Hex, чтобы загрузить и выбрать модель распознавания"
                   : "Установите Hex, чтобы выбирать модели распознавания"
               }
               last
               right={
-                hex?.installed && !hex?.running ? (
+                hex()?.installed && !hex()?.running ? (
                   <PillButton
-                    colors={colors}
+                    colors={props.colors}
                     tone="accent"
                     label="Запустить"
                     onPress={() => props.onCommand("plugins.launch", { id: props.id })}
@@ -167,42 +175,42 @@ export function HexSections(props: {
               }
             />
           ) : (
-            models.map((model, index) => {
+            models().map((model, index) => {
               const sizeText = formatBytes(model.downloadBytes);
               const subtitle = model.selected
-                ? "Активная модель"
+                ? "Активная модель · синхронизирована в пуле Mundus"
                 : model.installed
-                  ? "Установлена"
+                  ? "Установлена · синхронизирована в пуле Mundus"
                   : sizeText
                     ? `Доступна · ${sizeText}`
                     : "Доступна для загрузки";
               return (
                 <CardRow
                   key={model.id}
-                  colors={colors}
+                  colors={props.colors}
                   icon="chip"
-                  iconFill={colors.raised}
-                  accent={model.selected ? colors.success : colors.muted}
+                  iconFill={props.colors.raised}
+                  accent={model.selected ? props.colors.success : props.colors.muted}
                   title={model.name || model.id}
                   subtitle={subtitle}
-                  last={index === models.length - 1}
+                  last={index === models().length - 1}
                   right={
                     model.selected ? (
                       <PillButton
-                        colors={colors}
+                        colors={props.colors}
                         tone="accent"
                         label="Выбрана"
                         onPress={() => {}}
                       />
                     ) : model.installed ? (
                       <PillButton
-                        colors={colors}
+                        colors={props.colors}
                         label="Выбрать"
                         onPress={() => props.onCommand("hex.selectModel", { id: model.id })}
                       />
                     ) : (
                       <PillButton
-                        colors={colors}
+                        colors={props.colors}
                         tone="accent"
                         label="Скачать и выбрать"
                         onPress={() => props.onCommand("hex.selectModel", { id: model.id })}
@@ -214,6 +222,10 @@ export function HexSections(props: {
             })
           )}
         </Card>
+        {note(
+          props.colors,
+          "Установленные модели связываются между Hex и общим каталогом Mundus (models/dictation) без повторного скачивания.",
+        )}
       </View>
     </>
   );

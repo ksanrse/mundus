@@ -61,7 +61,7 @@ async fn download_and_stage_hex_verifies_sha256_and_stages_target() {
 
     let _manifest = server
         .mock_async(|when, then| {
-            when.method(GET).path("/release/hex/desktop/dev.json");
+            when.method(GET).path("/release/hex/desktop/stable.json");
             then.status(200).json_body(json!({
                 "release": {
                     "version": "0.9.5",
@@ -108,7 +108,7 @@ async fn download_and_stage_hex_rejects_bad_checksum() {
 
     let _manifest = server
         .mock_async(|when, then| {
-            when.method(GET).path("/release/hex/desktop/dev.json");
+            when.method(GET).path("/release/hex/desktop/stable.json");
             then.status(200).json_body(json!({
                 "release": {
                     "version": "0.9.5",
