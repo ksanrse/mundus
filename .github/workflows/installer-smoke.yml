@@ -85,7 +85,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CALLER_VERSION: ${{ inputs.version }}
         run: |
-          node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust)' >> "$GITHUB_ENV"
+          node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust+"\nJUST_VERSION="+t.just)' >> "$GITHUB_ENV"
           version="${CALLER_VERSION:-$(node desktop/scripts/release-plan.mjs build-version)}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -93,12 +93,11 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Bootstrap pnpm and install
-        shell: bash
-        run: |
-          corepack enable
-          pnpm install --frozen-lockfile
-          pnpm --dir desktop install --frozen-lockfile
+      # `just` runs the build recipes. There is no package manager and no
+      # dependency tree: the scripts run on Node and the icons are committed.
+      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3
+        with:
+          just-version: ${{ env.JUST_VERSION }}
 
       - name: Install Rust toolchain
         shell: bash
@@ -128,7 +127,7 @@ jobs:
       - name: Build installer
         env:
           MUNDUS_BUILD_VERSION: ${{ steps.version.outputs.version }}
-        run: pnpm run build:installer:local
+        run: just build-local
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

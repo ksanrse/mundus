@@ -54,8 +54,8 @@ Manager запускает Engine сам, но уже живой Engine в то�
 (его `pid` лежит в `<data-dir>/engine.lock.json`). Watch-цикл без Manager:
 `./dev-watch.sh engine` (пересборка+запуск Engine на сохранении) и
 `./dev-watch.sh manager --local-imago` (Manager против соседнего чекаута
-`../imago`); `--dry-run` печатает команду. Версии Rust и Node берутся
-из `toolchain.json`; `rust-toolchain.toml` из него генерируется
+`../imago`); `--dry-run` печатает команду. Версии Rust, Node, `just` и `bun`
+берутся из `toolchain.json`; `rust-toolchain.toml` из него генерируется
 (`node scripts/check-toolchain.mjs --write`).
 
 ## Проверки

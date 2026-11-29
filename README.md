@@ -17,7 +17,8 @@ pipeline that ships them to Windows and macOS every night.
 
 <p>
   <a href="rust-toolchain.toml"><img alt="Rust" src="https://img.shields.io/badge/rust-1.95.0-ce422b?style=for-the-badge&logo=rust&logoColor=white" /></a>
-  <a href="package.json"><img alt="pnpm" src="https://img.shields.io/badge/pnpm-12.4.1-f69220?style=for-the-badge&logo=pnpm&logoColor=white" /></a>
+  <a href="justfile"><img alt="just" src="https://img.shields.io/badge/just-commands-6c5cff?style=for-the-badge&logo=just&logoColor=white" /></a>
+  <a href="toolchain.json"><img alt="Bun" src="https://img.shields.io/badge/bun-1.4.5-14151a?style=for-the-badge&logo=bun&logoColor=white" /></a>
   <a href="manager/"><img alt="NSH" src="https://img.shields.io/badge/UI-NSH%20%C2%B7%20GPUI-6366f1?style=for-the-badge&logo=zedindustries&logoColor=white" /></a>
   <a href="core/crates/kernel/"><img alt="SQLite" src="https://img.shields.io/badge/storage-SQLite-0f80cc?style=for-the-badge&logo=sqlite&logoColor=white" /></a>
   <a href="#download"><img alt="Windows" src="https://img.shields.io/badge/Windows-primary-0078d4?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg==" /></a>
@@ -48,7 +49,7 @@ This repository owns the Engine and everything around it.
 | 🗄️ **ARK**       | `core/crates/kernel/` | Rust + SQLite data core, hosted in-process by the Engine. Append-only schema, HLC clocks, p2p sync over iroh, relay, or LAN beacon                                                       |
 | 🖥️ **Manager**   | `manager/`              | The Engine's control panel: a Rust/GPUI host (`nsh-platform-gpui`) running TSX pages. A separate Cargo workspace with its own `Cargo.lock`                                               |
 | 📦 **Packaging** | `desktop/`              | NSIS installer, macOS DMG, release BOM, manifest, and publishing                                                                                                                         |
-| 🧪 **Gate**      | `scripts/`              | Local check planner (`check-*.mjs`), `dev.mjs`, Lefthook contracts                                                                                                                       |
+| 🧪 **Gate**      | `scripts/`              | Local check planner (`check-*.mjs`), `dev.mjs`, `justfile` and `hk.pkl` contracts                                                                                                        |
 | 📚 **Docs**      | `docs/`                 | Decisions and measurements (`docs/experiments/` is a measurement log, not rules)                                                                                                         |
 
 The components live in sibling repositories and arrive through the plugin
@@ -129,15 +130,19 @@ components under `resources/components/<name>/`.
 
 ## Quick start
 
-Requirements: Rust (pinned by `rust-toolchain.toml`) and Node with pnpm
-`12.4.1`.
+Requirements: Rust (pinned by `rust-toolchain.toml`), Node, Bun 1.4.4+ and
+[`just`](https://github.com/casey/just); the versions are in `toolchain.json`.
+There is no package manager and nothing to install: the `.mjs` scripts run on
+Node, the formatter is Bun's own `bun fmt`, and the icons are committed.
 
 ```sh
-pnpm install                      # also installs the Lefthook hooks
-pnpm run dev                      # build the Engine, run the Manager against it
-pnpm run dev -- --engine-only     # only the Engine (cargo run -p engine)
-pnpm run dev -- --data-dir DIR    # default: <tmp>/mundus-dev, shared by both
+just hooks                        # install the git hooks (hk), once per clone
+just dev                          # build the Engine, run the Manager against it
+node scripts/dev.mjs --engine-only    # only the Engine (cargo run -p engine)
+node scripts/dev.mjs --data-dir DIR   # default: <tmp>/mundus-dev, shared by both
 ```
+
+`just --list` shows every command.
 
 <details>
 <summary><b>Without the wrapper</b></summary>
@@ -172,21 +177,20 @@ CI: it also runs checks that CI does not.
 | **CI · Ubuntu**         | rustfmt for both workspaces, actionlint, `cargo deny check bans`, dependency pins, toolchain versions               |
 | **CI · Windows, macOS** | Clippy with `-D warnings`, build, Engine tests via nextest, Manager Clippy/tests/build, macOS native helpers        |
 | **Installer smoke**     | On installer PRs and before every nightly: builds the Windows installer, then installs, upgrades, and uninstalls it |
-| **Local only**          | brand, source size, test skips, layout, oxlint, oxfmt, core pin, static tests, runtime staging                      |
+| **Local only**          | brand, source size, test skips, layout, `bun fmt`, core pin, static tests, runtime staging                           |
 
 ```sh
-pnpm run check             # full local gate (scripts/check-plan-commands.mjs)
-pnpm run check:affected    # only checks selected by the diff
-pnpm run check:plan        # print the plan: JSON on stdout, reasons on stderr
+just check                 # full local gate (scripts/check-plan-commands.mjs)
+just check-affected        # only checks selected by the diff
+node scripts/check-plan.mjs --mode worktree   # print the plan: JSON on stdout, reasons on stderr
 node scripts/quick-check.mjs   # tight edit → check loop for the crates you touched
-pnpm run check:manager         # Manager fmt + Clippy + tests
+just check-manager             # Manager fmt + Clippy + tests
 ```
 
-The hooks install with `pnpm install` (recover with `pnpm run prepare`).
-Pre-commit runs only the fast checks; pre-push runs the plan for the branch
-diff. Passing runs are cached by tree hash, so a push right after
-`pnpm run check` skips what already ran. Do not bypass the hooks with
-`--no-verify`.
+The hooks install with `just hooks` (`hk`, configured in `hk.pkl`).
+Pre-commit runs only the fast checks; pre-push runs the full gate. Passing
+runs are cached by tree hash, so a push right after `just check` skips what
+already ran. Do not bypass the hooks with `--no-verify`.
 
 <details>
 <summary><b>How the affected-check planner decides</b></summary>
@@ -206,16 +210,15 @@ certified the working tree, not those commits. The push is not blocked, and CI
 covers the pushed commits.
 
 Docs and isolated assets are a no-op, except documents that tests read as
-contracts (`DOC_CONTRACTS` in `scripts/check-plan-manifest.mjs`), which select
-the checks that read them. A `package.json` edit that only changes known
-`"scripts"` entries selects the checks that run those scripts. Any other
-manifest change, an unmapped script, or an unparseable revision selects the
-full check, as do shared, lockfile, build, workflow, hook, and unknown changes.
+contracts (`DOC_CONTRACTS` in `scripts/check-plan.mjs`), which select the
+checks that read them. An edit to a gate definition — `justfile`, `hk.pkl`,
+`.oxfmtrc.json`, a workflow — selects the full check, as do shared, lockfile,
+build, hook, and unknown changes.
 Read the planner's `reasons` field to learn why it chose a full run.
 
 Pre-commit runs only checks that finish in seconds. It defers Clippy, Rust
 tests, runtime staging, and the Manager gate. A change that selects the full
-check runs `pnpm run check:fast` instead (`scripts/check-plan-commit.mjs`).
+check runs `just check-fast` instead (`scripts/check-plan-commit.mjs`).
 
 Cheap local baseline: layout 0.108 s, source-size test 0.680 s, naming test
 0.154 s.
@@ -265,7 +268,7 @@ Never change the version, create tags, or publish by hand unless someone
 explicitly asks you to.
 
 ```sh
-pnpm run test:release-bom                                     # BOM, receipt, preflight contracts
+just test-release-bom                                         # BOM, receipt, preflight contracts
 node desktop/scripts/release-preflight.mjs --platform win     # preflight only, before any compilation
 node desktop/scripts/build-package-components.mjs             # stage GPUI components (Windows)
 node desktop/scripts/build-desktop.mjs --platform win         # build + package + verify, writes a receipt
@@ -278,7 +281,7 @@ node desktop/scripts/publish-release.mjs --platform win \
 <summary><b>BOM, manifest, and the updater feed</b></summary>
 
 The release BOM (`desktop/scripts/release-bom.mjs`) is derived from the checkout
-at HEAD: commit, release version, pnpm/Node/Rust pins, target, and Engine API.
+at HEAD: commit, release version, Node/Rust pins, target, and Engine API.
 
 Each release carries one release document next to the installers:
 `manifest.json` (`desktop/scripts/release-manifest.mjs`, schema
@@ -309,7 +312,7 @@ provenance JSON and, atomically, the v2 release receipt into the build's
 rejects a receipt from any other commit. Signing secrets are never read by the
 BOM validator or the provenance emitter.
 
-`pnpm --dir desktop run build` runs the whole release build in one go.
+`just build` runs the whole release build in one go.
 
 </details>
 
@@ -324,7 +327,7 @@ BOM validator or the provenance emitter.
   "passes" through an early `return`.
 - **The ARK schema only grows.** No destructive migrations. Every write to
   synced data bumps the sync version vector.
-- **The product is Mundus.** `pnpm run check:brand` guards legacy names
+- **The product is Mundus.** `just check-fast` guards legacy names
   ([`docs/brand-legacy-identifiers.md`](docs/brand-legacy-identifiers.md)).
 - **One gpui version.** The Manager pins the same `gpui` as Atlas and
   Dictation. Bump them together.

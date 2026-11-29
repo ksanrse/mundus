@@ -12,19 +12,19 @@ resources only.
 One command builds a complete local installer (Engine + GPUI Manager + NSIS):
 
 ```text
-pnpm run build:installer:local
+just build-local
 ```
 
 This runs the same three stages as a release build, but without the preflight,
 BOM, receipt, and publish gates:
 
 ```text
-pnpm --dir desktop run build:backend        # cargo release build + engine payload
-pnpm --dir desktop run build:package-components   # GPUI component staging
-pnpm run build:desktop -- --local           # NSIS installer (no BOM/publish)
+just build-backend                          # cargo release build + engine payload
+just build-package-components               # GPUI component staging
+node desktop/scripts/build-desktop.mjs --platform win --local   # NSIS installer
 ```
 
-`pnpm run build:desktop -- --local` stages the unpacked Engine payload
+`node desktop/scripts/build-desktop.mjs --platform win --local` stages the unpacked Engine payload
 (`resources\engine\`) and every built GPUI component under
 `desktop/.tmp/installer-stage`, compiles
 `desktop/build/installer.nsi` with `makensis` (downloaded on demand into
@@ -32,7 +32,7 @@ pnpm run build:desktop -- --local           # NSIS installer (no BOM/publish)
 `desktop/release/manifest.json`. It never publishes and never touches the
 installed system.
 
-## Release preflight (`pnpm --dir desktop run build`)
+## Release preflight (`just build`)
 
 `scripts/release-preflight.mjs` gates every release build (KOS-233): it
 requires a clean tracked/source worktree, a `main`-HEAD build, a release

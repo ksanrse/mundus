@@ -94,9 +94,13 @@ build-package-components:
 build-native:
     node desktop/scripts/build-native-components.mjs
 
-# Assert the published release feed points at the channel this build expects.
+# Assert the published release feed points at the Windows channel.
 verify-channel:
     node desktop/scripts/verify-release-channel.mjs
+
+# The same assertion for the macOS asset of a release.
+verify-channel-mac:
+    node desktop/scripts/verify-release-channel.mjs --platform mac
 
 # Source and doc scans: file size, doc paths, brand, test skips.
 [private]
