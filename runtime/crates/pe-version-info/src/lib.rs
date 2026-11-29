@@ -139,9 +139,20 @@ fn win_version(path: &Path) -> String {
         .to_owned()
 }
 
+/// The numbers a Windows resource can hold. A nightly release is
+/// `X.Y.Z-nightly.N`; `VIProductVersion` has four numeric fields and no slot
+/// for a suffix, so the suffix stays in `MUNDUS_PRODUCT_VERSION` (which the
+/// updater and the About page read) and only `X.Y.Z` reaches the exe's
+/// VERSIONINFO. `build-desktop.mjs` compares against the same numbers.
 #[allow(clippy::panic)] // see product_version
 fn parse_version(raw: &str) -> [u32; 3] {
-    let parts: Vec<u32> = raw
+    let numeric = raw
+        .split(['-', '+'])
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let parts: Vec<u32> = numeric
         .split('.')
         .map(|part| {
             part.parse()
@@ -313,6 +324,17 @@ mod tests {
         assert_eq!(parse_version("1.2.3"), [1, 2, 3]);
         let bad = std::panic::catch_unwind(|| parse_version("1.2"));
         assert!(bad.is_err());
+    }
+
+    /// A nightly release numbers itself `X.Y.Z-nightly.N`; the exe keeps the
+    /// numbers, because a VERSIONINFO field cannot carry the suffix.
+    #[test]
+    fn nightly_suffix_keeps_its_numbers() {
+        assert_eq!(parse_version("0.11.0-nightly.3"), [0, 11, 0]);
+        assert_eq!(parse_version("0.11.0-nightly.3 "), [0, 11, 0]);
+        assert_eq!(parse_version("1.2.3+build.5"), [1, 2, 3]);
+        assert!(std::panic::catch_unwind(|| parse_version("0.11-nightly.3")).is_err());
+        assert!(std::panic::catch_unwind(|| parse_version("nightly")).is_err());
     }
 
     #[test]

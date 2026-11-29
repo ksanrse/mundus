@@ -68,6 +68,45 @@ export function semver(value, name) {
   return value;
 }
 
+/**
+ * Semver precedence, prerelease included: `-1`, `0`, `1`. `a.split(".")` with
+ * `Number` — the shape this replaced — turns `0.11.0-nightly.1` into `NaN`, and
+ * every comparison against `NaN` is false, so a nightly silently passed a
+ * "strictly newer" gate it had not met. Build metadata is ignored, as semver
+ * says.
+ */
+export function compareSemver(a, b) {
+  const parse = (value) => {
+    const [core, pre = ""] = String(value).trim().split("+")[0].split("-", 2);
+    const numbers = core.split(".").map(Number);
+    return { numbers, pre: pre === "" ? [] : pre.split(".") };
+  };
+  const left = parse(a);
+  const right = parse(b);
+  for (let i = 0; i < 3; i += 1) {
+    const l = left.numbers[i] ?? 0;
+    const r = right.numbers[i] ?? 0;
+    if (l !== r) return l < r ? -1 : 1;
+  }
+  // A release outranks its own prereleases.
+  if (left.pre.length === 0 || right.pre.length === 0) {
+    return left.pre.length === right.pre.length ? 0 : left.pre.length === 0 ? 1 : -1;
+  }
+  for (let i = 0; i < Math.max(left.pre.length, right.pre.length); i += 1) {
+    const l = left.pre[i];
+    const r = right.pre[i];
+    if (l === undefined) return -1;
+    if (r === undefined) return 1;
+    if (l === r) continue;
+    const lNumeric = /^\d+$/.test(l);
+    const rNumeric = /^\d+$/.test(r);
+    if (lNumeric && rNumeric) return Number(l) < Number(r) ? -1 : 1;
+    if (lNumeric !== rNumeric) return lNumeric ? -1 : 1;
+    return l < r ? -1 : 1;
+  }
+  return 0;
+}
+
 export function sha256(value, name) {
   if (Object.prototype.toString.call(value) !== "[object String]" || !/^[a-f0-9]{64}$/.test(value))
     fail(`${name} must be lowercase SHA-256`);

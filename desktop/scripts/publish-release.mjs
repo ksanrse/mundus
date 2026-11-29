@@ -24,8 +24,16 @@ import {
   verifyReceiptArtifacts,
 } from "./release-receipt.mjs";
 import { dmgName, installerName } from "./brand.mjs";
+import { isNightlyVersion } from "./release-version.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
+
+/// The rolling release the updater's feed reads (`DEFAULT_FEED_BASE` in
+/// `runtime/src/updater/feed.rs`). Every publish refreshes it, so the address
+/// never depends on which release GitHub happens to mark as latest — a
+/// component release (`dictation-v*`) once took that badge and left the product
+/// without a `manifest.json` to read.
+export const FEED_POINTER_TAG = "nightly";
 
 function die(message) {
   throw new Error(message);
@@ -165,6 +173,80 @@ export function buildReleaseNotes({ version, fromCommit, toCommit, run = gitRun 
   return `${header}\n\n${body}`;
 }
 
+/**
+ * Points the feed at the release just published. The pointer carries the one
+ * document and nothing else: its `platforms.*.url` already names the installer
+ * in the versioned release, so the updater follows it there instead of
+ * downloading a second copy of every build.
+ *
+ * Run after the versioned upload, on both platforms: the Windows job creates
+ * the document and the macOS job merges its entry in, so whichever finishes
+ * last leaves the pointer describing the complete release.
+ */
+function refreshFeedPointer({ repository, version, outputDir, dryRun }) {
+  const dir = path.join(outputDir, "feed-pointer");
+  mkdirSync(dir, { recursive: true });
+  console.log(`[publish-release] feed pointer: ${FEED_POINTER_TAG} -> v${version} (${repository})`);
+  if (dryRun) {
+    console.log(
+      `[publish-release] dry run: would copy v${version} ${RELEASE_MANIFEST_FILE} to ${FEED_POINTER_TAG}`,
+    );
+    return;
+  }
+  const download = spawnSync(
+    "gh",
+    [
+      "release",
+      "download",
+      `v${version}`,
+      "--repo",
+      repository,
+      "--pattern",
+      RELEASE_MANIFEST_FILE,
+      "--dir",
+      dir,
+      "--clobber",
+    ],
+    { cwd: ROOT, stdio: "inherit", windowsHide: true, env: process.env },
+  );
+  if (download.status !== 0)
+    die(`gh release download failed for v${version} ${RELEASE_MANIFEST_FILE}`);
+  const manifestPath = path.join(dir, RELEASE_MANIFEST_FILE);
+  if (!existsSync(manifestPath)) die(`gh release download produced no ${manifestPath}`);
+
+  const pointer = spawnSync("gh", ["release", "view", FEED_POINTER_TAG, "--repo", repository], {
+    cwd: ROOT,
+    stdio: "ignore",
+    windowsHide: true,
+    env: process.env,
+  });
+  if (pointer.status === 0) {
+    ghRelease(
+      ["release", "upload", FEED_POINTER_TAG, manifestPath, "--repo", repository, "--clobber"],
+      false,
+    );
+    return;
+  }
+  ghRelease(
+    [
+      "release",
+      "create",
+      FEED_POINTER_TAG,
+      manifestPath,
+      "--repo",
+      repository,
+      "--title",
+      "Mundus — сборки для обновления",
+      "--notes",
+      "Указатель ленты обновлений: здесь лежит manifest.json последней сборки Mundus. " +
+        "Сама сборка — в релизе с её версией; этот релиз не для скачивания вручную.",
+      "--prerelease",
+      "--latest=false",
+    ],
+    false,
+  );
+}
+
 function ghRelease(args, dryRun) {
   console.log(`[publish-release] plan: gh ${args.join(" ")}`);
   if (dryRun) return;
@@ -264,6 +346,7 @@ export async function main() {
   // commit — the same baseline release-plan.mjs plans against, which on the
   // publish job is still the latest published stable release.
   let releaseNotes = null;
+  const trial = isNightlyVersion(version);
   if (platform === MANIFEST_CREATOR_PLATFORM && !alreadyExists) {
     if (dryRun) {
       // Dry-run has no GH_TOKEN: never call `gh` for the baseline.
@@ -296,6 +379,12 @@ export async function main() {
     );
   } else {
     duplicateRelease(repository, version);
+    // A nightly is a trial build: it is never the release a person downloads
+    // on purpose, so it carries `--prerelease` and never the latest badge. The
+    // stable release is the one that takes it (KOS-…).
+    const channelFlags = isNightlyVersion(version)
+      ? ["--prerelease", "--latest=false"]
+      : ["--latest"];
     ghRelease(
       [
         "release",
@@ -307,11 +396,17 @@ export async function main() {
         "--title",
         `Mundus ${version}`,
         "--notes",
-        releaseNotes,
+        // A nightly says what it is on the release page itself.
+        trial
+          ? `Пробная ночная сборка. Она собрана из \`${commit.slice(0, 12)}\` и не является \nстабильным выпуском: тот выходит отдельно, по ручному запуску.\n\n${releaseNotes}`
+          : releaseNotes,
+        ...channelFlags,
       ],
       false,
     );
   }
+
+  refreshFeedPointer({ repository, version, outputDir, dryRun });
 
   const verify = spawnSync(
     process.execPath,

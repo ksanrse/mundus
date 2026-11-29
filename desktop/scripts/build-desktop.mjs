@@ -37,6 +37,15 @@ function log(...args) {
   console.log("[build-desktop]", ...args);
 }
 
+/// The numbers a Windows VERSIONINFO holds. A nightly release is
+/// `X.Y.Z-nightly.N` and `VIProductVersion` has four numeric fields with no
+/// slot for a suffix, so the exe carries `X.Y.Z` while `MUNDUS_PRODUCT_VERSION`
+/// (what the updater and the About page read) keeps the full string. The same
+/// rule lives in `pe-version-info`.
+export function resourceVersion(version) {
+  return String(version).split("-")[0];
+}
+
 // KOS-306: every exe the installer ships (or the Engine installs) must carry
 // a VERSIONINFO resource — bare exes are a Defender first-sight ML feature.
 // Read on the build machine via Get-Item; fails the build on any gap.
@@ -58,8 +67,8 @@ function assertVersionInfo(file, expectedVersion) {
   if (info.ProductName !== "Mundus") die(`${file}: ProductName ${info.ProductName} != Mundus`);
   if (info.LegalCopyright !== "Copyright (C) Kazui")
     die(`${file}: LegalCopyright ${info.LegalCopyright} != Copyright (C) Kazui`);
-  if (String(info.FileVersion).trim() !== expectedVersion)
-    die(`${file}: FileVersion ${info.FileVersion} != ${expectedVersion}`);
+  if (String(info.FileVersion).trim() !== resourceVersion(expectedVersion))
+    die(`${file}: FileVersion ${info.FileVersion} != ${resourceVersion(expectedVersion)}`);
 }
 
 // KOS-306 round 2: every shipped exe must carry exactly one application
@@ -172,7 +181,10 @@ async function buildWindows(version) {
     // installer.nsi is UTF-8 without a BOM (it carries Russian strings).
     "/INPUTCHARSET",
     "UTF8",
-    `/DVERSION=${version}`,
+    // NSIS needs the numeric shape for VIProductVersion; the full version
+    // (with `-nightly.N`) is the display string and the artifact name.
+    `/DVERSION=${resourceVersion(version)}`,
+    `/DPRODUCT_VERSION=${version}`,
     `/DSTAGE_DIR=${stage}`,
     `/DOUT_FILE=${outFile}`,
     `/DMANAGER_EXE=${MANAGER_EXE}`,

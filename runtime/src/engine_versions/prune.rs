@@ -81,13 +81,9 @@ impl Report {
     }
 }
 
-/// Строгая `X.Y.Z` версия — тот же shape, что проверяет `installer::manifest`
-/// (`semver::Version` шире: принимает prerelease/build
-/// суффиксы, которых installer никогда не пишет).
-fn strict_version(name: &str) -> Option<Version> {
-    let version = Version::parse(name).ok()?;
-    (version.pre.is_empty() && version.build.is_empty()).then_some(version)
-}
+/// Версия каталога установки — правило одно на весь крейт
+/// (`engine_indexes::install_layout::install_root_version`).
+use engine_indexes::install_layout::install_root_version as strict_version;
 
 /// `<v>.<pid>.tmp` / `<v>.<pid>.old` — temp-директории `mundus-engine
 /// install` (staging-копия между файловой проверкой и rename, отодвинутая

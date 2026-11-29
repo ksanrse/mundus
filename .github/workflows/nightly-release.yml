@@ -1,15 +1,32 @@
-name: Nightly release
+name: Release
 
-# 00:00 MSK (UTC+3) every night, plus manual dispatch. GitHub delays
-# scheduled runs under load (observed lag up to ~6h), so we schedule for
-# midnight MSK to let the Windows/macOS builds still finish before morning
-# MSK (KOS-359). Ships the Windows installer and (independently) the macOS
-# DMG to makekosmos/cortex releases; see desktop/scripts/release-plan.mjs for
-# the skip/bump rules. The macOS job must not gate Windows publish (KOS-349).
+# Two channels, one workflow.
+#
+# The schedule cuts a nightly: it numbers the build `X.Y.Z-nightly.N` beside the
+# next stable version, publishes it as a prerelease that never takes the latest
+# badge, and leaves the version on `main` alone. A nightly that finds nothing
+# new since the last stable release publishes nothing and says so.
+#
+# The release a person downloads on purpose comes from a manual run on the
+# stable channel: `vX.Y.Z`, the only one that is Latest and the only one that
+# bumps `desktop/release-versions.json`.
+#
+# 00:00 MSK (UTC+3) every night. GitHub delays scheduled runs under load
+# (observed lag up to ~6h), so we schedule for midnight MSK to let the
+# Windows/macOS builds still finish before morning MSK (KOS-359). Ships the
+# Windows installer and (independently) the macOS DMG to makekosmos/cortex
+# releases; see desktop/scripts/release-plan.mjs for the skip/bump rules. The
+# macOS job must not gate Windows publish (KOS-349).
 on:
   schedule:
     - cron: "0 21 * * *"
   workflow_dispatch:
+    inputs:
+      channel:
+        description: "nightly publishes vX.Y.Z-nightly.N as a prerelease; stable publishes vX.Y.Z as Latest"
+        type: choice
+        options: [stable, nightly]
+        default: stable
 
 permissions:
   contents: read
@@ -23,6 +40,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # A scheduled run is a nightly; a manual run says which channel it wants.
+  RELEASE_CHANNEL: ${{ github.event_name == 'schedule' && 'nightly' || inputs.channel }}
 
 jobs:
   # The plan runs before the smoke (KOS-322): the smoke must build and test
@@ -32,6 +51,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     outputs:
+      channel: ${{ steps.plan.outputs.channel }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
       release: ${{ steps.plan.outputs.release }}
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.plan.outputs.sha }}
@@ -48,7 +69,7 @@ jobs:
         env:
           # Read-only on this repo's releases; the job token suffices.
           GH_TOKEN: ${{ github.token }}
-        run: node desktop/scripts/release-plan.mjs plan
+        run: node desktop/scripts/release-plan.mjs plan --channel "$RELEASE_CHANNEL"
 
   # KOS-309: the installer must actually install before a release publishes —
   # 0.10.2 passed every script-text test and aborted on every real install.
@@ -139,6 +160,7 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           RELEASE_SHA: ${{ needs.plan.outputs.sha }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
         run: |
           set -euo pipefail
           # The release preflight requires branch "main" checked out; the
@@ -146,6 +168,18 @@ jobs:
           git checkout -B main "$RELEASE_SHA"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # A nightly is a trial build: it marks the commit it was built from
+          # and changes nothing on the branch. There is no version commit to
+          # make, and `main` keeps the pin of the last stable release.
+          if [ "$CHANNEL" = "nightly" ]; then
+            tag="v$VERSION"
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "tag $tag already exists in this checkout — refusing" >&2
+              exit 1
+            fi
+            git tag "$tag"
+            exit 0
+          fi
           node desktop/scripts/release-plan.mjs set "$VERSION"
           git add desktop/release-versions.json
           if ! git diff --cached --quiet; then
@@ -254,12 +288,19 @@ jobs:
 
       # Same recipe as `pnpm run build:installer:local`, minus --local:
       # Engine from this tree + Manager + NSIS installer + receipt.
+      # MUNDUS_BUILD_VERSION is how every script learns the version this run
+      # publishes: on the stable path it equals the pin just committed, and a
+      # nightly has no pin commit at all.
       - name: Build installer
         if: needs.plan.outputs.release == 'true'
+        env:
+          MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: pnpm --dir desktop run build
 
       - name: Publish dry run
         if: needs.plan.outputs.release == 'true'
+        env:
+          MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: node desktop/scripts/publish-release.mjs --platform win --receipt desktop/release/release-receipt.v2.json --dry-run
 
       # Push the bump commit and tag only after the gate and build passed, so
@@ -272,6 +313,7 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           BASE_SHA: ${{ needs.plan.outputs.sha }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
           # The pins_only path ran no `pnpm run check`, so the lefthook
           # pre-push hook (installed by `pnpm install` → prepare) finds no
           # full-gate cache for this tree, replans the push diff —
@@ -290,6 +332,16 @@ jobs:
             exit 1
           fi
           refs=()
+          if [ "$CHANNEL" = "nightly" ]; then
+            # A nightly pushes nothing to main: only the tag that marks the
+            # commit it was built from, so the next nightly has a baseline.
+            if [ -z "$remote_tag" ]; then
+              git push origin "refs/tags/v$VERSION"
+            else
+              echo "Tag v$VERSION already on origin at $remote_tag — nothing to push"
+            fi
+            exit 0
+          fi
           if git merge-base --is-ancestor "$head" origin/main; then
             # Retry of a failed publish: the commit is on main already.
             :
@@ -311,10 +363,13 @@ jobs:
         if: needs.plan.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: node desktop/scripts/publish-release.mjs --platform win --receipt desktop/release/release-receipt.v2.json
 
       - name: Verify release channel
         if: needs.plan.outputs.release == 'true'
+        env:
+          MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: pnpm --dir desktop run verify:channel
 
   # KOS-349: macOS DMG build. Depends on plan only — never on the Windows
@@ -371,23 +426,21 @@ jobs:
             core -> target
             manager -> target
 
-      # Align pins with the planned release version without pushing — Win owns
-      # the bump commit + tag on main. Checkout may be detached at plan.sha.
-      - name: Set release version (local)
-        env:
-          VERSION: ${{ needs.plan.outputs.version }}
-        run: |
-          node desktop/scripts/release-plan.mjs set "$VERSION"
-          node desktop/scripts/release-plan.mjs set --platform mac "$VERSION"
-
       # TODO(KOS-349): export Apple Developer ID / notary secrets here when
       # available and switch package-macos-dmg.mjs to a signed+notarized path.
       # Unsigned DMG is the publishable artifact until then.
+      #
+      # The version reaches the build through MUNDUS_BUILD_VERSION instead of a
+      # locally written pin: a nightly must not touch the pin, and the tree
+      # stays exactly the planned commit.
       - name: Build macOS native binaries + DMG
+        env:
+          MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: |
           pnpm --dir desktop run build:native:macos
-          # --skip-preflight: pin was set locally on a detached plan.sha (dirty
-          # tree); still emit manifest.json + receipt for the publish handoff.
+          # --skip-preflight: the checkout is a detached plan.sha and the
+          # publishable-version check needs the network; manifest.json and the
+          # receipt are still emitted for the publish handoff.
           node desktop/scripts/build-desktop.mjs --platform mac --skip-preflight
 
       # Everything the mac publish step reads lives under desktop/release
@@ -438,25 +491,22 @@ jobs:
           name: release-mac
           path: desktop/release
 
-      # publish-release.mjs verifies the receipt against HEAD + the local
-      # version pin — replay the same local pin release-mac built with.
-      - name: Set release version (local)
-        env:
-          VERSION: ${{ needs.plan.outputs.version }}
-        run: |
-          node desktop/scripts/release-plan.mjs set "$VERSION"
-          node desktop/scripts/release-plan.mjs set --platform mac "$VERSION"
-
+      # publish-release.mjs verifies the receipt against HEAD + the version
+      # release-mac built with — the same MUNDUS_BUILD_VERSION, never a pin.
       - name: Publish dry run
         env:
           MUNDUS_RELEASE_LOCAL: "1"
+          MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: node desktop/scripts/publish-release.mjs --platform mac --receipt desktop/release/release-receipt.v2.json --dry-run
 
       - name: Publish macOS assets
         env:
           GH_TOKEN: ${{ github.token }}
           MUNDUS_RELEASE_LOCAL: "1"
+          MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: node desktop/scripts/publish-release.mjs --platform mac --receipt desktop/release/release-receipt.v2.json
 
       - name: Verify mac channel
+        env:
+          MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: pnpm --dir desktop run verify:channel -- --platform mac

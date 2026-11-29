@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile, rm } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { readReleaseVersion, writeReleaseVersion } from "./release-version.mjs";
+import { isNightlyVersion, readReleaseVersion, writeReleaseVersion } from "./release-version.mjs";
 
 async function tempRepo() {
   const root = await mkdtemp(path.join(os.tmpdir(), "mundus-release-version-"));
@@ -31,22 +31,29 @@ test("readReleaseVersion returns the validated win version", async () => {
   }
 });
 
-// KOS-322: the installer smoke stamps a version newer than the latest
-// published release without touching the pin file. The override is a single
-// env var the release pipeline never sets; an invalid value is rejected with
-// the same validation as the pin.
-test("MUNDUS_SMOKE_VERSION overrides the pin and is validated", async () => {
+// KOS-322: the installer smoke and a nightly stamp the version they build
+// without touching the pin file. `MUNDUS_BUILD_VERSION` is the one override;
+// an invalid value is rejected, and nothing ever writes it back to the file.
+test("MUNDUS_BUILD_VERSION overrides the pin and is validated", async () => {
   const root = await tempRepo();
   try {
     const file = path.join(root, "desktop", "release-versions.json");
-    await writeFile(file, JSON.stringify({ win: "0.10.3" }) + "\n");
-    process.env.MUNDUS_SMOKE_VERSION = "0.10.4";
+    await writeFile(file, JSON.stringify({ win: "0.10.3", mac: "0.10.3" }) + "\n");
+    process.env.MUNDUS_BUILD_VERSION = "0.10.4";
     try {
       assert.equal(readReleaseVersion({ root }), "0.10.4");
-      process.env.MUNDUS_SMOKE_VERSION = "0.10.x";
-      assert.throws(() => readReleaseVersion({ root }), /MUNDUS_SMOKE_VERSION/);
+      // A nightly numbers itself beside the next stable version.
+      process.env.MUNDUS_BUILD_VERSION = "0.10.4-nightly.2";
+      assert.equal(readReleaseVersion({ root }), "0.10.4-nightly.2");
+      assert.equal(readReleaseVersion({ root, platform: "mac" }), "0.10.4-nightly.2");
+      assert.equal(isNightlyVersion("0.10.4-nightly.2"), true);
+      assert.equal(isNightlyVersion("0.10.4"), false);
+      for (const bad of ["0.10.x", "0.10.4-nightly", "0.10.4-nightly.x", "0.10.4+build.1", ""]) {
+        process.env.MUNDUS_BUILD_VERSION = bad;
+        assert.throws(() => readReleaseVersion({ root }), /MUNDUS_BUILD_VERSION/);
+      }
     } finally {
-      delete process.env.MUNDUS_SMOKE_VERSION;
+      delete process.env.MUNDUS_BUILD_VERSION;
     }
     assert.equal(readReleaseVersion({ root }), "0.10.3");
   } finally {

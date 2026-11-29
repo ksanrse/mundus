@@ -247,9 +247,22 @@ flowchart LR
     publish --> gh(["GitHub Release<br/><sub>installers + manifest.json</sub>"])
 ```
 
-A green CI run publishes nothing. The nightly workflow releases `main`. Never
-change the version, create tags, or publish by hand unless someone explicitly
-asks you to.
+A green CI run publishes nothing. The release workflow has two channels, and
+they differ in who the build is for:
+
+| Channel   | Trigger   | Version               | Latest badge | Pin on `main`       |
+| --------- | --------- | --------------------- | ------------ | ------------------- |
+| `nightly` | schedule  | `X.Y.Z-nightly.N`     | never        | untouched           |
+| `stable`  | manual    | `X.Y.Z`               | yes          | bumped and committed |
+
+A nightly is a trial build: it marks the commit it was built from with a tag,
+publishes the installers as a GitHub prerelease, and leaves
+`desktop/release-versions.json` alone. A nightly that finds nothing new since
+the last stable release publishes nothing. The stable release is the one a
+person downloads on purpose, and only a manual dispatch cuts it.
+
+Never change the version, create tags, or publish by hand unless someone
+explicitly asks you to.
 
 ```sh
 pnpm run test:release-bom                                     # BOM, receipt, preflight contracts
@@ -275,9 +288,18 @@ reserved) with each installer's `file`, `url`, `size`, and `sha512`. The
 Windows job creates it; the macOS publish merges its entry in.
 
 The Engine updater (`runtime/src/updater/`) reads
-`…/releases/latest/download/manifest.json`, and the nightly planner takes its
-baseline from `source.commit`. A release publishes only the installers and
-`manifest.json`; the BOM and the receipt stay local build inputs.
+`…/releases/download/nightly/manifest.json` — a rolling pointer release with a
+fixed tag (`DEFAULT_FEED_BASE`). It is never `…/releases/latest/…`: that
+address follows whichever release GitHub marks as latest, and a component
+release (`dictation-v*`) once took the badge and left the product with no
+document to read. Every publish — nightly or stable — refreshes the pointer
+with that release's `manifest.json`; the pointer holds the document only, and
+each `platforms` entry carries the installer's absolute `url` into the versioned
+release, so nothing is stored twice.
+
+A release publishes only the installers and `manifest.json`; the BOM and the
+receipt stay local build inputs. The nightly planner takes its baseline from
+`source.commit`.
 
 The Windows installer is a standalone NSIS script
 (`desktop/build/installer.nsi`) compiled by `makensis`. The build downloads the

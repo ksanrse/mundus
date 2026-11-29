@@ -6,6 +6,16 @@
 // release in makekosmos/cortex — never a bare git tag — so a release whose
 // publish step failed stays retryable on the next run.
 //
+// Two channels, one planner (KOS-… — a nightly is a trial build):
+//   * stable  — a manual run. `plan` returns the version to publish, the
+//               workflow commits it to the pin and the release takes "Latest".
+//   * nightly — the schedule. `plan --channel nightly` numbers the build
+//               `X.Y.Z-nightly.N` beside the next stable version, as a
+//               prerelease that never touches the pin and never takes
+//               "Latest". The commit baseline is the same, so a nightly is
+//               cut only when main carries work the last stable release
+//               does not.
+//
 // Cortex has no tags for releases cut before this pipeline existed, so the diff
 // baseline is the source commit recorded in the published release's
 // `manifest.json` (KOS-350, `source.commit`).
@@ -15,7 +25,9 @@
 //   latestPublishedRelease(list)  → { tag, version, manifestAssetId } | null
 //   nextReleaseVersion(current, previous, changed) → "X.Y.Z" | null (skip)
 //   nextBuildVersion({ run, currentVersion, repo }) → "X.Y.Z" — see below
+//   nextNightlyVersion(base, tags)                 → "X.Y.Z-nightly.N"
 //   planRelease({ run, currentVersion, repo })     → plan object
+//   planNightly({ run, currentVersion, repo })     → plan object, prerelease
 //   setWinVersion(version)        → writes the product version to win, and to
 //                                   mac when that key already exists
 //   setMacVersion(version)        → writes the mac release version, keeps win
@@ -59,6 +71,21 @@ export const RELEASE_REPO = RELEASE_REPOS.win;
 
 const STABLE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const STABLE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const NIGHTLY_TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))-nightly\.(0|[1-9]\d*)$/;
+
+/**
+ * The nightly number that follows every tag already published for `base`
+ * (`X.Y.Z`). Tags come from git, so a re-run of the same day gets the next
+ * number instead of colliding with the release an earlier run created.
+ */
+export function nextNightlyVersion(base, tags) {
+  let highest = 0;
+  for (const tag of tags) {
+    const match = NIGHTLY_TAG.exec(String(tag).trim());
+    if (match && match[1] === base) highest = Math.max(highest, Number(match[2]));
+  }
+  return `${base}-nightly.${highest + 1}`;
+}
 
 export function parseStableVersion(value) {
   const match = STABLE_VERSION.exec(String(value ?? "").trim());
@@ -267,6 +294,61 @@ export function planRelease({ run = defaultRun, currentVersion, repo = RELEASE_R
   };
 }
 
+/// Nightly tags already on the remote. `git ls-remote` is authoritative: a
+/// previous run may have pushed a tag this clone never fetched, and reusing
+/// its number would fail the publish.
+function remoteNightlyTags(run, base) {
+  const result = run("git", ["ls-remote", "--tags", "origin", `refs/tags/v${base}-nightly.*`]);
+  if (result.status !== 0)
+    throw new Error(`git ls-remote failed (${result.status}): ${result.stderr.trim()}`);
+  return result.stdout
+    .split("\n")
+    .map((line) => line.split("\t")[1] ?? "")
+    .map((ref) => ref.trim().replace(/^refs\/tags\//, ""))
+    .filter((tag) => tag !== "");
+}
+
+/**
+ * The nightly plan: the same baseline as `planRelease`, the same "has main
+ * moved" answer, and a version that numbers this build beside the next stable
+ * one. Nothing here writes the pin — a nightly must leave `main` alone — so the
+ * build carries its version through `MUNDUS_BUILD_VERSION`.
+ *
+ * `release: false` means main carries nothing the last stable release lacks:
+ * the caller publishes nothing and says so, instead of cutting a nightly for a
+ * commit that is already out.
+ */
+export function planNightly({ run = defaultRun, currentVersion, repo = RELEASE_REPO } = {}) {
+  const baseline = latestPublishedRelease(listReleases(run, repo));
+  if (!baseline)
+    throw new Error(
+      `${repo} has no published stable release to diff against — ` +
+        `publish the first one manually (publish-release.mjs)`,
+    );
+  const head = must(run("git", ["rev-parse", "HEAD"]), "git rev-parse HEAD").trim();
+  const current = currentVersion ?? readReleaseVersion();
+  const previousCommit = baselineCommit(run, repo, baseline);
+  must(run("git", ["merge-base", "--is-ancestor", previousCommit, "HEAD"]), "git merge-base");
+  const diff = run("git", ["diff", "--quiet", previousCommit, "HEAD", "--"]);
+  if (diff.status !== 0 && diff.status !== 1)
+    throw new Error(`git diff failed (${diff.status}): ${diff.stderr.trim()}`);
+  const changed = diff.status === 1;
+  // `true` for "changed": the base is the version the next stable release
+  // would get, so a nightly never numbers itself below the pin.
+  const base = nextReleaseVersion(current, baseline.version, true);
+  const version = changed ? nextNightlyVersion(base, remoteNightlyTags(run, base)) : "";
+  return {
+    release: changed,
+    version,
+    sha: head,
+    previousTag: baseline.tag,
+    previousCommit,
+    // A nightly rebuilds HEAD; there is no tag to retry, because the tag is
+    // created from this run's version.
+    retry: false,
+  };
+}
+
 // The version file is owned by release-version.mjs; `root` exists for tests
 // that point at a temp repo.
 function setPlatformVersion(platform, version, { root } = {}) {
@@ -295,19 +377,32 @@ export function setMacVersion(version, options) {
   return setPlatformVersion("mac", version, options);
 }
 
+function channelFromArgs(rest) {
+  const index = rest.indexOf("--channel");
+  const channel = index === -1 ? "stable" : rest[index + 1];
+  if (channel !== "stable" && channel !== "nightly")
+    throw new Error(`unknown channel ${JSON.stringify(channel)} — expected stable or nightly`);
+  return channel;
+}
+
 function cli() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "plan") {
-    const plan = planRelease();
+    const channel = channelFromArgs(rest);
+    const plan = channel === "nightly" ? planNightly() : planRelease();
     const outputs = {
+      channel,
+      prerelease: String(channel === "nightly"),
       release: String(plan.release),
       version: plan.version,
+      // The version the build must carry: a nightly names itself in the plan,
+      // a stable release is the one the pin is committed to.
+      build_version: channel === "nightly" ? plan.version : plan.buildVersion,
       sha: plan.sha,
       previous_tag: plan.previousTag,
       previous_commit: plan.previousCommit,
-      bumped: String(plan.bumped),
+      bumped: String(plan.bumped ?? false),
       retry: String(plan.retry),
-      build_version: plan.buildVersion,
     };
     if (process.env.GITHUB_OUTPUT)
       appendFileSync(
@@ -316,10 +411,14 @@ function cli() {
           .map(([key, value]) => `${key}=${value}`)
           .join("\n") + "\n",
       );
+    if (!plan.release) {
+      console.log(`No changes since the last published release ${plan.previousTag}`);
+      return;
+    }
     console.log(
-      plan.release
-        ? `Release v${plan.version} (baseline ${plan.previousTag || "none"}, bump: ${plan.bumped}${plan.retry ? `, retrying tagged commit ${plan.sha}` : ""})`
-        : `No changes since the last published release ${plan.previousTag}`,
+      channel === "nightly"
+        ? `Nightly v${plan.version} (baseline ${plan.previousTag} at ${plan.sha})`
+        : `Release v${plan.version} (baseline ${plan.previousTag || "none"}, bump: ${plan.bumped}${plan.retry ? `, retrying tagged commit ${plan.sha}` : ""})`,
     );
     return;
   }
@@ -344,7 +443,7 @@ function cli() {
     return;
   }
   throw new Error(
-    "usage: release-plan.mjs plan | build-version | set [--platform win|mac] <version>",
+    "usage: release-plan.mjs plan [--channel stable|nightly] | build-version | set [--platform win|mac] <version>",
   );
 }
 

@@ -2,8 +2,11 @@
 //! document `desktop/scripts/release-manifest.mjs` writes and publishes next
 //! to the installers. The updater needs only `version` and the entry for its
 //! own platform (`file`, `size`, `sha512`); every other field (source
-//! commit, toolchain, url, target, …) is for the release tooling and is
-//! ignored here, as are unknown additive keys.
+//! commit, toolchain, target, …) is for the release tooling and is ignored
+//! here, as are unknown additive keys. One exception: `url`, the installer's
+//! absolute address. The feed document lives in a rolling pointer release
+//! that carries no installers, so its entries point at the versioned release
+//! and the address in the document, not the feed base, is the download.
 //!
 //! ```json
 //! {
@@ -37,15 +40,23 @@ struct Document {
 #[derive(Debug, Deserialize)]
 struct PlatformEntry {
     file: String,
+    #[serde(default)]
+    url: Option<String>,
     size: u64,
     sha512: String,
 }
 
-/// The installer for one platform: filename (relative, joined onto the feed
-/// base by the caller), base64 sha512 and byte size.
+/// The installer for one platform: filename, its address when the document
+/// carries one, base64 sha512 and byte size.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ManifestFile {
+    /// File name inside the release. The download lands under this name in
+    /// the updater's own directory, so it never carries a path.
     pub(crate) url: String,
+    /// Absolute address of the same file, when the document has one. The
+    /// pointer release holds only the document, so this is what the updater
+    /// downloads from; `feed::installer_url` decides how far to trust it.
+    pub(crate) absolute_url: Option<String>,
     pub(crate) sha512: String,
     pub(crate) size: u64,
 }
@@ -79,6 +90,11 @@ pub(crate) fn parse_release_manifest(
         }
         Some(entry) => Some(ManifestFile {
             url: entry.file.clone(),
+            absolute_url: entry
+                .url
+                .clone()
+                .map(|url| url.trim().to_owned())
+                .filter(|url| !url.is_empty()),
             sha512: entry.sha512.clone(),
             size: entry.size,
         }),
