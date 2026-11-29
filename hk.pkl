@@ -1,0 +1,32 @@
+amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+
+// One step at a time: the planner below spawns cargo, and two cargo
+// invocations at once race on the shared target dir the cargo fork keeps.
+jobs = 1
+
+// The planner picks the checks; this file only decides when to ask it.
+// `pre-commit` describes the index, `pre-push` the commits being pushed, and
+// `check` is the full gate. Every step is `check =` — a hook reports, and a
+// human runs `just fmt` — because a hook that rewrites files stages work the
+// author never reviewed.
+//
+// git hands the pre-push ref list to `hk`, not to the step, so the planner
+// sees no records there and falls back to the full gate: a push always runs
+// everything, which is what AGENTS.md promises.
+hooks {
+  ["pre-commit"] {
+    steps {
+      ["plan"] { check = "node scripts/check-plan.mjs --mode pre-commit --run" }
+    }
+  }
+  ["pre-push"] {
+    steps {
+      ["plan"] { check = "node scripts/check-plan.mjs --mode pre-push --run" }
+    }
+  }
+  ["check"] {
+    steps {
+      ["gate"] { check = "just check" }
+    }
+  }
+}

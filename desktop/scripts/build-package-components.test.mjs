@@ -6,15 +6,19 @@ import { MANAGER_EXE } from "./brand.mjs";
 const source = readFileSync(path.join(import.meta.dirname, "build-package-components.mjs"), "utf8");
 const desktopBuild = readFileSync(path.join(import.meta.dirname, "build-desktop.mjs"), "utf8");
 
-test("the icon pipeline runs before component staging", () => {
-  const icons = readFileSync(path.join(import.meta.dirname, "build-app-icons.mjs"), "utf8");
-  expect(icons).toContain("png-to-ico");
-  expect(icons).toContain("installer-assets");
-  expect(icons).toContain("header.bmp");
-  expect(icons).toContain("welcome.bmp");
-  const iconsStep = source.indexOf("build-app-icons.mjs");
-  const managerStage = source.indexOf('"manager", "win-unpacked"');
-  expect(iconsStep >= 0 && iconsStep < managerStage).toBeTruthy();
+test("the committed icons are the source of truth", () => {
+  // Icons and installer bitmaps are generated artefacts checked into the tree:
+  // `runtime/build.rs` embeds `build/icon.ico` at compile time, so a build
+  // never regenerates them and needs no image toolchain.
+  for (const icon of [
+    "build/icon.ico",
+    "build/tray.ico",
+    "build/app-icons/mundus.ico",
+    "build/installer-assets/header.bmp",
+    "build/installer-assets/welcome.bmp",
+  ])
+    expect(readFileSync(path.join(import.meta.dirname, "..", icon)).length > 0).toBeTruthy();
+  expect(source.includes("build-app-icons.mjs")).toBe(false);
 });
 
 // The staged tree is what the installer ships — assert on the produced

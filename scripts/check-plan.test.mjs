@@ -20,9 +20,9 @@ function plan(...args) {
   return { json: JSON.parse(result.stdout), stderr: result.stderr };
 }
 
-test("desktop scripts select lint and format", () => {
+test("desktop scripts select format", () => {
   const result = plan("--mode", "worktree", "--files", "desktop/scripts/engine-distribution.mjs");
-  assert.deepEqual(result.json.checks, ["lint", "format"]);
+  assert.deepEqual(result.json.checks, ["format"]);
   assert.equal(result.json.full, false);
   assert.match(result.stderr, /desktop\/scripts\/engine-distribution\.mjs/);
 });
@@ -121,60 +121,6 @@ test("README.md is a contract doc read by the package-manager test", () => {
   assert.deepEqual(plan("--files", "README.md").json.checks, ["package-manager"]);
 });
 
-const manifest = (scripts, extra = {}) =>
-  JSON.stringify({ name: "cortex", scripts, devDependencies: { oxlint: "1.0.0" }, ...extra });
-const edit = (path, before, after) => ({ path, status: "M", before, after });
-
-test("scripts-only package.json edits select the checks those scripts belong to", async () => {
-  const { createPlan } = await import("./check-plan.mjs");
-  const checks = (...files) => createPlan({ files }).checks;
-  const base = { "test:desktop-contracts": "node a.mjs", rustfmt: "cargo fmt", check: "x" };
-  const root = (scripts) => edit("package.json", manifest(base), manifest(scripts));
-  assert.deepEqual(checks(root({ ...base, "test:desktop-contracts": "node b.mjs" })), [
-    "package-manager",
-    "desktop-contracts",
-    "format",
-  ]);
-  const withoutRustfmt = { "test:desktop-contracts": "node a.mjs", check: "x" };
-  assert.deepEqual(checks(root(withoutRustfmt)), ["package-manager", "rustfmt", "format"]);
-  const desktop = edit("desktop/package.json", manifest({ build: "a" }), manifest({ build: "b" }));
-  assert.deepEqual(checks(desktop), ["package-manager", "release-bom", "format"]);
-  // Whitespace-only reformatting is not a semantic change.
-  const reformatted = JSON.stringify(JSON.parse(manifest(base)), null, 2);
-  assert.deepEqual(checks(edit("package.json", manifest(base), reformatted)), [
-    "package-manager",
-    "format",
-  ]);
-});
-
-test("dependency, tooling, unmapped, and unreadable manifest edits fail closed", async () => {
-  const { createPlan } = await import("./check-plan.mjs");
-  const scripts = { rustfmt: "cargo fmt", check: "x" };
-  const before = manifest(scripts);
-  for (const after of [
-    manifest(scripts, { devDependencies: { oxlint: "2.0.0" } }),
-    manifest({ ...scripts, rustfmt: "cargo fmt --all" }, { devDependencies: {} }),
-    manifest(scripts, { engines: { node: ">=24" } }),
-    manifest(scripts, { packageManager: "pnpm@13.0.0" }),
-    manifest(scripts, { "custom-section": { pins: {} } }),
-    manifest({ ...scripts, check: "y" }),
-    manifest({ ...scripts, "brand-new": "node x.mjs" }),
-    manifest("not-an-object"),
-    "{ not json",
-  ]) {
-    const result = createPlan({ files: [edit("package.json", before, after)] });
-    assert.equal(result.full, true, after);
-    assert.match(result.reasons[0], /package\.json requires the full check \(/, after);
-  }
-  for (const file of [
-    { path: "package.json", status: "M" },
-    { path: "package.json", status: "A", before, after: before },
-    { path: "desktop/package.json", status: "D", before, after: before },
-    edit("core/ark/packages/ark/package.json", before, before),
-  ])
-    assert.equal(createPlan({ files: [file] }).full, true, JSON.stringify(file));
-});
-
 test("explicit full always selects every check", () => {
   const result = plan("--full").json;
   assert.equal(result.full, true);
@@ -231,12 +177,12 @@ test("command failures aggregate instead of stopping after the first selected gr
   assert.deepEqual(seen, ["brand", "test-skips", "desktop-contracts", "manager"]);
 });
 
-test("the full gate runs the same steps pnpm run check is made of", async () => {
+test("the full gate runs the same steps `just check` is made of", async () => {
   const { executePlan } = await import("./check-plan.mjs");
-  const check = JSON.parse(readFileSync(`${root}package.json`, "utf8")).scripts.check;
-  assert.equal(
-    check,
-    "node scripts/check-plan.mjs --full --run",
+  const justfile = readFileSync(`${root}justfile`, "utf8");
+  assert.match(
+    justfile,
+    /^check:\n    node scripts\/check-plan\.mjs --full --run$/m,
     "check must run the planner's full plan so both share one gate definition",
   );
   const seen = [];
@@ -298,10 +244,12 @@ test("pre-commit retains the existing source-size safeguard through the planner"
 });
 
 test("hook entrypoints keep the planner gate", () => {
-  const hook = readFileSync(`${root}lefthook.yml`, "utf8");
-  assert.match(hook, /check:plan --mode pre-commit --run/);
-  assert.match(hook, /check:plan --mode pre-push --run/);
-  assert.match(hook, /use_stdin: true/);
+  const hooks = readFileSync(`${root}hk.pkl`, "utf8");
+  assert.match(hooks, /check-plan\.mjs --mode pre-commit --run/);
+  assert.match(hooks, /check-plan\.mjs --mode pre-push --run/);
+  // The full gate is the `check` hook, so `hk check --all` and a push differ
+  // only in what the planner selects.
+  assert.match(hooks, /\["check"\][\s\S]*just check/);
 });
 
 test("checkEnv strips git hook variables from spawned check commands", async () => {

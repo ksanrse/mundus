@@ -8,20 +8,30 @@ import { test } from "node:test";
 const scripts = path.join(import.meta.dirname);
 
 test("release builds materialize runtime before preflight", async () => {
-  const desktop = JSON.parse(await readFile(path.join(scripts, "..", "package.json"), "utf8"));
-  const component = await readFile(path.join(scripts, "build-package-components.mjs"), "utf8");
-  for (const script of [desktop.scripts.build, desktop.scripts["package:dir"]]) {
-    assert.ok(script.indexOf("build:backend") < script.indexOf("release-preflight"));
-  }
+  // The build order lives in the justfile recipe, line by line; the test reads
+  // the recipe rather than any script table, because there is no manifest.
+  const justfile = await readFile(path.join(scripts, "..", "..", "justfile"), "utf8");
+  const recipe = (name) => {
+    const body = new RegExp(`^${name}:\\n((?:[ \\t]+.*\\n)+)`, "m").exec(justfile);
+    assert.ok(body, `justfile recipe ${name}`);
+    return body[1].split("\n").filter(Boolean);
+  };
+  const at = (lines, script) => lines.findIndex((line) => line.includes(script));
+  const build = recipe("build");
+  const packageDir = recipe("package-dir");
+  for (const lines of [build, packageDir])
+    assert.ok(at(lines, "build-backend.mjs") < at(lines, "release-preflight.mjs"));
   // Swift helpers run on the release `build` chain and no-op off macOS.
-  // package:dir stays the Windows staging recipe and does not grow a mac step.
-  const build = desktop.scripts.build;
-  const native = build.indexOf("build:native:macos");
-  assert.ok(native > build.indexOf("release-preflight"));
-  assert.ok(native < build.indexOf("build:package-components"));
-  assert.equal(desktop.scripts["package:dir"].includes("build:native:macos"), false);
+  // package-dir stays the Windows staging recipe and does not grow a mac step.
+  assert.ok(at(build, "build-macos-native.mjs") > at(build, "release-preflight.mjs"));
+  assert.ok(at(build, "build-macos-native.mjs") < at(build, "build-package-components.mjs"));
+  assert.equal(
+    packageDir.some((line) => line.includes("build-macos-native.mjs")),
+    false,
+  );
   // Preflight must run before any cargo component build — both markers
   // must actually be present for the comparison to mean anything.
+  const component = await readFile(path.join(scripts, "build-package-components.mjs"), "utf8");
   const pre = component.indexOf("release-preflight");
   const cargo = component.indexOf('"cargo"');
   assert.ok(pre >= 0 && cargo >= 0 && pre < cargo);
@@ -120,7 +130,7 @@ test("receipt validation rejects mutation and stale inputs", async () => {
     value: {
       id: "mundus-desktop-1.2.3-win",
       source: {
-        toolchain: { pnpm: "1.0.0", node: "1.0.0", rust: "1.0.0", target: "x" },
+        toolchain: { node: "1.0.0", rust: "1.0.0", target: "x" },
       },
       compatibility: { engine_api: "1.0.0" },
     },
@@ -135,9 +145,9 @@ test("receipt validation rejects mutation and stale inputs", async () => {
     { ...current, bom: { ...bom, digest: "b".repeat(64) } },
   ])
     assert.throws(() => assertReceiptMatchesBom(receipt, stale), /stale/);
-  receipt.inputs.pins.toolchain.pnpm = "9.9.9";
+  receipt.inputs.pins.toolchain.node = "9.9.9";
   assert.throws(() => assertReceiptMatchesBom(receipt, current), /stale/);
-  receipt.inputs.pins.toolchain.pnpm = "1.0.0";
+  receipt.inputs.pins.toolchain.node = "1.0.0";
   await writeFile(artifact, "mutated");
   await assert.rejects(() => verifyReceiptArtifacts(receipt, dir), /hash|size|mutation/i);
   assert.throws(() => normalizeArtifactPath("./installer.exe"), /canonical/i);
@@ -164,10 +174,10 @@ test("publish set is the installer + manifest.json, nothing else", async () => {
   const { publishAssetPaths } = await import("./publish-release.mjs");
   const names = (files) => files.map((file) => path.basename(file));
   const win = await publishDir("win", ["Mundus-Setup-1.2.3.exe", "manifest.json", "extra.json"]);
-  assert.deepEqual(names(publishAssetPaths({ platform: "win", version: "1.2.3", outputDir: win })), [
-    "Mundus-Setup-1.2.3.exe",
-    "manifest.json",
-  ]);
+  assert.deepEqual(
+    names(publishAssetPaths({ platform: "win", version: "1.2.3", outputDir: win })),
+    ["Mundus-Setup-1.2.3.exe", "manifest.json"],
+  );
   const mac = await publishDir("mac", ["Mundus-1.2.3.dmg", "manifest.json"]);
   const merged = path.join(mac, "publish-manifest", "manifest.json");
   await mkdir(path.dirname(merged));
@@ -186,7 +196,9 @@ test("fetchReleaseManifest returns null without the asset and fails closed on gh
   const { fetchReleaseManifest } = await import("./publish-release.mjs");
   const view = (assets) => ({ status: 0, stdout: JSON.stringify({ assets }), stderr: "" });
   assert.equal(
-    fetchReleaseManifest("makekosmos/cortex", "1.2.3", () => view([{ name: "Mundus-1.2.3.dmg", id: 1 }])),
+    fetchReleaseManifest("makekosmos/cortex", "1.2.3", () =>
+      view([{ name: "Mundus-1.2.3.dmg", id: 1 }]),
+    ),
     null,
   );
   assert.throws(

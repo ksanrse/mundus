@@ -10,18 +10,17 @@ const desktop = path.join(root, "desktop");
 // This exercises the component build itself, so it runs with --local: the
 // release preflight (clean main, publishable version, Engine manifest) has its
 // own tests and must not be satisfied here with fabricated inputs.
-// The Manager component is `manager/` (cargo); only the desktop leg needs
-// installed pnpm dependencies.
+// The Manager component is `manager/` (cargo) and the icons are committed, so
+// the build needs nothing installed beyond the toolchain.
 const prerequisites =
   process.platform === "win32" &&
-  existsSync(path.join(desktop, "node_modules")) &&
   spawnSync("cargo", ["--version"], { encoding: "utf8" }).status === 0;
 
 test(
   "build-package-components.mjs builds the icons and the Manager component",
   {
     timeout: 15 * 60_000,
-    skip: prerequisites ? false : "requires Windows, installed desktop deps, and cargo on PATH",
+    skip: prerequisites ? false : "requires Windows and cargo on PATH",
   },
   async () => {
     const result = spawnSync(

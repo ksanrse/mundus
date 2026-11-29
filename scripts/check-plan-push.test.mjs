@@ -59,7 +59,7 @@ test("worktree and pre-push compute the same plan for the same tree", (t) => {
   for (const plan of [worktree, push]) {
     assert.equal(plan.full, false, plan.reasons.join("; "));
     assert.deepEqual(plan.changed, ["desktop/scripts/probe.mjs"]);
-    assert.deepEqual(plan.checks, ["lint", "format"]);
+    assert.deepEqual(plan.checks, ["format"]);
   }
 });
 
@@ -131,7 +131,7 @@ test("a push of two different commits plans the union of both diffs", (t) => {
   assert.equal(plan.full, false, plan.reasons.join("; "));
   assert.deepEqual(plan.changed.sort(), ["desktop/scripts/probe.mjs", "docs/other.md"]);
   assert.equal(plan.trees.length, 2, "each pushed commit certifies its own tree");
-  assert.deepEqual(plan.checks, ["lint", "format"]);
+  assert.deepEqual(plan.checks, ["format"]);
 });
 
 test("empty or malformed piped stdin under the hook fails closed", (t) => {
@@ -194,7 +194,7 @@ test("a push of a commit that is not the disk tree cannot hit the disk cache", a
   const { coveredByCache, diskTree, recordPass } = await import("./check-plan-cache.mjs");
   const { dir, git } = branchRepo(t, { "desktop/scripts/probe.mjs": "export {};\n" });
   const tree = diskTree(dir);
-  recordPass(dir, tree, ["lint", "format"]);
+  recordPass(dir, tree, ["format", "manager"]);
   const head = git("rev-parse", "HEAD");
   // Another ref pointing at a different commit; its tree is not the disk tree.
   git("checkout", "-q", "-b", "other", "origin/main");
@@ -226,7 +226,7 @@ test("a push of a commit that is not the disk tree cannot hit the disk cache", a
   );
 });
 
-test("the same manifest in two pushed commits is classified by content, not order", (t) => {
+test("the same path in two pushed commits is listed once and fails closed", (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "check-plan-push-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => {
@@ -290,7 +290,7 @@ function runPlanStderr(dir, plan) {
 test("a mismatch between pushed and on-disk trees says the checks ran on disk", async (t) => {
   const { diskTree } = await import("./check-plan-cache.mjs");
   const { dir } = branchRepo(t, { "docs/probe.md": "x\n" });
-  const plan = { mode: "pre-push", full: false, checks: ["lint"], changed: [] };
+  const plan = { mode: "pre-push", full: false, checks: ["format"], changed: [] };
 
   const same = await runPlanStderr(dir, { ...plan, trees: [diskTree(dir)] });
   assert.equal(same.status, 0);

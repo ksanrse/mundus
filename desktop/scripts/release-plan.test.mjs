@@ -64,7 +64,7 @@ function manifestJson({ version = "0.10.0", commit = BASE_COMMIT } = {}) {
     source: {
       repository: "makekosmos/cortex",
       commit,
-      toolchain: { pnpm: "12.4.1", node: "24.15.0", rust: "1.95.0" },
+      toolchain: { node: "24.15.0", rust: "1.95.0" },
     },
     compatibility: { engine_api: "1.0.0" },
     platforms: {

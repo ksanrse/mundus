@@ -62,11 +62,11 @@ const runGate = async (gate, blockedBy, body) => {
 };
 await runGate("preflight", [], () => {
   if (process.platform !== "linux") throw new Error("Linux only");
-  for (const tool of ["node", "pnpm", "cargo", "git"]) {
+  for (const tool of ["node", "bun", "just", "cargo", "git"]) {
     if (step("which", [tool]).status !== 0) throw new Error(`missing tool: ${tool}`);
     tools[tool] = must(step(tool, ["--version"]), tool).split(/\r?\n/)[0];
   }
-  return `node ${tools.node}, pnpm ${tools.pnpm}, cargo ${tools.cargo}`;
+  return `node ${tools.node}, bun ${tools.bun}, just ${tools.just}, cargo ${tools.cargo}`;
 });
 await runGate("engine-bootstrap", ["preflight"], async () => {
   const target = JSON.parse(
@@ -121,7 +121,7 @@ const rows = results
 fs.mkdirSync(path.dirname(reportPath), { recursive: true });
 fs.writeFileSync(
   reportPath,
-  `# Linux Engine smoke\n\n- repo: ${repoRoot}\n- commit: ${head}\n- date: ${new Date().toISOString()}\n- node ${tools.node ?? "?"} / pnpm ${tools.pnpm ?? "?"} / ${tools.cargo ?? "?"}\n- XDG isolated under ${runRoot}\n\n| gate | status | time | detail |\n|------|--------|------|--------|\n${rows}\n`,
+  `# Linux Engine smoke\n\n- repo: ${repoRoot}\n- commit: ${head}\n- date: ${new Date().toISOString()}\n- node ${tools.node ?? "?"} / bun ${tools.bun ?? "?"} / just ${tools.just ?? "?"} / ${tools.cargo ?? "?"}\n- XDG isolated under ${runRoot}\n\n| gate | status | time | detail |\n|------|--------|------|--------|\n${rows}\n`,
 );
 console.log(`[linux-smoke] report: ${reportPath}`);
 fs.rmSync(runRoot, { recursive: true, force: true });

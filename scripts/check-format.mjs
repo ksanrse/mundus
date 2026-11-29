@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 
-const extensions = /\.(c|m)?(js|ts)x?$|\.vue$|\.json$|\.ya?ml$/;
+// Everything Bun formats and this repository keeps: JSON, YAML and the
+// JavaScript/TypeScript the `.mjs` scripts and the Manager pages are written
+// in. Markdown, TOML and HTML are prose or generated, so they stay out.
+const extensions = /\.(c|m)?(js|ts)x?$|\.json$|\.ya?ml$/;
 // Text source types that must never carry a UTF-8 BOM — BOMs silently change
 // file bytes and have previously snuck into ~80 .rs files at once.
 const bomExtensions = /\.(rs|mjs|cjs|ts|tsx|mts|cts|toml|json|md)$/;
@@ -11,9 +12,9 @@ const bomExtensions = /\.(rs|mjs|cjs|ts|tsx|mts|cts|toml|json|md)$/;
 // an expression leaves the whole enclosing function unformatted); the only
 // reliable stable signal is the line length itself.
 const RUST_MAX_LINE = 100;
-const requireFromRoot = createRequire(new URL("../package.json", import.meta.url));
 const base = process.env.FORMAT_BASE;
 const staged = process.argv.includes("--staged");
+const fix = process.argv.includes("--fix");
 const args = base
   ? /^0+$/.test(base)
     ? ["ls-tree", "-r", "--name-only", "HEAD"]
@@ -192,9 +193,13 @@ if (changedRs.length && existsSync("Cargo.toml")) {
 
 if (files.length === 0) process.exit(failed ? 1 : 0);
 
-const manifest = requireFromRoot.resolve("oxfmt/package.json");
-const oxfmt = join(dirname(manifest), JSON.parse(readFileSync(manifest, "utf8")).bin.oxfmt);
-const result = spawnSync(process.execPath, [oxfmt, "--check", ...files], {
+// Bun formats JavaScript, TypeScript, JSON and YAML itself, so the gate names
+// no package: `bun fmt` is the formatter and `.oxfmtrc.json` is the config it
+// reads. Only the files this branch changed are checked — the tree is not
+// formatted as a whole, and a whole-tree run would report files nobody
+// touched. `--fix` rewrites them; the gate never does.
+const result = spawnSync("bun", ["fmt", ...(fix ? [] : ["--check"]), ...files], {
   stdio: "inherit",
 });
+if (result.error) console.error(`bun fmt: ${result.error.message}`);
 process.exit(result.error || result.status !== 0 || failed ? 1 : 0);
