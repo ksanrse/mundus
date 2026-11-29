@@ -380,8 +380,8 @@ export async function main() {
   } else {
     duplicateRelease(repository, version);
     // A nightly is a trial build: it is never the release a person downloads
-    // on purpose, so it carries `--prerelease` and never the latest badge. The
-    // stable release is the one that takes it (KOS-…).
+    // on purpose, so it is a prerelease and never takes the latest badge. The
+    // stable release — a manual run — is the one that does.
     const channelFlags = isNightlyVersion(version)
       ? ["--prerelease", "--latest=false"]
       : ["--latest"];
@@ -398,7 +398,9 @@ export async function main() {
         "--notes",
         // A nightly says what it is on the release page itself.
         trial
-          ? `Пробная ночная сборка. Она собрана из \`${commit.slice(0, 12)}\` и не является \nстабильным выпуском: тот выходит отдельно, по ручному запуску.\n\n${releaseNotes}`
+          ? `Пробная ночная сборка, собранная из \`${commit.slice(0, 12)}\`.\n\n` +
+            "Это не стабильный выпуск. Стабильный выпуск выходит отдельно, " +
+            `по ручному запуску.\n\n${releaseNotes}`
           : releaseNotes,
         ...channelFlags,
       ],
