@@ -163,6 +163,48 @@ mod registry_tests {
         assert!(registry.is_data_ready_endpoint(&endpoint_id));
     }
 
+    /// A closing connection clears the cache before the peer's next Hello
+    /// lands. The persisted peer record already authorized this endpoint, so
+    /// admission must re-establish the binding instead of dropping the peer.
+    #[test]
+    fn admission_rebinds_a_device_whose_connection_cleared_the_cache() {
+        let registry = DeviceRegistry::new();
+        let endpoint_id = SecretKey::generate().public();
+        registry.insert(endpoint_id, "device-A".to_string());
+        assert!(registry.bind_peer_for_control("device-A", &endpoint_id.to_string()));
+        assert!(registry.mark_data_ready("device-A", &endpoint_id.to_string()));
+
+        registry.remove_endpoint(&endpoint_id);
+        assert_eq!(registry.endpoint_id_for("device-A"), None);
+
+        assert!(registry.bind_peer_for_control("device-A", &endpoint_id.to_string()));
+        assert_eq!(
+            registry.device_id_for(&endpoint_id).as_deref(),
+            Some("device-A")
+        );
+        assert!(registry.mark_data_ready("device-A", &endpoint_id.to_string()));
+    }
+
+    /// A device the cache still maps to another endpoint is a real identity
+    /// change, not a cache miss: re-pairing must go through consent.
+    #[test]
+    fn admission_refuses_a_device_the_cache_maps_to_another_endpoint() {
+        let registry = DeviceRegistry::new();
+        let old_endpoint = SecretKey::generate().public();
+        let new_endpoint = SecretKey::generate().public();
+        registry.insert(old_endpoint, "device-A".to_string());
+
+        assert!(!registry.bind_peer_for_control("device-A", &new_endpoint.to_string()));
+        assert_eq!(registry.endpoint_id_for("device-A"), Some(old_endpoint));
+    }
+
+    #[test]
+    fn admission_rejects_a_key_that_is_not_an_endpoint_id() {
+        let registry = DeviceRegistry::new();
+        assert!(!registry.bind_peer_for_control("device-A", "not-an-endpoint-id"));
+        assert!(!registry.bind_peer_for_control("device-A", ""));
+    }
+
     #[test]
     fn inserting_existing_device_removes_its_old_endpoint_mapping() {
         let registry = DeviceRegistry::new();
