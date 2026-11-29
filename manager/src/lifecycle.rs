@@ -90,7 +90,7 @@ pub fn remember(window: &Window) {
 pub fn reveal_existing(title: &str) -> bool {
     #[cfg(target_os = "windows")]
     {
-        return windows::reveal(title);
+        windows::reveal(title)
     }
     #[cfg(not(target_os = "windows"))]
     {
