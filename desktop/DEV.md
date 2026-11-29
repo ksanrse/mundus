@@ -48,3 +48,13 @@ The `main`-HEAD and latest-published-tag checks need network access and a
 from a feature branch, or offline. Everything else (clean worktree, derived BOM,
 Engine/Desktop version match) still runs. Never pass `--local` for
 a build that will actually be published.
+
+A build can carry a version the pin file does not have: `MUNDUS_BUILD_VERSION`
+overrides `desktop/release-versions.json` for every reader of
+`release-version.mjs`. The installer smoke uses it to build strictly newer than
+the last published release, and a nightly uses it to carry
+`X.Y.Z-nightly.N` without writing the pin at all. Nothing ever writes the value
+back to the file. Only the version *numbers* reach Windows VERSIONINFO and
+NSIS `VIProductVersion` (four numeric fields, no suffix slot), so
+`FileVersion` is `X.Y.Z` while the release, the tag and `manifest.json` say
+`X.Y.Z-nightly.N`.

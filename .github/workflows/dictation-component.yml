@@ -64,6 +64,9 @@ jobs:
           "asset=$asset" >> $env:GITHUB_OUTPUT
           Get-Content SHA256SUMS.txt
 
+      # A component is not the product: it must never take the "Latest" badge
+      # from the Mundus release a person downloads on purpose. The Engine
+      # installs a plugin by tag, so a prerelease is just as installable.
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
@@ -71,7 +74,10 @@ jobs:
             dictation-*.zip
             SHA256SUMS.txt
           name: Dictation ${{ steps.version.outputs.version }}
+          prerelease: true
+          make_latest: "false"
           body: |
             The dictation pill, as a plugin component (${{ github.ref_name }}).
 
             Installs over the Engine's plugin catalog; no Engine update needed.
+            This is a component build, not a Mundus product release.

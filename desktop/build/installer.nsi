@@ -8,7 +8,7 @@
 ; `post-install`, `kill-product-processes`), invoked via nsExec.
 ;
 ; Usage:
-;   makensis.exe /DVERSION=1.2.3 /DSTAGE_DIR=C:\...\installer-stage /DOUT_FILE=C:\...\Mundus-Setup-1.2.3.exe installer.nsi
+;   makensis.exe /DVERSION=1.2.3 /DPRODUCT_VERSION=1.2.3 /DSTAGE_DIR=C:\...\installer-stage /DOUT_FILE=C:\...\Mundus-Setup-1.2.3.exe installer.nsi
 
 !ifndef VERSION
   !error "VERSION must be defined via /DVERSION=<semver>"
@@ -40,20 +40,25 @@
 
 ; KOS-306: the setup exe itself must carry real version metadata — bare
 ; installers with an empty VERSIONINFO are exactly what the ML flags.
-; VIProductVersion takes four numeric parts; VERSION is X.Y.Z.
+; VIProductVersion takes four numeric parts, so VERSION is the numeric X.Y.Z
+; and PRODUCT_VERSION is the release string a nightly numbers itself
+; (`X.Y.Z-nightly.N`). Both come from build-desktop.mjs.
+!ifndef PRODUCT_VERSION
+  !define PRODUCT_VERSION "${VERSION}"
+!endif
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "FileDescription" "${APP_NAME} Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${PRODUCT_VERSION}"
 VIAddVersionKey "LegalCopyright" "Copyright (C) Kazui"
 
 ; Unicode so the Russian strings render on any system code page; the build
 ; passes /INPUTCHARSET UTF8 because this file is UTF-8 without a BOM.
 Unicode true
 
-Name "${APP_NAME} ${VERSION}"
+Name "${APP_NAME} ${PRODUCT_VERSION}"
 OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\Mundus"
 RequestExecutionLevel user
@@ -65,7 +70,7 @@ ManifestDPIAware true
 ManifestDPIAwareness PerMonitorV2,System
 ManifestSupportedOS all
 SetFont "Segoe UI" 9
-BrandingText "${APP_NAME} ${VERSION}"
+BrandingText "${APP_NAME} ${PRODUCT_VERSION}"
 ShowInstDetails hide
 ShowUninstDetails hide
 
@@ -270,7 +275,7 @@ payload_swapped:
 
   ; Uninstall registration.
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

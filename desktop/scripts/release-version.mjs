@@ -18,7 +18,8 @@
 //
 // Library API:
 //   readReleaseVersion({ root, platform = "win" } = {})
-//       → "x.y.z" for that channel (semver-validated)
+//       → "x.y.z" for that channel (semver-validated), or the version the
+//         current run carries instead of the pin (`MUNDUS_BUILD_VERSION`)
 //   writeReleaseVersion(version, { root, platform = "win" } = {})
 //       → updates that one key and preserves the other
 //
@@ -30,7 +31,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+// The committed pin is a stable release version: `X.Y.Z`.
 const STABLE_VERSION = /^\d+\.\d+\.\d+$/;
+// A build may carry its own version instead of the pin. A nightly numbers
+// itself `X.Y.Z-nightly.N` beside the next stable version and never writes the
+// pin, so the pipeline has to accept both shapes wherever it reads a version.
+const BUILD_VERSION = /^\d+\.\d+\.\d+(?:-nightly\.(?:0|[1-9]\d*))?$/;
 
 // Key order is contractual for diffs: win, then mac.
 export const RELEASE_PLATFORMS = ["win", "mac"];
@@ -50,6 +56,19 @@ function assertStableVersion(version, context) {
       `${context} must be a MAJOR.MINOR.PATCH version, got ${JSON.stringify(version)}`,
     );
   return version;
+}
+
+function assertBuildVersion(version, context) {
+  if (Object.prototype.toString.call(version) !== "[object String]" || !BUILD_VERSION.test(version))
+    throw new Error(
+      `${context} must be a MAJOR.MINOR.PATCH version, optionally -nightly.N, got ${JSON.stringify(version)}`,
+    );
+  return version;
+}
+
+/** True when this version is a nightly build (`X.Y.Z-nightly.N`). */
+export function isNightlyVersion(version) {
+  return String(version ?? "").includes("-nightly.");
 }
 
 function assertPlatform(platform) {
@@ -82,16 +101,15 @@ export function releasePlatformPresent({ root, platform }) {
 /** Read one channel from desktop/release-versions.json. Defaults to win. */
 export function readReleaseVersion({ root, platform = "win" } = {}) {
   assertPlatform(platform);
-  // KOS-322: MUNDUS_SMOKE_VERSION overrides the win pin for the installer
-  // smoke only — its build must be strictly newer than the latest published
-  // release without committing a version bump. The release pipeline never
-  // sets it (release-plan.mjs owns the pin there), so it can never leak into
-  // a real release. The installer smoke sets it to `release-plan.mjs
-  // build-version` output — see the "Read toolchain pins and resolve the
-  // smoke version" step in .github/workflows/installer-smoke.yml.
-  const smoke = process.env.MUNDUS_SMOKE_VERSION;
-  if (platform === "win" && smoke !== undefined)
-    return assertStableVersion(smoke, "MUNDUS_SMOKE_VERSION");
+  // A run that plans its own version overrides the pin for every reader of
+  // this module (BOM, receipt, manifest, NSIS, pe-version-info):
+  // `MUNDUS_BUILD_VERSION`. The installer smoke uses it to build strictly
+  // newer than the latest published release without committing a bump
+  // (KOS-322); a nightly uses it to carry `X.Y.Z-nightly.N` without writing
+  // the pin at all. Nothing ever writes this value to the file, so it cannot
+  // leak into the committed product version.
+  const build = process.env.MUNDUS_BUILD_VERSION;
+  if (build !== undefined) return assertBuildVersion(build, "MUNDUS_BUILD_VERSION");
   const file = versionsPath(root);
   const parsed = readParsed(file);
   return assertStableVersion(parsed[platform], `release-versions.json ${platform}`);

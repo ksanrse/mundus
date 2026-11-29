@@ -22,12 +22,10 @@ pub struct Manifest {
     pub files: Vec<ManifestFile>,
 }
 
-/// Strict `X.Y.Z` — the same shape the installer's pointer writes; prerelease
-/// and build suffixes never reach an install root.
-pub(crate) fn strict_version(name: &str) -> Option<Version> {
-    let version = Version::parse(name).ok()?;
-    (version.pre.is_empty() && version.build.is_empty()).then_some(version)
-}
+/// `X.Y.Z` or a nightly `X.Y.Z-nightly.N` — the shapes the installer's pointer
+/// writes, and exactly the names a version directory may carry. One owner:
+/// `engine_indexes::install_layout::install_root_version` decides.
+pub(crate) use engine_indexes::install_layout::install_root_version as strict_version;
 
 fn valid_file_name(name: &str) -> bool {
     !name.is_empty()

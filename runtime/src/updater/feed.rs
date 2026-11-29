@@ -1,9 +1,17 @@
-use super::release_manifest::{parse_release_manifest, FeedRelease};
+use super::release_manifest::{parse_release_manifest, FeedRelease, ManifestFile};
 use super::UpdaterError;
 
-// releases live in makekosmos/cortex.
+/// Every asset we accept comes from this repository's release downloads.
+pub(crate) const RELEASE_DOWNLOAD_ROOT: &str =
+    "https://github.com/makekosmos/cortex/releases/download";
+
+/// The feed is a rolling pointer release with a fixed tag, never
+/// `/releases/latest`: that address follows whichever release GitHub marks as
+/// latest, and a component release (`dictation-v*`) once took it, leaving the
+/// product without a `manifest.json` to read. Each publish refreshes the
+/// pointer with the newest product document, so this address always answers.
 pub(crate) const DEFAULT_FEED_BASE: &str =
-    "https://github.com/makekosmos/cortex/releases/latest/download";
+    "https://github.com/makekosmos/cortex/releases/download/nightly";
 /// the one release document.
 pub(crate) const MANIFEST_FILE: &str = "manifest.json";
 
@@ -55,6 +63,39 @@ pub(crate) async fn fetch_release(
     parse_release_manifest(&text, platform)
 }
 
+/// Where to download the installer a manifest entry names.
+///
+/// The pointer release carries the document only, so its entries carry an
+/// absolute `url` into the versioned release the build published. That address
+/// is used when it is one of ours (`RELEASE_DOWNLOAD_ROOT` + a plain installer
+/// name for this platform); anything else falls back to the feed base, which is
+/// how a document published next to its installers keeps working.
+pub(crate) fn installer_url(
+    feed_base: &str,
+    file: &ManifestFile,
+    platform: &str,
+) -> Result<String, UpdaterError> {
+    if let Some(url) = &file.absolute_url {
+        if is_release_download(url, platform) {
+            return Ok(url.clone());
+        }
+    }
+    asset_url(feed_base, &file.url, platform)
+}
+
+/// True when `url` is `<our releases>/<tag>/<installer name>` for this
+/// platform: https on github.com, our repository, one path segment of tag and
+/// a plain file name with the platform's installer extension.
+fn is_release_download(url: &str, platform: &str) -> bool {
+    let Some(rest) = url.strip_prefix(RELEASE_DOWNLOAD_ROOT) else {
+        return false;
+    };
+    let Some((tag, name)) = rest.strip_prefix('/').and_then(|rest| rest.split_once('/')) else {
+        return false;
+    };
+    !tag.is_empty() && safe_installer_name(name, platform).is_ok()
+}
+
 /// Joins a manifest filename onto the feed base. Only a plain installer name
 /// with the platform's installer extension is accepted.
 pub(crate) fn asset_url(
@@ -62,6 +103,12 @@ pub(crate) fn asset_url(
     filename: &str,
     platform: &str,
 ) -> Result<String, UpdaterError> {
+    let name = safe_installer_name(filename, platform)?;
+    Ok(format!("{feed_base}/{name}"))
+}
+
+/// The file name itself, if it is a plain installer name for `platform`.
+fn safe_installer_name<'a>(filename: &'a str, platform: &str) -> Result<&'a str, UpdaterError> {
     let extension = match platform {
         "win" => ".exe",
         "mac" => ".dmg",
@@ -76,7 +123,7 @@ pub(crate) fn asset_url(
     if !valid {
         return Err(UpdaterError::MalformedManifest);
     }
-    Ok(format!("{feed_base}/{filename}"))
+    Ok(filename)
 }
 
 #[cfg(test)]

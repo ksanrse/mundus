@@ -20,7 +20,7 @@ name: Installer smoke
 # release planner applies (pin if already ahead, else latest+patch+1) — or,
 # when the nightly calls this workflow, from the release plan itself via the
 # `version` input. Either way it reaches the binaries through
-# MUNDUS_SMOKE_VERSION; the release-versions.json pin is never modified.
+# MUNDUS_BUILD_VERSION; the release-versions.json pin is never modified.
 #
 # Notes for maintainers:
 #  - `Start-Process -Wait` also waits for the process' *descendants* — the
@@ -123,11 +123,11 @@ jobs:
 
       # Same recipe as the release's "Build installer" step, minus the
       # receipt/preflight (--local): identical NSIS compile and staging.
-      # MUNDUS_SMOKE_VERSION stamps the resolved smoke version into every
+      # MUNDUS_BUILD_VERSION stamps the resolved smoke version into every
       # binary, versions\<V> and the installer — the pin file stays untouched.
       - name: Build installer
         env:
-          MUNDUS_SMOKE_VERSION: ${{ steps.version.outputs.version }}
+          MUNDUS_BUILD_VERSION: ${{ steps.version.outputs.version }}
         run: pnpm run build:installer:local
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -152,6 +152,10 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
+          # A nightly names itself `X.Y.Z-nightly.N` while the exe's
+          # VERSIONINFO holds `X.Y.Z` (four numeric fields, no suffix slot), so
+          # FileVersion comparisons use the numbers and paths use the full name.
+          $env:FILE_VERSION = ($env:VERSION -split '-')[0]
 
           # Start-Process -Wait waits for descendants too (the started Engine
           # never exits) — WaitForExit observes only the installer itself.
@@ -177,7 +181,7 @@ jobs:
             $deadline = (Get-Date).AddSeconds(60)
             do {
               $hit = Get-Process -Name 'mundus-engine' -ErrorAction SilentlyContinue |
-                Where-Object { $_.Path -eq $want -and (Get-Item $_.Path).VersionInfo.FileVersion -eq $env:VERSION }
+                Where-Object { $_.Path -eq $want -and (Get-Item $_.Path).VersionInfo.FileVersion -eq $env:FILE_VERSION }
               if ($hit) { return }
               Start-Sleep -Milliseconds 500
             } while ((Get-Date) -lt $deadline)
@@ -193,9 +197,9 @@ jobs:
           $engine = "$instdir\resources\engine\mundus-engine.exe"
           if (!(Test-Path $engine)) { throw "engine payload missing: $engine" }
           $engineVersion = (Get-Item $engine).VersionInfo.FileVersion
-          Write-Host "installed engine FileVersion: '$engineVersion' (want '$env:VERSION')"
-          if ($engineVersion -ne $env:VERSION) {
-            throw "engine FileVersion '$engineVersion' != '$env:VERSION'"
+          Write-Host "installed engine FileVersion: '$engineVersion' (want '$env:FILE_VERSION')"
+          if ($engineVersion -ne $env:FILE_VERSION) {
+            throw "engine FileVersion '$engineVersion' != '$env:FILE_VERSION'"
           }
           if (Test-Path "$instdir\resources.next") { throw "resources.next left behind" }
           if (Test-Path "$instdir\resources.old") { throw "resources.old left behind" }
@@ -255,6 +259,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
+          # See the fresh-install step: numbers for VERSIONINFO, the full name
+          # for `versions\<v>` paths.
+          $env:FILE_VERSION = ($env:VERSION -split '-')[0]
 
           function Invoke-Installer {
             param([string]$Exe)
@@ -266,7 +273,7 @@ jobs:
           # The engine a product actually runs lives in versions\<v>; wait
           # for it instead of a fixed sleep.
           function Wait-ProductProcesses {
-            param([string]$ExpectVersion)
+            param([string]$ExpectVersion, [string]$ExpectFileVersion)
             $deadline = (Get-Date).AddSeconds(60)
             do {
               $procs = Get-Process -ErrorAction SilentlyContinue |
@@ -275,7 +282,7 @@ jobs:
               $engine = $procs | Where-Object {
                 $_.Name -eq 'mundus-engine' -and
                 $_.Path -like "$env:LOCALAPPDATA\Mundus\Engine\versions\*" -and
-                (Get-Item $_.Path).VersionInfo.FileVersion -eq $ExpectVersion
+                (Get-Item $_.Path).VersionInfo.FileVersion -eq $ExpectFileVersion
               }
               if ($engine) { return $procs }
               Start-Sleep -Milliseconds 500
@@ -290,14 +297,28 @@ jobs:
 
           # Pick the newest published installer that actually installs —
           # 0.10.2 aborts on install (KOS-309) and must not gate this job.
+          #
+          # The list mixes product releases with component ones (`dictation-v*`)
+          # and the rolling feed pointer: those carry no `Mundus-Setup-*.exe`,
+          # so `gh release download` exits non-zero and leaves no directory.
+          # That is "not this release", never a reason to fail the job — a
+          # release without an installer only moves the loop one step back.
           $prevInstalled = $false
-          $releases = gh release list --repo makekosmos/cortex --limit 5 --json tagName | ConvertFrom-Json
+          $releases = gh release list --repo makekosmos/cortex --limit 20 --json tagName | ConvertFrom-Json
           foreach ($rel in $releases) {
             $dir = "$env:TEMP\prev-setup"
             Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-            gh release download $rel.tagName --repo makekosmos/cortex --pattern 'Mundus-Setup-*.exe' --dir $dir
-            $prev = Get-ChildItem $dir -Filter 'Mundus-Setup-*.exe' | Select-Object -First 1
-            if (!$prev) { continue }
+            gh release download $rel.tagName --repo makekosmos/cortex --pattern 'Mundus-Setup-*.exe' --dir $dir 2>$null
+            if (!(Test-Path $dir)) {
+              Write-Host "release $($rel.tagName) publishes no Mundus installer — trying older"
+              continue
+            }
+            $prev = Get-ChildItem $dir -Filter 'Mundus-Setup-*.exe' -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+            if (!$prev) {
+              Write-Host "release $($rel.tagName) publishes no Mundus installer — trying older"
+              continue
+            }
             $p = Start-Process -FilePath $prev.FullName -ArgumentList '/S' -PassThru
             if (-not $p.WaitForExit(300000)) { Write-Host "$($rel.tagName) install timed out — trying older"; continue }
             if ($p.ExitCode -eq 0) {
@@ -328,7 +349,7 @@ jobs:
           $prevVersion = (Get-Item $prevEngine).VersionInfo.FileVersion
           # Equal is fine only when the "previous" install IS this build —
           # the fallback bootstrap still exercises kill + swap paths.
-          if ($prevInstalled -and $prevVersion -eq $env:VERSION) {
+          if ($prevInstalled -and $prevVersion -eq $env:FILE_VERSION) {
             throw "previous release is already $env:VERSION"
           }
           if (!(Get-Process -Name 'mundus-engine' -ErrorAction SilentlyContinue)) {
@@ -348,8 +369,8 @@ jobs:
           Invoke-Installer $newSetup
 
           $engine = "$instdir\resources\engine\mundus-engine.exe"
-          if ((Get-Item $engine).VersionInfo.FileVersion -ne $env:VERSION) {
-            throw "engine FileVersion != $env:VERSION after upgrade"
+          if ((Get-Item $engine).VersionInfo.FileVersion -ne $env:FILE_VERSION) {
+            throw "engine FileVersion != $env:FILE_VERSION after upgrade"
           }
           if (Test-Path "$instdir\resources.next") { throw "resources.next left behind" }
           if (Test-Path "$instdir\resources.old") { throw "resources.old left behind" }
@@ -358,9 +379,9 @@ jobs:
           }
           # The installer restarts the Engine itself; every product process
           # still alive must be the new version — an old one anywhere fails.
-          $after = Wait-ProductProcesses $env:VERSION
+          $after = Wait-ProductProcesses $env:VERSION $env:FILE_VERSION
           foreach ($p in $after) {
-            if ((Get-Item $p.Path).VersionInfo.FileVersion -ne $env:VERSION) {
+            if ((Get-Item $p.Path).VersionInfo.FileVersion -ne $env:FILE_VERSION) {
               throw "stale $($p.Name) (pid $($p.Id)) from $($p.Path) at FileVersion $((Get-Item $p.Path).VersionInfo.FileVersion)"
             }
           }

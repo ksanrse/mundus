@@ -100,22 +100,38 @@ impl DeviceRegistry {
             .map(|binding| binding.endpoint)
     }
 
+    /// Binds an already authorized peer to its control channel.
+    ///
+    /// The caller matched `transport_public_key` against the *persisted* peer
+    /// record, which makes it the authority; this map is only a cache. A
+    /// closing connection clears the cache before the peer's next Hello lands,
+    /// so a missing entry is re-established instead of failing the admission —
+    /// that race used to drop a reconnecting peer. A peer the cache still maps
+    /// to a *different* endpoint is a genuine identity change and is refused.
     pub fn bind_peer_for_control(&self, device_id: &str, transport_public_key: &str) -> bool {
-        let Some(endpoint_id) = self.endpoint_id_for(device_id) else {
+        let Ok(endpoint_id) = transport_public_key.parse::<EndpointId>() else {
             return false;
         };
-        if endpoint_id.to_string() != transport_public_key {
-            return false;
+        {
+            let mut by_device = self.by_device.lock().unwrap_or_else(|e| e.into_inner());
+            match by_device.get_mut(device_id) {
+                Some(binding) if binding.endpoint == endpoint_id => {
+                    binding.phase = PeerPhase::Bound;
+                    return true;
+                }
+                Some(_) => return false,
+                None => {}
+            }
         }
+        self.insert(endpoint_id, device_id.to_owned());
         let mut by_device = self.by_device.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(binding) = by_device.get_mut(device_id) else {
-            return false;
-        };
-        if binding.endpoint != endpoint_id {
-            return false;
+        match by_device.get_mut(device_id) {
+            Some(binding) if binding.endpoint == endpoint_id => {
+                binding.phase = PeerPhase::Bound;
+                true
+            }
+            _ => false,
         }
-        binding.phase = PeerPhase::Bound;
-        true
     }
 
     pub fn mark_data_ready(&self, device_id: &str, transport_public_key: &str) -> bool {

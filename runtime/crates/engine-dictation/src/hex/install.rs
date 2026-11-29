@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -281,6 +281,10 @@ fn is_unix_symlink(unix_mode: Option<u32>) -> bool {
 
 #[cfg(unix)]
 fn extract_unix_symlink(entry: &mut zip::read::ZipFile<'_>, target: &Path) -> Result<(), String> {
+    // Windows has no symlink entries to check, so the import lives here
+    // rather than at the top: an unused one fails `-D warnings` there.
+    use std::path::Component;
+
     let mut link_target = String::new();
     entry
         .read_to_string(&mut link_target)

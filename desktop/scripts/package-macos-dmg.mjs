@@ -108,6 +108,13 @@ function buildIcns(appContents, workDir) {
   rmSync(iconset, { recursive: true, force: true });
 }
 
+/// Apple wants dotted integers in the bundle version keys, so a nightly
+/// (`X.Y.Z-nightly.N`) reports its numbers there; the full version stays in
+/// the DMG name and in `manifest.json`, which is what the updater compares.
+function numericVersion(version) {
+  return String(version).split("-")[0];
+}
+
 function writeInfoPlist(appContents, version) {
   const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -120,9 +127,9 @@ function writeInfoPlist(appContents, version) {
   <key>CFBundleIdentifier</key>
   <string>computer.mundus.app</string>
   <key>CFBundleVersion</key>
-  <string>${version}</string>
+  <string>${numericVersion(version)}</string>
   <key>CFBundleShortVersionString</key>
-  <string>${version}</string>
+  <string>${numericVersion(version)}</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleExecutable</key>

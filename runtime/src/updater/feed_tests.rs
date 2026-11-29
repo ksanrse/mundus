@@ -56,12 +56,67 @@ async fn surfaces_non_success_status_as_network_error() {
 }
 
 #[test]
-fn default_feed_reads_cortex_releases() {
+fn default_feed_is_the_rolling_pointer_not_the_latest_release() {
     assert_eq!(
         DEFAULT_FEED_BASE,
-        "https://github.com/makekosmos/cortex/releases/latest/download"
+        "https://github.com/makekosmos/cortex/releases/download/nightly"
+    );
+    assert!(
+        DEFAULT_FEED_BASE.starts_with(RELEASE_DOWNLOAD_ROOT),
+        "the document and the installers it names are one release host"
+    );
+    assert!(
+        !DEFAULT_FEED_BASE.contains("/releases/latest/"),
+        "a component release can take the latest badge; the pointer cannot"
     );
     assert_eq!(MANIFEST_FILE, "manifest.json");
+}
+
+fn manifest_file(
+    name: &str,
+    absolute: Option<&str>,
+) -> super::super::release_manifest::ManifestFile {
+    super::super::release_manifest::ManifestFile {
+        url: name.to_owned(),
+        absolute_url: absolute.map(str::to_owned),
+        sha512: "SHA==".to_owned(),
+        size: 10,
+    }
+}
+
+#[test]
+fn installer_url_prefers_the_address_the_document_carries() {
+    let name = "Mundus-Setup-0.11.0-nightly.2.exe";
+    let url = format!("{RELEASE_DOWNLOAD_ROOT}/v0.11.0-nightly.2/{name}");
+    let file = manifest_file(name, Some(&url));
+    assert_eq!(installer_url(DEFAULT_FEED_BASE, &file, "win").unwrap(), url);
+    assert!(
+        installer_url(DEFAULT_FEED_BASE, &file, "mac").is_err(),
+        "a .exe is not a mac installer, with or without an address"
+    );
+}
+
+#[test]
+fn installer_url_falls_back_to_the_feed_base_for_foreign_addresses() {
+    let file = manifest_file("Mundus-Setup-0.11.0.exe", None);
+    assert_eq!(
+        installer_url("https://example.test/dl", &file, "win").unwrap(),
+        "https://example.test/dl/Mundus-Setup-0.11.0.exe"
+    );
+    for address in [
+        "https://evil.test/makekosmos/cortex/releases/download/v1/Mundus-Setup-1.0.0.exe",
+        "http://github.com/makekosmos/cortex/releases/download/v1/Mundus-Setup-1.0.0.exe",
+        "https://github.com/other/repo/releases/download/v1/Mundus-Setup-1.0.0.exe",
+        "https://github.com/makekosmos/cortex/releases/download/v1/../../evil.exe",
+        "https://github.com/makekosmos/cortex/releases/download/v1/notes.txt",
+    ] {
+        let file = manifest_file("Mundus-Setup-0.11.0.exe", Some(address));
+        assert_eq!(
+            installer_url("https://example.test/dl", &file, "win").unwrap(),
+            "https://example.test/dl/Mundus-Setup-0.11.0.exe",
+            "{address} must not be downloaded from"
+        );
+    }
 }
 
 #[test]

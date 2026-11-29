@@ -11,12 +11,21 @@ use semver::Version;
 
 use crate::brand;
 
-/// Строгая `X.Y.Z` версия — тот же shape, что проверяет `installer::manifest`
-/// (`semver::Version` шире: принимает prerelease/build
-/// суффиксы, которых installer никогда не пишет).
-fn strict_version(name: &str) -> Option<Version> {
+/// Версия, которой можно назвать каталог установки: `X.Y.Z` или ночная
+/// `X.Y.Z-nightly.N`. `semver::Version` шире — принимает ещё build-метаданные
+/// и произвольный prerelease, — а таких имён installer не пишет и каталогом
+/// они не называются.
+///
+/// Один владелец правила: `installer::manifest` и `engine_versions::prune`
+/// спрашивают здесь, иначе ночная сборка попала бы в установку как мусор.
+pub fn install_root_version(name: &str) -> Option<Version> {
     let version = Version::parse(name).ok()?;
-    (version.pre.is_empty() && version.build.is_empty()).then_some(version)
+    let nightly = version
+        .pre
+        .as_str()
+        .strip_prefix("nightly.")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    (version.build.is_empty() && (version.pre.is_empty() || nightly)).then_some(version)
 }
 
 /// Корень установки Engine (`<root>` в `<root>/versions/<v>/mundus-engine.exe`),
@@ -29,10 +38,42 @@ pub fn engine_root_of_exe(exe_path: &Path) -> Option<PathBuf> {
         return None;
     }
     let version_dir = exe_path.parent()?;
-    strict_version(version_dir.file_name()?.to_str()?)?;
+    install_root_version(version_dir.file_name()?.to_str()?)?;
     let versions_dir = version_dir.parent()?;
     if versions_dir.file_name()?.to_str()? != "versions" {
         return None;
     }
     Some(versions_dir.parent()?.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::install_root_version;
+
+    #[test]
+    fn a_release_and_a_nightly_both_name_an_install_root() {
+        assert_eq!(
+            install_root_version("0.11.0").map(|v| v.to_string()),
+            Some("0.11.0".to_owned())
+        );
+        assert_eq!(
+            install_root_version("0.11.0-nightly.3").map(|v| v.to_string()),
+            Some("0.11.0-nightly.3".to_owned())
+        );
+    }
+
+    #[test]
+    fn other_suffixes_never_name_an_install_root() {
+        for name in [
+            "0.11.0-rc.1",
+            "0.11.0-nightly",
+            "0.11.0-nightly.",
+            "0.11.0-nightly.x",
+            "0.11.0+build.7",
+            "debug",
+            "0.11",
+        ] {
+            assert!(install_root_version(name).is_none(), "{name}");
+        }
+    }
 }

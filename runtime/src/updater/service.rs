@@ -160,7 +160,7 @@ impl UpdaterService {
                 let Some(file) = release.file else {
                     return Ok(None);
                 };
-                let asset_url = feed::asset_url(&self.feed_base, &file.url, platform)?;
+                let asset_url = feed::installer_url(&self.feed_base, &file, platform)?;
                 Ok(Some((release.version, file, asset_url)))
             });
         let checked_at_ms = now_ms();

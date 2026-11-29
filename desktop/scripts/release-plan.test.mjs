@@ -6,8 +6,10 @@ import { test } from "node:test";
 import {
   latestPublishedRelease,
   nextBuildVersion,
+  nextNightlyVersion,
   nextReleaseVersion,
   parseStableVersion,
+  planNightly,
   planRelease,
   RELEASE_REPO,
   setMacVersion,
@@ -345,5 +347,76 @@ test("an invalid or mismatched manifest.json fails the baseline check", () => {
       ["git rev-parse HEAD", { stdout: HEAD }],
     ]);
     assert.throws(() => planRelease({ run, currentVersion: CURRENT }), error);
+  }
+});
+
+// ── nightly channel ─────────────────────────────────────────────────────────
+
+function nightlyHandlers({ diffStatus = 1, tags = [] } = {}) {
+  return [
+    ...baseHandlers({ diffStatus }),
+    [
+      "git ls-remote --tags origin refs/tags/v",
+      { stdout: tags.map((tag) => `${HEAD}\trefs/tags/${tag}\n`).join("") },
+    ],
+  ];
+}
+
+test("the nightly number follows the tags already published for its base", () => {
+  assert.equal(nextNightlyVersion("0.11.0", []), "0.11.0-nightly.1");
+  assert.equal(
+    nextNightlyVersion("0.11.0", ["v0.11.0-nightly.1", "v0.11.0-nightly.4"]),
+    "0.11.0-nightly.5",
+  );
+  // A tag for another base, a stable tag and a foreign tag never count.
+  assert.equal(
+    nextNightlyVersion("0.11.0", ["v0.12.0-nightly.9", "v0.11.0", "nightly", "v0.11.0-rc.1"]),
+    "0.11.0-nightly.1",
+  );
+});
+
+test("a nightly numbers itself beside the next stable version and rebuilds HEAD", () => {
+  const { run } = fakeRun(nightlyHandlers({ tags: ["v0.11.0-nightly.2"] }));
+  const plan = planNightly({ run, currentVersion: "0.11.0" });
+  assert.deepEqual(plan, {
+    release: true,
+    version: "0.11.0-nightly.3",
+    sha: HEAD,
+    previousTag: "v0.10.0",
+    previousCommit: BASE_COMMIT,
+    retry: false,
+  });
+});
+
+test("an unbumped pin still gets nightly numbers above the patch", () => {
+  const { run } = fakeRun(nightlyHandlers());
+  const plan = planNightly({ run, currentVersion: CURRENT });
+  assert.equal(plan.version, "0.10.1-nightly.1");
+});
+
+test("a nightly with nothing new since the last stable release publishes nothing", () => {
+  const { run, calls } = fakeRun(nightlyHandlers({ diffStatus: 0 }));
+  const plan = planNightly({ run, currentVersion: "0.11.0" });
+  assert.equal(plan.release, false);
+  assert.equal(plan.version, "");
+  // A version that will not be published needs no tag lookup.
+  assert.equal(
+    calls.some((call) => call.startsWith("git ls-remote")),
+    false,
+    `unexpected tag lookup: ${calls.join("; ")}`,
+  );
+});
+
+test("a nightly never writes the pin file", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-nightly-pin-"));
+  try {
+    await mkdir(path.join(root, "desktop"), { recursive: true });
+    const file = path.join(root, "desktop", "release-versions.json");
+    await writeFile(file, JSON.stringify({ win: "0.11.0", mac: "0.11.0" }) + "\n");
+    const { run } = fakeRun(nightlyHandlers({ tags: ["v0.11.0-nightly.7"] }));
+    planNightly({ run, currentVersion: "0.11.0" });
+    assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { win: "0.11.0", mac: "0.11.0" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

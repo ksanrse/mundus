@@ -42,6 +42,28 @@ test("buildEnginePayload accepts any semver product version", () => {
   assert.equal(manifest.version, "0.1.0");
 });
 
+test("a nightly Engine names its install root and nothing else", () => {
+  // `installer::manifest` accepts exactly `X.Y.Z` and `X.Y.Z-nightly.N` when
+  // it resolves `versions\<v>`, so those are the only shapes shipped.
+  const { manifest } = stage("0.11.0-nightly.3");
+  assert.equal(manifest.version, "0.11.0-nightly.3");
+  for (const version of ["0.11.0-rc.1", "0.11.0-nightly", "0.11.0+build.1"]) {
+    const root = mkdtempSync(path.join(os.tmpdir(), "mundus-engine-distribution-"));
+    const release = path.join(root, "release");
+    mkdirSync(release, { recursive: true });
+    for (const name of ENGINE_FILES) writeFileSync(path.join(release, name), name);
+    assert.throws(
+      () =>
+        buildEnginePayload(release, path.join(root, "p"), {
+          version,
+          sourceCommit: SOURCE_COMMIT,
+        }),
+      /semver/,
+      version,
+    );
+  }
+});
+
 test("buildEnginePayload rejects non-semver versions and bad source commits", () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "mundus-engine-distribution-"));
   const release = path.join(root, "release");

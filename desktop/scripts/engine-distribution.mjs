@@ -18,7 +18,10 @@ export const OPTIONAL_ENGINE_FILES = ["onnxruntime.dll"];
 const ENGINE_MANIFEST_PRODUCTS = new Set([ENGINE_MANIFEST_PRODUCT]);
 
 const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
-const ENGINE_VERSION = /^\d+\.\d+\.\d+$/;
+// The Engine carries the product version, so a nightly Engine names itself
+// `X.Y.Z-nightly.N`; `installer::manifest` accepts exactly this shape when it
+// resolves an install root (`versions\<v>`).
+const ENGINE_VERSION = /^\d+\.\d+\.\d+(?:-nightly\.(?:0|[1-9]\d*))?$/;
 const ENGINE_FILE = /^[A-Za-z0-9._-]+$/;
 const SOURCE_COMMIT = /^[0-9a-f]{40}$/;
 

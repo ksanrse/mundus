@@ -74,7 +74,9 @@ test("looks native: Unicode, per-monitor DPI, system font, own branding", () => 
   expect(installer).toContain("ManifestDPIAware true");
   expect(installer).toContain("ManifestDPIAwareness PerMonitorV2,System");
   expect(installer).toContain('SetFont "Segoe UI" 9');
-  expect(installer).toContain('BrandingText "${APP_NAME} ${VERSION}"');
+  // The display string is the release version: a nightly numbers itself
+  // `X.Y.Z-nightly.N`, which VERSIONINFO cannot hold.
+  expect(installer).toContain('BrandingText "${APP_NAME} ${PRODUCT_VERSION}"');
   expect(installer).toContain("ShowInstDetails hide");
   expect(installer).toContain("ShowUninstDetails hide");
 });

@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 // Verifies that a published GitHub release's manifest.json (KOS-350) is
-// consistent with the actual uploaded installer for one platform, that the
-// stable `releases/latest/download/manifest.json` URL resolves.
+// consistent with the actual uploaded installer for one platform, and that the
+// updater's feed resolves to it.
+//
+// The feed is the rolling pointer release (`FEED_POINTER_TAG`, the address
+// `runtime/src/updater/feed.rs` `DEFAULT_FEED_BASE` reads), never
+// `releases/latest`: a component release took the latest badge once and left
+// the product without a document. A stable release must additionally *be*
+// Latest; a nightly must not, and is checked for that.
 //
 // Background: the updater verifies the sha512 from the feed against the
 // downloaded installer before applying the update. If the release was
@@ -46,7 +52,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readReleaseVersion } from "./release-version.mjs";
+import { isNightlyVersion, readReleaseVersion } from "./release-version.mjs";
 import { resolveVerifyTarget } from "./verify-release-target.mjs";
 import { fetchManifestUntilReady } from "./verify-manifest-retry.mjs";
 
@@ -57,6 +63,10 @@ const SHELL_ROOT = path.resolve(__dirname, "..");
 // ─── Configuration ────────────────────────────────────────────────────────────
 
 const LOG_PREFIX = "[verify:channel]";
+/// The rolling release the updater's feed reads. Keep in step with
+/// `desktop/scripts/publish-release.mjs` (which refreshes it) and
+/// `runtime/src/updater/feed.rs` (`DEFAULT_FEED_BASE`).
+const FEED_POINTER_TAG = "nightly";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -224,25 +234,71 @@ async function main() {
     }
   }
 
-  // ── 7b. Stable URL: …/releases/latest/download/manifest.json ──────────────
-  const stableUrl = `https://github.com/${ownerRepo}/releases/latest/download/${manifestFile}`;
-  log(`--- Checking stable ${stableUrl} ---`);
+  // ── 7b. The updater's feed: …/releases/download/<pointer>/manifest.json ───
+  const feedUrl = `https://github.com/${ownerRepo}/releases/download/${FEED_POINTER_TAG}/${manifestFile}`;
+  log(`--- Checking feed ${feedUrl} ---`);
   try {
-    const latest = (
+    const feed = (
       await fetchManifestUntilReady({
-        url: stableUrl,
+        url: feedUrl,
         platform,
         version,
         log: (msg) => log(msg),
       })
     ).manifest;
-    if (latest.version === version) log(`  PASS  stable manifest resolves to ${version}`);
-    else warn(`stable manifest resolves to ${latest.version}, not ${version} (older release?)`);
-    results.push({ name: `latest/${manifestFile}`, pass: true });
+    if (feed.version === version) log(`  PASS  feed resolves to ${version}`);
+    else warn(`feed resolves to ${feed.version}, not ${version}`);
+    results.push({ name: `${FEED_POINTER_TAG}/${manifestFile}`, pass: true });
   } catch (err) {
-    console.error(`${LOG_PREFIX} FAIL  stable ${manifestFile}: ${err.message}`);
-    results.push({ name: `latest/${manifestFile}`, pass: false });
+    console.error(`${LOG_PREFIX} FAIL  feed ${manifestFile}: ${err.message}`);
+    results.push({ name: `${FEED_POINTER_TAG}/${manifestFile}`, pass: false });
     anyHardFail = true;
+  }
+
+  // ── 7c. Latest: a stable release must own the badge, a nightly must not ───
+  const latestUrl = `https://github.com/${ownerRepo}/releases/latest/download/${manifestFile}`;
+  if (isNightlyVersion(version)) {
+    log(`--- Checking latest ${latestUrl} (a nightly must not be Latest) ---`);
+    try {
+      const latest = (
+        await fetchManifestUntilReady({
+          url: latestUrl,
+          platform,
+          version,
+          log: (msg) => log(msg),
+        })
+      ).manifest;
+      if (latest.version === version)
+        console.error(
+          `${LOG_PREFIX} FAIL  nightly ${tag} took the latest badge from the product release`,
+        );
+      else log(`  PASS  latest still resolves to ${latest.version}, not this nightly`);
+      results.push({ name: `latest/${manifestFile}`, pass: latest.version !== version });
+      if (latest.version === version) anyHardFail = true;
+    } catch (err) {
+      console.error(`${LOG_PREFIX} FAIL  latest ${manifestFile}: ${err.message}`);
+      results.push({ name: `latest/${manifestFile}`, pass: false });
+      anyHardFail = true;
+    }
+  } else {
+    log(`--- Checking latest ${latestUrl} ---`);
+    try {
+      const latest = (
+        await fetchManifestUntilReady({
+          url: latestUrl,
+          platform,
+          version,
+          log: (msg) => log(msg),
+        })
+      ).manifest;
+      if (latest.version === version) log(`  PASS  latest manifest resolves to ${version}`);
+      else warn(`latest manifest resolves to ${latest.version}, not ${version} (older release?)`);
+      results.push({ name: `latest/${manifestFile}`, pass: true });
+    } catch (err) {
+      console.error(`${LOG_PREFIX} FAIL  latest ${manifestFile}: ${err.message}`);
+      results.push({ name: `latest/${manifestFile}`, pass: false });
+      anyHardFail = true;
+    }
   }
 
   // ── 9. Summary ────────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readReleaseVersion } from "./release-version.mjs";
+import { compareSemver } from "./release-utils.mjs";
 import { deriveReleaseBom } from "./release-bom.mjs";
 import { latestPublishedRelease } from "./release-plan.mjs";
 import { RELEASE_REPOS } from "./release-repos.mjs";
@@ -59,16 +60,11 @@ export function verifyEngineArtifact(version, commit) {
   return manifest;
 }
 
-function compareSemver(a, b) {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < 3; i += 1) if (pa[i] !== pb[i]) return pa[i] - pb[i];
-  return 0;
-}
-
 // Reject a release that isn't strictly newer than the latest published tag —
 // this is what makes "one product, one version" hold across the whole
-// history, not just at build time. Network-dependent, so it is the one check
+// history, not just at build time. A nightly (`X.Y.Z-nightly.N`) is newer than
+// every published stable release by semver precedence, so the same rule keeps
+// it above the baseline. Network-dependent, so it is the one check
 // `--local`/MUNDUS_RELEASE_LOCAL skip: an offline or throwaway local build has
 // no way to reach the GitHub API and does not need this guarantee.
 //
