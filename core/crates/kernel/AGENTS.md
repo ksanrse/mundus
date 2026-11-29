@@ -49,5 +49,5 @@ the repo-root docs; the retired `makekosmos/docs` repo is no longer the source.
 - `cargo nextest run -p kernel` — crate tests (needs
   `cargo install cargo-nextest --locked`; the crate builds only through the
   root workspace).
-- `pnpm run check:affected` / `pnpm run check` — repo gate; clippy runs
+- `just check-affected` / `just check` — repo gate; clippy runs
   workspace-wide with `-D warnings`.

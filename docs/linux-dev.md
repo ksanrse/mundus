@@ -12,11 +12,17 @@ and package-contract development, not Electron/Vue development.
 ## Toolchain
 
 ```text
-rustup toolchain install 1.95.0          # pinned by rust-toolchain.toml / toolchain.json
+rustup toolchain install 1.99.1          # pinned by rust-toolchain.toml / toolchain.json
 sudo apt-get install build-essential pkg-config libssl-dev
 node --version                           # Node 20+
-corepack prepare pnpm@12.4.1 --activate  # pinned packageManager
+bun --version                            # Bun 1.4.4+, the formatter
+just --list                              # the command surface
 ```
+
+`just` and `bun` are the only extras beyond the Rust and Node toolchains;
+`hk` (`cargo install hk --locked`) installs the git hooks once per clone.
+No package manager: the `.mjs` scripts run on `node` and formatting is
+`bun fmt`.
 
 `pkg-config` + `libssl-dev` are required by `openssl-sys` in the Engine.
 `MUNDUS_HEADLESS=1` keeps Engine stubs quiet in tests.
@@ -35,8 +41,8 @@ cargo build -p engine            # writes target/debug/mundus-engine
 # no sidecar to build or provision.
 ```
 
-`pnpm run dev -- --engine-only` builds and runs the Engine with an isolated
-data dir in one step. Manual run:
+`node scripts/dev.mjs --engine-only` builds and runs the Engine with an
+isolated data dir in one step. Manual run:
 
 ```text
 MUNDUS_DATA_DIR=/tmp/mundus-data MUNDUS_HEADLESS=1 target/debug/mundus-engine &
@@ -61,7 +67,7 @@ contour. Run it from the repository root; it isolates
 `XDG_CONFIG_HOME`/`XDG_CACHE_HOME`/`XDG_DATA_HOME` under a per-run `/tmp`
 root, then runs the gates in order:
 
-1. `preflight` — Linux plus node/pnpm/cargo/git on `PATH`.
+1. `preflight` — Linux plus node/bun/just/cargo/git on `PATH`.
 2. `engine-bootstrap` — builds `mundus-engine`, starts the
    Engine against an isolated `MUNDUS_DATA_DIR`, and asserts
    `engine.lock.json` plus authenticated `GET /v1/health` → 200 before

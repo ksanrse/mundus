@@ -50,8 +50,9 @@ no `dictation_audio_level` broadcasts, so the pill never shows test runs.
 no clipboard write. `scripts/dictation-file-e2e.mjs <file> [--speed N]` drives
 the whole pipeline.
 
-## lefthook environment
+## hk environment
 
-Hooks stash unstaged changes — stage every touched file before committing, or
-the gate checks a stale tree. Gate binaries (oxfmt, oxlint, lefthook itself)
-live on pnpm's PATH: invoke them via `pnpm exec`, not bare.
+The hooks are `hk` (`hk.pkl`, installed with `just hooks`) and run the same
+planner as `just check`. Everything they call is on `PATH`: `node`, `bun`,
+`just` and `cargo`. Nothing comes from a dependency tree, so there is nothing
+to activate before committing.
