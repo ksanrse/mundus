@@ -155,7 +155,7 @@ pub(super) async fn write_task(peer: &ActorPeer, id: &str, title: &str) {
                 ArkObjectWrite {
                     id: id.into(),
                     type_id: "core.task".into(),
-                    type_version: Some("0.1.0".into()),
+                    type_version: Some("0.2.0".into()),
                     title: title.into(),
                     content_json: serde_json::json!({
                         "type": "doc",

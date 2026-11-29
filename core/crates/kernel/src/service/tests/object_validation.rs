@@ -18,10 +18,10 @@ async fn canonical_object_write_read_and_filter_uses_core_type() {
             object: ArkObjectWrite {
                 id: "alias-note".into(),
                 type_id: "core.note".into(),
-                type_version: Some("0.1.0".into()),
+                type_version: Some("0.2.0".into()),
                 title: "Alias note".into(),
                 content_json: json!({"type":"doc","content":[]}),
-                props_json: json!({"description":null,"extensions":{}}),
+                props_json: json!({"description":null,"kind":"note","voice":null}),
                 created_at: "2026-06-18T00:00:00.000Z".into(),
                 updated_at: "2026-06-18T00:00:00.000Z".into(),
                 deleted_at: None,
@@ -43,7 +43,7 @@ async fn canonical_object_write_read_and_filter_uses_core_type() {
     .await
     .unwrap();
     assert_eq!(object["typeId"], "core.note");
-    assert_eq!(object["typeVersion"], "0.1.0");
+    assert_eq!(object["typeVersion"], "0.2.0");
     for type_id in ["core.note"] {
         let objects = handle_request(
             &state,

@@ -319,7 +319,7 @@ async fn authenticated_full_snapshot_is_rejected_for_operation_enabled_task() {
         .unwrap();
     admit_inbound_peer(&state).await;
 
-    let mut initial = canonical_task_object(Some("0.1.0"), canonical_task_props());
+    let mut initial = canonical_task_object(Some("0.2.0"), canonical_task_props());
     initial.id = "snapshot-with-merge-history".into();
     initial.title = "original local value".into();
     handle_request(

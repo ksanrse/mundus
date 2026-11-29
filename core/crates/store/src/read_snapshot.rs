@@ -91,10 +91,10 @@ mod tests {
         ArkObject {
             id: "object".into(),
             type_id: "core.note".into(),
-            type_version: "0.1.0".into(),
+            type_version: "0.2.0".into(),
             title: title.into(),
             content_json: json!({"type":"doc","content":[]}),
-            props_json: json!({"description":null,"extensions":{}}),
+            props_json: json!({"description":null,"kind":"note","voice":null}),
             created_at: "2026-01-01T00:00:00Z".into(),
             updated_at: "2026-01-01T00:00:00Z".into(),
             deleted_at: None,

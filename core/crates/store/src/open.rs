@@ -67,6 +67,11 @@ pub fn init_schema(connection: &Connection) -> Result<(), String> {
     crate::canonical_migrations::registry::prepare_registry_for_objects(connection).map_err(
         |error| format!("canonical version install during init_schema failed: {error:?}"),
     )?;
+    // Objects written by an older Mundus still carry the shape they were
+    // written with. This rewrites them onto the live version of their `core.*`
+    // type, after publishing a verified copy of the database to `backups/`.
+    crate::canonical_migrations::core_objects::migrate_core_objects(connection)
+        .map_err(|error| format!("core object migration during init_schema failed: {error}"))?;
     Ok(())
 }
 
@@ -154,17 +159,23 @@ mod tests {
     }
 
     #[test]
-    fn core_task_relation_change_preserves_010_and_promotes_to_020() -> Result<(), String> {
+    fn a_stored_historical_version_row_survives_the_promotion_to_the_live_version(
+    ) -> Result<(), String> {
+        // A database installed before the `core.task` relation change still
+        // carries a 0.1.0 definition row. Only the live version is registered
+        // now, so the shipped 0.2.0 definition is what install writes; the
+        // stored 0.1.0 row is history and must stay byte-identical.
         let connection = Connection::open_in_memory().map_err(|error| error.to_string())?;
         init_schema_prerequisites(&connection)?;
-        let previous = domain::r#type::definitions::canonical_type_registrations()?
+        let live = domain::r#type::definitions::canonical_type_registrations()?
             .into_iter()
-            .find(|registration| {
-                registration.type_id == "core.task" && registration.version == "0.1.0"
-            })
-            .ok_or_else(|| "core.task 0.1.0 registration is missing".to_owned())?;
-        crate::canonical_migrations::registry::install_definition(&connection, &previous)
-            .map_err(|error| format!("installing historical type failed: {error}"))?;
+            .find(|registration| registration.type_id == "core.task")
+            .ok_or_else(|| "core.task registration is missing".to_owned())?;
+        assert_eq!(live.version, "0.2.0");
+        let mut historical = live.clone();
+        historical.version = "0.1.0".into();
+        crate::canonical_migrations::registry::install_definition(&connection, &historical)
+            .map_err(|error| format!("installing the historical version failed: {error}"))?;
 
         let plan = crate::canonical_migrations::registry::preflight_registry(&connection)
             .map_err(|error| format!("historical registry preflight failed: {error}"))?;
@@ -173,10 +184,11 @@ mod tests {
                 .iter()
                 .filter(|type_id| type_id.as_str() == "core.task")
                 .count(),
-            1
+            1,
+            "one type id, not one type id per version"
         );
         crate::canonical_migrations::registry::prepare_registry_for_objects(&connection)
-            .map_err(|error| format!("historical registry upgrade failed: {error}"))?;
+            .map_err(|error| format!("registry upgrade failed: {error}"))?;
 
         let current: String = connection
             .query_row(
@@ -186,7 +198,7 @@ mod tests {
             )
             .map_err(|error| error.to_string())?;
         assert_eq!(current, "0.2.0");
-        let old_relations: String = connection
+        let stored_relations: String = connection
             .query_row(
                 concat!(
                     "SELECT relations_json FROM object_type_versions ",
@@ -196,7 +208,7 @@ mod tests {
                 |row| row.get(0),
             )
             .map_err(|error| error.to_string())?;
-        assert_eq!(old_relations, previous.relations_json);
+        assert_eq!(stored_relations, historical.relations_json);
         let versions: i64 = connection
             .query_row(
                 "SELECT count(*) FROM object_type_versions WHERE type_id='core.task'",

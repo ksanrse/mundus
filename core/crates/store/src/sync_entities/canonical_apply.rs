@@ -5,10 +5,39 @@ use serde_json::Value;
 
 use super::InboundObjectRevision;
 
+/// Migrated copy of an inbound object entity: the live type version and the
+/// rewritten props when the type has a rewrite rule, otherwise the entity as
+/// it arrived.
+///
+/// Sync is the second caller of `domain::r#type::migrate`: a peer that has not
+/// been upgraded yet still sends 0.1.0 payloads, and they must land on the
+/// live version instead of being parked as pending or rejected.
+pub fn migrate_inbound_object_entity(entity: &SyncEntity) -> Result<SyncEntity, String> {
+    if entity.entity_type != "object" || entity.deleted == Some(true) {
+        return Ok(entity.clone());
+    }
+    let Some(type_id) = entity.data.get("typeId").and_then(Value::as_str) else {
+        return Ok(entity.clone());
+    };
+    let Some(props) = entity.data.get("propsJson") else {
+        return Ok(entity.clone());
+    };
+    let Some(payload) = domain::r#type::migration::migrate_payload(type_id, props)? else {
+        return Ok(entity.clone());
+    };
+    let mut migrated = entity.clone();
+    migrated
+        .data
+        .insert("typeVersion".into(), Value::String(payload.type_version));
+    migrated.data.insert("propsJson".into(), payload.props_json);
+    Ok(migrated)
+}
+
 pub fn apply_canonical_object_entity(
     connection: &Connection,
     entity: &SyncEntity,
 ) -> Result<domain::sync_storage::InboundApplyOutcome, String> {
+    let entity = migrate_inbound_object_entity(entity)?;
     let type_id = entity
         .data
         .get("typeId")
@@ -20,7 +49,7 @@ pub fn apply_canonical_object_entity(
         );
     let task_session = crate::task_merge::SqliteTaskMutationSession::new(connection);
     if entity.deleted == Some(true) && type_id.as_deref() == Some("core.task") {
-        return apply_remote_task_delete(connection, entity);
+        return apply_remote_task_delete(connection, &entity);
     }
     let current = crate::sync_versions::object_revision(connection, &entity.id)?;
     if current
@@ -46,7 +75,7 @@ pub fn apply_canonical_object_entity(
                     params![entity.id, entity.hlc],
                 )
                 .map_err(|error| error.to_string())?;
-            crate::sync_tombstones::upsert(connection, entity)?;
+            crate::sync_tombstones::upsert(connection, &entity)?;
             return Ok(None);
         }
 

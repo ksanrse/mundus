@@ -101,7 +101,7 @@ pub(super) fn task_object_entity(
 ) -> SyncEntity {
     let data = json!({
         "typeId": "core.task",
-        "typeVersion": "0.1.0",
+        "typeVersion": "0.2.0",
         "title": title,
         "contentJson": {"type": "doc", "content": [{"type": "paragraph"}]},
         "propsJson": {
@@ -140,10 +140,10 @@ pub(super) fn note_object_entity(
 ) -> SyncEntity {
     let data = json!({
         "typeId": "core.note",
-        "typeVersion": "0.1.0",
+        "typeVersion": "0.2.0",
         "title": title,
         "contentJson": {"type": "doc", "content": [{"type": "paragraph"}]},
-        "propsJson": {"description": null, "extensions": {}},
+        "propsJson": {"description": null, "kind": "note", "voice": null},
         "createdAt": "2026-04-01T00:00:00.000Z",
         "updatedAt": "2026-04-01T00:00:00.000Z",
         "deletedAt": null

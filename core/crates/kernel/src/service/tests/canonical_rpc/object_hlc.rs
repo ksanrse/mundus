@@ -8,7 +8,7 @@ async fn canonical_task_write_keeps_legacy_local_hlc_fallback() {
     initialize_test_database(&state, db_path.to_string_lossy().to_string())
         .await
         .unwrap();
-    let mut object = canonical_task_object(Some("0.1.0"), canonical_task_props());
+    let mut object = canonical_task_object(Some("0.2.0"), canonical_task_props());
     object.id = "canonical-task-hlc-fallback".into();
     handle_request(
         &state,

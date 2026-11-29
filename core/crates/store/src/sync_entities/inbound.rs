@@ -91,10 +91,13 @@ fn apply_mutation(
             notices = crate::type_registry::upsert_object_type(connection, &value)?;
         }
         "object" => {
-            let mut object_data = match value {
-                Value::Object(map) => map,
-                _ => return Err("object payload must be an object".into()),
-            };
+            // A peer that has not been upgraded yet still sends the 0.1.0
+            // shape. Rewrite it before the definition lookup, otherwise the
+            // old version is unknown here and the object is parked as pending
+            // forever.
+            let entity = crate::sync_entities::migrate_inbound_object_entity(entity)?;
+            let mut object_data = entity.data.clone();
+            object_data.insert("id".to_owned(), Value::String(entity.id.clone()));
             object_data
                 .entry("typeVersion".to_owned())
                 .or_insert_with(|| Value::String("0.0.0-legacy".into()));
@@ -105,10 +108,14 @@ fn apply_mutation(
                 &object.type_id,
                 &object.type_version,
             )? {
-                crate::pending_objects::insert_pending_object(connection, entity, &object.type_id)?;
+                crate::pending_objects::insert_pending_object(
+                    connection,
+                    &entity,
+                    &object.type_id,
+                )?;
                 outcome = InboundApplyOutcome::Pending;
             } else {
-                outcome = crate::sync_entities::apply_canonical_object_entity(connection, entity)?;
+                outcome = crate::sync_entities::apply_canonical_object_entity(connection, &entity)?;
             }
         }
         "object_link" => {

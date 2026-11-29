@@ -96,7 +96,9 @@ impl TaskMergeBootstrap {
     pub fn baseline_operations(&self) -> Result<Vec<TaskMergeOperation>, MergeError> {
         let source_clock = crate::hlc::HLC::from_string(&self.source_hlc);
         if self.object.type_id != "core.task"
-            || self.object.type_version != "0.1.0"
+            || !crate::r#type::definitions::is_supported_core_task_version(
+                &self.object.type_version,
+            )
             || self.object.id.trim().is_empty()
             || source_clock.to_string() != self.source_hlc
             || source_clock.device_id.trim().is_empty()

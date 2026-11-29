@@ -283,7 +283,7 @@ fn the_builtin_migration_and_register_type_write_the_same_definition_rows() {
     )
     .unwrap();
 
-    for (type_id, version, locked) in [("core.note", "0.1.0", 1), ("com.example.note", "1.0.0", 0)]
+    for (type_id, version, locked) in [("core.note", "0.2.0", 1), ("com.example.note", "1.0.0", 0)]
     {
         let (schema, hash, current_version, system_locked): (String, String, String, i64) = conn
             .query_row(
@@ -319,7 +319,7 @@ fn the_builtin_migration_and_register_type_write_the_same_definition_rows() {
         .query_row(
             concat!(
                 "SELECT count(*), MAX(schema_hash) FROM object_type_versions",
-                " WHERE type_id='core.note' AND version='0.1.0'"
+                " WHERE type_id='core.note' AND version='0.2.0'"
             ),
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),

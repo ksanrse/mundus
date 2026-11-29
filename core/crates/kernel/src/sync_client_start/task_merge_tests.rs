@@ -56,7 +56,7 @@ fn bootstrap() -> TaskMergeBootstrap {
         object: crate::types::ArkObject {
             id: "wire-task".into(),
             type_id: "core.task".into(),
-            type_version: "0.1.0".into(),
+            type_version: "0.2.0".into(),
             title: "common base".into(),
             content_json: serde_json::json!({"type":"doc","content":[]}),
             props_json: serde_json::json!({

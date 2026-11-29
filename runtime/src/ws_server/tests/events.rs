@@ -7,10 +7,10 @@ fn note_write(id: &str) -> serde_json::Value {
         "object": {
             "id": id,
             "typeId": "core.note",
-            "typeVersion": "0.1.0",
+            "typeVersion": "0.2.0",
             "title": "ws note",
             "contentJson": {"type": "doc", "content": []},
-            "propsJson": {"description": null, "extensions": {}},
+            "propsJson": {"description": null, "kind": "note", "voice": null},
             "createdAt": "2026-10-16T00:00:00.000Z",
             "updatedAt": "2026-10-16T00:00:00.000Z",
             "deletedAt": null
@@ -120,10 +120,10 @@ async fn an_object_written_over_http_reaches_another_websocket_subscriber() {
         "object": {
             "id": "http-event-note",
             "typeId": "core.note",
-            "typeVersion": "0.1.0",
+            "typeVersion": "0.2.0",
             "title": "written over http",
             "contentJson": {"type": "doc", "content": []},
-            "propsJson": {"description": null, "extensions": {}},
+            "propsJson": {"description": null, "kind": "note", "voice": null},
             "createdAt": "2026-10-16T00:00:00.000Z",
             "updatedAt": "2026-10-16T00:00:00.000Z",
             "deletedAt": null

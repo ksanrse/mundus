@@ -312,7 +312,7 @@ async fn canonical_upsert_object_rpc_rejects_invalid_payload_without_sync_mutati
     let result = handle_request(
         &state,
         Request::UpsertObject {
-            object: canonical_task_object(Some("0.1.0"), props),
+            object: canonical_task_object(Some("0.2.0"), props),
             expected_snapshot: None,
             operation_id: None,
             device_id: Some("device-canonical".to_string()),

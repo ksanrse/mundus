@@ -7,6 +7,7 @@ mod registrations;
 
 pub(crate) const BOOK_DEFINITION: &str = include_str!("definitions/book.json");
 pub(crate) const CORE_TASK_DEFINITION: &str = include_str!("definitions/core_task.json");
+pub(crate) const FILE_DEFINITION: &str = include_str!("definitions/file.json");
 pub(crate) const GAME_DEFINITION: &str = include_str!("definitions/game.json");
 pub(crate) const IMAGE_DEFINITION: &str = include_str!("definitions/image.json");
 pub(crate) const NOTE_DEFINITION: &str = include_str!("definitions/note.json");
@@ -14,11 +15,14 @@ pub(crate) const PERSON_DEFINITION: &str = include_str!("definitions/person.json
 pub(crate) const PROJECT_DEFINITION: &str = include_str!("definitions/project.json");
 pub(crate) const TAG_DEFINITION: &str = include_str!("definitions/tag.json");
 pub(crate) const TIME_ENTRY_DEFINITION: &str = include_str!("definitions/time_entry.json");
+pub(crate) const WORKOUT_DEFINITION: &str = include_str!("definitions/workout.json");
 
 pub use registrations::{
     canonical_type_registrations, current_canonical_version, is_canonical_version,
 };
 
+/// Only the live `core.task` version is written. Objects still on `0.1.0` are
+/// rewritten by `r#type::migrate` before they reach a writer.
 pub fn is_supported_core_task_version(version: &str) -> bool {
-    matches!(version, "0.1.0" | "0.2.0")
+    version == "0.2.0"
 }

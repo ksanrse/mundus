@@ -202,7 +202,7 @@ async fn authenticated_apply_rejects_removed_peer() {
             .await
             .unwrap();
     let mut entity = sync_object("blocked-core-task", "core.task", "Blocked task");
-    entity.data.insert("typeVersion".into(), json!("0.1.0"));
+    entity.data.insert("typeVersion".into(), json!("0.2.0"));
     entity.data.insert(
         "propsJson".into(),
         json!({

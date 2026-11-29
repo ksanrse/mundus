@@ -22,20 +22,20 @@ const CANONICAL_TYPES: &[(&str, &str)] = &[
     ("core.time-entry", "Запись времени"),
     ("core.game", "Игра"),
     ("core.book", "Книга"),
+    ("core.file", "Файл"),
+    ("core.workout", "Тренировка"),
 ];
 
-fn canonical_identity(type_id: &str) -> Option<(&'static str, &'static str)> {
+fn canonical_identity(type_id: &str) -> Option<&'static str> {
     CANONICAL_TYPES
         .iter()
         .find(|(canonical, _)| *canonical == type_id)
-        .map(|(canonical, _)| (*canonical, "0.1.0"))
+        .map(|(canonical, _)| *canonical)
 }
 
 /// The grouping key for one stored type id: the registered core id or raw id.
 fn bucket_key(type_id: &str) -> &str {
-    canonical_identity(type_id)
-        .map(|(id, _)| id)
-        .unwrap_or(type_id)
+    canonical_identity(type_id).unwrap_or(type_id)
 }
 
 fn canonical_name(bucket: &str) -> Option<&'static str> {
@@ -57,23 +57,31 @@ fn row_logical_bytes(row: &Value) -> u64 {
 
 /// Per-type counts and sizes over live rows, ordered canonically first.
 fn collect_type_buckets(rows: &[Value]) -> (Vec<Value>, u64) {
-    let mut buckets: BTreeMap<String, (usize, u64)> = BTreeMap::new();
+    // `type_version` is not hardcoded: a bucket reports the version its rows
+    // are written with, which moves with the live type definition.
+    let mut buckets: BTreeMap<String, (usize, u64, String)> = BTreeMap::new();
     for row in rows.iter().filter(|row| is_live_public_row(row)) {
         let Some(type_id) = row_type_id(row) else {
             continue;
         };
-        let entry = buckets.entry(bucket_key(type_id).to_owned()).or_default();
+        let version = row
+            .get("type_version")
+            .or_else(|| row.get("typeVersion"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let key = bucket_key(type_id).to_owned();
+        let entry = buckets.entry(key).or_insert_with(|| (0, 0, String::new()));
         entry.0 += 1;
         entry.1 += row_logical_bytes(row);
+        if newest_version(&entry.2, version) {
+            entry.2 = version.to_owned();
+        }
     }
     let mut total = 0_u64;
     let mut out = Vec::with_capacity(buckets.len());
-    let mut emit = |key: &str, count: usize, bytes: u64, total: &mut u64| {
+    let mut emit = |key: &str, (count, bytes, version): (usize, u64, String), total: &mut u64| {
         *total = total.saturating_add(bytes);
         let name = canonical_name(key).unwrap_or_default();
-        let version = canonical_identity(key)
-            .map(|(_, version)| json!(version))
-            .unwrap_or(Value::Null);
         out.push(json!({
             "id": key,
             "type_id": key,
@@ -84,14 +92,25 @@ fn collect_type_buckets(rows: &[Value]) -> (Vec<Value>, u64) {
         }));
     };
     for (canonical, _) in CANONICAL_TYPES {
-        if let Some((count, bytes)) = buckets.remove(*canonical) {
-            emit(canonical, count, bytes, &mut total);
+        if let Some(bucket) = buckets.remove(*canonical) {
+            emit(canonical, bucket, &mut total);
         }
     }
-    for (key, (count, bytes)) in buckets {
-        emit(&key, count, bytes, &mut total);
+    for (key, bucket) in buckets {
+        emit(&key, bucket, &mut total);
     }
     (out, total)
+}
+
+/// Whether `candidate` is newer than the version already recorded, so a bucket
+/// with mixed rows reports the highest one. Unparsable versions lose.
+fn newest_version(recorded: &str, candidate: &str) -> bool {
+    let candidate = semver::Version::parse(candidate).ok();
+    match (semver::Version::parse(recorded).ok(), candidate) {
+        (Some(recorded), Some(candidate)) => candidate > recorded,
+        (None, Some(_)) => true,
+        _ => false,
+    }
 }
 
 impl ManagerState {
@@ -274,7 +293,7 @@ fn safe_row(row: &Value, query: Option<&str>) -> Option<Value> {
     // Only the canonical contracts have a vetted allow-list; every other
     // type projects to identity + timestamps and nothing else.
     let allowed = match type_id {
-        "core.note" => ["description"].as_slice(),
+        "core.note" => ["description", "kind"].as_slice(),
         "core.task" => [
             "state",
             "planning",

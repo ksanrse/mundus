@@ -68,10 +68,10 @@ pub(super) fn note_write(id: &str) -> Request {
         object: ArkObjectWrite {
             id: id.to_string(),
             type_id: "core.note".to_string(),
-            type_version: Some("0.1.0".to_string()),
+            type_version: Some("0.2.0".to_string()),
             title: "changed".to_string(),
             content_json: json!({"type": "doc", "content": []}),
-            props_json: json!({"description": null, "extensions": {}}),
+            props_json: json!({"description": null, "kind": "note", "voice": null}),
             created_at: "2026-10-16T00:00:00.000Z".to_string(),
             updated_at: "2026-10-16T00:00:00.000Z".to_string(),
             deleted_at: None,

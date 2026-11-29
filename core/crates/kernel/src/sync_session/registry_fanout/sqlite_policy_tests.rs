@@ -278,7 +278,9 @@ async fn write_note(peer: &ActorPeer, id: &str, title: &str) {
             "type": "doc",
             "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": title }] }]
         }),
-        props_json: serde_json::json!({"description": title, "extensions": {}}),
+        props_json: serde_json::json!({
+            "description": title, "kind": "note", "voice": null
+        }),
         created_at: "2026-10-17T00:00:00.000Z".into(),
         updated_at: "2026-10-17T00:00:00.000Z".into(),
         deleted_at: None,

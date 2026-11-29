@@ -50,7 +50,7 @@ fn content_contract_error(
 ) -> kernel::canonical_types::validation::CanonicalValidationError {
     validate_canonical(
         &with_contract(registration("core.note"), contract),
-        &json!({"description":null,"extensions":{}}),
+        &json!({"description":null,"kind":"note","voice":null}),
         &valid_doc(),
     )
     .unwrap_err()
@@ -62,7 +62,7 @@ fn malformed_content_contract_is_an_invariant_at_stable_pointer() {
     malformed_registration.content_contract_json = "{".into();
     let failure = validate_canonical(
         &malformed_registration,
-        &json!({"description":null,"extensions":{}}),
+        &json!({"description":null,"kind":"note","voice":null}),
         &valid_doc(),
     )
     .unwrap_err();
@@ -208,7 +208,7 @@ fn schema_keyword_values_are_definition_invariants_recursively() {
 
 #[test]
 fn rich_text_uses_contract_for_nodes_marks_and_attributes() {
-    let base = json!({"description":null,"extensions":{}});
+    let base = json!({"description":null,"kind":"note","voice":null});
     let cases = [
         (json!({"type":"doc","extra":true}), "/extra", "nodeShape"),
         (

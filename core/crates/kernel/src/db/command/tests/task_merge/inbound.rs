@@ -31,7 +31,7 @@ fn bootstrap() -> ::domain::task_merge::TaskMergeBootstrap {
         object: crate::types::ArkObject {
             id: "task-1".into(),
             type_id: "core.task".into(),
-            type_version: "0.1.0".into(),
+            type_version: "0.2.0".into(),
             title: "from bootstrap".into(),
             content_json: serde_json::json!({"type":"doc","content":[]}),
             props_json: serde_json::json!({
@@ -71,7 +71,7 @@ async fn seed_project_link_target(path: &str) {
         .seed_object(&crate::types::ArkObject {
             id: "project-1".into(),
             type_id: "core.task".into(),
-            type_version: "0.1.0".into(),
+            type_version: "0.2.0".into(),
             title: "Project".into(),
             content_json: serde_json::json!({}),
             props_json: serde_json::json!({

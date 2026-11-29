@@ -79,8 +79,9 @@ pub(super) fn make_object(id: &str, type_id: &str, title: &str) -> ArkObject {
         deleted_at: None,
     };
     if type_id == "core.note" {
-        object.type_version = "0.1.0".into();
-        object.props_json["extensions"] = json!({});
+        object.type_version = "0.2.0".into();
+        object.props_json["kind"] = json!("note");
+        object.props_json["voice"] = json!(null);
     }
     object
 }

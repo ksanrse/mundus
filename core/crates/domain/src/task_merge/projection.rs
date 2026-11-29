@@ -128,7 +128,7 @@ mod tests {
         ArkObject {
             id: "task-1".into(),
             type_id: "core.task".into(),
-            type_version: "0.1.0".into(),
+            type_version: "0.2.0".into(),
             title: "before".into(),
             content_json: json!({"type":"doc","content":[]}),
             props_json: json!({

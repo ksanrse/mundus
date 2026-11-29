@@ -339,7 +339,7 @@ async fn live_registry_events_reach_iroh_peers_and_disable_revokes_only_target()
             entity_type: "object".into(),
             data: serde_json::Map::from_iter([
                 ("typeId".into(), serde_json::json!("core.note")),
-                ("typeVersion".into(), serde_json::json!("0.1.0")),
+                ("typeVersion".into(), serde_json::json!("0.2.0")),
                 ("title".into(), serde_json::json!("After disable")),
                 (
                     "contentJson".into(),
@@ -347,7 +347,7 @@ async fn live_registry_events_reach_iroh_peers_and_disable_revokes_only_target()
                 ),
                 (
                     "propsJson".into(),
-                    serde_json::json!({"description":null, "extensions":{}}),
+                    serde_json::json!({"description":null, "kind":"note", "voice":null}),
                 ),
                 (
                     "createdAt".into(),

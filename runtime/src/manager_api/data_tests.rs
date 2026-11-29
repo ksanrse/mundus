@@ -22,17 +22,27 @@ async fn data_page_counts_core_objects() {
         (
             "task-1",
             "core.task",
-            json!({"state":{"kind":"open","at":null},"planning":{"kind":"inbox","period":"any","date":null},"deadline":null,"reminders":[],"recurrence":null,"priority":"none","checklist":[],"extensions":{}}),
+            json!({
+                "state": {"kind": "open", "at": null},
+                "planning": {"kind": "inbox", "period": "any", "date": null},
+                "deadline": null, "reminders": [], "recurrence": null,
+                "priority": "none", "checklist": [], "extensions": {}
+            }),
         ),
         (
             "task-2",
             "core.task",
-            json!({"state":{"kind":"open","at":null},"planning":{"kind":"inbox","period":"any","date":null},"deadline":null,"reminders":[],"recurrence":null,"priority":"none","checklist":[],"extensions":{}}),
+            json!({
+                "state": {"kind": "open", "at": null},
+                "planning": {"kind": "inbox", "period": "any", "date": null},
+                "deadline": null, "reminders": [], "recurrence": null,
+                "priority": "none", "checklist": [], "extensions": {}
+            }),
         ),
         (
             "note-1",
             "core.note",
-            json!({"description":null,"extensions":{}}),
+            json!({"description":null,"kind":"note","voice":null}),
         ),
     ] {
         let result = ark
@@ -41,7 +51,7 @@ async fn data_page_counts_core_objects() {
                 json!({"object": {
                     "id": id,
                     "typeId": type_id,
-                    "typeVersion": "0.1.0",
+                    "typeVersion": "0.2.0",
                     "title": id,
                     "contentJson": {"type":"doc","content":[{"type":"paragraph"}]},
                     "propsJson": props,
@@ -104,14 +114,14 @@ async fn data_search_resolves_hits_back_to_objects() {
             json!({"object": {
                 "id": "note-found",
                 "typeId": "core.note",
-                "typeVersion": "0.1.0",
+                "typeVersion": "0.2.0",
                 "title": "unsichtbare orchidee",
                 "contentJson": {"type": "doc", "content": [
                     {"type": "paragraph", "content": [
                         {"type": "text", "text": "a note body mentioning orchidee"},
                     ]},
                 ]},
-                "propsJson": {"description": null, "extensions": {}},
+                "propsJson": {"description": null, "kind": "note", "voice": null},
                 "createdAt": "2026-01-01T00:00:00.000Z",
                 "updatedAt": "2026-01-02T00:00:00.000Z",
                 "deletedAt": null

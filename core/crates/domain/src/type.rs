@@ -4,8 +4,11 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub mod definitions;
+pub mod migration;
 pub mod registry;
 pub mod validation;
+
+pub use migration::{migrate, migrate_write};
 
 /// Validate and materialize an object write after its type identity has been
 /// resolved by the persistence boundary.

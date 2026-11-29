@@ -12,7 +12,7 @@ async fn canonical_upsert_object_rpc_persists_registered_identity() {
     handle_request(
         &state,
         Request::UpsertObject {
-            object: canonical_task_object(Some("0.1.0"), canonical_task_props()),
+            object: canonical_task_object(Some("0.2.0"), canonical_task_props()),
             expected_snapshot: None,
             operation_id: Some("canonical-task-ingress-replay".to_string()),
             device_id: Some("device-canonical".to_string()),
@@ -34,7 +34,7 @@ async fn canonical_upsert_object_rpc_persists_registered_identity() {
     handle_request(
         &state,
         Request::UpsertObject {
-            object: canonical_task_object(Some("0.1.0"), canonical_task_props()),
+            object: canonical_task_object(Some("0.2.0"), canonical_task_props()),
             expected_snapshot: None,
             operation_id: Some("canonical-task-ingress-replay".to_string()),
             device_id: Some("device-canonical".to_string()),
@@ -42,7 +42,7 @@ async fn canonical_upsert_object_rpc_persists_registered_identity() {
     )
     .await
     .expect("retry returns its stored receipt");
-    let mut conflicting_task = canonical_task_object(Some("0.1.0"), canonical_task_props());
+    let mut conflicting_task = canonical_task_object(Some("0.2.0"), canonical_task_props());
     conflicting_task.title = "Different task".into();
     let conflict = handle_request(
         &state,
@@ -65,7 +65,7 @@ async fn canonical_upsert_object_rpc_persists_registered_identity() {
     .await
     .unwrap();
     assert_eq!(object["typeId"], "core.task");
-    assert_eq!(object["typeVersion"], "0.1.0");
+    assert_eq!(object["typeVersion"], "0.2.0");
     assert_eq!(object["propsJson"]["planning"]["kind"], "anytime");
     let receipts = ::store::test_support::CanonicalTaskIdempotencyFixture::inspect(
         &fixture.db_path(),

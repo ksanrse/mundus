@@ -22,7 +22,7 @@ async fn object(state: &Arc<ServiceState>, id: &str) -> ::domain::types::ArkObje
 }
 
 fn task(id: &str, title: &str) -> ArkObjectWrite {
-    let mut object = canonical_task_object(Some("0.1.0"), canonical_task_props());
+    let mut object = canonical_task_object(Some("0.2.0"), canonical_task_props());
     object.id = id.to_string();
     object.title = title.to_string();
     object
@@ -183,7 +183,7 @@ async fn guarded_object_upsert_rejects_every_stale_identity_or_revision() {
 
     let stale_identity = snapshot(&state, "guarded-task").await;
     storage
-        .set_object_type_identity("guarded-task", "core.note", "0.1.0")
+        .set_object_type_identity("guarded-task", "core.note", "0.2.0")
         .unwrap();
     assert_eq!(
         guarded_upsert(&state, task("guarded-task", "wrong-type"), stale_identity)
@@ -193,7 +193,7 @@ async fn guarded_object_upsert_rejects_every_stale_identity_or_revision() {
     );
 
     storage
-        .set_object_type_identity("guarded-task", "core.task", "0.1.0")
+        .set_object_type_identity("guarded-task", "core.task", "0.2.0")
         .unwrap();
     let before_delete = snapshot(&state, "guarded-task").await;
     handle_request(
