@@ -395,14 +395,15 @@ test("an unbumped pin still gets nightly numbers above the patch", () => {
 });
 
 test("a nightly with nothing new since the last stable release publishes nothing", () => {
-  const { run } = fakeRun(nightlyHandlers({ diffStatus: 0 }));
+  const { run, calls } = fakeRun(nightlyHandlers({ diffStatus: 0 }));
   const plan = planNightly({ run, currentVersion: "0.11.0" });
   assert.equal(plan.release, false);
   assert.equal(plan.version, "");
-  // No tag lookup for a version that will not be published.
+  // A version that will not be published needs no tag lookup.
   assert.equal(
-    run("git", ["ls-remote", "--tags", "origin", "refs/tags/v0.11.0-nightly.*"]).status,
-    0,
+    calls.some((call) => call.startsWith("git ls-remote")),
+    false,
+    `unexpected tag lookup: ${calls.join("; ")}`,
   );
 });
 
