@@ -3,7 +3,7 @@ use super::*;
 pub(in crate::db::tests) fn full_core_task_entity(id: &str, title: &str, hlc: &str) -> SyncEntity {
     let mut entity = sync_object(id, "core.task", title);
     entity.hlc = hlc.into();
-    entity.data.insert("typeVersion".into(), json!("0.1.0"));
+    entity.data.insert("typeVersion".into(), json!("0.2.0"));
     entity.data.insert(
         "propsJson".into(),
         json!({
@@ -26,7 +26,7 @@ async fn authenticated_core_task_replay_is_idempotent_and_rejects_revision_reuse
     admit_test_registry_peer(&backend, "device-a").await;
     admit_test_registry_peer(&backend, "relay-peer").await;
     let mut entity = sync_object("receipt-replay-task", "core.task", "Original title");
-    entity.data.insert("typeVersion".into(), json!("0.1.0"));
+    entity.data.insert("typeVersion".into(), json!("0.2.0"));
     entity.data.insert(
         "propsJson".into(),
         json!({

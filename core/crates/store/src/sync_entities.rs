@@ -16,7 +16,9 @@ mod policy_bound;
 #[cfg(test)]
 mod versioned_object_matrix_tests;
 pub use apply::{apply_inbound_object_snapshot, InboundObjectRevision};
-pub use canonical_apply::{apply_canonical_object_entity, apply_remote_task_delete};
+pub use canonical_apply::{
+    apply_canonical_object_entity, apply_remote_task_delete, migrate_inbound_object_entity,
+};
 pub use inbound::apply_inbound_entity;
 pub use policy_bound::read_policy_bound_page;
 

@@ -1,0 +1,99 @@
+{
+  "typeId": "core.file",
+  "name": "Файл",
+  "version": "0.1.0",
+  "ownerKind": "core",
+  "ownerId": "core",
+  "status": "active",
+  "baseTypeId": null,
+  "createdAt": "1970-01-01T00:00:00.000Z",
+  "aliases": [],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "fileName": {
+        "type": "string",
+        "minLength": 1
+      },
+      "mimeType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "sizeBytes": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "localPath": {
+        "type": "string",
+        "minLength": 1
+      },
+      "category": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "work",
+          "payment",
+          "other"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "fileName",
+      "mimeType",
+      "sizeBytes",
+      "localPath"
+    ]
+  },
+  "uiSchema": {
+    "collectionName": "Файлы",
+    "featuredFields": [
+      "fileName"
+    ],
+    "visibleFields": [
+      "fileName",
+      "mimeType",
+      "sizeBytes",
+      "category"
+    ],
+    "hiddenFields": [
+      "localPath"
+    ],
+    "readOnlyFields": [],
+    "fieldOrder": [
+      "fileName",
+      "mimeType",
+      "sizeBytes",
+      "category"
+    ],
+    "headerLayout": "inline",
+    "defaultLayout": "page",
+    "defaultTemplateId": null
+  },
+  "contentContract": {
+    "mediaType": "application/json",
+    "shape": "object"
+  },
+  "relations": [],
+  "syncPolicy": {
+    "scope": "shared",
+    "include": [
+      "title",
+      "content",
+      "props",
+      "links",
+      "createdAt",
+      "updatedAt",
+      "deletedAt"
+    ],
+    "exclude": [
+      "objectLocalState",
+      "secrets"
+    ]
+  },
+  "schemaHash": "da2ceb739ff72d910f96ad13202475535461db889e1e94ca49ed39b9d9ba399e"
+}

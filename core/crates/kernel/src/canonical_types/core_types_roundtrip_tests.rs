@@ -17,31 +17,70 @@ fn core_types() -> Vec<(&'static str, Value)> {
                 "extensions": {}
             }),
         ),
-        ("core.note", json!({"description":null, "extensions":{}})),
+        (
+            "core.note",
+            json!({"description":null, "kind":"note", "voice":null}),
+        ),
         (
             "core.project",
-            json!({"status":"active", "scheduledAt":null, "dueAt":null, "color":null, "extensions":{}}),
+            json!({
+                "status": "active", "scheduledAt": null, "dueAt": null,
+                "color": null, "extensions": {}
+            }),
         ),
         ("core.tag", json!({"color":null, "extensions":{}})),
         (
             "core.person",
-            json!({"firstName":null, "lastName":null, "patronymic":null, "birthDate":null, "extensions":{}}),
+            json!({"firstName":null, "lastName":null, "patronymic":null, "birthDate":null}),
         ),
         (
             "core.image",
-            json!({"fileName":null, "mimeType":null, "sizeBytes":null, "width":null, "height":null, "resolution":null, "altText":"", "extensions":{}}),
+            json!({
+                "fileName": null, "mimeType": null, "sizeBytes": null,
+                "width": null, "height": null, "resolution": null,
+                "altText": "", "extensions": {}
+            }),
         ),
         (
             "core.time-entry",
-            json!({"startedAt":"2026-10-24T12:00:00.000Z", "endedAt":null, "billable":false, "source":"manual", "taskTitle":null, "extensions":{}}),
+            json!({
+                "startedAt": "2026-10-24T12:00:00.000Z", "endedAt": null,
+                "billable": false, "source": "manual", "taskTitle": null,
+                "extensions": {}
+            }),
         ),
         (
             "core.game",
-            json!({"playStatus":null, "userRating":null, "genres":[], "platforms":[], "released":null, "description":null, "extensions":{}}),
+            json!({
+                "playStatus": null, "userRating": null, "genres": [],
+                "platforms": [], "released": null, "description": null,
+                "extensions": {}
+            }),
         ),
         (
             "core.book",
-            json!({"author":null, "isbn":null, "pageCount":null, "language":null, "publisher":null, "publishedDate":null, "sourceUrl":null, "extensions":{}}),
+            json!({
+                "author": null, "isbn": null, "pageCount": null,
+                "language": null, "publisher": null, "publishedDate": null,
+                "sourceUrl": null, "extensions": {}
+            }),
+        ),
+        (
+            "core.file",
+            json!({
+                "fileName": "invoice.pdf", "mimeType": "application/pdf",
+                "sizeBytes": 1024, "localPath": "/tmp/invoice.pdf", "category": "work"
+            }),
+        ),
+        (
+            "core.workout",
+            json!({
+                "activity": "strength", "startedAt": "2026-10-24T12:00:00.000Z",
+                "durationSec": 2700, "distanceM": null, "avgHeartRate": null,
+                "calories": null,
+                "exercises": [{"name": "squat", "sets": [{"weightKg": 80.0, "reps": 5}]}],
+                "source": "hevy", "sourceId": "hevy-1"
+            }),
         ),
     ]
 }
@@ -57,6 +96,9 @@ async fn every_core_type_round_trips_through_upsert_get_and_list() {
     let result = async {
         for (index, (type_id, props)) in core_types().into_iter().enumerate() {
             let id = format!("core-type-{index}");
+            let version = crate::canonical_types::definitions::current_canonical_version(type_id)
+                .map_err(|error| format!("{type_id} registry failed: {error}"))?
+                .ok_or_else(|| format!("{type_id} has no live version"))?;
             service
                 .call(
                     "objects.upsert",
@@ -64,7 +106,7 @@ async fn every_core_type_round_trips_through_upsert_get_and_list() {
                         "object": {
                             "id": id.clone(),
                             "typeId": type_id,
-                            "typeVersion": "0.1.0",
+                            "typeVersion": version,
                             "title": type_id,
                             "contentJson": {"type":"doc", "content":[{"type":"paragraph"}]},
                             "propsJson": props,
@@ -82,7 +124,7 @@ async fn every_core_type_round_trips_through_upsert_get_and_list() {
                 .await
                 .map_err(|error| format!("{type_id} get failed: {error}"))?;
             if stored["typeId"] != type_id
-                || stored["typeVersion"] != "0.1.0"
+                || stored["typeVersion"] != version.as_str()
                 || stored["propsJson"] != props
             {
                 return Err(format!(

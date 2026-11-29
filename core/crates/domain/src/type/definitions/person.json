@@ -1,7 +1,7 @@
 {
   "typeId": "core.person",
   "name": "Человек",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "ownerKind": "core",
   "ownerId": "core",
   "status": "active",
@@ -30,21 +30,45 @@
         "default": null,
         "format": "date"
       },
-      "extensions": {
-        "type": "object",
-        "default": {},
-        "additionalProperties": true
+      "emails": {
+        "type": "array",
+        "default": [],
+        "items": {
+          "type": "string"
+        }
+      },
+      "phones": {
+        "type": "array",
+        "default": [],
+        "items": {
+          "type": "string"
+        }
+      },
+      "urls": {
+        "type": "array",
+        "default": [],
+        "items": {
+          "type": "string"
+        }
       }
     },
-    "required": ["firstName", "lastName", "patronymic", "birthDate", "extensions"]
+    "required": ["firstName", "lastName", "patronymic", "birthDate"]
   },
   "uiSchema": {
     "collectionName": "Люди",
     "featuredFields": ["firstName", "lastName"],
-    "visibleFields": ["firstName", "lastName", "patronymic", "birthDate"],
-    "hiddenFields": ["extensions"],
+    "visibleFields": [
+      "firstName",
+      "lastName",
+      "patronymic",
+      "birthDate",
+      "emails",
+      "phones",
+      "urls"
+    ],
+    "hiddenFields": [],
     "readOnlyFields": [],
-    "fieldOrder": ["firstName", "lastName", "patronymic", "birthDate"],
+    "fieldOrder": ["firstName", "lastName", "patronymic", "birthDate", "emails", "phones", "urls"],
     "headerLayout": "inline",
     "defaultLayout": "page",
     "defaultTemplateId": null
@@ -144,5 +168,5 @@
     "include": ["title", "content", "props", "links", "createdAt", "updatedAt", "deletedAt"],
     "exclude": ["objectLocalState", "secrets"]
   },
-  "schemaHash": "232e97b6c807e0d5c0c4b243b77109a3ea521ee5e047d913d8132d74bc65a9ce"
+  "schemaHash": "1d88917cba41f0c27ee0592bf0e1a9a5826b05ad5d2315d6c1fef5b8787cc9c4"
 }

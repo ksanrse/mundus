@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
-use domain::types::{ArkObject, VersionVector};
+use domain::sync_storage::InboundApplyOutcome;
+use domain::types::{ArkObject, SyncEntity, VersionVector};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -14,7 +15,9 @@ fn seed_object(connection: &Connection, id: &str, type_id: &str, title: &str, hl
     let object = ArkObject {
         id: id.to_owned(),
         type_id: type_id.to_owned(),
-        type_version: "0.1.0".to_owned(),
+        type_version: domain::r#type::definitions::current_canonical_version(type_id)
+            .unwrap()
+            .unwrap(),
         title: title.to_owned(),
         content_json: json!({}),
         props_json: json!({}),
@@ -92,4 +95,108 @@ fn initial_sync_snapshot_fails_when_merge_mode_cannot_be_checked() {
     )
     .unwrap_err();
     assert!(error.contains("task_merge_bootstraps"));
+}
+
+fn inbound_object_entity(id: &str, data: serde_json::Value, hlc: &str) -> SyncEntity {
+    SyncEntity {
+        entity_type: "object".into(),
+        id: id.into(),
+        data: serde_json::from_value(data).unwrap(),
+        hlc: hlc.into(),
+        deleted: None,
+        origin_device_id: Some("source-device".into()),
+        origin_seq: Some(1),
+    }
+}
+
+#[test]
+fn a_peer_still_on_the_previous_release_lands_on_the_live_note_shape() {
+    let connection = setup_db();
+    let entity = inbound_object_entity(
+        "old-note",
+        json!({
+            "typeId": "core.note",
+            "typeVersion": "0.1.0",
+            "title": "Spoken note",
+            "contentJson": {"type": "doc", "content": []},
+            "propsJson": {
+                "description": null,
+                "extensions": {
+                    "entry_kind": "journal",
+                    "voice": {"durationMs": 900, "peaks": [0.5], "data": "AAAA"}
+                }
+            },
+            "createdAt": "2026-10-15T00:00:00.000Z",
+            "updatedAt": "2026-10-15T00:00:00.000Z",
+            "deletedAt": null
+        }),
+        "2026-10-15T00:00:00.000Z:000021:source-device",
+    );
+
+    let (outcome, _) = crate::sync_entities::apply_inbound_entity(&connection, &entity).unwrap();
+    assert_eq!(outcome, InboundApplyOutcome::Applied);
+    let (version, props): (String, String) = connection
+        .query_row(
+            "SELECT type_version,props_json FROM objects WHERE id='old-note'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(version, "0.2.0", "the live version, not the wire version");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&props).unwrap(),
+        json!({
+            "description": null,
+            "kind": "journal",
+            "voice": {"durationMs": 900, "peaks": [0.5], "data": "AAAA"}
+        })
+    );
+    let pending: i64 = connection
+        .query_row("SELECT COUNT(*) FROM sync_pending_objects", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(
+        pending, 0,
+        "an old version is migrated, not parked as pending"
+    );
+}
+
+#[test]
+fn a_peer_still_on_the_previous_release_lands_on_the_live_task_version() {
+    let connection = setup_db();
+    let entity = inbound_object_entity(
+        "old-task",
+        json!({
+            "typeId": "core.task",
+            "typeVersion": "0.1.0",
+            "title": "Old task",
+            "contentJson": {"type": "doc", "content": []},
+            "propsJson": {
+                "state": {"kind": "open", "at": null},
+                "planning": {"kind": "inbox", "period": "any", "date": null},
+                "deadline": null,
+                "reminders": [],
+                "recurrence": null,
+                "priority": "none",
+                "checklist": [],
+                "extensions": {}
+            },
+            "createdAt": "2026-10-15T00:00:00.000Z",
+            "updatedAt": "2026-10-15T00:00:00.000Z",
+            "deletedAt": null
+        }),
+        "2026-10-15T00:00:00.000Z:000022:source-device",
+    );
+
+    let (outcome, _) = crate::sync_entities::apply_inbound_entity(&connection, &entity).unwrap();
+    assert_eq!(outcome, InboundApplyOutcome::Applied);
+    let version: String = connection
+        .query_row(
+            "SELECT type_version FROM objects WHERE id='old-task'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, "0.2.0");
 }

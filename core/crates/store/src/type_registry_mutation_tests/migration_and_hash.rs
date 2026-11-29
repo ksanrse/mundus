@@ -153,7 +153,7 @@ fn builtin_startup_does_not_rewrite_existing_definition_or_timestamp() {
         concat!(
             "UPDATE object_type_versions SET schema_json='{\"custom\":true}', ",
             "schema_hash='kept-hash', created_at='kept-created' WHERE ",
-            "type_id='core.note' AND version='0.1.0'"
+            "type_id='core.note' AND version='0.2.0'"
         ),
         [],
     )
@@ -180,7 +180,7 @@ fn builtin_startup_does_not_rewrite_existing_definition_or_timestamp() {
     assert_eq!(
         conn.query_row(
             "SELECT schema_hash FROM object_type_versions WHERE type_id='core.note' AND
-             version='0.1.0'",
+             version='0.2.0'",
             [],
             |r| r.get::<_, String>(0)
         )

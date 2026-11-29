@@ -14,12 +14,15 @@ pub(super) fn selective_object_entity(
     title: &str,
     counter: u64,
 ) -> SyncEntity {
+    let type_version = ::domain::r#type::definitions::current_canonical_version(type_id)
+        .expect("canonical registry loads")
+        .expect("the type has a live version");
     SyncEntity {
         entity_type: "object".into(),
         id: id.into(),
         data: serde_json::from_value(json!({
             "typeId": type_id,
-            "typeVersion": "0.1.0",
+            "typeVersion": type_version,
             "title": title,
             "contentJson": {"type":"doc","content":[{"type":"paragraph"}]},
             "propsJson": if type_id == "core.game" {
@@ -43,7 +46,7 @@ pub(super) fn selective_object_entity(
                     "extensions":{"vendor":{"opaque":true},
                     "localState":{"path":"C:/device-only"}}})
             } else {
-                json!({"description":null,"extensions":{"localState":{"path":"C:/device-only"}}})
+                json!({"description":null,"kind":"note","voice":null})
             },
             "createdAt": "2026-09-08T00:00:00Z",
             "updatedAt": "2026-09-08T00:00:00Z",

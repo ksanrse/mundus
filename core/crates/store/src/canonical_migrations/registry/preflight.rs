@@ -115,16 +115,19 @@ pub fn preflight_registry(conn: &Connection) -> Result<RegistryPlan, RegistryErr
             canonical_ids.push(registration.type_id.clone());
         }
     }
-    // A type may be registered at several versions; `object_types.current_version`
-    // must name one of them — a superseded registration still on disk is a
-    // pending upgrade installed by `ensure_canonical_type_versions`, not a
-    // conflict. An unknown version is.
-    let mut registered_versions: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    // Exactly one version of a builtin type is live, so `object_types.current_version`
+    // of a database written by an older Mundus names a version that is no
+    // longer registered. That is a pending upgrade installed by
+    // `prepare_registry_for_objects`, not a conflict. A version ahead of the
+    // live one is: this process cannot describe it.
+    let mut live_versions: BTreeMap<&str, &str> = BTreeMap::new();
     for registration in &registrations {
-        registered_versions
-            .entry(registration.type_id.as_str())
-            .or_default()
-            .push(registration.version.as_str());
+        let live = semver::Version::parse(&registration.version).ok();
+        let entry = live_versions.entry(registration.type_id.as_str());
+        let current = entry.or_insert(registration.version.as_str());
+        if semver::Version::parse(current).ok() < live {
+            *current = registration.version.as_str();
+        }
     }
     let mut legacy_type_ids = Vec::new();
     for registration in &registrations {
@@ -174,9 +177,14 @@ pub fn preflight_registry(conn: &Connection) -> Result<RegistryPlan, RegistryErr
                 .map_err(storage)?;
             if row.0 != registration.name
                 || row.1 != registration.owner_id
-                || !registered_versions
+                || !live_versions
                     .get(registration.type_id.as_str())
-                    .is_some_and(|versions| versions.contains(&row.2.as_str()))
+                    .is_some_and(|live| {
+                        matches!(
+                            (semver::Version::parse(&row.2), semver::Version::parse(live)),
+                            (Ok(stored), Ok(live)) if stored <= live
+                        )
+                    })
                 || row.3 != registration.status
                 || row.5 != registration.base_type_id
                 || row.6 != registration.owner_kind

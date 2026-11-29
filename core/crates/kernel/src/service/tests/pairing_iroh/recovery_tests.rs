@@ -18,10 +18,10 @@ async fn upsert_note(state: &Arc<ServiceState>, id: &str, title: &str) {
             object: ArkObjectWrite {
                 id: id.into(),
                 type_id: "core.note".into(),
-                type_version: Some("0.1.0".into()),
+                type_version: Some("0.2.0".into()),
                 title: title.into(),
                 content_json: json!({"type": "doc", "content": []}),
-                props_json: json!({"description": null, "extensions": {}}),
+                props_json: json!({"description": null, "kind": "note", "voice": null}),
                 created_at: "2026-09-15T00:00:00.000Z".into(),
                 updated_at: "2026-09-15T00:00:00.000Z".into(),
                 deleted_at: None,

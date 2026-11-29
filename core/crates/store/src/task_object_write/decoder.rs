@@ -64,7 +64,7 @@ mod tests {
     fn task_data() -> Map<String, Value> {
         json!({
             "typeId": "core.task",
-            "typeVersion": "0.1.0",
+            "typeVersion": "0.2.0",
             "title": "Task",
             "createdAt": "created",
             "updatedAt": "updated",

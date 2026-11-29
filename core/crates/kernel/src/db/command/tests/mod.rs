@@ -55,7 +55,7 @@ async fn application_object_write_rolls_back_sqlite_transaction_on_port_error() 
     let object = crate::types::ArkObjectWrite {
         id: "transaction-port-rollback".into(),
         type_id: "core.task".into(),
-        type_version: Some("0.1.0".into()),
+        type_version: Some("0.2.0".into()),
         title: "Must roll back".into(),
         content_json: serde_json::json!({
             "type": "doc",

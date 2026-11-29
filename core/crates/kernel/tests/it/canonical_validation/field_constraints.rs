@@ -86,7 +86,7 @@ fn format_is_annotation_but_rich_text_is_strict() {
     doc["content"][0]["content"][0]["marks"][0] = json!({"type":"unknown"});
     let failure = error(
         "core.note",
-        json!({"description":null,"extensions":{}}),
+        json!({"description":null,"kind":"note","voice":null}),
         doc,
     );
     assert_eq!(failure.pointer, "/content/0/content/0/marks/0/type");
@@ -94,7 +94,7 @@ fn format_is_annotation_but_rich_text_is_strict() {
     assert_eq!(
         error(
             "core.note",
-            json!({"description":null,"extensions":{}}),
+            json!({"description":null,"kind":"note","voice":null}),
             invalid_node
         )
         .pointer,
@@ -104,7 +104,7 @@ fn format_is_annotation_but_rich_text_is_strict() {
 
 #[test]
 fn validates_rich_text_attribute_types_and_bounds() {
-    let base = json!({"description":null,"extensions":{}});
+    let base = json!({"description":null,"kind":"note","voice":null});
     for (node, pointer) in [
         (
             json!({"type":"heading","attrs":{"level":7}}),
@@ -143,7 +143,7 @@ fn fails_closed_on_unsupported_schema_keyword() {
     registration.schema_json = serde_json::to_string(&schema).unwrap();
     let failure = validate_canonical(
         &registration,
-        &json!({"description":null,"extensions":{}}),
+        &json!({"description":null,"kind":"note","voice":null}),
         &valid_doc(),
     )
     .unwrap_err();
@@ -161,7 +161,7 @@ fn registration_at(type_id: &str, version: &str) -> kernel::type_registry::TypeR
 
 #[test]
 fn day_fields_enforce_date_on_the_core_contract() {
-    let task = registration_at("core.task", "0.1.0");
+    let task = registration_at("core.task", "0.2.0");
     let mut props = valid_task_props();
     props["planning"]["kind"] = json!("date");
     props["planning"]["date"] = json!("2026-05-15");
@@ -194,7 +194,7 @@ fn unknown_format_name_is_an_invariant_violation() {
     registration.schema_json = serde_json::to_string(&schema).unwrap();
     let failure = validate_canonical(
         &registration,
-        &json!({"description":null,"extensions":{}}),
+        &json!({"description":null,"kind":"note","voice":null}),
         &valid_doc(),
     )
     .unwrap_err();

@@ -77,19 +77,20 @@ pub(super) fn make_object(id: &str, type_id: &str, title: &str) -> ArkObject {
     ArkObject {
         id: id.to_string(),
         type_id: type_id.to_string(),
-        type_version: if type_id.starts_with("core.") {
-            "0.1.0"
-        } else {
-            "0.0.0-legacy"
-        }
-        .to_string(),
+        type_version: domain::r#type::definitions::current_canonical_version(type_id)
+            .expect("canonical registry loads")
+            .unwrap_or_else(|| "0.0.0-legacy".to_string()),
         title: title.to_string(),
         content_json: json!({
             "type": "doc",
             "content": [{ "type": "paragraph" }]
         }),
         props_json: if type_id == "core.note" {
-            json!({"description": format!("Description for {title}"), "extensions": {}})
+            json!({
+                "description": format!("Description for {title}"),
+                "kind": "note",
+                "voice": null
+            })
         } else {
             json!({"description": format!("Description for {title}")})
         },

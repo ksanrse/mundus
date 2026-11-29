@@ -5,10 +5,10 @@ fn upsert_params(title: &str) -> serde_json::Value {
         "object": {
             "id": "operation-receipt-note",
             "typeId": "core.note",
-            "typeVersion": "0.1.0",
+            "typeVersion": "0.2.0",
             "title": title,
             "contentJson": {"type":"doc","content":[]},
-            "propsJson": {"description":null,"extensions":{}},
+            "propsJson": {"description":null,"kind":"note","voice":null},
             "createdAt": "2026-10-16T00:00:00.000Z",
             "updatedAt": "2026-10-16T00:00:00.000Z",
             "deletedAt": null

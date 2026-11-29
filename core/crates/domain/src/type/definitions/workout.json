@@ -1,0 +1,177 @@
+{
+  "typeId": "core.workout",
+  "name": "Тренировка",
+  "version": "0.1.0",
+  "ownerKind": "core",
+  "ownerId": "core",
+  "status": "active",
+  "baseTypeId": null,
+  "createdAt": "1970-01-01T00:00:00.000Z",
+  "aliases": [],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "activity": {
+        "type": "string",
+        "minLength": 1
+      },
+      "startedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationSec": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "distanceM": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "default": null,
+        "minimum": 0
+      },
+      "avgHeartRate": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null,
+        "minimum": 0
+      },
+      "calories": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null,
+        "minimum": 0
+      },
+      "exercises": {
+        "type": "array",
+        "default": [],
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sets": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "weightKg": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "default": null
+                  },
+                  "reps": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "default": null,
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "weightKg",
+                  "reps"
+                ]
+              }
+            }
+          },
+          "required": [
+            "name",
+            "sets"
+          ]
+        }
+      },
+      "source": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "sourceId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "activity",
+      "startedAt",
+      "durationSec",
+      "source",
+      "sourceId"
+    ]
+  },
+  "uiSchema": {
+    "collectionName": "Тренировки",
+    "featuredFields": [
+      "activity",
+      "startedAt"
+    ],
+    "visibleFields": [
+      "activity",
+      "startedAt",
+      "durationSec",
+      "distanceM",
+      "avgHeartRate",
+      "calories",
+      "exercises"
+    ],
+    "hiddenFields": [
+      "source",
+      "sourceId"
+    ],
+    "readOnlyFields": [],
+    "fieldOrder": [
+      "activity",
+      "startedAt",
+      "durationSec",
+      "distanceM",
+      "avgHeartRate",
+      "calories",
+      "exercises"
+    ],
+    "headerLayout": "inline",
+    "defaultLayout": "page",
+    "defaultTemplateId": null
+  },
+  "contentContract": {
+    "mediaType": "application/json",
+    "shape": "object"
+  },
+  "relations": [],
+  "syncPolicy": {
+    "scope": "shared",
+    "include": [
+      "title",
+      "content",
+      "props",
+      "links",
+      "createdAt",
+      "updatedAt",
+      "deletedAt"
+    ],
+    "exclude": [
+      "objectLocalState",
+      "secrets"
+    ]
+  },
+  "schemaHash": "72e4bffc5725ec4d21b10a5e728e9b4728b9b2a2dfea2a3a3d5a17987a9f0726"
+}

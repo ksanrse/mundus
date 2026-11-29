@@ -41,7 +41,7 @@ fn local_mutation_state_loads_projection_and_links() {
     );
     assert_eq!(state.snapshot.revision, None);
     assert_eq!(state.snapshot.type_id.as_deref(), Some("core.task"));
-    assert_eq!(state.snapshot.type_version.as_deref(), Some("0.1.0"));
+    assert_eq!(state.snapshot.type_version.as_deref(), Some("0.2.0"));
     assert!(state.snapshot.exists);
 }
 

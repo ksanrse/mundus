@@ -1,7 +1,7 @@
 {
   "typeId": "core.note",
   "name": "Заметка",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "ownerKind": "core",
   "ownerId": "core",
   "status": "active",
@@ -17,21 +17,43 @@
         "type": ["string", "null"],
         "default": null
       },
-      "extensions": {
-        "type": "object",
-        "default": {},
-        "additionalProperties": true
+      "kind": {
+        "type": "string",
+        "enum": ["note", "journal"],
+        "default": "note"
+      },
+      "voice": {
+        "type": ["object", "null"],
+        "default": null,
+        "additionalProperties": false,
+        "properties": {
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "peaks": {
+            "type": "array",
+            "default": [],
+            "items": {
+              "type": "number"
+            }
+          },
+          "data": {
+            "type": "string"
+          }
+        },
+        "required": ["durationMs", "peaks", "data"]
       }
     },
-    "required": ["description", "extensions"]
+    "required": ["description", "kind"]
   },
   "uiSchema": {
     "collectionName": "Заметки",
     "featuredFields": [],
-    "visibleFields": ["description"],
-    "hiddenFields": ["extensions"],
+    "visibleFields": ["description", "kind"],
+    "hiddenFields": ["voice"],
     "readOnlyFields": [],
-    "fieldOrder": ["description"],
+    "fieldOrder": ["description", "kind"],
     "headerLayout": "inline",
     "defaultLayout": "page",
     "defaultTemplateId": null
@@ -131,6 +153,13 @@
       "targetTypeId": "core.tag",
       "min": 0,
       "max": null
+    },
+    {
+      "type": "reply_to",
+      "direction": "outbound",
+      "targetTypeId": "core.note",
+      "min": 0,
+      "max": 1
     }
   ],
   "syncPolicy": {
@@ -138,5 +167,5 @@
     "include": ["title", "content", "props", "links", "createdAt", "updatedAt", "deletedAt"],
     "exclude": ["objectLocalState", "secrets"]
   },
-  "schemaHash": "df2874984e7fae9cda3aa47ce42311e3ba1deb37196cd4e5a0f94a4b9accb311"
+  "schemaHash": "16d8e29130f49d707f92981874f4523a323c1609da3ea159e67b3e60e1a16ae1"
 }

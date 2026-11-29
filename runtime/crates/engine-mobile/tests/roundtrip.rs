@@ -1,5 +1,5 @@
 //! Host-side proof for unit 2 and open a temp data dir, upsert
-//! a task object in the `core.task` 0.1.0 shape the apps write, list it
+//! a task object in the live `core.task` shape the apps write, list it
 //! back, receive the `object_upserted` event through a `ChangeListener`, then
 //! drop and reopen and still see the task. Legacy `core.task` writes are
 //! refused after the cutover, so this test writes the new shape only.
@@ -20,7 +20,7 @@ fn task_object() -> Value {
     json!({
         "id": TASK_ID,
         "typeId": "core.task",
-        "typeVersion": "0.1.0",
+        "typeVersion": "0.2.0",
         "title": "Call mom",
         "createdAt": "2026-10-10T12:00:00.000Z",
         "updatedAt": "2026-10-10T12:00:00.000Z",
@@ -146,7 +146,7 @@ fn task_roundtrip_survives_reopen() {
             fetched["propsJson"]["planning"]["date"],
             json!("2026-10-11")
         );
-        assert_eq!(fetched["typeVersion"], json!("0.1.0"));
+        assert_eq!(fetched["typeVersion"], json!("0.2.0"));
 
         engine.shutdown();
     }
