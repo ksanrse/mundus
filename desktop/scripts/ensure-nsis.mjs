@@ -77,6 +77,14 @@ function nsisEnvFor(makensis) {
   };
 }
 
+// `tar` on Windows is either bsdtar from System32 or the MSYS one from
+// git-bash, and the MSYS build reads a backslash path as escape characters:
+// `-C D:\a\...` fails with "Cannot open". Both accept forward slashes, so
+// hand tar that form whoever resolves first.
+export function tarExtractArgs(archive, extractDir) {
+  return ["-xzf", path.basename(archive), "-C", extractDir.replaceAll("\\", "/")];
+}
+
 export async function ensureNsis() {
   const nsisDir = env("NSIS_DIR");
   if (nsisDir) {
@@ -102,7 +110,7 @@ export async function ensureNsis() {
   // Extract next to the final location: the rename below fails with EXDEV
   // when os.tmpdir() and the worktree sit on different volumes (CI runners).
   const extractDir = mkdtempSync(path.join(cacheDir, "extract-"));
-  const result = spawnSync("tar", ["-xzf", path.basename(archive), "-C", extractDir], {
+  const result = spawnSync("tar", tarExtractArgs(archive, extractDir), {
     cwd: cacheDir,
     stdio: "inherit",
     windowsHide: true,
