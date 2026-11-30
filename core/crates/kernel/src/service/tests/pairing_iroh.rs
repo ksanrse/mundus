@@ -102,6 +102,21 @@ async fn transport_keys(state: &Arc<ServiceState>) -> Value {
     .unwrap()
 }
 
+/// Registry event fanout only targets peers whose admission is Ready.
+/// `peer_online` is weaker: it is true as soon as Hello authenticates.
+async fn registry_ready_for(state: &Arc<ServiceState>, peer_device_id: &str) -> bool {
+    let guard = state.sync.lock().await;
+    let Some(runtime) = guard.as_ref() else {
+        return false;
+    };
+    let Some(relay) = runtime.relay.as_ref() else {
+        return false;
+    };
+    relay
+        .registry_ready_for_connected_peer(peer_device_id)
+        .await
+}
+
 fn registry_event_count(dir: &crate::test_support::TestTempDir) -> usize {
     ::store::test_support::DeviceRegistryFixture::open(&dir.path().join("ark.db"))
         .unwrap()
