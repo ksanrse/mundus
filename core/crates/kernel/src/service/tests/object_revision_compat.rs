@@ -1,8 +1,22 @@
 use super::*;
 use crate::replication_storage::AuthenticatedEntityBackend;
 
+#[path = "object_revision_compat/legacy_task_switch.rs"]
+mod legacy_task_switch;
 #[path = "object_revision_compat/task_merge.rs"]
 mod task_merge;
+
+async fn object_snapshot(
+    state: &Arc<ServiceState>,
+    id: &str,
+) -> ::domain::object_write::ObjectWriteSnapshot {
+    serde_json::from_value(
+        handle_request(state, Request::GetObjectWriteSnapshot { id: id.into() })
+            .await
+            .unwrap(),
+    )
+    .unwrap()
+}
 
 async fn admit_inbound_peer(state: &Arc<ServiceState>) {
     let handle = get_db_handle(state).unwrap();

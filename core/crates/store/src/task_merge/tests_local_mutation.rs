@@ -46,6 +46,54 @@ fn local_mutation_state_loads_projection_and_links() {
 }
 
 #[test]
+fn local_mutation_snapshot_of_a_foreign_object_matches_the_write_snapshot() {
+    let connection = connection();
+    connection
+        .execute(
+            "INSERT INTO objects(
+                    id, type_id, type_version, title, content_json, props_json,
+                    created_at, updated_at, deleted_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
+            params![
+                "legacy-task",
+                "com.mundus.atlas.task",
+                "0.1.0",
+                "Old Atlas task",
+                "{}",
+                "{}",
+                "2026-10-17T00:00:00Z",
+                "2026-10-17T00:00:00Z"
+            ],
+        )
+        .expect("foreign object persists");
+    connection
+        .execute(
+            "INSERT INTO object_sync_versions(object_id, hlc, deleted)
+             VALUES ('legacy-task', '2026-10-17T00:00:00.000Z:000001:legacy-device', 0)",
+            [],
+        )
+        .expect("foreign object revision persists");
+
+    let state = load_local_mutation_state(&connection, "legacy-task")
+        .expect("local state loads for an object of another type");
+
+    assert!(!state.has_bootstrap);
+    assert_eq!(
+        state.snapshot.type_id.as_deref(),
+        Some("com.mundus.atlas.task")
+    );
+    assert_eq!(
+        state.snapshot,
+        crate::object_write::read_object_write_snapshot(&connection, "legacy-task")
+            .expect("write snapshot reads")
+    );
+    assert_eq!(
+        state.snapshot.revision.as_deref(),
+        Some("2026-10-17T00:00:00.000Z:000001:legacy-device")
+    );
+}
+
+#[test]
 fn task_snapshot_token_is_absent_until_bootstrap_exists() {
     let connection = connection();
 

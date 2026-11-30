@@ -44,6 +44,15 @@ pub struct TaskMergeLocalLinkRevision {
     pub revision: String,
 }
 
+/// The bootstrap starts a task history for an object that existed under another
+/// type. The old projection cannot be a task baseline, so the incoming
+/// `core.task` is the baseline and the old object is replaced in place.
+fn is_type_replacement(existing: &ArkObject, bootstrap: &ArkObject) -> bool {
+    existing.type_id != bootstrap.type_id
+        && bootstrap.type_id == "core.task"
+        && domain::r#type::definitions::is_supported_core_task_version(&bootstrap.type_version)
+}
+
 pub fn apply_local_mutation(
     transaction: &Connection,
     mut plan: TaskMergeLocalMutationPlan,
@@ -93,7 +102,9 @@ pub fn apply_local_mutation(
             let existing_links = current_state.source_links.clone();
             let mut expected_links = bootstrap.links.clone();
             expected_links.sort_by(|left, right| left.id.cmp(&right.id));
-            if existing_object != bootstrap.object || existing_links != expected_links {
+            let object_matches = existing_object == bootstrap.object
+                || is_type_replacement(&existing_object, &bootstrap.object);
+            if !object_matches || existing_links != expected_links {
                 return Err(TaskMergeStoreError::Invalid(
                     "task_merge_bootstrap_existing_object_mismatch".into(),
                 ));

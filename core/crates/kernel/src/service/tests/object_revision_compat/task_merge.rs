@@ -1,17 +1,5 @@
 use super::*;
 
-async fn object_snapshot(
-    state: &Arc<ServiceState>,
-    id: &str,
-) -> ::domain::object_write::ObjectWriteSnapshot {
-    serde_json::from_value(
-        handle_request(state, Request::GetObjectWriteSnapshot { id: id.into() })
-            .await
-            .unwrap(),
-    )
-    .unwrap()
-}
-
 #[tokio::test]
 async fn ordinary_task_upsert_bootstraps_then_appends_changed_units_atomically() {
     let fixture = service_fixture();
