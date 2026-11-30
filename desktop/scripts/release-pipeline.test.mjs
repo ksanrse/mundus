@@ -54,6 +54,11 @@ test("release build rejects a stale --bom flag before invoking makensis", async 
   await assert.rejects(readFile(marker));
 });
 
+test("publish does not re-check a clean worktree after the build", async () => {
+  const publish = await readFile(path.join(scripts, "publish-release.mjs"), "utf8");
+  assert.match(publish, /requireCleanSource:\s*false/);
+});
+
 test("publish is a receipt consumer and never invokes build or package", async () => {
   const publish = (await readFile(path.join(scripts, "publish-release.mjs"), "utf8")).replaceAll(
     "\r\n",

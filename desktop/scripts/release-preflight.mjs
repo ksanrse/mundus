@@ -16,10 +16,9 @@ export function currentCommit() {
   return execFileSync("git", ["rev-parse", "HEAD"], { cwd: SHELL_ROOT, encoding: "utf8" }).trim();
 }
 
-export function ensureCleanSource() {
-  const repoRoot = path.resolve(SHELL_ROOT, "..");
+export function ensureCleanSource(repoRoot = path.resolve(SHELL_ROOT, "..")) {
   const tracked = execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], {
-    cwd: SHELL_ROOT,
+    cwd: repoRoot,
     encoding: "utf8",
   }).trim();
   const untracked = execFileSync(
@@ -37,8 +36,15 @@ export function ensureCleanSource() {
     ],
     { cwd: repoRoot, encoding: "utf8" },
   ).trim();
-  if (tracked || untracked)
-    throw new Error("release builds require a clean tracked and source worktree");
+  if (tracked || untracked) {
+    const status = execFileSync("git", ["status", "--porcelain"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    }).trim();
+    throw new Error(
+      `release builds require a clean tracked and source worktree${status ? `\n${status}` : ""}`,
+    );
+  }
 }
 
 // KOS-233: the Engine is built from the same commit/version as Desktop
@@ -118,14 +124,16 @@ export function assertBuildingFromMain(
     );
 }
 
-export async function runReleasePreflight({ platform, local = false }) {
+export async function runReleasePreflight({ platform, local = false, requireCleanSource = true }) {
   if (platform !== "win" && platform !== "mac") throw new Error(`Unknown platform "${platform}"`);
   // Each channel reads its own pin. A mac preflight never loads the win
   // version, and the win path below never loads mac.
   const version = readReleaseVersion({ platform });
   // Local / CI handoff builds (MUNDUS_RELEASE_LOCAL) may bump the pin on a
   // detached plan.sha without committing — skip the clean-tree gate.
-  if (!local) ensureCleanSource();
+  // Publish also skips it: the build already passed this check, and may have
+  // written ignored or generated files afterwards.
+  if (!local && requireCleanSource) ensureCleanSource();
   const commit = currentCommit();
   if (!local) {
     assertBuildingFromMain(path.resolve(SHELL_ROOT, ".."));
