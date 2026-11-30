@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildReleaseNotes, MACOS_INSTALL_NOTE } from "./publish-release.mjs";
+import { buildReleaseNotes, lookupCommitLogins, MACOS_INSTALL_NOTE } from "./publish-release.mjs";
 import { previousReleaseBaseline, RELEASE_REPO } from "./release-plan.mjs";
 import { RELEASE_MANIFEST_FILE } from "./release-manifest.mjs";
 
 const FROM = "b".repeat(40);
 const TO = "a".repeat(40);
+const REPO = "makekosmos/cortex";
+const SHA1 = "abc1234" + "a".repeat(33);
+const SHA2 = "def5678" + "b".repeat(33);
 
 // Same fake-run shape as release-plan.test.mjs: match the joined command
 // line by prefix, unmatched commands fail loudly.
@@ -22,28 +25,73 @@ function fakeRun(handlers) {
   return { run, calls };
 }
 
-const gitLogPrefix = `git log --no-merges --format=%h %s (%an) ${FROM}..${TO}`;
+const gitLogPrefix = `git log --no-merges --format=%H%x1f%s%x1f%an ${FROM}..${TO}`;
 
-test("release notes list every commit with short hash, subject and author", () => {
+test("release notes list every commit as sha, title, and @login", () => {
   const { run, calls } = fakeRun([
     [
       `git log --no-merges`,
       {
-        stdout:
-          "abc1234 fix(engine): restart stalled supervisor (Jane Doe)\n" +
-          "def5678 feat(manager): add tray menu (Jack)\n",
+        stdout: `${SHA1}\x1ffix(engine): restart stalled supervisor\x1fJane Doe\n${SHA2}\x1ffeat(manager): add tray menu\x1fJack\n`,
       },
     ],
   ]);
-  const notes = buildReleaseNotes({ version: "0.10.7", fromCommit: FROM, toCommit: TO, run });
+  const notes = buildReleaseNotes({
+    version: "0.10.7",
+    fromCommit: FROM,
+    toCommit: TO,
+    run,
+    repository: REPO,
+    getJson: () => [
+      { sha: SHA1, author: { login: "jane" } },
+      { sha: SHA2, author: { login: "ksanrse" } },
+    ],
+  });
   assert.deepEqual(calls, [gitLogPrefix]);
   assert.equal(
     notes,
     "Mundus 0.10.7 installers + manifest.\n\n" +
       `${MACOS_INSTALL_NOTE}\n\n` +
-      "- abc1234 fix(engine): restart stalled supervisor (Jane Doe)\n" +
-      "- def5678 feat(manager): add tray menu (Jack)",
+      `- [abc1234](https://github.com/${REPO}/commit/${SHA1}) — fix(engine): restart stalled supervisor — @jane\n` +
+      `- [def5678](https://github.com/${REPO}/commit/${SHA2}) — feat(manager): add tray menu — @ksanrse`,
   );
+});
+
+test("release notes fall back to the git name when GitHub has no login", () => {
+  const { run } = fakeRun([
+    [
+      `git log --no-merges`,
+      { stdout: `${SHA1}\x1ffix(engine): restart stalled supervisor\x1fJane Doe\n` },
+    ],
+  ]);
+  const notes = buildReleaseNotes({
+    version: "0.10.7",
+    fromCommit: FROM,
+    toCommit: TO,
+    run,
+    repository: REPO,
+    getJson: () => [{ sha: SHA1, author: null }],
+  });
+  assert.match(notes, new RegExp(`\\[abc1234\\]\\(https://github.com/${REPO}/commit/${SHA1}\\) — fix\\(engine\\): restart stalled supervisor — Jane Doe`));
+  assert.equal(notes.includes("@Jane"), false);
+});
+
+test("lookupCommitLogins pages the API and skips authors without a login", () => {
+  const calls = [];
+  const logins = lookupCommitLogins({
+    repository: REPO,
+    shas: [SHA1, SHA2],
+    head: TO,
+    getJson: (path) => {
+      calls.push(path);
+      return [
+        { sha: SHA1, author: { login: "jane" } },
+        { sha: SHA2, author: null },
+      ];
+    },
+  });
+  assert.deepEqual(calls, [`repos/${REPO}/commits?sha=${TO}&per_page=100&page=1`]);
+  assert.deepEqual(logins, { [SHA1]: "jane", [SHA2]: null });
 });
 
 test("release notes fail closed when git log fails", () => {
