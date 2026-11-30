@@ -4,13 +4,16 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
+  isNewerBuildVersion,
   latestPublishedRelease,
   nextBuildVersion,
   nextNightlyVersion,
   nextReleaseVersion,
+  parseBuildVersion,
   parseStableVersion,
   planNightly,
   planRelease,
+  publishedStableReleases,
   RELEASE_REPO,
   setMacVersion,
   setWinVersion,
@@ -219,6 +222,43 @@ test("drafts, prereleases and non-stable tags never become the baseline", () => 
   const best = latestPublishedRelease(releases);
   assert.equal(best.tag, "v0.9.0");
   assert.equal(best.version, "0.9.0");
+});
+
+test("the smoke previous release is the latest stable, never a nightly or component tag", () => {
+  const releases = [
+    release("v0.11.0-nightly.1", { prerelease: true }),
+    release("nightly", { prerelease: true }),
+    release("dictation-v0.5.0"),
+    release("v0.10.28"),
+    release("v0.10.29"),
+    release("v0.10.27"),
+  ];
+  const stables = publishedStableReleases(releases);
+  assert.deepEqual(
+    stables.map((item) => item.tag),
+    ["v0.10.29", "v0.10.28", "v0.10.27"],
+  );
+  assert.equal(latestPublishedRelease(releases).tag, "v0.10.29");
+});
+
+test("a nightly build is newer than the previous stable release", () => {
+  assert.equal(isNewerBuildVersion("0.11.0-nightly.1", "0.10.29"), true);
+  assert.equal(isNewerBuildVersion("v0.11.0-nightly.1", "v0.10.29"), true);
+  assert.equal(isNewerBuildVersion("0.11.0", "0.10.29"), true);
+  assert.equal(isNewerBuildVersion("0.11.0", "0.11.0-nightly.1"), true);
+  assert.equal(isNewerBuildVersion("0.11.0-nightly.2", "0.11.0-nightly.1"), true);
+  assert.equal(isNewerBuildVersion("0.11.0-nightly.1", "0.11.0"), false);
+  assert.equal(isNewerBuildVersion("0.10.29", "0.10.29"), false);
+  assert.equal(isNewerBuildVersion("0.10.29", "0.11.0-nightly.1"), false);
+  assert.deepEqual(parseBuildVersion("v0.11.0-nightly.1"), {
+    major: 0,
+    minor: 11,
+    patch: 0,
+    nightly: 1,
+  });
+  assert.equal(parseBuildVersion("0.10.29").nightly, null);
+  for (const bad of ["nightly", "dictation-v0.5.0", "0.11.0-rc.1", ""])
+    assert.throws(() => parseBuildVersion(bad));
 });
 
 test("a published release without manifest.json fails loudly", () => {

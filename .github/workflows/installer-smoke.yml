@@ -14,13 +14,15 @@ name: Installer smoke
 # exercises the swap and kill paths.
 #
 # Build version (KOS-322): the smoke build must be strictly newer than the
-# latest published release or the upgrade asserts nothing — a pin equal to
-# that release used to die on "previous release is already X". The version
-# comes from `release-plan.mjs build-version` — the same bump rule the
-# release planner applies (pin if already ahead, else latest+patch+1) — or,
-# when the nightly calls this workflow, from the release plan itself via the
-# `version` input. Either way it reaches the binaries through
-# MUNDUS_BUILD_VERSION; the release-versions.json pin is never modified.
+# latest published *stable* release or the upgrade asserts nothing — a pin
+# equal to that release used to die on "previous release is already X". The
+# version comes from `release-plan.mjs build-version` — the same bump rule
+# the release planner applies (pin if already ahead, else latest+patch+1) —
+# or, when the nightly calls this workflow, from the release plan itself via
+# the `version` input (X.Y.Z-nightly.N). Either way it reaches the binaries
+# through MUNDUS_BUILD_VERSION; the release-versions.json pin is never
+# modified. A nightly is newer than the previous stable (0.11.0-nightly.N >
+# 0.10.29); the upgrade job installs that stable, never another nightly.
 #
 # Notes for maintainers:
 #  - `Start-Process -Wait` also waits for the process' *descendants* — the
@@ -68,6 +70,7 @@ jobs:
     timeout-minutes: 120
     outputs:
       version: ${{ steps.version.outputs.version }}
+      previous_stable_tags: ${{ steps.version.outputs.previous_stable_tags }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -88,6 +91,20 @@ jobs:
           node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust+"\nJUST_VERSION="+t.just)' >> "$GITHUB_ENV"
           version="${CALLER_VERSION:-$(node desktop/scripts/release-plan.mjs build-version)}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Same baseline the planner uses: published stable vX.Y.Z only.
+          # The upgrade job walks this list so a just-published nightly cannot
+          # become "previous release" and trip "already $version".
+          tags="$(node desktop/scripts/release-plan.mjs previous-stable-tags)"
+          if [ -n "$tags" ]; then
+            baseline=$(printf '%s\n' "$tags" | head -n 1)
+            baseline="${baseline#v}"
+            node desktop/scripts/release-plan.mjs is-newer "$version" "$baseline"
+          fi
+          {
+            echo "previous_stable_tags<<TAGS"
+            printf '%s\n' "$tags"
+            echo "TAGS"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -255,6 +272,7 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ needs.build.outputs.version }}
+          PREVIOUS_STABLE_TAGS: ${{ needs.build.outputs.previous_stable_tags }}
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -294,38 +312,43 @@ jobs:
           if (!$newSetup) { throw "installer artifact missing" }
           $instdir = "$env:LOCALAPPDATA\Programs\Mundus"
 
-          # Pick the newest published installer that actually installs —
-          # 0.10.2 aborts on install (KOS-309) and must not gate this job.
-          #
-          # The list mixes product releases with component ones (`dictation-v*`)
-          # and the rolling feed pointer: those carry no `Mundus-Setup-*.exe`,
-          # so `gh release download` exits non-zero and leaves no directory.
-          # That is "not this release", never a reason to fail the job — a
-          # release without an installer only moves the loop one step back.
+          # Pick the newest published *stable* installer that actually
+          # installs — 0.10.2 aborts on install (KOS-309) and must not gate
+          # this job. The tag list is the planner's stable baseline
+          # (vX.Y.Z, no suffix): a nightly prerelease, the `nightly` pointer
+          # and `dictation-v*` tags are not candidates. Walking `gh release
+          # list` by date used to pick v0.11.0-nightly.1 and die on
+          # "previous release is already 0.11.0" because FileVersion drops
+          # the nightly suffix.
           $prevInstalled = $false
-          $releases = gh release list --repo makekosmos/cortex --limit 20 --json tagName | ConvertFrom-Json
-          foreach ($rel in $releases) {
+          $prevTag = $null
+          $tags = @()
+          if ($env:PREVIOUS_STABLE_TAGS) {
+            $tags = $env:PREVIOUS_STABLE_TAGS -split "`r?`n" | Where-Object { $_.Trim() -ne '' }
+          }
+          foreach ($tag in $tags) {
             $dir = "$env:TEMP\prev-setup"
             Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-            gh release download $rel.tagName --repo makekosmos/cortex --pattern 'Mundus-Setup-*.exe' --dir $dir 2>$null
+            gh release download $tag --repo makekosmos/cortex --pattern 'Mundus-Setup-*.exe' --dir $dir 2>$null
             if (!(Test-Path $dir)) {
-              Write-Host "release $($rel.tagName) publishes no Mundus installer — trying older"
+              Write-Host "release $tag publishes no Mundus installer — trying older"
               continue
             }
             $prev = Get-ChildItem $dir -Filter 'Mundus-Setup-*.exe' -ErrorAction SilentlyContinue |
               Select-Object -First 1
             if (!$prev) {
-              Write-Host "release $($rel.tagName) publishes no Mundus installer — trying older"
+              Write-Host "release $tag publishes no Mundus installer — trying older"
               continue
             }
             $p = Start-Process -FilePath $prev.FullName -ArgumentList '/S' -PassThru
-            if (-not $p.WaitForExit(300000)) { Write-Host "$($rel.tagName) install timed out — trying older"; continue }
+            if (-not $p.WaitForExit(300000)) { Write-Host "$tag install timed out — trying older"; continue }
             if ($p.ExitCode -eq 0) {
               $prevInstalled = $true
-              Write-Host "previous release: $($rel.tagName)"
+              $prevTag = $tag
+              Write-Host "previous release: $tag"
               break
             }
-            Write-Host "release $($rel.tagName) does not install cleanly (exit $($p.ExitCode)) — trying older"
+            Write-Host "release $tag does not install cleanly (exit $($p.ExitCode)) — trying older"
           }
           if (!$prevInstalled) {
             Write-Host "no published release installs cleanly — bootstrapping with the current build"
@@ -346,9 +369,12 @@ jobs:
           if (!$prevEngine) { throw "previous install has no engine anywhere" }
           Write-Host "previous engine: $prevEngine"
           $prevVersion = (Get-Item $prevEngine).VersionInfo.FileVersion
-          # Equal is fine only when the "previous" install IS this build —
-          # the fallback bootstrap still exercises kill + swap paths.
-          if ($prevInstalled -and $prevVersion -eq $env:FILE_VERSION) {
+          # Compare product versions, not PE FileVersion: a nightly
+          # (0.11.0-nightly.N) shares FileVersion 0.11.0 with the pin, but
+          # is still a newer build than stable 0.10.29. Equal is fine only
+          # when the "previous" install IS this build — the fallback
+          # bootstrap still exercises kill + swap paths.
+          if ($prevInstalled -and $prevTag.TrimStart('v') -eq $env:VERSION) {
             throw "previous release is already $env:VERSION"
           }
           if (!(Get-Process -Name 'mundus-engine' -ErrorAction SilentlyContinue)) {
