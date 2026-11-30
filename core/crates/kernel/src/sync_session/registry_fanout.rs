@@ -5,7 +5,7 @@ use super::*;
 mod tests;
 
 impl SyncSession {
-    pub(super) async fn registry_ready_for_peer(
+    pub(crate) async fn registry_ready_for_peer(
         &self,
         peer_device_id: &str,
         transport_public_key: Option<&str>,
@@ -19,7 +19,7 @@ impl SyncSession {
         }
     }
 
-    pub(super) async fn registry_ready_for_connected_peer(&self, peer_device_id: &str) -> bool {
+    pub(crate) async fn registry_ready_for_connected_peer(&self, peer_device_id: &str) -> bool {
         let endpoint = self
             .transport_keys
             .lock()

@@ -61,6 +61,19 @@ async fn accept_pairing_connects_persists_and_survives_restart() {
     .await;
     assert_eq!(registry_event_count(&fixture_a.dir), 2);
 
+    // After restart, `peer_online` only means Hello authenticated.
+    // `publish_delta` / `broadcast_registry_event` skip peers until
+    // admission is Ready. A rename issued in that window is fire-once
+    // and is not caught up until the next reconnect.
+    wait_until(
+        "registry session is ready both ways after restart",
+        async || {
+            registry_ready_for(&state_a, "device-b").await
+                && registry_ready_for(&state_b, "device-a").await
+        },
+    )
+    .await;
+
     // Exercise the production Engine -> DB actor -> service fanout path.
     // Transport-only tests call publish_registry_event directly and therefore
     // cannot catch a missing command-to-relay connection.
