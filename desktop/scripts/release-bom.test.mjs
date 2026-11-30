@@ -9,17 +9,10 @@ import { deriveReleaseBom } from "./release-bom.mjs";
 const COMMIT = "a".repeat(40);
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
-async function fixture({
-  packageManager = "pnpm@12.4.1",
-  win = "0.10.0",
-  node = "24.15.0",
-  rust = "1.95.0",
-  api = "1.0.0",
-} = {}) {
+async function fixture({ win = "0.10.0", node = "24.15.0", rust = "1.95.0", api = "1.0.0" } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "mundus-bom-"));
   await mkdir(path.join(root, "desktop"));
   await mkdir(path.join(root, "runtime", "crates", "engine-base", "src"), { recursive: true });
-  await writeFile(path.join(root, "package.json"), JSON.stringify({ packageManager }));
   await writeFile(path.join(root, "desktop", "release-versions.json"), JSON.stringify({ win }));
   await writeFile(path.join(root, "toolchain.json"), JSON.stringify({ node, rust }));
   await writeFile(
@@ -39,7 +32,6 @@ test("the BOM is derived entirely from the checkout", async () => {
       repository: "makekosmos/cortex",
       commit: COMMIT,
       toolchain: {
-        pnpm: "12.4.1",
         node: "24.15.0",
         rust: "1.95.0",
         target: "x86_64-pc-windows-msvc",
@@ -92,7 +84,6 @@ test("mac derives a BOM with the apple silicon target (KOS-349)", async () => {
 
 test("every pin must be present and semantic", async () => {
   const cases = [
-    [{ packageManager: "npm@10.0.0" }, /packageManager pnpm pin/],
     [{ win: null }, /release-versions\.json win/],
     [{ node: "24" }, /toolchain\.json node/],
     [{ rust: null }, /toolchain\.json rust/],

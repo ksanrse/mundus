@@ -38,20 +38,6 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      # oxlint loads the anti-slop ruleset as a JS plugin (.oxlintrc.json
-      # jsPlugins), so it needs node_modules. Without this step no CI job ran
-      # `oxlint .`: a lint error reached main untouched and only surfaced on
-      # the release job's full pre-commit gate.
-      - name: Bootstrap pnpm and install
-        shell: bash
-        run: |
-          corepack enable
-          pnpm install --frozen-lockfile
-
-      - name: Lint (oxlint, including the anti-slop plugin)
-        shell: bash
-        run: pnpm run lint
-
       - name: Install Rust toolchain
         shell: bash
         run: |
@@ -168,7 +154,7 @@ jobs:
           path: target/ark-dependency-graph/desktop-${{ matrix.ark_target }}.json
           if-no-files-found: error
 
-      # Mirrors `pnpm run clippy` from the local gate, plus --locked so a
+      # Mirrors the clippy step of the local gate, plus --locked so a
       # lockfile drift cannot reach main.
       - name: Clippy (Engine workspace)
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -179,7 +165,7 @@ jobs:
       - name: Build workspace
         run: cargo build --locked --workspace --all-targets
 
-      # `pnpm run test:rust` locally: the script builds the fixture bins
+      # `just test-rust` locally: the script builds the fixture bins
       # (ark-markdown-bridge et al.) first — `cargo test` skips
       # required-feature bins and catalog_bridge_runs_through_service would
       # fail on a clean runner — then runs nextest across the workspace.
@@ -204,7 +190,7 @@ jobs:
 
       # The Manager is a standalone Cargo workspace — the root sweep does not
       # cover it, so it gets the same clippy/test/build the local
-      # `pnpm run check:manager` runs. Plain `cargo test`, not nextest: the
+      # `just check-manager` runs. Plain `cargo test`, not nextest: the
       # local gate uses cargo test here (a single unittests binary), so there
       # is no second profile to keep in sync. This is also the only place the
       # NSH host is built on macOS before a nightly ships it.

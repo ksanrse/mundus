@@ -15,6 +15,6 @@ The retired `makekosmos/docs` repository is no longer the doc source.
 Cross-cutting ARK topics are documented in-tree at the repo root:
 `docs/sync.md`, `docs/write-boundary.md`.
 
-All root rules apply (`/AGENTS.md`): the never-rules, the pnpm gate
-(`pnpm run check:affected` / `check`), the brand gate, one logical change per
+All root rules apply (`/AGENTS.md`): the never-rules, the `just` gate
+(`just check-affected` / `just check`), the brand gate, one logical change per
 commit.

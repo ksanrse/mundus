@@ -37,7 +37,7 @@ function localManifest(installer, { platform = "win", file = "Mundus-Setup-1.2.3
     source: {
       repository: "makekosmos/cortex",
       commit: "a".repeat(40),
-      toolchain: { pnpm: "12.4.1", node: "24.15.0", rust: "1.95.0" },
+      toolchain: { node: "24.15.0", rust: "1.95.0" },
     },
     compatibility: { engine_api: "1.0.0" },
     platforms: {

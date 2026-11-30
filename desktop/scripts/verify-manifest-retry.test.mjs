@@ -14,7 +14,7 @@ const BOTH = JSON.stringify({
   source: {
     repository: "makekosmos/cortex",
     commit: "20ca8b89cca0aa0805e1a0bbdcb555ba846ead3f",
-    toolchain: { pnpm: "12.4.1", node: "24.15.0", rust: "1.95.0" },
+    toolchain: { node: "24.15.0", rust: "1.95.0" },
   },
   platforms: {
     win: {

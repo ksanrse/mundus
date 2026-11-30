@@ -19,7 +19,7 @@ manager/
 ## Working on it
 
 ```sh
-pnpm run check:manager                 # fmt + clippy + tests, at the repo root
+just check-manager                     # fmt + clippy + tests, at the repo root
 cargo test --manifest-path manager/Cargo.toml
 cargo test --manifest-path manager/Cargo.toml -- --ignored   # needs a running Engine
 

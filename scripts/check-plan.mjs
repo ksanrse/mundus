@@ -1,11 +1,19 @@
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { coveredByCache, diskTree, recordPass } from "./check-plan-cache.mjs";
 import { commitPlan } from "./check-plan-commit.mjs";
 import { executePlan } from "./check-plan-commands.mjs";
-import { filesForMode, git } from "./check-plan-files.mjs";
-import { readRevision } from "./check-plan-git.mjs";
-import { DOC_CONTRACTS, isScriptsManifest, manifestChecks } from "./check-plan-manifest.mjs";
+import { filesForMode } from "./check-plan-files.mjs";
+
+// Documents that tests read as contracts, mapped to the checks that read
+// them. check-plan.test.mjs scans test sources so a new reader cannot go
+// unnoticed. Any other .md/.mdx/.txt document selects no checks.
+export const DOC_CONTRACTS = {
+  // package-manager-migration.test.mjs: the command docs must name just.
+  "README.md": ["package-manager", "doc-paths"],
+  // check-doc-paths.test.mjs: the doc scan covers AGENTS.md and README.md, so
+  // editing either has to re-run it.
+  "AGENTS.md": ["doc-paths"],
+};
 
 export { executePlan } from "./check-plan-commands.mjs";
 export { parseNameStatus } from "./check-plan-git.mjs";
@@ -24,7 +32,6 @@ const CHECK_ORDER = [
   "test:rust",
   "runtime-staging",
   "manager",
-  "lint",
   "format",
 ];
 const ASSET_EXTENSIONS = /\.(?:png|jpe?g|gif|svg|webp|ico|avif)$/i;
@@ -58,7 +65,7 @@ function isFullInfluence(path) {
       path,
     ) ||
     /^(?:\.github\/workflows\/|\.github\/actions\/)/.test(path) ||
-    /^(?:lefthook\.ya?ml|\.ox(?:lintrc|fmtrc)\.|scripts\/check-plan\.)/.test(path) ||
+    /^(?:justfile|hk\.pkl|bunfig\.toml|\.oxfmtrc\.|scripts\/check-plan\.)/.test(path) ||
     /(?:^|\/)(?:tsconfig(?:\.[^/]+)?\.json|vite\.config\.|webpack\.config\.|rollup\.config\.)/.test(
       path,
     ) ||
@@ -70,40 +77,21 @@ function isFullInfluence(path) {
   );
 }
 
-// Both sides of a modified manifest, from the file record (createPlan callers)
-// or from git. Anything but a readable in-place modification fails closed.
-function manifestPlan(file, revisions) {
-  if (file.status !== "M") return { full: `${file.path} is added, removed, or renamed` };
-  const readDisk = (path) => readFileSync(path, "utf8");
-  // A push union can give each file its own merge base and tip.
-  const revs = file.revisions ?? revisions;
-  const read = (side) =>
-    file[side] ?? (revs ? readRevision(git, readDisk, revs[side], file.path) : null);
-  const before = read("before");
-  const after = read("after");
-  if (before === null || after === null) return { full: `${file.path} revisions are unavailable` };
-  return manifestChecks(file.path, before, after);
-}
-
-function classify(file, revisions) {
+function classify(file) {
   const path = file.path;
   if (
     /^scripts\/(?:audit-db-writers(?:\.test)?|rust-source-scan)\.mjs$/.test(path) ||
     path === "scripts/db-writers.allow.json"
   )
-    return ["ark-db-writers", "lint", "format"];
+    return ["ark-db-writers", "format"];
   if (Object.hasOwn(DOC_CONTRACTS, path)) return DOC_CONTRACTS[path];
-  if (isScriptsManifest(path)) {
-    const result = manifestPlan(file, revisions);
-    return result.full ? result : result.checks;
-  }
   // Prose under component trees is read by no check unless DOC_CONTRACTS
   // lists it; core/ docs keep falling through to the core/ rule below.
   if (/^(?:desktop|runtime|packages|shared)\//i.test(path) && PROSE_EXTENSIONS.test(path))
     return TXT_BUILD_INPUTS.test(path) ? "full" : [];
   if (isFullInfluence(path)) return "full";
   if (isDocumentation(path) || ASSET_EXTENSIONS.test(path)) return [];
-  if (/^desktop\//.test(path)) return ["lint", "format"];
+  if (/^desktop\//.test(path)) return ["format"];
   if (/^runtime\//.test(path)) return ["rustfmt", "clippy", "test:rust", "runtime-staging"];
   // core/ is the vendored upstream subtree: crate sources join the workspace
   // gates, everything else (docs, tooling) is not built by Cortex checks.
@@ -148,7 +136,7 @@ export function createPlan({ mode = "worktree", full = false, files } = {}) {
   const checks = new Set();
   const reasons = [];
   for (const file of changed) {
-    const result = classify(file, discovered.revisions);
+    const result = classify(file);
     if (result === "full" || result.full) {
       const detail = result.full ? ` (${result.full})` : "";
       reasons.push(`${file.path} requires the full check${detail}`);

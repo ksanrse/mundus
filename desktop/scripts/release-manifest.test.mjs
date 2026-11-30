@@ -24,10 +24,6 @@ async function fixtureRoot() {
   await mkdir(path.join(root, "desktop"));
   await mkdir(path.join(root, "runtime", "crates", "engine-base", "src"), { recursive: true });
   await writeFile(
-    path.join(root, "package.json"),
-    JSON.stringify({ packageManager: "pnpm@12.4.1" }),
-  );
-  await writeFile(
     path.join(root, "desktop", "release-versions.json"),
     JSON.stringify({ win: "1.2.3", mac: "1.2.3" }),
   );
@@ -77,7 +73,7 @@ test("manifest.json schema v1 carries version, source baseline and platform entr
     source: {
       repository: "makekosmos/cortex",
       commit: WIN_COMMIT,
-      toolchain: { pnpm: "12.4.1", node: "24.15.0", rust: "1.95.0" },
+      toolchain: { node: "24.15.0", rust: "1.95.0" },
     },
     compatibility: { engine_api: "1.0.0" },
     platforms: {
@@ -170,7 +166,10 @@ test("emitReleaseFeeds writes only manifest.json next to the installer, and a re
       files.map((file) => path.basename(file)),
       ["Mundus-Setup-1.2.3.exe", RELEASE_MANIFEST_FILE],
     );
-    assert.deepEqual((await readdir(out)).sort(), ["Mundus-Setup-1.2.3.exe", RELEASE_MANIFEST_FILE]);
+    assert.deepEqual((await readdir(out)).sort(), [
+      "Mundus-Setup-1.2.3.exe",
+      RELEASE_MANIFEST_FILE,
+    ]);
     assert.equal(manifest.platforms.win.file, "Mundus-Setup-1.2.3.exe");
     const receipt = await createReceipt({
       outputDir: out,

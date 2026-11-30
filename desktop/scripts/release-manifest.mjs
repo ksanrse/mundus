@@ -15,7 +15,7 @@
 //     "source": {                       // what the BOM used to carry
 //       "repository": "makekosmos/cortex",
 //       "commit": "<40 hex>",           // planner baseline (release commit)
-//       "toolchain": { "pnpm", "node", "rust" }
+//       "toolchain": { "node", "rust" }
 //     },
 //     "compatibility": { "engine_api": "X.Y.Z" },
 //     "platforms": {                    // win, mac; linux reserved
@@ -133,7 +133,7 @@ export function validateReleaseManifest(manifest) {
   if (!COMMIT.test(String(manifest.source.commit ?? "")))
     fail("manifest source.commit must be a 40-hex commit");
   if (!isObject(manifest.source.toolchain)) fail("manifest source.toolchain required");
-  for (const tool of ["pnpm", "node", "rust"])
+  for (const tool of ["node", "rust"])
     semver(manifest.source.toolchain[tool], `manifest source.toolchain.${tool}`);
   if (!isObject(manifest.compatibility)) fail("manifest compatibility required");
   semver(manifest.compatibility.engine_api, "manifest compatibility.engine_api");

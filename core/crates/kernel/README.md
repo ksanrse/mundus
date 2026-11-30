@@ -22,7 +22,7 @@ The Rust workspace lives in `core/`. Its main crate boundaries are:
 
 ```powershell
 mbx nextest run -p kernel
-pnpm run test:kernel-storage-boundary
+just test-kernel-storage
 node scripts/check-dependency-graph.mjs --profile desktop --target x86_64-pc-windows-msvc
 node scripts/check-dependency-graph.mjs --profile mobile --target aarch64-linux-android
 ```

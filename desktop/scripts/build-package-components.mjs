@@ -9,7 +9,7 @@ import { releaseBuildIdentity } from "./release-build-env.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // Release preflight demands a clean worktree on main; local staging (for
-// `pnpm run build:installer:local`) skips it.
+// `just build-local`) skips it.
 const local = process.argv.includes("--local") || env("RELEASE_LOCAL") === "1";
 if (!local) {
   const preflight = spawnSync(
@@ -19,13 +19,6 @@ if (!local) {
   );
   if (preflight.status !== 0) process.exit(preflight.status ?? 1);
 }
-const icons = spawnSync(
-  process.execPath,
-  [path.join(root, "desktop", "scripts/build-app-icons.mjs")],
-  { cwd: path.join(root, "desktop"), stdio: "inherit", windowsHide: true },
-);
-if (icons.status !== 0) process.exit(icons.status ?? 1);
-
 // Manager is the only bundled component: `components/manager` ships the NSH
 // Manager (`manager/`), a single-file Rust/GPUI exe that embeds its pages as
 // `ui/bundle.js`, staged under the packaged name the tray resolves. The target

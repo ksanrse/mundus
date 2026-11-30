@@ -1,4 +1,0 @@
-allowBuilds:
-  esbuild: true
-  png-to-ico: true
-  sharp: true

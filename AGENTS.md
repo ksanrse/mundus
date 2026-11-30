@@ -37,10 +37,16 @@ Linux годится для разработки Engine (`docs/linux-dev.md`).
 
 ## Запуск
 
+`just` — единственная точка входа. Менеджера пакетов нет: `.mjs`-скрипты
+запускает `node`, форматирует `bun fmt`. Для работы нужны `just`, `node`,
+`bun` (версия из `toolchain.json`) и `cargo`.
+
 ```text
-pnpm run dev                     # собрать Engine и запустить Manager на нём
-pnpm run dev -- --engine-only    # только Engine
-pnpm run dev -- --data-dir DIR   # общий MUNDUS_DATA_DIR (по умолчанию <tmp>/mundus-dev)
+just                             # список команд
+just check                       # полный гейт
+just dev                         # собрать Engine и запустить Manager на нём
+node scripts/dev.mjs --engine-only    # только Engine
+node scripts/dev.mjs --data-dir DIR   # общий MUNDUS_DATA_DIR (по умолчанию <tmp>/mundus-dev)
 ```
 
 Manager запускает Engine сам, но уже живой Engine в той же папке данных
@@ -48,8 +54,8 @@ Manager запускает Engine сам, но уже живой Engine в то�
 (его `pid` лежит в `<data-dir>/engine.lock.json`). Watch-цикл без Manager:
 `./dev-watch.sh engine` (пересборка+запуск Engine на сохранении) и
 `./dev-watch.sh manager --local-imago` (Manager против соседнего чекаута
-`../imago`); `--dry-run` печатает команду. Версии Rust и Node берутся
-из `toolchain.json`; `rust-toolchain.toml` из него генерируется
+`../imago`); `--dry-run` печатает команду. Версии Rust, Node, `just` и `bun`
+берутся из `toolchain.json`; `rust-toolchain.toml` из него генерируется
 (`node scripts/check-toolchain.mjs --write`).
 
 ## Проверки
@@ -65,18 +71,19 @@ CI на GitHub запускается на каждый PR и на push в `main
   Manager, нативные хелперы macOS). `installer-smoke.yml` собирает и реально
   запускает установщик (на PR — при правках установщика, и перед ночным
   релизом); `nightly-release.yml` публикует релиз в 21:00 UTC.
-- Только локально (в CI их нет, обход хуков никто не поймает): `check:brand`,
-  `check:source-size`, `check:test-skips`, `check:layout`, oxlint, oxfmt,
-  `check:core-pin`, `test:static`, сборка рантайма (`runtime-staging`).
+- Только локально (в CI их нет, обход хуков никто не поймает): `check-brand`,
+  `check-source-size`, `check-test-skips`, `check-layout`, `check-format`,
+  `check-core-pin`, `test-static`, сборка рантайма (`runtime-staging`).
   Не обходи хуки.
 - Workflows можно и нужно править, когда они расходятся с реальностью;
   `actionlint` в CI проверяет синтаксис, actions закреплены по SHA.
-- `pnpm run check` — полный локальный гейт (список в
-  `scripts/check-plan-commands.mjs`); `pnpm run check:affected` — только по
+- `just check` — полный локальный гейт (список в
+  `scripts/check-plan-commands.mjs`); `just check-affected` — только по
   изменённым файлам (планировщик при сомнении выбирает полный прогон).
   Результат кешируется по хэшу дерева: после прогона не правь файлы до push.
-- Хуки ставит `pnpm install` (`pnpm run prepare`): pre-commit гоняет только
-  быстрые проверки, pre-push — план по diff. Не обходи их через `--no-verify`.
+- Хуки ставит `hk` (`just hooks`): pre-commit гоняет только быстрые проверки,
+  pre-push — полный гейт. Файл хуков — `hk.pkl`. Не обходи их через
+  `--no-verify`.
 - Rust-тесты идут через `cargo nextest` (нужна версия из
   `.config/nextest.toml`), по процессу на тест, утечка дочернего процесса — это
   падение. Тесты не должны писать в пользовательский `%TEMP%`: раннер
@@ -86,7 +93,7 @@ CI на GitHub запускается на каждый PR и на push в `main
   `cargo check -p <crate> --all-targets` и `cargo nextest run -p <crate>`.
   Для `engine` добавляй
   `--features package-worker-fixture,markdown-bridge-fixture`. Manager:
-  `pnpm run check:manager`. Полный гейт обязателен перед push.
+  `just check-manager`. Полный гейт обязателен перед push.
 - Диктовка в `engine-dictation` работает через локальный HTTP API Hex (`runtime/crates/engine-dictation/src/hex.rs`, `docs/dictation-dev.md`).
 - Линкер и флаги кодогенерации держи в `.cargo/config.toml`, не в
   `RUSTFLAGS`: тогда кеш сборки общий у всех рабочих копий.
@@ -107,7 +114,7 @@ CI на GitHub запускается на каждый PR и на push в `main
   при провалившейся подготовке (`scripts/check-test-skips.mjs`).
 - Имя продукта — Mundus. Упоминания `kosmos`/`kepler` допустимы только с
   пометкой `MIGRATION(KOS-267)` или в `scripts/brand-allowlist.json`
-  (`pnpm run check:brand`, `docs/brand-legacy-identifiers.md`).
+  (`just check-fast`, `docs/brand-legacy-identifiers.md`).
 - Зависимости: общие версии заданы один раз в `[workspace.dependencies]`;
   точные и pre-release пины записаны в `ALLOWED` в
   `scripts/check-dep-pins.mjs`; новые дубликаты версий ловит `deny.toml`

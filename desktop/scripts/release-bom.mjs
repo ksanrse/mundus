@@ -24,7 +24,6 @@ const COMMIT = /^[0-9a-f]{40}$/;
 export async function deriveReleaseBom(root, platform, commit) {
   const target = TARGETS[platform] ?? fail(`Unknown platform "${platform}"`);
   if (!COMMIT.test(commit)) fail("commit must be a 40-character lowercase commit");
-  const packageJson = await readJson(path.join(root, "package.json"));
   const toolchain = await readJson(path.join(root, "toolchain.json"));
   const protocol = await readFile(
     path.join(root, "runtime", "crates", "engine-base", "src", "protocol_version.rs"),
@@ -32,7 +31,6 @@ export async function deriveReleaseBom(root, platform, commit) {
   );
 
   const version = readReleaseVersion({ root, platform });
-  const pnpm = /^pnpm@(\d+\.\d+\.\d+)$/.exec(String(packageJson.packageManager ?? ""))?.[1];
   const engineApi = /pub const API_VERSION: &str = "([^"]+)"/.exec(protocol)?.[1];
   const value = {
     schema_version: RELEASE_BOM_SCHEMA_VERSION,
@@ -42,7 +40,6 @@ export async function deriveReleaseBom(root, platform, commit) {
       repository: REPOSITORY,
       commit,
       toolchain: {
-        pnpm: semver(pnpm, "package.json packageManager pnpm pin"),
         node: semver(toolchain.node, "toolchain.json node"),
         rust: semver(toolchain.rust, "toolchain.json rust"),
         target,
