@@ -22,6 +22,8 @@
 //
 // Library API (all pure or dependency-injected for tests):
 //   parseStableVersion(v)         → { major, minor, patch } | throws
+//   parseBuildVersion(v) / compareBuildVersions(a, b) / isNewerBuildVersion(a, b)
+//   publishedStableReleases(list) → stable published releases, newest first
 //   latestPublishedRelease(list)  → { tag, version, manifestAssetId } | null
 //   nextReleaseVersion(current, previous, changed) → "X.Y.Z" | null (skip)
 //   nextBuildVersion({ run, currentVersion, repo }) → "X.Y.Z" — see below
@@ -46,6 +48,10 @@
 //       KOS-322: the installer smoke builds exactly this version, so an
 //       unbumped pin can never make the "new" build equal the installed
 //       previous release.
+//   node scripts/release-plan.mjs previous-stable-tags
+//       Published stable tags (vX.Y.Z), newest first — the smoke upgrade baseline.
+//   node scripts/release-plan.mjs is-newer <a> <b>
+//       Exits 0 when build version <a> is strictly newer than <b> (nightlies ok).
 //   node scripts/release-plan.mjs set <version>
 //       Idempotently writes <version> as the product version on win, and on
 //       mac when that key is already in the file. A missing mac key is not
@@ -59,6 +65,13 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseReleaseManifest, RELEASE_MANIFEST_FILE } from "./release-manifest.mjs";
+import {
+  isNewerBuildVersion,
+  latestPublishedRelease,
+  parseStableVersion,
+  publishedStableReleases,
+  compareStableVersions,
+} from "./release-baseline.mjs";
 import { RELEASE_REPOS } from "./release-repos.mjs";
 import {
   readReleaseVersion,
@@ -66,11 +79,18 @@ import {
   writeReleaseVersion,
 } from "./release-version.mjs";
 
+export {
+  compareBuildVersions,
+  isNewerBuildVersion,
+  latestPublishedRelease,
+  parseBuildVersion,
+  parseStableVersion,
+  publishedStableReleases,
+} from "./release-baseline.mjs";
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const RELEASE_REPO = RELEASE_REPOS.win;
 
-const STABLE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const STABLE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const NIGHTLY_TAG = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))-nightly\.(0|[1-9]\d*)$/;
 
 /**
@@ -87,49 +107,13 @@ export function nextNightlyVersion(base, tags) {
   return `${base}-nightly.${highest + 1}`;
 }
 
-export function parseStableVersion(value) {
-  const match = STABLE_VERSION.exec(String(value ?? "").trim());
-  if (!match)
-    throw new Error(`expected a stable MAJOR.MINOR.PATCH version, got ${JSON.stringify(value)}`);
-  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
-}
-
-function compareVersions(a, b) {
-  for (const key of ["major", "minor", "patch"]) if (a[key] !== b[key]) return a[key] - b[key];
-  return 0;
-}
-
-// The baseline for "has anything changed" is the newest published (not draft,
-// not prerelease) stable release, chosen by semver — not by creation date —
-// so a re-published older hotfix can never move the baseline backwards.
-export function latestPublishedRelease(releases) {
-  let best = null;
-  for (const release of releases) {
-    if (release.draft || release.prerelease) continue;
-    const match = STABLE_TAG.exec(String(release.tag_name ?? ""));
-    if (!match) continue;
-    const assets = release.assets ?? [];
-    const candidate = {
-      tag: release.tag_name,
-      version: `${match[1]}.${match[2]}.${match[3]}`,
-      manifestAssetId: assets.find((asset) => asset.name === RELEASE_MANIFEST_FILE)?.id,
-    };
-    if (
-      !best ||
-      compareVersions(parseStableVersion(candidate.version), parseStableVersion(best.version)) > 0
-    )
-      best = candidate;
-  }
-  return best;
-}
-
 // Same rules every app's release script follows: never release a version at or below
 // the published one; reuse an already-bumped version; otherwise bump patch.
 export function nextReleaseVersion(current, previous, changed) {
   const currentParts = parseStableVersion(current);
   if (previous === null) return current;
   const previousParts = parseStableVersion(previous);
-  const order = compareVersions(currentParts, previousParts);
+  const order = compareStableVersions(currentParts, previousParts);
   if (order < 0)
     throw new Error(`the pinned win version ${current} is below the latest published ${previous}`);
   if (!changed) return null;
@@ -442,8 +426,19 @@ function cli() {
     else setWinVersion(positional[0]);
     return;
   }
+  if (command === "previous-stable-tags") {
+    const tags = publishedStableReleases(listReleases()).map((item) => item.tag);
+    process.stdout.write(tags.length ? `${tags.join("\n")}\n` : "");
+    return;
+  }
+  if (command === "is-newer") {
+    if (rest.length !== 2) throw new Error("usage: release-plan.mjs is-newer <a> <b>");
+    if (!isNewerBuildVersion(rest[0], rest[1]))
+      throw new Error(`${rest[0]} is not newer than ${rest[1]}`);
+    return;
+  }
   throw new Error(
-    "usage: release-plan.mjs plan [--channel stable|nightly] | build-version | set [--platform win|mac] <version>",
+    "usage: release-plan.mjs plan [--channel stable|nightly] | build-version | previous-stable-tags | is-newer <a> <b> | set [--platform win|mac] <version>",
   );
 }
 
