@@ -94,7 +94,14 @@ fn commit_local_task_upsert_with_existence(
     let previous_links = state.source_links.clone();
 
     let bootstrap = if !has_bootstrap {
-        let baseline = previous.clone().unwrap_or_else(|| object.clone());
+        // A bootstrap records the baseline this object is merged from. When the
+        // object exists under another type, that old projection is not a task
+        // baseline: the incoming `core.task` becomes the baseline and the old
+        // object's links are carried over, so the switch keeps its references.
+        let baseline = previous
+            .clone()
+            .filter(is_supported_core_task)
+            .unwrap_or_else(|| object.clone());
         let baseline_links = if previous.is_some() {
             previous_links.clone()
         } else {
@@ -265,6 +272,11 @@ fn commit_local_task_upsert_with_existence(
         }
     }
     Ok(entities)
+}
+
+fn is_supported_core_task(object: &ArkObject) -> bool {
+    object.type_id == "core.task"
+        && domain::r#type::definitions::is_supported_core_task_version(&object.type_version)
 }
 
 fn normalized_device_id(device_id: &str) -> &str {

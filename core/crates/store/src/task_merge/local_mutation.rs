@@ -33,11 +33,21 @@ pub fn load_local_mutation_state(
         Vec::new()
     };
     let task_revision = task_snapshot_token_from_conflicts(has_bootstrap, &unit_conflicts)?;
+    // Keep the same basis as `read_object_write_snapshot`: a task without a
+    // bootstrap is compared by its object revision, and an object of another
+    // type is always compared by its object revision. Otherwise a type switch
+    // into `core.task` could never match the snapshot the client read.
+    let object_revision =
+        crate::sync_versions::object_revision(transaction, object_id).map_err(storage_error)?;
+    let revision = match object.as_ref() {
+        Some(value) if value.type_id != "core.task" => object_revision,
+        _ => task_revision.or(object_revision),
+    };
     let snapshot = ObjectWriteSnapshot {
         exists: object.is_some(),
         type_id: object.as_ref().map(|value| value.type_id.clone()),
         type_version: object.as_ref().map(|value| value.type_version.clone()),
-        revision: task_revision,
+        revision,
     };
 
     Ok(TaskMergeLocalMutationState {
