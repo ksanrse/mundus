@@ -23,14 +23,11 @@
 //   node scripts/verify-release-channel.mjs --platform mac   # cortex / platforms.mac
 //   node scripts/verify-release-channel.mjs --version 0.5.3
 //   node scripts/verify-release-channel.mjs --repo owner/name   # bridge-run override
-//   pnpm run verify:channel
-//   pnpm run verify:channel -- 0.5.3
 //
 // Version resolution order:
 //   1. --version flag
 //   2. positional argument (backward-compat)
-//   3. the pinned release version for that platform (release-version.mjs)
-//   4. package.json.version (last fallback)
+//   3. readReleaseVersion (MUNDUS_BUILD_VERSION, else the committed pin)
 //
 // Repo and manifest come from release-repos.mjs (win → makekosmos/cortex
 // platforms.win, mac → platforms.mac). --repo overrides the repo.
@@ -49,7 +46,6 @@
 //   fails, just after the bound.
 
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isNightlyVersion, readReleaseVersion } from "./release-version.mjs";
@@ -57,8 +53,6 @@ import { resolveVerifyTarget } from "./verify-release-target.mjs";
 import { fetchManifestUntilReady } from "./verify-manifest-retry.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const SHELL_ROOT = path.resolve(__dirname, "..");
 
 // ─── Configuration ────────────────────────────────────────────────────────────
 
@@ -114,6 +108,21 @@ async function downloadAndHash(url) {
   };
 }
 
+// Version for a verify-release-channel run. The pin and MUNDUS_BUILD_VERSION
+// are owned by readReleaseVersion, the same source the rest of the release
+// pipeline uses.
+export function resolveChannelVersion({ version, platform, root } = {}) {
+  if (version) return version;
+  try {
+    return readReleaseVersion({ platform, root });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Cannot determine version — pass --version <v> or bump the ${platform} release version (${detail})`,
+    );
+  }
+}
+
 // ─── Main verification logic ──────────────────────────────────────────────────
 
 async function main() {
@@ -127,27 +136,11 @@ async function main() {
   const ownerRepo = request.repo;
 
   // ── 2. Determine version & publish config ────────────────────────────────
-  const pkgPath = path.join(SHELL_ROOT, "package.json");
-  const pkg = JSON.parse(await readFile(pkgPath, "utf8"));
-
-  // Version resolution order:
-  //   1. --version flag
-  //   2. positional arg (backward-compat)
-  //   3. the pinned release version for this platform
-  //   4. package.json.version (last fallback)
-  let version = request.version;
-  if (!version) {
-    try {
-      version = readReleaseVersion({ platform });
-    } catch {
-      // the pinned version file may not exist on very old checkouts
-    }
-  }
-  if (!version) {
-    version = pkg.version ?? null;
-  }
-  if (!version) {
-    die(`Cannot determine version — pass --version <v> or bump the ${platform} release version`);
+  let version;
+  try {
+    version = resolveChannelVersion({ version: request.version, platform });
+  } catch (error) {
+    die(error instanceof Error ? error.message : String(error));
   }
 
   const tag = `v${version}`;

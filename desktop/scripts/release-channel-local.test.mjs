@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { verifyLocalReleaseManifest } from "./release-channel-local.mjs";
 import { manifestBytes } from "./release-manifest.mjs";
+import { resolveChannelVersion } from "./verify-release-channel.mjs";
 import { resolveVerifyTarget } from "./verify-release-target.mjs";
 
 const hash = (bytes) => createHash("sha512").update(bytes).digest("base64");
@@ -25,6 +27,53 @@ test("the verify target resolves the platform; both read manifest.json", () => {
     () => resolveVerifyTarget(["node", "verify-release-channel.mjs", "--platform", "linux"]),
     /Unknown platform/,
   );
+});
+
+test("resolveChannelVersion uses --version, then the pin; never a package manifest", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "mundus-channel-version-"));
+  try {
+    assert.equal(
+      resolveChannelVersion({ version: "0.11.0-nightly.1", platform: "win", root: dir }),
+      "0.11.0-nightly.1",
+    );
+
+    await mkdir(path.join(dir, "desktop"), { recursive: true });
+    await writeFile(
+      path.join(dir, "desktop", "release-versions.json"),
+      JSON.stringify({ win: "1.2.3", mac: "1.2.3" }, null, 2) + "\n",
+    );
+    await writeFile(
+      path.join(dir, "desktop", "package.json"),
+      JSON.stringify({ version: "9.9.9" }) + "\n",
+    );
+    assert.equal(resolveChannelVersion({ platform: "win", root: dir }), "1.2.3");
+    assert.equal(resolveChannelVersion({ platform: "mac", root: dir }), "1.2.3");
+    assert.equal(
+      resolveChannelVersion({ version: "0.11.0-nightly.1", platform: "win", root: dir }),
+      "0.11.0-nightly.1",
+    );
+
+    const empty = await mkdtemp(path.join(os.tmpdir(), "mundus-channel-version-empty-"));
+    try {
+      assert.throws(
+        () => resolveChannelVersion({ platform: "win", root: empty }),
+        /pass --version|release-versions\.json|cannot read/,
+      );
+    } finally {
+      await rm(empty, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("verify-release-channel no longer reads a package manifest", async () => {
+  const source = await readFile(
+    fileURLToPath(new URL("./verify-release-channel.mjs", import.meta.url)),
+    "utf8",
+  );
+  assert.equal(source.includes("package.json"), false);
+  assert.match(source, /export function resolveChannelVersion/);
 });
 
 function localManifest(installer, { platform = "win", file = "Mundus-Setup-1.2.3.exe" } = {}) {
