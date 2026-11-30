@@ -427,7 +427,9 @@ function cli() {
     return;
   }
   if (command === "previous-stable-tags") {
-    const tags = publishedStableReleases(listReleases()).map((item) => item.tag);
+    const tags = publishedStableReleases(listReleases(defaultRun, RELEASE_REPO)).map(
+      (item) => item.tag,
+    );
     process.stdout.write(tags.length ? `${tags.join("\n")}\n` : "");
     return;
   }
