@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
   assertBuildingFromMain,
   assertVersionIsPublishable,
+  ensureCleanSource,
   resolvePreflightArgs,
   runReleasePreflight,
 } from "./release-preflight.mjs";
@@ -101,4 +105,32 @@ test("assertVersionIsPublishable surfaces a clear error when the check is unreac
     () => assertVersionIsPublishable({ platform: "win", version: "9.9.9", fetchImpl }),
     /pass --local/,
   );
+});
+
+test("ensureCleanSource includes git status when the tree is dirty", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "clean-source-"));
+  try {
+    execFileSync("git", ["init"], { cwd: dir });
+    execFileSync("git", ["config", "user.name", "test"], { cwd: dir });
+    execFileSync("git", ["config", "user.email", "t@example.invalid"], { cwd: dir });
+    execFileSync("git", ["config", "commit.gpgsign", "false"], { cwd: dir });
+    execFileSync("git", ["config", "core.hooksPath", "/dev/null"], { cwd: dir });
+    writeFileSync(path.join(dir, "README"), "ok\n");
+    execFileSync("git", ["add", "README"], { cwd: dir });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: dir });
+    assert.doesNotThrow(() => ensureCleanSource(dir));
+    writeFileSync(path.join(dir, "README"), "dirty\n");
+    assert.throws(
+      () => ensureCleanSource(dir),
+      /release builds require a clean tracked and source worktree\n[\s\S]*README/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("preflight still requires a clean worktree unless told otherwise", async () => {
+  const source = await readFile(path.join(import.meta.dirname, "release-preflight.mjs"), "utf8");
+  assert.match(source, /if \(!local && requireCleanSource\) ensureCleanSource\(\)/);
+  assert.match(source, /requireCleanSource = true/);
 });

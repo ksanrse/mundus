@@ -277,7 +277,8 @@ export async function main() {
   // --local / MUNDUS_RELEASE_LOCAL: mac nightly builds off plan.sha with a
   // locally bumped pin (dirty tree, detached HEAD). Win release on main
   // never sets this.
-  const preflight = await runReleasePreflight({ platform, local });
+  // The clean-tree check already ran before the build; do not repeat it here.
+  const preflight = await runReleasePreflight({ platform, local, requireCleanSource: false });
   const { bom, currentCommit: commit, version } = preflight;
   if (!bom) die(`publish requires a BOM for platform ${platform}`);
   assertReceiptMatchesBom(receipt, {
