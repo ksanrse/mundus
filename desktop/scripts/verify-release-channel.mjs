@@ -7,7 +7,9 @@
 // `runtime/src/updater/feed.rs` `DEFAULT_FEED_BASE` reads), never
 // `releases/latest`: a component release took the latest badge once and left
 // the product without a document. A stable release must additionally *be*
-// Latest; a nightly must not, and is checked for that.
+// Latest. A nightly must not own that badge, and is checked for that — but
+// a missing Latest (no stable release yet) is a pass: a nightly never
+// publishes to that feed, so the check must not wait for Latest to appear.
 //
 // Background: the updater verifies the sha512 from the feed against the
 // downloaded installer before applying the update. If the release was
@@ -48,6 +50,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseReleaseManifest } from "./release-manifest.mjs";
 import { isNightlyVersion, readReleaseVersion } from "./release-version.mjs";
 import { resolveVerifyTarget } from "./verify-release-target.mjs";
 import { fetchManifestUntilReady } from "./verify-manifest-retry.mjs";
@@ -106,6 +109,57 @@ async function downloadAndHash(url) {
     sha512: hash.digest("base64"),
     size: byteLength,
   };
+}
+
+// A nightly must not own GitHub's Latest badge. A 404 (no stable release
+// yet) is a pass — the nightly did not take the badge. Passing the nightly
+// version into fetchManifestUntilReady would poll until Latest became that
+// nightly, which is the opposite of this check.
+export function assessLatestBadge(version, latest) {
+  const nightly = isNightlyVersion(version);
+  if (nightly) {
+    if (latest?.absent) {
+      return {
+        pass: true,
+        message: "latest is absent; this nightly did not take the badge",
+      };
+    }
+    if (!latest?.ok) {
+      return { pass: false, message: latest?.error ?? "failed to read latest" };
+    }
+    if (latest.version === version) {
+      return {
+        pass: false,
+        message: `nightly v${version} took the latest badge from the product release`,
+      };
+    }
+    return {
+      pass: true,
+      message: `latest still resolves to ${latest.version}, not this nightly`,
+    };
+  }
+  if (latest?.absent || !latest?.ok) {
+    return { pass: false, message: latest?.error ?? "latest is absent" };
+  }
+  return { pass: true, message: `latest manifest resolves to ${latest.version}` };
+}
+
+export async function readLatestBadge(url, { fetchImpl = fetch } = {}) {
+  const res = await fetchImpl(url);
+  if (res.status === 404) return { ok: false, absent: true };
+  if (!res.ok) {
+    const statusText = res.statusText ?? "";
+    return {
+      ok: false,
+      error: `HTTP ${res.status} ${statusText} — ${url}`.trim(),
+    };
+  }
+  try {
+    const manifest = parseReleaseManifest(await res.text());
+    return { ok: true, version: manifest.version, manifest };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 // Version for a verify-release-channel run. The pin and MUNDUS_BUILD_VERSION
@@ -252,27 +306,14 @@ async function main() {
   const latestUrl = `https://github.com/${ownerRepo}/releases/latest/download/${manifestFile}`;
   if (isNightlyVersion(version)) {
     log(`--- Checking latest ${latestUrl} (a nightly must not be Latest) ---`);
-    try {
-      const latest = (
-        await fetchManifestUntilReady({
-          url: latestUrl,
-          platform,
-          version,
-          log: (msg) => log(msg),
-        })
-      ).manifest;
-      if (latest.version === version)
-        console.error(
-          `${LOG_PREFIX} FAIL  nightly ${tag} took the latest badge from the product release`,
-        );
-      else log(`  PASS  latest still resolves to ${latest.version}, not this nightly`);
-      results.push({ name: `latest/${manifestFile}`, pass: latest.version !== version });
-      if (latest.version === version) anyHardFail = true;
-    } catch (err) {
-      console.error(`${LOG_PREFIX} FAIL  latest ${manifestFile}: ${err.message}`);
-      results.push({ name: `latest/${manifestFile}`, pass: false });
+    const latest = await readLatestBadge(latestUrl);
+    const check = assessLatestBadge(version, latest);
+    if (check.pass) log(`  PASS  ${check.message}`);
+    else {
+      console.error(`${LOG_PREFIX} FAIL  latest ${manifestFile}: ${check.message}`);
       anyHardFail = true;
     }
+    results.push({ name: `latest/${manifestFile}`, pass: check.pass });
   } else {
     log(`--- Checking latest ${latestUrl} ---`);
     try {
