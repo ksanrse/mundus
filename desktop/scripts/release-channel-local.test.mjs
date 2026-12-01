@@ -7,7 +7,11 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { verifyLocalReleaseManifest } from "./release-channel-local.mjs";
 import { manifestBytes } from "./release-manifest.mjs";
-import { resolveChannelVersion } from "./verify-release-channel.mjs";
+import {
+  assessLatestBadge,
+  readLatestBadge,
+  resolveChannelVersion,
+} from "./verify-release-channel.mjs";
 import { resolveVerifyTarget } from "./verify-release-target.mjs";
 
 const hash = (bytes) => createHash("sha512").update(bytes).digest("base64");
@@ -117,4 +121,28 @@ test("manifest.json is checked against the installer next to it (KOS-350)", asyn
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("a nightly passes when Latest is missing, and fails only if it took the badge", () => {
+  const nightly = "0.11.0-nightly.1";
+  assert.equal(assessLatestBadge(nightly, { absent: true }).pass, true);
+  assert.equal(assessLatestBadge(nightly, { ok: true, version: "0.10.4" }).pass, true);
+  assert.equal(assessLatestBadge(nightly, { ok: true, version: nightly }).pass, false);
+  assert.equal(assessLatestBadge(nightly, { ok: false, error: "HTTP 500" }).pass, false);
+  assert.equal(assessLatestBadge("0.11.0", { absent: true }).pass, false);
+  assert.equal(assessLatestBadge("0.11.0", { ok: true, version: "0.11.0" }).pass, true);
+});
+
+test("readLatestBadge treats a 404 as absent and does not retry", async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return { status: 404, ok: false, statusText: "Not Found", text: async () => "" };
+  };
+  const result = await readLatestBadge(
+    "https://github.com/makekosmos/cortex/releases/latest/download/manifest.json",
+    { fetchImpl },
+  );
+  assert.deepEqual(result, { ok: false, absent: true });
+  assert.equal(calls, 1);
 });
