@@ -10,11 +10,13 @@
 //   * stable  — a manual run. `plan` returns the version to publish, the
 //               workflow commits it to the pin and the release takes "Latest".
 //   * nightly — the schedule. `plan --channel nightly` numbers the build
-//               `X.Y.Z-nightly.N` beside the next stable version, as a
-//               prerelease that never touches the pin and never takes
-//               "Latest". The commit baseline is the same, so a nightly is
-//               cut only when main carries work the last stable release
-//               does not.
+//               `X.Y.Z-nightly.N` on the next patch after the latest
+//               published stable, or on the pin when it is already ahead
+//               (0.10.29 + pin 0.11.0 → 0.11.0-nightly.N; after 0.11.0
+//               ships → 0.11.1-nightly.N). It never touches the pin and
+//               never takes "Latest". The commit baseline is the same, so a
+//               nightly is cut only when main carries work the last stable
+//               release does not.
 //
 // Cortex has no tags for releases cut before this pipeline existed, so the diff
 // baseline is the source commit recorded in the published release's
@@ -317,8 +319,8 @@ export function planNightly({ run = defaultRun, currentVersion, repo = RELEASE_R
   if (diff.status !== 0 && diff.status !== 1)
     throw new Error(`git diff failed (${diff.status}): ${diff.stderr.trim()}`);
   const changed = diff.status === 1;
-  // `true` for "changed": the base is the version the next stable release
-  // would get, so a nightly never numbers itself below the pin.
+  // `true` for "changed": the base is the pin when it is already ahead of
+  // the latest published stable, otherwise that stable plus one patch.
   const base = nextReleaseVersion(current, baseline.version, true);
   const version = changed ? nextNightlyVersion(base, remoteNightlyTags(run, base)) : "";
   return {

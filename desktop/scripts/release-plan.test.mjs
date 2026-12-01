@@ -434,6 +434,24 @@ test("an unbumped pin still gets nightly numbers above the patch", () => {
   assert.equal(plan.version, "0.10.1-nightly.1");
 });
 
+test("after a stable ships, the next nightly is that version plus one patch", () => {
+  const handlers = [
+    [
+      `gh api --paginate --slurp repos/${RELEASE_REPO}/releases`,
+      { stdout: JSON.stringify([[release("v0.11.0")]]) },
+    ],
+    ["gh api -H Accept: application/octet-stream", { stdout: manifestJson({ version: "0.11.0" }) }],
+    ["git rev-parse HEAD", { stdout: HEAD }],
+    [`git merge-base --is-ancestor ${BASE_COMMIT} HEAD`, {}],
+    [`git diff --quiet ${BASE_COMMIT} HEAD --`, { status: 1 }],
+    ["git ls-remote --tags origin refs/tags/v0.11.1-nightly.", { stdout: "" }],
+  ];
+  const { run } = fakeRun(handlers);
+  const plan = planNightly({ run, currentVersion: "0.11.0" });
+  assert.equal(plan.version, "0.11.1-nightly.1");
+  assert.equal(plan.previousTag, "v0.11.0");
+});
+
 test("a nightly with nothing new since the last stable release publishes nothing", () => {
   const { run, calls } = fakeRun(nightlyHandlers({ diffStatus: 0 }));
   const plan = planNightly({ run, currentVersion: "0.11.0" });
