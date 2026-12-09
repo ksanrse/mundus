@@ -1,0 +1,16 @@
+[package]
+name = "manager-nsh"
+version = "0.1.0"
+edition = "2021"
+description = "The NSH host seam the Manager's pages are hosted through"
+# In-tree, never published: it exists for the Manager, not for anyone else.
+publish = false
+
+[dependencies]
+# One version of the host, named in one place: `js` runs the bundle the pages
+# build to, `dev` is the hot-reload client the Manager connects to when
+# MUNDUS_NSH_DEV_SERVER is set.
+nsh-platform-gpui = { version = "=0.9.0", default-features = false, features = [
+  "js",
+  "dev",
+] }

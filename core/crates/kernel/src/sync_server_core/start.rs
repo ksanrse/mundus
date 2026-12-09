@@ -19,12 +19,8 @@ impl ::domain::sync_contracts::session_io::SessionOutboundGuard for ServerPeerOu
         } else {
             None
         };
-        if ::domain::sync_contracts::wire::requires_registry_admission(message)
-            && ready_peer.is_none()
-        {
-            return false;
-        }
-        true
+        !(::domain::sync_contracts::wire::requires_registry_admission(message)
+            && ready_peer.is_none())
     }
 }
 

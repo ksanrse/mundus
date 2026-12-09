@@ -1,11 +1,11 @@
 //! Icon, VERSIONINFO and the application manifest for the packaged exe.
 //!
 //! A windowed exe with no version metadata reads as a dropper to Defender, and
-//! `gpui-fast` no longer ships an RT_MANIFEST of its own — it is built with
-//! `windows-manifest-provided-by-host`, so the host has to provide one. The
-//! `Gui` manifest is what keeps the loader from binding comctl32 v5.82: gpui's
-//! backend imports `TaskDialogIndirect`, which only v6 exports, and without it
-//! the process dies before `main`.
+//! the manifest has to come from somewhere: gpui's backend imports
+//! `TaskDialogIndirect`, which only comctl32 v6 exports, and without the
+//! Common-Controls v6 dependency the loader binds v5.82 and the process dies
+//! before `main`. Since MNDS-8 it comes from the dependency: gpui-pre ships
+//! `gpui.manifest.xml` and embeds it (see `Manifest::None` below).
 
 use std::{env, path::PathBuf};
 
@@ -21,6 +21,10 @@ fn main() {
         exe_name: "Mundus Manager.exe",
         version: pe_version_info::product_version(&manifest_dir),
         icon: Some(icon_path),
-        manifest: pe_version_info::Manifest::Gui,
+        // No manifest of our own: the gpui-pre crate this links ships
+        // `resources/windows/gpui.manifest.xml` (Common-Controls v6,
+        // PerMonitorV2, SegmentHeap) and embed-resource puts it in the exe, so a
+        // second RT_MANIFEST id 1 would be a duplicate resource.
+        manifest: pe_version_info::Manifest::None,
     });
 }

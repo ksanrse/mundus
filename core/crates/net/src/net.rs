@@ -64,10 +64,7 @@ pub fn is_routable_v4(addr: &str) -> bool {
         return false;
     }
     let [a, b, ..] = ip.octets();
-    if a == 169 && b == 254 {
-        return false;
-    }
-    true
+    !(a == 169 && b == 254)
 }
 
 /// Check whether an IPv6 string is routable on the LAN.
