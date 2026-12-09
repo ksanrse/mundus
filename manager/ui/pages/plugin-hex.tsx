@@ -1,6 +1,6 @@
 import { View } from "nsh";
-import { Card, CardRow, PillButton, SectionLabel, StatusDot } from "@makekosmos/imago-nsh";
-import type { ApplicationTheme } from "@makekosmos/imago-nsh";
+import { Card, CardRow, PillButton, SectionLabel, StatusDot } from "../nsh-ui";
+import type { ApplicationTheme } from "../nsh-ui";
 import type { Command, PageProps } from "../commands";
 import { note } from "../modal";
 import { Page } from "../page";

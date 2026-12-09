@@ -1,6 +1,6 @@
 import { View } from "nsh";
-import { CardRow, PillButton } from "@makekosmos/imago-nsh";
-import type { ApplicationTheme } from "@makekosmos/imago-nsh";
+import { CardRow, PillButton } from "../nsh-ui";
+import type { ApplicationTheme } from "../nsh-ui";
 import type { PluginRow } from "../state";
 
 function versionLine(plugin: PluginRow): string {

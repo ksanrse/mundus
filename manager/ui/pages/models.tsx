@@ -1,12 +1,5 @@
 import { View } from "nsh";
-import {
-  Card,
-  CardRow,
-  PillButton,
-  SectionLabel,
-  SkeletonCard,
-  StatusDot,
-} from "@makekosmos/imago-nsh";
+import { Card, CardRow, PillButton, SectionLabel, SkeletonCard, StatusDot } from "../nsh-ui";
 import type { PageProps } from "../commands";
 import type { LocalModelRow } from "../state";
 import { isRead } from "../state";

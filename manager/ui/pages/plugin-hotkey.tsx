@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import type { ApplicationTheme } from "@makekosmos/imago-nsh";
+import type { ApplicationTheme } from "../nsh-ui";
 
 /** `FnFn` is a double tap, shown as one block: `Fn + Fn`. */
 function hotkeyLabel(value: string): string {

@@ -1,7 +1,4 @@
 {
   "name": "mundus-manager-ui",
-  "private": true,
-  "dependencies": {
-    "@makekosmos/imago-nsh": "file:../../../imago/.fix-worktrees/nsh-051"
-  }
+  "private": true
 }

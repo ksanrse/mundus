@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
-import { Card, FieldRow, SectionLabel } from "@makekosmos/imago-nsh";
-import type { ApplicationTheme } from "@makekosmos/imago-nsh";
+import { Card, FieldRow, SectionLabel } from "../nsh-ui";
+import type { ApplicationTheme } from "../nsh-ui";
 import type { PluginStat, PluginStats } from "../state";
 import { LABEL_WIDTH } from "./plugin-fields";
 

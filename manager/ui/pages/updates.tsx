@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { PillButton } from "@makekosmos/imago-nsh";
+import { PillButton } from "../nsh-ui";
 import type { PageProps } from "../commands";
 import type { ManagerState } from "../state";
 
@@ -37,7 +37,14 @@ export function updateAction(props: PageProps & { updates: ManagerState["updates
           backgroundColor: props.colors.success,
         }}
       >
-        <Text style={{ fontSize: 13, lineHeight: 15, fontWeight: "500", color: props.colors.background }}>
+        <Text
+          style={{
+            fontSize: 13,
+            lineHeight: 15,
+            fontWeight: "500",
+            color: props.colors.background,
+          }}
+        >
           Установить
         </Text>
       </View>

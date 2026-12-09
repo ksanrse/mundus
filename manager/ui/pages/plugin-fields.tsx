@@ -1,6 +1,6 @@
 import { Scroll, signal, Text, View } from "nsh";
-import { FieldRow, PillButton, SearchField } from "@makekosmos/imago-nsh";
-import type { ApplicationTheme } from "@makekosmos/imago-nsh";
+import { FieldRow, PillButton, SearchField } from "../nsh-ui";
+import type { ApplicationTheme } from "../nsh-ui";
 import type { SettingValue } from "../state";
 import { Modal } from "../modal";
 

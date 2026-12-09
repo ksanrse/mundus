@@ -1,13 +1,5 @@
 import { effect, signal, Text, View } from "nsh";
-import {
-  Card,
-  CardRow,
-  FieldRow,
-  PillButton,
-  SectionLabel,
-  StatusDot,
-  TextInput,
-} from "@makekosmos/imago-nsh";
+import { Card, CardRow, FieldRow, PillButton, SectionLabel, StatusDot, TextInput } from "../nsh-ui";
 import type { PageProps } from "../commands";
 import type { SettingValue } from "../state";
 import { Switch } from "../switch";

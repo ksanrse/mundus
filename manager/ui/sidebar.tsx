@@ -1,6 +1,6 @@
 import { Scroll, Text, View } from "nsh";
-import { Icon, SearchField, settingsMetrics as M } from "@makekosmos/imago-nsh";
-import type { ApplicationTheme, IconName, NavGroup } from "@makekosmos/imago-nsh";
+import { Icon, SearchField, settingsMetrics as M } from "./nsh-ui";
+import type { ApplicationTheme, IconName, NavGroup } from "./nsh-ui";
 
 /**
  * A colour moved toward black or white.
