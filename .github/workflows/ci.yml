@@ -84,16 +84,30 @@ jobs:
     name: Check (${{ matrix.os }})
     strategy:
       fail-fast: false
-      # Floating pins, matching installer-smoke.yml and nightly-release.yml:
-      # these runners build what releases ship, so image upgrades must break
-      # here first — a pinned year-version would drift from the release path.
+      # Windows stays floating: the image holds capacity and an upgrade breaks
+      # here first. The macOS label is a second-order mitigation only, because
+      # the cause is GitHub's macOS arm64 pool: when its acquisition window
+      # (~15 minutes) runs out, the job is cancelled with no runner and no step
+      # run, annotated "The job was not acquired by Runner of type hosted even
+      # after multiple attempts" — so the check cannot go green, however often
+      # it is restarted (2026-12-09: 15:44, 16:14 and 17:27 on main, three
+      # attempts on #310). macos-latest reports `Image: macos-26-arm64`, i.e.
+      # the same pool as macos-26, and in a same-instant probe it took ten
+      # minutes where macos-15 took five. That margin is all this pin buys;
+      # requeue-stranded-jobs.yml is what makes a dry pool survivable.
       matrix:
         include:
           - os: windows-latest
             ark_target: x86_64-pc-windows-msvc
-          - os: macos-latest
+          - os: macos-15
             ark_target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
+    # One hosted macOS request at a time for this account: the arm64 pool is
+    # the contended part, and asking twice at once lowers the odds for both.
+    # Windows takes a group of its own per run, so it never queues behind macOS.
+    concurrency:
+      group: ${{ startsWith(matrix.os, 'macos') && 'macos-hosted' || format('not-macos-{0}', github.run_id) }}
+      cancel-in-progress: false
     timeout-minutes: 120
     defaults:
       run:

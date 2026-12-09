@@ -1,0 +1,123 @@
+name: Requeue stranded jobs
+
+# GitHub's hosted macOS pool does not always hand out a runner inside its
+# acquisition window (~15 minutes). The job is then cancelled with no runner
+# and no step run, so nothing of the change was ever executed — and the check
+# can never go green however often a human re-runs it by hand.
+#
+# The three outcomes look alike in the jobs API, but GitHub's own annotation
+# separates them:
+#   capacity  -> "The job was not acquired by Runner of type hosted even after
+#                multiple attempts" + a capacity notice for macOS arm64
+#   bad label -> "The configuration 'macos-14-arm64-us-default' is not supported"
+#   real fail -> "Process completed with exit code 127."
+# Only the first is worth re-running: the second needs a code change, the third
+# is the change under test. So the gate is conclusion `cancelled` + empty
+# runner + zero steps AND that annotation, which a genuine failure can never
+# carry. Attempts are capped, so a pool that stays dry ends red instead of
+# looping.
+
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run to inspect (defaults to the run that triggered this workflow)
+        required: false
+        type: string
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: requeue-stranded-${{ github.event.workflow_run.id || inputs.run_id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  requeue:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Re-run jobs GitHub never handed a runner
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+
+          RUN_ID="${INPUT_RUN_ID:-$EVENT_RUN_ID}"
+          if [ -z "$RUN_ID" ]; then
+            echo "no run to inspect" >&2
+            exit 1
+          fi
+
+          read -r EVENT ATTEMPT WORKFLOW_ID HEAD_BRANCH < <(
+            gh api "/repos/$REPO/actions/runs/$RUN_ID" \
+              --jq '"\(.event) \(.run_attempt) \(.workflow_id) \(.head_branch)"')
+
+          if [ "$ATTEMPT" -ge 3 ]; then
+            echo "run $RUN_ID is already on attempt $ATTEMPT; leaving it for a human"
+            exit 0
+          fi
+
+          # "cancelled after never being assigned a runner": no runner name, no
+          # step, and GitHub saying so in the job's own annotation.
+          stranded=""
+          while read -r job_id; do
+            [ -n "$job_id" ] || continue
+            acquired_note=$(gh api "/repos/$REPO/check-runs/$job_id/annotations" \
+              --jq '[.[].message | select(test("not acquired by Runner of type hosted"))] | length' \
+              2>/dev/null || echo 0)
+            [ "${acquired_note:-0}" -gt 0 ] || continue
+            job_name=$(gh api "/repos/$REPO/actions/jobs/$job_id" --jq '.name')
+            stranded="$stranded $job_name"
+          done < <(gh api "/repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[]
+                   | select(.conclusion == "cancelled"
+                            and ((.runner_name // "") == "")
+                            and ((.steps | length) == 0))
+                   | .id')
+
+          if [ -z "$stranded" ]; then
+            echo "run $RUN_ID (attempt $ATTEMPT, $EVENT): no job was stranded without a runner"
+            exit 0
+          fi
+
+          echo "run $RUN_ID (attempt $ATTEMPT, $EVENT): stranded ->$stranded"
+
+          # Only pull requests cancel their own runs on purpose (a newer push
+          # supersedes the old run). Main never does, so it is always retried.
+          if [ "$EVENT" = "pull_request" ]; then
+            newest=$(gh api "/repos/$REPO/actions/workflows/$WORKFLOW_ID/runs?branch=$HEAD_BRANCH&per_page=1" \
+              --jq '.workflow_runs[0].id')
+            if [ "$newest" != "$RUN_ID" ]; then
+              echo "superseded by run $newest; leaving it cancelled"
+              exit 0
+            fi
+          fi
+
+          gh api -X POST "/repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs" >/dev/null
+          echo "requeued attempt $((ATTEMPT + 1)) of run $RUN_ID (cap: 3)"
+
+          {
+            echo "### Requeued jobs GitHub never handed a runner"
+            echo
+            echo "Run: [attempt $ATTEMPT](https://github.com/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT)"
+            echo
+            echo "Stranded:$stranded"
+            echo
+            echo "Cancelled with no runner assigned and no step run, carrying"
+            echo "GitHub's own \"not acquired by Runner of type hosted\" note —"
+            echo "the change never got to run. Attempt $((ATTEMPT + 1)) of 3."
+          } >> "$GITHUB_STEP_SUMMARY"
