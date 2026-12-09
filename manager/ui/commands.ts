@@ -37,7 +37,7 @@ export type CommandArgs = {
 export type Command = (name: string, args?: CommandArgs) => void;
 
 export type PageProps = {
-  colors: import("@makekosmos/imago-nsh").ApplicationTheme;
+  colors: import("./nsh-ui").ApplicationTheme;
   state: () => ManagerState;
   onCommand: Command;
 };

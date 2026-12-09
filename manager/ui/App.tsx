@@ -1,8 +1,8 @@
 import { effect, mount, nativeComponent, signal, Text, View } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { Window as DesktopWindow } from "nsh/desktop";
-import { TextInput, cobaltFoundry, settingsMetrics } from "@makekosmos/imago-nsh";
-import type { ApplicationTheme, NavGroup } from "@makekosmos/imago-nsh";
+import { TextInput, cobaltFoundry, settingsMetrics } from "./nsh-ui";
+import type { ApplicationTheme, NavGroup } from "./nsh-ui";
 import { navigation } from "./navigation";
 import { currentRoute as route, go } from "./history";
 import { TITLEBAR_HEIGHT, sidebarTopInset } from "./chrome";

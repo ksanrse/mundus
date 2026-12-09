@@ -7,7 +7,7 @@
 
 use std::sync::{mpsc, Arc, Mutex};
 
-use imago_nsh::ComponentContext;
+use manager_nsh::ComponentContext;
 use serde_json::{json, Map, Value};
 
 use crate::engine::Engine;

@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use imago_nsh::ComponentContext;
+use manager_nsh::ComponentContext;
 use serde::Deserialize;
 use serde_json::{json, Value};
 

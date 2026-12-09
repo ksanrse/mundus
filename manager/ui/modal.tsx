@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
-import { PillButton } from "@makekosmos/imago-nsh";
-import type { ApplicationTheme } from "@makekosmos/imago-nsh";
+import { PillButton } from "./nsh-ui";
+import type { ApplicationTheme } from "./nsh-ui";
 
 /**
  * The one modal shell of the Manager: a dimmed page, a card with a hairline
