@@ -1,13 +1,18 @@
-//! Icon, VERSIONINFO and the application manifest for the packaged exe.
+//! Icon and VERSIONINFO for the packaged exe — the manifest comes from gpui-pre.
 //!
-//! A windowed exe with no version metadata reads as a dropper to Defender, and
-//! nothing else supplies the manifest: a dependency's `embed-resource` call
-//! reaches only that dependency's own binaries and test targets, never this
-//! crate's exe (gpui-pre ships `gpui.manifest.xml`, but it embeds it into
-//! gpui-pre's targets, not ours). The `Gui` manifest below is what keeps the
-//! loader from binding comctl32 v5.82: gpui's backend imports
-//! `TaskDialogIndirect`, which only v6 exports, and without the dependency the
-//! process dies before `main`.
+//! A windowed exe with no version metadata reads as a dropper to Defender, so
+//! this build script stamps one. The application manifest is *not* ours:
+//! gpui-pre 0.3.16 embeds `resources/windows/gpui.rc` (RT_MANIFEST id 1 from
+//! `gpui.manifest.xml`) and its build script's link argument reaches this
+//! binary, so a manifest of our own is a second RT_MANIFEST id 1 and the MSVC
+//! link dies with `CVT1100: duplicate resource` (MNDS-8). gpui-pre has no
+//! `windows-manifest-provided-by-host` switch — that feature exists only in
+//! gpui-fast — so `Manifest::None` here is the only arrangement that leaves
+//! exactly one. `desktop/scripts/build-desktop.mjs` asserts what gpui-pre's
+//! file has to carry (asInvoker, Common-Controls v6, PerMonitorV2, SegmentHeap)
+//! so a dependency cannot drop it silently: gpui's backend imports
+//! `TaskDialogIndirect`, which only comctl32 v6 exports, and without that
+//! dependency the process dies before `main`.
 
 use std::{env, path::PathBuf};
 
@@ -23,8 +28,9 @@ fn main() {
         exe_name: "Mundus Manager.exe",
         version: pe_version_info::product_version(&manifest_dir),
         icon: Some(icon_path),
-        // Our own, and the only one in the exe: the link-arg a dependency's
-        // build script emits does not reach this binary (see the note above).
-        manifest: pe_version_info::Manifest::Gui,
+        // gpui-pre's, and the only one in the exe: the link argument its build
+        // script emits reaches this binary too, so embedding a manifest here
+        // would be a duplicate RT_MANIFEST id 1 (see the note above).
+        manifest: pe_version_info::Manifest::None,
     });
 }
