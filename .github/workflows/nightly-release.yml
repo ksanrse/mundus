@@ -374,6 +374,12 @@ jobs:
     needs: [plan]
     if: needs.plan.outputs.release == 'true'
     runs-on: macos-latest
+    # Shares CI's `macos-hosted` group: the hosted macOS arm64 pool starves when
+    # one account asks for several runners at once, and a nightly must not cost
+    # the check its runner (or the other way round). Queued, never cancelled.
+    concurrency:
+      group: macos-hosted
+      cancel-in-progress: false
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
