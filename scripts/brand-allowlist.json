@@ -3,7 +3,7 @@
   "patterns": [
     {
       "pattern": "makekosmos",
-      "reason": "GitHub org for cortex + sibling repos (component pins, updater channel makekosmos/cortex, imago (imago-gpui/mundus-gpui-kit) deps, docs links). Org rename is a separate change; GitHub redirects keep old URLs working."
+      "reason": "GitHub org for cortex + sibling repos (component pins, updater channel makekosmos/cortex, docs links). Org rename is a separate change; GitHub redirects keep old URLs working."
     },
     {
       "pattern": "com\\.kosmos\\.",
@@ -19,7 +19,7 @@
     },
     {
       "pattern": "x-kosmos-",
-      "reason": "HTTP header names (x-kosmos-client-pid, x-kosmos-api-version, …) sent by pinned component builds and imago's mundus-gpui-kit — the Engine must keep accepting them until the pins move."
+      "reason": "HTTP header names (x-kosmos-client-pid, x-kosmos-api-version, …) sent by pinned component builds and installed Manager builds — the Engine must keep accepting them until those clients move."
     },
     {
       "pattern": "vnd\\.kosmos\\.",

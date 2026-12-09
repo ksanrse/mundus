@@ -33,13 +33,17 @@ pub enum Manifest {
     /// and any setting beyond identity/elevation/OS-version would change
     /// runtime behaviour.
     Background,
-    /// [`Manifest::Background`] plus what gpui's own `gpui.manifest.xml`
-    /// carried before the imago pin dropped `windows-manifest`:
-    /// the Common-Controls v6 dependency, PerMonitorV2 DPI awareness and
+    /// [`Manifest::Background`] plus what a gpui GUI exe needs: the
+    /// Common-Controls v6 dependency, PerMonitorV2 DPI awareness and
     /// SegmentHeap. gpui's Windows backend imports `TaskDialogIndirect`,
     /// which only comctl32 v6 exports — without the dependency the loader
     /// binds v5.82 and the exe dies before `main` with "entry point
     /// TaskDialogIndirect not found".
+    ///
+    /// No caller uses it since MNDS-8: the Manager links gpui-pre, which
+    /// embeds this same manifest itself, so an exe that also declared it here
+    /// would carry two RT_MANIFEST id 1 and fail to link (see
+    /// [`Manifest::None`]).
     Gui,
 }
 
@@ -100,9 +104,10 @@ pub struct ExeInfo<'a> {
     pub version: [u32; 3],
     /// Optional `.ico` embedded as the exe's icon.
     pub icon: Option<PathBuf>,
-    /// The embedded application manifest. Both shipped exes carry one: the
-    /// imago gpui pin dropped the `windows-manifest` feature, so
-    /// `Mundus Manager.exe` no longer gets a manifest from a dependency.
+    /// The embedded application manifest. The Engine carries its own; the
+    /// Manager carries [`Manifest::None`], because gpui-pre's build script
+    /// embeds an RT_MANIFEST of its own and that link argument reaches
+    /// `Mundus Manager.exe` as well.
     pub manifest: Manifest,
 }
 

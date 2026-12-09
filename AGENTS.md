@@ -25,7 +25,7 @@ Linux годится для разработки Engine (`docs/linux-dev.md`).
 - `scripts/` — локальный гейт (`check-*.mjs`), `dev.mjs`; `docs/` — решения и
   замеры (`docs/experiments/` — журнал измерений, не правила).
 
-- Dev loop: `./dev-watch.sh engine` / `./dev-watch.sh manager --local-imago` (stops the installed Engine first; `--local-imago` builds against `../imago`); whole stack: `pwsh ../dev-stack.ps1`.
+- Dev loop: `./dev-watch.sh engine` / `./dev-watch.sh manager` (stops the installed Engine first; crates come from crates.io — no local checkout to point at); whole stack: `pwsh ../dev-stack.ps1`.
 - Logs: Engine `%APPDATA%\Mundus\logs\mundus-engine.<YYYY-MM-DD>` (JSON, daily; `MUNDUS_DATA_DIR` overrides; panics in `crashes\`); Manager has no log file (stderr only; dev stack tees to `../.dev-logs/manager.log`; Engine autostart output goes to `%APPDATA%\Mundus\logs\manager-engine-start.log`).
 
 ## Границы
@@ -53,8 +53,8 @@ Manager запускает Engine сам, но уже живой Engine в то�
 переиспользуется как есть, поэтому после правок в `runtime/` останови старый
 (его `pid` лежит в `<data-dir>/engine.lock.json`). Watch-цикл без Manager:
 `./dev-watch.sh engine` (пересборка+запуск Engine на сохранении) и
-`./dev-watch.sh manager --local-imago` (Manager против соседнего чекаута
-`../imago`); `--dry-run` печатает команду. Версии Rust, Node, `just` и `bun`
+`./dev-watch.sh manager` (Manager на крейтах из crates.io); `--dry-run`
+печатает команду. Версии Rust, Node, `just` и `bun`
 берутся из `toolchain.json`; `rust-toolchain.toml` из него генерируется
 (`node scripts/check-toolchain.mjs --write`).
 

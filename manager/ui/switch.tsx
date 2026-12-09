@@ -1,5 +1,5 @@
 import { View } from "nsh";
-import type { ApplicationTheme } from "@makekosmos/imago-nsh";
+import type { ApplicationTheme } from "./nsh-ui";
 
 export function Switch(props: {
   value: boolean;

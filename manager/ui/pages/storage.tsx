@@ -1,5 +1,5 @@
 import { Text, View, signal } from "nsh";
-import { Card, CardRow, PillButton, SectionLabel } from "@makekosmos/imago-nsh";
+import { Card, CardRow, PillButton, SectionLabel } from "../nsh-ui";
 import type { PageProps } from "../commands";
 import type { StoragePart } from "../state";
 import { isRead } from "../state";
@@ -147,191 +147,191 @@ export function StoragePage(props: PageProps) {
       </View>
 
       <Pending cold={cold()} colors={props.colors} rows={4}>
-      <Card colors={props.colors} padded>
-        <View style={{ gap: 4, marginBottom: 12 }}>
-          <Text
-            style={{
-              fontSize: 28,
-              lineHeight: 34,
-              fontWeight: 600,
-              color: props.colors.foreground,
-            }}
-          >
-            {sizeText(total())}
-          </Text>
-          <Text style={{ fontSize: 12, lineHeight: 16, color: props.colors.muted }}>
-            {databaseOnly()
-              ? "Содержимое рабочей базы ARK и журнал SQLite"
-              : "Установки, данные и локальные ИИ-модели Mundus"}
-          </Text>
-        </View>
-
-        <View class="flex-row" style={{ height: 27, gap: 2, marginBottom: 14 }}>
-          {parts().map((part) => (
-            <View
-              key={part.id}
-              style={{
-                flexGrow: total() > 0 ? (part.bytes / total()) * 100 : 1,
-                minWidth: 4,
-                height: 27,
-                borderRadius: 5,
-                backgroundColor: partColor(part.id),
-              }}
-              hoverStyle={{ opacity: 0.72 }}
-              tooltip={
-                <Text style={{ fontSize: 12, color: "#ffffff" }}>
-                  {`${part.label}: ${sizeText(part.bytes)}`}
-                </Text>
-              }
-              onPress={() => {
-                const id = part.id;
-                if (!open(id) && part.detail?.length) toggle(id);
-              }}
-            />
-          ))}
-        </View>
-
-        <View>
-          {parts().map((part) => (
-            <View key={part.id}>
-              <View
-                class="flex-row items-center"
-                style={{
-                  gap: 10,
-                  paddingVertical: 9,
-                  borderRadius: 8,
-                  paddingHorizontal: 6,
-                }}
-                hoverStyle={{ backgroundColor: "rgba(255,255,255,0.05)" }}
-                onPress={() => {
-                  if (part.detail?.length) toggle(part.id);
-                }}
-              >
-                <View
-                  style={{
-                    width: 16,
-                    height: 16,
-                    borderRadius: 8,
-                    backgroundColor: partColor(part.id),
-                  }}
-                />
-                <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-                  <Text
-                    style={{
-                      fontSize: 13,
-                      lineHeight: 18,
-                      color: props.colors.foreground,
-                    }}
-                  >
-                    {part.label}
-                  </Text>
-                </View>
-                <Text class="font-mono" style={{ fontSize: 12.5, color: props.colors.muted }}>
-                  {sizeText(part.bytes)}
-                </Text>
-              </View>
-              {open(part.id) && part.detail?.length ? (
-                <View style={{ paddingLeft: 32, paddingBottom: 8 }}>
-                  {part.detail.map((item, index) => (
-                    <View
-                      key={`${part.id}-${item.id}-${index}`}
-                      class="flex-row items-center"
-                      style={{ gap: 10, paddingVertical: 4 }}
-                    >
-                      <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            lineHeight: 16,
-                            color: props.colors.muted,
-                          }}
-                        >
-                          {item.label || item.id}
-                        </Text>
-                      </View>
-                      <Text class="font-mono" style={{ fontSize: 12, color: props.colors.muted }}>
-                        {sizeText(item.bytes)}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-            </View>
-          ))}
-        </View>
-      </Card>
-
-      <View>
-        <SectionLabel colors={props.colors}>Данные</SectionLabel>
-        <Card colors={props.colors}>
-          <View style={{ paddingVertical: 10, gap: 2 }}>
+        <Card colors={props.colors} padded>
+          <View style={{ gap: 4, marginBottom: 12 }}>
             <Text
               style={{
-                fontSize: 13,
-                lineHeight: 18,
+                fontSize: 28,
+                lineHeight: 34,
+                fontWeight: 600,
                 color: props.colors.foreground,
               }}
             >
-              Папка данных
+              {sizeText(total())}
             </Text>
-            <Text
-              style={{
-                fontSize: 11.5,
-                lineHeight: 16,
-                color: props.colors.muted,
-              }}
-            >
-              {state().storage.dataDir}
+            <Text style={{ fontSize: 12, lineHeight: 16, color: props.colors.muted }}>
+              {databaseOnly()
+                ? "Содержимое рабочей базы ARK и журнал SQLite"
+                : "Установки, данные и локальные ИИ-модели Mundus"}
             </Text>
           </View>
-        </Card>
-      </View>
 
-      <View>
-        <SectionLabel colors={props.colors}>Резервные копии</SectionLabel>
-        <Card colors={props.colors}>
-          {state().backups.length ? (
-            state().backups.map((backup, index, list) => (
-              <CardRow
-                key={backup.id}
-                colors={props.colors}
-                title={backup.id}
-                subtitle={[stamp(backup.modified), backup.size].filter(Boolean).join(" · ")}
-                last={index === list.length - 1}
-                right={
-                  <PillButton
-                    colors={props.colors}
-                    tone="danger"
-                    label="Восстановить"
-                    onPress={() => props.onCommand("backups.restore", { id: backup.id })}
-                  />
+          <View class="flex-row" style={{ height: 27, gap: 2, marginBottom: 14 }}>
+            {parts().map((part) => (
+              <View
+                key={part.id}
+                style={{
+                  flexGrow: total() > 0 ? (part.bytes / total()) * 100 : 1,
+                  minWidth: 4,
+                  height: 27,
+                  borderRadius: 5,
+                  backgroundColor: partColor(part.id),
+                }}
+                hoverStyle={{ opacity: 0.72 }}
+                tooltip={
+                  <Text style={{ fontSize: 12, color: "#ffffff" }}>
+                    {`${part.label}: ${sizeText(part.bytes)}`}
+                  </Text>
                 }
+                onPress={() => {
+                  const id = part.id;
+                  if (!open(id) && part.detail?.length) toggle(id);
+                }}
               />
-            ))
-          ) : (
+            ))}
+          </View>
+
+          <View>
+            {parts().map((part) => (
+              <View key={part.id}>
+                <View
+                  class="flex-row items-center"
+                  style={{
+                    gap: 10,
+                    paddingVertical: 9,
+                    borderRadius: 8,
+                    paddingHorizontal: 6,
+                  }}
+                  hoverStyle={{ backgroundColor: "rgba(255,255,255,0.05)" }}
+                  onPress={() => {
+                    if (part.detail?.length) toggle(part.id);
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 16,
+                      height: 16,
+                      borderRadius: 8,
+                      backgroundColor: partColor(part.id),
+                    }}
+                  />
+                  <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        lineHeight: 18,
+                        color: props.colors.foreground,
+                      }}
+                    >
+                      {part.label}
+                    </Text>
+                  </View>
+                  <Text class="font-mono" style={{ fontSize: 12.5, color: props.colors.muted }}>
+                    {sizeText(part.bytes)}
+                  </Text>
+                </View>
+                {open(part.id) && part.detail?.length ? (
+                  <View style={{ paddingLeft: 32, paddingBottom: 8 }}>
+                    {part.detail.map((item, index) => (
+                      <View
+                        key={`${part.id}-${item.id}-${index}`}
+                        class="flex-row items-center"
+                        style={{ gap: 10, paddingVertical: 4 }}
+                      >
+                        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              lineHeight: 16,
+                              color: props.colors.muted,
+                            }}
+                          >
+                            {item.label || item.id}
+                          </Text>
+                        </View>
+                        <Text class="font-mono" style={{ fontSize: 12, color: props.colors.muted }}>
+                          {sizeText(item.bytes)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        </Card>
+
+        <View>
+          <SectionLabel colors={props.colors}>Данные</SectionLabel>
+          <Card colors={props.colors}>
+            <View style={{ paddingVertical: 10, gap: 2 }}>
+              <Text
+                style={{
+                  fontSize: 13,
+                  lineHeight: 18,
+                  color: props.colors.foreground,
+                }}
+              >
+                Папка данных
+              </Text>
+              <Text
+                style={{
+                  fontSize: 11.5,
+                  lineHeight: 16,
+                  color: props.colors.muted,
+                }}
+              >
+                {state().storage.dataDir}
+              </Text>
+            </View>
+          </Card>
+        </View>
+
+        <View>
+          <SectionLabel colors={props.colors}>Резервные копии</SectionLabel>
+          <Card colors={props.colors}>
+            {state().backups.length ? (
+              state().backups.map((backup, index, list) => (
+                <CardRow
+                  key={backup.id}
+                  colors={props.colors}
+                  title={backup.id}
+                  subtitle={[stamp(backup.modified), backup.size].filter(Boolean).join(" · ")}
+                  last={index === list.length - 1}
+                  right={
+                    <PillButton
+                      colors={props.colors}
+                      tone="danger"
+                      label="Восстановить"
+                      onPress={() => props.onCommand("backups.restore", { id: backup.id })}
+                    />
+                  }
+                />
+              ))
+            ) : (
+              <CardRow
+                colors={props.colors}
+                title="Копий нет"
+                subtitle="Engine ещё не сделал ни одной"
+                last
+              />
+            )}
             <CardRow
               colors={props.colors}
-              title="Копий нет"
-              subtitle="Engine ещё не сделал ни одной"
+              title="Сделать копию сейчас"
+              subtitle="Снимок базы рядом с данными Engine"
               last
+              right={
+                <PillButton
+                  colors={props.colors}
+                  tone="accent"
+                  label="Создать"
+                  onPress={() => props.onCommand("backups.create")}
+                />
+              }
             />
-          )}
-          <CardRow
-            colors={props.colors}
-            title="Сделать копию сейчас"
-            subtitle="Снимок базы рядом с данными Engine"
-            last
-            right={
-              <PillButton
-                colors={props.colors}
-                tone="accent"
-                label="Создать"
-                onPress={() => props.onCommand("backups.create")}
-              />
-            }
-          />
-        </Card>
-      </View>
+          </Card>
+        </View>
       </Pending>
     </Page>
   );

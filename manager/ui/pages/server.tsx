@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { Card, CardRow, FieldRow, PillButton, SectionLabel } from "@makekosmos/imago-nsh";
+import { Card, CardRow, FieldRow, PillButton, SectionLabel } from "../nsh-ui";
 import type { PageProps } from "../commands";
 import { Switch } from "../switch";
 import { productVersion, statusLabel } from "../state";

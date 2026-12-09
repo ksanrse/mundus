@@ -23,25 +23,26 @@ const ALLOWED = new Map([
   // embed-resource =3.0.11: Windows resource compiler helper, pinned so every
   // shipped exe's VERSIONINFO is reproducible.
   ["runtime/crates/pe-version-info/Cargo.toml::embed-resource", "=3.0.11"],
-  // The Manager and the Dictation pill share one gpui stack (0.9.1 with
-  // gpui-fast 0.1.14 from the imago `[patch.crates-io]` entries). Two gpui or
-  // wgpu versions in one process are two incompatible types, so both
-  // manifests pin the exact versions the imago branch builds against, and they
-  // must move together with Atlas and Dictation.
-  ["manager/Cargo.toml::gpui", "=0.9.1"],
-  ["manager/Cargo.toml::gpui-component", "=0.9.1"],
-  ["manager/Cargo.toml::gpui-fast-backend", "=0.1.14"],
-  ["plugins/dictation/Cargo.toml::gpui", "=0.9.1"],
-  ["plugins/dictation/Cargo.toml::gpui-fast-backend", "=0.1.14"],
-  // nsh-platform-gpui =0.5.1: the host crate runs the bundle `nsh` emits, so
-  // the host and the tool that builds `manager/ui` move together.
-  ["manager/Cargo.toml::nsh-platform-gpui", "=0.5.1"],
-  // wgpu =29.0.4 and image =0.25.10: the pill's shader runs on the device
+  // The Manager and the Dictation pill share one gpui stack, bought from
+  // crates.io since MNDS-8 (no `[patch.crates-io]` fork any more): 0.13.0 with
+  // gpui-fast 0.1.22 and gpui-pre 0.3.16. Two gpui or wgpu versions in one
+  // process are two incompatible types, so both manifests pin the exact
+  // versions, and they must move together with Atlas and Dictation.
+  ["manager/Cargo.toml::gpui", "=0.13.0"],
+  ["manager/Cargo.toml::gpui-component", "=0.13.0"],
+  ["manager/Cargo.toml::gpui-fast-backend", "=0.1.22"],
+  ["plugins/dictation/Cargo.toml::gpui", "=0.13.0"],
+  ["plugins/dictation/Cargo.toml::gpui-fast-backend", "=0.1.22"],
+  // nsh-platform-gpui =0.9.0, named in manager/manager-nsh — the one in-tree
+  // seam between the Manager and the host. The host runs the bundle `nsh`
+  // emits, so it moves with the tool that builds `manager/ui`, and 0.9.0 is
+  // also what demands gpui-fast ^0.1.22, which is why gpui-kit is 0.13.
+  ["manager/manager-nsh/Cargo.toml::nsh-platform-gpui", "=0.9.0"],
+  // wgpu =30.0.1 and image =0.25.10: the pill's shader runs on the device
   // gpui-fast creates, and `gpu_scope` hands that device an `image` buffer,
   // so a caret bump of either would not compile against gpui's own device.
-  ["manager/Cargo.toml::wgpu", "=29.0.4"],
-  ["manager/Cargo.toml::image", "=0.25.10"],
-  ["plugins/dictation/Cargo.toml::wgpu", "=29.0.4"],
+  // gpui-fast 0.1.22 resolves wgpu 30: the pill moved with it.
+  ["plugins/dictation/Cargo.toml::wgpu", "=30.0.1"],
   ["plugins/dictation/Cargo.toml::image", "=0.25.10"],
   // raw-window-handle =0.6.2: the Manager reads its own HWND out of the window
   // (`chrome`) and the pill does the same, and the trait they use has to be

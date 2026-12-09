@@ -32,8 +32,8 @@ use crate::protocol_version::{
 const MAX_HTTP_BODY_BYTES: usize = 32 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 // Wire header names stay `x-kosmos-*`: pinned component builds
-// (dictation and imago's mundus-gpui-kit) send exactly these
-// names — persisted contract, see docs/brand-legacy-identifiers.md.
+// (dictation and the Manager builds already installed) send exactly
+// these names — persisted contract, see docs/brand-legacy-identifiers.md.
 const CLIENT_PID_HEADER: &str = "x-kosmos-client-pid";
 const API_VERSION_HEADER: &str = "x-kosmos-api-version";
 // The class header is neutral now; the pre-rename name stays on the accepted

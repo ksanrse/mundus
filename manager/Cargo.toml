@@ -11,6 +11,7 @@ default-run = "manager"
 # Its own workspace: the release pipeline builds this binary on its own, from
 # this directory, with the lockfile next to it.
 [workspace]
+members = ["manager-nsh"]
 
 [build-dependencies]
 # Shared with the Engine: one resource script, one set of brand strings, one
@@ -18,20 +19,21 @@ default-run = "manager"
 pe-version-info = { path = "../runtime/crates/pe-version-info" }
 
 [dependencies]
-# The same stack as Atlas: gpui-kit 0.9 routes windows and rendering through
-# gpui-fast, and the NSH pages run in that renderer, not in a second one.
-gpui = { package = "gpui-kit", version = "=0.9.1", features = ["gpui-fast"] }
-gpui-component = { version = "=0.9.1", features = ["gpui-fast"] }
-imago-nsh = { git = "https://github.com/makekosmos/imago.git", branch = "feat/native-sidebar" }
-# The NSH host the pages talk to: `js` runs the bundle, `dev` the hot-reload client.
-nsh-platform-gpui = { version = "=0.5.1", default-features = false, features = ["js", "dev"] }
+# The same stack as Atlas: gpui-kit 0.13 routes windows and rendering through
+# gpui-fast 0.1.22, and the NSH pages run in that renderer, not in a second one.
+gpui = { package = "gpui-kit", version = "=0.13.0", features = ["gpui-fast"] }
+gpui-component = { version = "=0.13.0", features = ["gpui-fast"] }
+# The NSH host the pages talk to, behind one in-tree seam: the crate below
+# re-exports `App`/`AppView`/`Bundle`/`ComponentContext`, so an NSH API move is
+# one file, not every module.
+manager-nsh = { path = "manager-nsh" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tracing = "0.1"
 ureq = { version = "2.12", default-features = false, features = ["json"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-gpui-fast-backend = { package = "gpui-fast", version = "=0.1.14", features = ["windows-manifest-provided-by-host"] }
+gpui-fast-backend = { package = "gpui-fast", version = "=0.1.22", features = ["windows-manifest-provided-by-host"] }
 # The window's own handle, for the drag the host has to start itself (chrome.rs).
 raw-window-handle = "=0.6.2" 
 
@@ -53,9 +55,3 @@ debug-assertions = true
 
 [profile.dev.package.gpui-fast-macros]
 debug-assertions = true
-
-[patch.crates-io]
-# One Imago revision for everything: the renderer, the kit and the NSH host come
-# from the same commit as `imago-nsh` above, so a checkout rebuilds what CI built.
-gpui-fast = { git = "https://github.com/makekosmos/imago.git", branch = "feat/native-sidebar" }
-gpui-pre = { git = "https://github.com/makekosmos/imago.git", branch = "feat/native-sidebar" }

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{App, Window};
-use imago_nsh::{ComponentContext, NativeComponent};
+use manager_nsh::{ComponentContext, NativeComponent};
 use serde_json::{json, Value};
 
 use crate::boot;

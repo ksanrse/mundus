@@ -1,6 +1,6 @@
 //! Mundus Manager: a GPUI window whose pages are NSH (TSX), the same stack
-//! Atlas runs — gpui-kit 0.8 on gpui-fast, `imago_nsh::AppView` hosting the
-//! bundle, and `manager.bridge` connecting the pages to the Engine.
+//! Atlas runs — gpui-kit 0.13 on gpui-fast, `manager_nsh::AppView`
+//! hosting the bundle, and `manager.bridge` connecting the pages to the Engine.
 
 #![windows_subsystem = "windows"]
 
@@ -21,7 +21,7 @@ use gpui::prelude::*;
 use gpui::{px, size, App, AppContext, Bounds, WindowBounds, WindowOptions};
 #[cfg(target_os = "windows")]
 use gpui_fast_backend as _;
-use imago_nsh::{Bundle, NshApp};
+use manager_nsh::{AppView, Bundle, NshApp};
 
 const WINDOW_TITLE: &str = identity::PRODUCT_NAME;
 // A control panel, not a workspace: a small window is enough, and the person
@@ -201,59 +201,68 @@ fn main() {
             std::process::exit(0);
         }
         boot_trace(&boot, "hotkey mirror");
-        let opened = cx
-            .open_window(options, |window, cx| {
-                window.set_window_title(title.as_str());
-                boot_trace(&boot, "window object");
-                let view = cx.new(|cx| {
-                    let view = imago_nsh::AppView::new(
-                        nsh_platform_gpui::AppOptions::default(),
-                        window,
-                        cx,
-                    );
-                    view.register_component(
-                        "manager.bridge",
-                        std::rc::Rc::new(|context| Box::new(bridge::ManagerBridge::new(context))),
-                    );
-                    view.on_error(|message| eprintln!("Manager nsh: {message}"));
-                    // Atlas passes its first snapshot as params; the Manager sends
-                    // the same state as a `state` event, so an empty map is enough —
-                    // but it must exist, because the pages read `host.params`.
-                    view.host().set_params(serde_json::Map::new());
-                    if let Ok(url) = std::env::var("MUNDUS_NSH_DEV_SERVER") {
-                        view.connect_dev_server(url, cx);
-                    } else {
-                        view.load(NshApp::Js(Bundle::source(
-                            include_str!("../ui/bundle.js").to_owned(),
-                        )));
-                    }
-                    view
+        let opening = cx.open_window(options, move |window, cx| {
+            window.set_window_title(title.as_str());
+            boot_trace(&boot, "window object");
+            let view = cx.new(|cx| {
+                let view = AppView::new(manager_nsh::AppOptions::default(), window, cx);
+                view.register_component(
+                    "manager.bridge",
+                    std::rc::Rc::new(|context| Box::new(bridge::ManagerBridge::new(context))),
+                );
+                view.on_error(|message| eprintln!("Manager nsh: {message}"));
+                // Atlas passes its first snapshot as params; the Manager sends
+                // the same state as a `state` event, so an empty map is enough —
+                // but it must exist, because the pages read `host.params`.
+                view.host().set_params(serde_json::Map::new());
+                if let Ok(url) = std::env::var("MUNDUS_NSH_DEV_SERVER") {
+                    view.connect_dev_server(url, cx);
+                } else {
+                    view.load(NshApp::Js(Bundle::source(
+                        include_str!("../ui/bundle.js").to_owned(),
+                    )));
+                }
+                view
+            });
+            boot_trace(&boot, "nsh view");
+            // gpui-component widgets (the pages' inputs and menus) need a Root,
+            // and the caption buttons sit above it: they belong to the window,
+            // not to the pages (see `chrome`).
+            let root = cx.new(|cx| gpui_component::Root::new(view, window, cx));
+            let shell = cx.new(|_| Shell { root });
+            boot_trace(&boot, "shell");
+            shell
+        });
+        // 0.13 builds the window on a later turn of the foreground executor and
+        // hands it back through a task, so everything that needs its handle —
+        // the close guard, the activation, the frame trace — runs there.
+        cx.spawn(async move |cx| {
+            let opened = match opening.await {
+                Ok(opened) => opened,
+                Err(error) => {
+                    eprintln!("Manager window: {error}");
+                    return;
+                }
+            };
+            cx.update(|cx| {
+                // Closing hides the window instead of ending the process, so the tray's
+                // «Открыть интерфейс» is instant. Dictation does not depend on either:
+                // its hotkey and pill live outside this process.
+                let _ = opened.update(cx, |_, window, cx| {
+                    lifecycle::remember(window);
+                    lifecycle::guard_close(window, cx);
                 });
-                boot_trace(&boot, "nsh view");
-                // gpui-component widgets (the pages' inputs and menus) need a Root,
-                // and the caption buttons sit above it: they belong to the window,
-                // not to the pages (see `chrome`).
-                let root = cx.new(|cx| gpui_component::Root::new(view, window, cx));
-                let shell = cx.new(|_| Shell { root });
-                boot_trace(&boot, "shell");
-                shell
-            })
-            .expect("the Manager window opens");
-        // Closing hides the window instead of ending the process, so the tray's
-        // «Открыть интерфейс» is instant. Dictation does not depend on either:
-        // its hotkey and pill live outside this process.
-        let _ = opened.update(cx, |_, window, cx| {
-            lifecycle::remember(window);
-            lifecycle::guard_close(window, cx);
-        });
-        boot_trace(&boot, "guard close");
-        if std::env::var("MUNDUS_MANAGER_OFFSCREEN").is_err() {
-            cx.activate(true);
-        }
-        boot_trace(&boot, "activated");
-        let seen = std::rc::Rc::new(std::cell::Cell::new(0u32));
-        let _ = opened.update(cx, move |_, window, _cx| {
-            arm_frame_trace(window, boot, seen);
-        });
+                boot_trace(&boot, "guard close");
+                if std::env::var("MUNDUS_MANAGER_OFFSCREEN").is_err() {
+                    cx.activate(true);
+                }
+                boot_trace(&boot, "activated");
+                let seen = std::rc::Rc::new(std::cell::Cell::new(0u32));
+                let _ = opened.update(cx, move |_, window, _cx| {
+                    arm_frame_trace(window, boot, seen);
+                });
+            });
+        })
+        .detach();
     });
 }

@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { platform } from "os";
-import { Card, CardRow, SectionLabel } from "@makekosmos/imago-nsh";
+import { Card, CardRow, SectionLabel } from "../nsh-ui";
 import type { PageProps } from "../commands";
 import { Switch } from "../switch";
 import { isRead, minutes } from "../state";

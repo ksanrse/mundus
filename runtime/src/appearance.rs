@@ -22,8 +22,9 @@ use tokio::sync::Mutex;
 const FILE_NAME: &str = "appearance-settings.json";
 const WALLPAPER_TTL: Duration = Duration::from_secs(30);
 const WALLPAPER_PENDING: &str = "desktop wallpaper accent is pending";
-// Keys from the pinned Imago ThemeDef table (crates/imago-gpui/src/palettes.rs).
-// Keep this list in step with the pinned Imago revision when themes change.
+// Keys from the Manager's palette table (manager/ui/nsh-ui/palettes.ts), which
+// was imago's crates/imago-gpui until MNDS-8 vendored it. Keep this list in step
+// with that file when themes change.
 const THEME_IDS: &[&str] = &[
     "default",
     "t3-chat",

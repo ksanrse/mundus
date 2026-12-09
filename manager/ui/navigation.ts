@@ -1,4 +1,4 @@
-import type { NavGroup } from "@makekosmos/imago-nsh";
+import type { NavGroup } from "./nsh-ui";
 
 /**
  * Sidebar groups of the Manager. The first group answers "is my Mundus well",

@@ -1,5 +1,4 @@
 import { open, test } from "nsh/test";
-import { Window } from "nsh/desktop";
 
 const pages: Array<{ route: string; label: string }> = [
   { route: "server", label: "Сервер" },
@@ -20,7 +19,6 @@ for (const page of pages) {
   test(`screenshot: ${page.route}`, async () => {
     const app = await open("../App.tsx");
     await app.setViewport(1024, 854);
-    Window.setFrame({ origin: { x: -20000, y: -20000 }, size: { width: 1024, height: 854 } });
     if (page.route !== "server") {
       await app.press(page.label);
     }

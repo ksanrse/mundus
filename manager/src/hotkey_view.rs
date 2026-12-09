@@ -8,7 +8,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use imago_nsh::ComponentContext;
+use manager_nsh::ComponentContext;
 use serde_json::{json, Value};
 
 /// The page that mirrors the hotkey's state, once a page exists.

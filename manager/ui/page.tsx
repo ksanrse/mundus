@@ -1,7 +1,7 @@
 import { Image, Scroll, Text, View } from "nsh";
 import { titleBar } from "nsh/desktop";
-import { settingsMetrics as M, SkeletonCard } from "@makekosmos/imago-nsh";
-import type { ApplicationTheme } from "@makekosmos/imago-nsh";
+import { settingsMetrics as M, SkeletonCard } from "./nsh-ui";
+import type { ApplicationTheme } from "./nsh-ui";
 import { captionStrip, headerHeight } from "./chrome";
 import { dragBinding } from "./host";
 import { back, canBack, canForward, forward } from "./history";
