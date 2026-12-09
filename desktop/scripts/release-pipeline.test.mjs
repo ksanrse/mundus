@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -264,4 +264,35 @@ test("nightly mac publish runs on Linux after the Windows release (KOS-350)", as
   assert.match(publishBlock, /runs-on: ubuntu-latest/);
   assert.match(publishBlock, /name: release-mac/);
   assert.match(publishBlock, /publish-release\.mjs --platform mac/);
+});
+
+// A runner image carries no `just`, so a job that invokes a recipe must install
+// it first; otherwise the step dies with exit 127 (command not found). publish-mac
+// ran `just verify-channel-mac` with only setup-node and stayed red every night
+// after the assets were already published — the release was fine, the check
+// could not start. The guard is per job, not per file: one job's setup-just
+// does not reach another job on a different runner.
+test("every job that runs a just recipe installs just", async () => {
+  const dir = path.join(scripts, "..", "..", ".github", "workflows");
+  const files = (await readdir(dir)).filter((name) => name.endsWith(".yml"));
+  assert.ok(files.length > 0, "expected workflows to check");
+  let checked = 0;
+  for (const file of files) {
+    // Comments name recipes (`just verify-channel-mac`) without invoking them.
+    const workflow = (await readFile(path.join(dir, file), "utf8")).replace(/^\s*#.*$/gm, "");
+    const body = workflow.split(/^jobs:$/m)[1];
+    if (!body) continue;
+    // Job names are the only keys at two-space indentation inside `jobs:`.
+    for (const job of body.split(/^  (?=[a-z0-9-]+:$)/m)) {
+      if (!/(?:^|\s)just\s+[a-z]/.test(job)) continue;
+      checked += 1;
+      const name = job.slice(0, job.indexOf(":"));
+      assert.match(
+        job,
+        /extractions\/setup-just/,
+        `${file} job ${name} runs a just recipe without installing just`,
+      );
+    }
+  }
+  assert.ok(checked > 0, "expected at least one job to run a just recipe");
 });
