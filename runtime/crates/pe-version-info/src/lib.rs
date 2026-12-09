@@ -34,9 +34,8 @@ pub enum Manifest {
     /// runtime behaviour.
     Background,
     /// [`Manifest::Background`] plus what gpui's own `gpui.manifest.xml`
-    /// carries. No exe uses it since MNDS-8 returned to stock gpui-pre, which
-    /// ships that file itself and embeds it — the Manager takes
-    /// [`Manifest::None`] instead:
+    /// carries — stock gpui-pre ships that file, but only for its own targets,
+    /// so the Manager embeds it here:
     /// the Common-Controls v6 dependency, PerMonitorV2 DPI awareness and
     /// SegmentHeap. gpui's Windows backend imports `TaskDialogIndirect`,
     /// which only comctl32 v6 exports — without the dependency the loader
@@ -102,10 +101,9 @@ pub struct ExeInfo<'a> {
     pub version: [u32; 3],
     /// Optional `.ico` embedded as the exe's icon.
     pub icon: Option<PathBuf>,
-    /// The embedded application manifest. The Engine carries one and the
-    /// Manager carries none: the gpui-pre crate `Mundus Manager.exe` links
-    /// ships `resources/windows/gpui.manifest.xml` itself, and a second
-    /// RT_MANIFEST id 1 would be a duplicate resource.
+    /// The embedded application manifest. Both shipped exes carry one: a
+    /// dependency's `embed-resource` reaches only its own targets, so nothing
+    /// else puts an RT_MANIFEST in `Mundus Manager.exe`.
     pub manifest: Manifest,
 }
 
