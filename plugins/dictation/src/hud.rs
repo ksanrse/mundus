@@ -226,7 +226,7 @@ pub fn start(cx: &mut App, frames: Frames) {
         // it and gives it a region. A different display under the pointer is the
         // one case that still opens a window.
         let mut placed = cx.update(|app| placed_on(app));
-        let mut window = cx.update(open);
+        let mut window = open(cx).await;
         let mut shown = false;
         // The last frame the Engine sent and when: a frame without a successor is
         // not the end of a session. `Frames::take` hands over whatever arrived
@@ -287,7 +287,7 @@ pub fn start(cx: &mut App, frames: Frames) {
                         close(&mut window, cx);
                     }
                     placed = display;
-                    window = cx.update(open);
+                    window = open(cx).await;
                 }
             }
             let Some(handle) = window else {
@@ -350,10 +350,10 @@ fn under_pointer(_cx: &App) -> Option<std::rc::Rc<dyn gpui::PlatformDisplay>> {
     None
 }
 
-fn open(cx: &mut App) -> Option<gpui::WindowHandle<Plate>> {
+async fn open(cx: &mut AsyncApp) -> Option<gpui::WindowHandle<Plate>> {
     // The person dictates where they work: a second screen gets its own pill
     // instead of one that opens on the main display.
-    let display = under_pointer(cx).or_else(|| cx.primary_display())?;
+    let display = cx.update(|cx| under_pointer(cx).or_else(|| cx.primary_display()))?;
     let area = display.visible_bounds();
     let width = WIDTH as f32;
     let height = HEIGHT as f32;
@@ -365,30 +365,36 @@ fn open(cx: &mut App) -> Option<gpui::WindowHandle<Plate>> {
         origin,
         size: size(px(width), px(height)),
     };
+    // 0.13 builds the window on a later turn of the foreground executor and
+    // hands it back through a task: the pill waits for it, as it is already in
+    // an async loop.
     let handle = cx
-        .open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: None,
-                focus: false,
-                show: true,
-                kind: WindowKind::PopUp,
-                is_movable: false,
-                is_resizable: false,
-                is_minimizable: false,
-                window_background: WindowBackgroundAppearance::Transparent,
-                ..Default::default()
-            },
-            move |window, cx| {
-                overlay(window);
-                #[cfg(target_os = "windows")]
-                windows::hide(window);
-                cx.new(|_| Plate {
-                    image: None,
-                    shaped: (0., 0.),
-                })
-            },
-        )
+        .update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: None,
+                    focus: false,
+                    show: true,
+                    kind: WindowKind::PopUp,
+                    is_movable: false,
+                    is_resizable: false,
+                    is_minimizable: false,
+                    window_background: WindowBackgroundAppearance::Transparent,
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    overlay(window);
+                    #[cfg(target_os = "windows")]
+                    windows::hide(window);
+                    cx.new(|_| Plate {
+                        image: None,
+                        shaped: (0., 0.),
+                    })
+                },
+            )
+        })
+        .await
         .ok()?;
     log("pill window created");
     Some(handle)
