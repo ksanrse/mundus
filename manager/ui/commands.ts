@@ -32,6 +32,14 @@ export type CommandArgs = {
   patch?: { dark_theme?: string; light_theme?: string; follow_apps?: boolean };
   /** Hex window pane to open (`settings` or `models`). */
   pane?: string;
+  /** Which report the page is writing: a bug or an idea. */
+  kind?: "bug" | "feature";
+  /** The report's headline. */
+  title?: string;
+  /** The report's body. */
+  description?: string;
+  /** How much log the report carries: `1h`, `3h` or `24h`. */
+  window?: "1h" | "3h" | "24h";
 };
 
 export type Command = (name: string, args?: CommandArgs) => void;

@@ -16,6 +16,7 @@ mod lifecycle;
 mod log;
 mod menu;
 mod plugins;
+mod report;
 
 use gpui::prelude::*;
 use gpui::{px, size, App, AppContext, Bounds, WindowBounds, WindowOptions};

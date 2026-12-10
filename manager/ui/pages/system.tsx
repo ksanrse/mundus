@@ -98,6 +98,24 @@ export function PreferencesPage(props: PageProps) {
           />
         </Card>
       </View>
+      <View>
+        <SectionLabel colors={props.colors}>Помощь</SectionLabel>
+        <Card colors={props.colors}>
+          <CardRow
+            colors={props.colors}
+            title="Сообщить об ошибке"
+            subtitle="Движок приложит свои логи за последние часы и заведёт тикет"
+            onPress={() => props.onCommand("report.open", { kind: "bug" })}
+          />
+          <CardRow
+            colors={props.colors}
+            title="Предложить идею"
+            subtitle="Чего не хватает — с логами за выбранное окно"
+            last
+            onPress={() => props.onCommand("report.open", { kind: "feature" })}
+          />
+        </Card>
+      </View>
     </Page>
   );
 }

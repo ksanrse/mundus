@@ -119,7 +119,8 @@ impl Engine {
             .set("X-Kosmos-Client-Pid", &std::process::id().to_string());
         if matches!(
             operation,
-            "plugins.install" | "dictation.hex_select_model" | "updater.download"
+            // Отчёт об ошибке шлёт логи наружу — это дольше обычного вызова.
+            "plugins.install" | "dictation.hex_select_model" | "updater.download" | "report.submit"
         ) {
             request = request.timeout(Duration::from_secs(600));
         }
