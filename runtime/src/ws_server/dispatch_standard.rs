@@ -165,6 +165,13 @@ pub(super) async fn dispatch_standard(
                 .unwrap_or_else(LocalResponse::err),
             other => LocalResponse::err(format!("unknown engine operation {other}")),
         }
+    } else if operation == "report.submit" {
+        // Отчёт об ошибке или идее: логи, креши и мету сборки собирает Engine —
+        // приложение не знает ни путей, ни ОС (AGENTS.md, «Границы»).
+        match crate::report::submit(manager_state.data_dir(), &params).await {
+            Ok(answer) => LocalResponse::ok(answer),
+            Err(error) => LocalResponse::err(error),
+        }
     } else if let Some(rest) = operation.strip_prefix("manager.") {
         let result = match rest {
             "data.summary" => manager_state

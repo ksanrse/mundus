@@ -1,0 +1,220 @@
+//! «Сообщить об ошибке» и «Предложить идею»: Engine собирает логи за выбранное
+//! окно, хвосты крешей и мету сборки, шлёт отчёт на ingest-приёмник и отдаёт
+//! приложению номер заведённого тикета.
+//!
+//! Приложение не знает ни ОС, ни путей: логи, креши и мета — работа Engine
+//! (`AGENTS.md`, «Границы»). UI присылает только `{kind, title, description,
+//! window}`.
+//!
+//! Анонимность жёсткая: ни IP, ни пользователя, ни домашних путей в payload.
+//! Логи уже прошли `RedactingWriter`, здесь они чистятся ещё раз, а `meta` —
+//! только version/channel/os/arch.
+
+use std::path::Path;
+
+use chrono::{DateTime, Duration, Utc};
+use serde_json::{json, Value};
+
+mod logs;
+use logs::*;
+
+/// Ingest-приёмник отчётов: Worker, который заводит тикет в Linear.
+const INGEST_URL: &str = "https://mundus-reports.kazajackyyy.workers.dev/ingest";
+/// Общий токен приёма: он выдаётся приложениям именно для встраивания в код.
+const INGEST_TOKEN: &str = "09372943d42ff8c6e450aea9f6ec13ddb5e607ada647da5a";
+
+const MAX_TITLE_CHARS: usize = 200;
+const MAX_DESCRIPTION_CHARS: usize = 4_000;
+
+/// Окно логов, которое пользователь выбирает в диалоге.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Window {
+    Hour1,
+    Hour3,
+    Hour24,
+}
+
+impl Window {
+    fn parse(value: Option<&Value>) -> Result<Self, String> {
+        match value.and_then(Value::as_str).unwrap_or("3h") {
+            "1h" => Ok(Self::Hour1),
+            "3h" => Ok(Self::Hour3),
+            "24h" => Ok(Self::Hour24),
+            _ => Err("Окно логов: ожидается 1h, 3h или 24h".to_owned()),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Hour1 => "1h",
+            Self::Hour3 => "3h",
+            Self::Hour24 => "24h",
+        }
+    }
+
+    fn span(self) -> Duration {
+        match self {
+            Self::Hour1 => Duration::hours(1),
+            Self::Hour3 => Duration::hours(3),
+            Self::Hour24 => Duration::hours(24),
+        }
+    }
+}
+
+/// Разобранный запрос приложения — всё, что разрешено получить от UI.
+struct Report {
+    kind: &'static str,
+    title: String,
+    description: String,
+    window: Window,
+}
+
+impl Report {
+    fn parse(params: &Value) -> Result<Self, String> {
+        let kind = match params.get("kind").and_then(Value::as_str) {
+            Some("bug") => "bug",
+            Some("feature") => "feature",
+            _ => return Err("Вид отчёта: ожидается bug или feature".to_owned()),
+        };
+        let title = required_text(params.get("title"), MAX_TITLE_CHARS, "Заголовок")?;
+        let description = text(params.get("description"), MAX_DESCRIPTION_CHARS);
+        Ok(Self {
+            kind,
+            title,
+            description,
+            window: Window::parse(params.get("window"))?,
+        })
+    }
+}
+
+fn required_text(value: Option<&Value>, max_chars: usize, field: &str) -> Result<String, String> {
+    let text = value.and_then(Value::as_str).unwrap_or_default().trim();
+    if text.is_empty() {
+        return Err(format!("{field}: пустое поле"));
+    }
+    if text.chars().count() > max_chars {
+        return Err(format!("{field}: не длиннее {max_chars} символов"));
+    }
+    Ok(text.to_owned())
+}
+
+fn text(value: Option<&Value>, max_chars: usize) -> String {
+    value
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(max_chars)
+        .collect()
+}
+
+/// Собирает и отправляет отчёт. Ответ приёмника (`identifier`/`url` тикета)
+/// возвращается как есть, ошибка — текстом, который приложение покажет.
+pub(crate) async fn submit(data_dir: &Path, params: &Value) -> Result<Value, String> {
+    let request = Report::parse(params)?;
+    let body = payload(data_dir, &request, Utc::now());
+    let client = engine_base::http::client_builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|error| format!("HTTP-клиент не собрался: {error}"))?;
+    let answer = post(&client, INGEST_URL, &body).await;
+    let identifier = answer
+        .as_ref()
+        .ok()
+        .and_then(|data| data.pointer("/issue/identifier"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("-")
+        .to_owned();
+    // В лог — только вид отчёта и итог: заголовок и описание это данные
+    // пользователя, им в логах не место.
+    match &answer {
+        Ok(_) => tracing::info!(
+            kind = request.kind,
+            window = request.window.as_str(),
+            identifier = %identifier,
+            bytes = body.to_string().len(),
+            "report submitted"
+        ),
+        Err(error) => tracing::warn!(
+            kind = request.kind,
+            window = request.window.as_str(),
+            error = %error,
+            "report not submitted"
+        ),
+    }
+    answer
+}
+
+/// Тело запроса к ingest-приёмнику.
+fn payload(data_dir: &Path, request: &Report, now: DateTime<Utc>) -> Value {
+    json!({
+        "app": "mundus",
+        "kind": request.kind,
+        "title": request.title,
+        "description": request.description,
+        "logs": logs_text(data_dir, now - request.window.span(), now),
+        "meta": meta(),
+    })
+}
+
+/// Мета сборки: только то, что помогает разобрать отчёт, и ничего о человеке.
+fn meta() -> Value {
+    json!({
+        "version": crate::build_info::display_version(),
+        "channel": crate::build_info::channel(),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+    })
+}
+
+/// POST на приёмник. Успех — номер и адрес тикета, любой другой ответ —
+/// текст, который человек увидит в диалоге.
+async fn post(client: &reqwest::Client, url: &str, body: &Value) -> Result<Value, String> {
+    let response = client
+        .post(url)
+        .header("authorization", format!("Bearer {INGEST_TOKEN}"))
+        .json(body)
+        .send()
+        .await
+        .map_err(|error| format!("Сервис отчётов недоступен: {error}"))?;
+    let status = response.status();
+    let answer: Value = response.json().await.unwrap_or(Value::Null);
+    if status.is_success() && answer.get("ok").and_then(Value::as_bool) == Some(true) {
+        let issue = json!({
+            "identifier": answer.pointer("/issue/identifier").and_then(Value::as_str).unwrap_or_default(),
+            "url": answer.pointer("/issue/url").and_then(Value::as_str).unwrap_or_default(),
+        });
+        if issue["identifier"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        {
+            return Ok(json!({ "issue": issue }));
+        }
+        return Err("Сервис отчётов ответил без тикета".to_owned());
+    }
+    Err(ingest_error(
+        status,
+        answer.get("error").and_then(Value::as_str),
+    ))
+}
+
+/// Коды приёмника по-русски: 401/400/413/429/502 приходят с `{ok:false,error}`,
+/// и эта строка идёт прямо в диалог.
+fn ingest_error(status: reqwest::StatusCode, detail: Option<&str>) -> String {
+    let reason = match status.as_u16() {
+        400 => "Сервис отчётов не принял запрос",
+        401 => "Приложение не прошло проверку токена",
+        413 => "Отчёт слишком большой",
+        429 => "Слишком много отчётов — попробуйте позже",
+        502 => "Сервис отчётов недоступен",
+        _ => "Отчёт не отправился",
+    };
+    match detail.map(str::trim).filter(|detail| !detail.is_empty()) {
+        Some(detail) => format!("{reason} (HTTP {}, {detail})", status.as_u16()),
+        None => format!("{reason} (HTTP {})", status.as_u16()),
+    }
+}
+
+#[cfg(test)]
+#[path = "report/tests.rs"]
+mod tests;

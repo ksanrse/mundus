@@ -343,6 +343,13 @@ impl NativeComponent for ManagerBridge {
                 "integrations",
             ),
 
+            // Отчёт об ошибке или идее: логи собирает Engine, поэтому ответ
+            // приходит в диалог, а не в страницу (`state.report`).
+            "report.submit" => {
+                crate::report::submit(self.context.clone(), Arc::clone(&self.state), args)
+            }
+            "report.dismiss" => crate::report::dismiss(&self.context, &self.state),
+
             // The rest of the page's presses move it, not the Engine.
             "connect.open" => self.context.emit("navigate", json!({ "route": "devices" })),
 

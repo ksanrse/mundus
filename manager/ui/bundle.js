@@ -1389,6 +1389,176 @@ function Confirm(props) {
 }
 
 //#endregion
+//#region report.tsx
+/** How much log the report carries. The Engine reads the window itself, so the
+* page only names one of these. */
+const WINDOWS = [
+	{
+		value: "1h",
+		label: "1 час"
+	},
+	{
+		value: "3h",
+		label: "3 часа"
+	},
+	{
+		value: "24h",
+		label: "24 часа"
+	}
+];
+/** The report being written. The window has one such dialog, so its fields
+* live beside it, like the other modals of the shell. */
+const kind = signal(null);
+const headline = signal("");
+const body = signal("");
+const logWindow = signal("3h");
+/** Opens the dialog empty: nothing of the previous report survives it. */
+function openReport(next) {
+	kind.set(next);
+	headline.set("");
+	body.set("");
+	logWindow.set("3h");
+}
+/**
+* «Сообщить об ошибке» / «Предложить идею». The page sends text only — the
+* Engine attaches the logs, the version and the system — and the answer comes
+* back as `state.report`: the ticket it filed, or why it could not.
+*/
+function ReportDialog(props) {
+	const kindNow = kind();
+	if (!kindNow) return null;
+	const sending = props.report?.state === "sending";
+	const done = props.report?.state === "done" ? props.report : null;
+	const failed = props.report?.state === "failed" ? props.report : null;
+	const close = () => {
+		kind.set(null);
+		props.onCommand("report.dismiss");
+	};
+	const send = () => {
+		if (sending || !headline().trim()) return;
+		props.onCommand("report.submit", {
+			kind: kindNow,
+			title: headline(),
+			description: body(),
+			window: logWindow()
+		});
+	};
+	return component(Modal, {
+		title: done ? "Отчёт отправлен" : failed ? "Отчёт не отправился" : kindNow === "bug" ? "Сообщить об ошибке" : "Предложить идею",
+		get colors() {
+			return props.colors;
+		},
+		onDismiss: close,
+		get footer() {
+			return sending ? component(PillButton, {
+				get colors() {
+					return props.colors;
+				},
+				label: "Отправляем…",
+				disabled: true,
+				onPress: send
+			}) : done ? component(Confirm, {
+				get colors() {
+					return props.colors;
+				},
+				label: "Готово",
+				onPress: close
+			}) : failed ? [component(Cancel, {
+				get colors() {
+					return props.colors;
+				},
+				onPress: close
+			}), component(Confirm, {
+				get colors() {
+					return props.colors;
+				},
+				label: "Повторить",
+				onPress: send
+			})] : [component(Cancel, {
+				get colors() {
+					return props.colors;
+				},
+				onPress: close
+			}), component(PillButton, {
+				get colors() {
+					return props.colors;
+				},
+				tone: "accent",
+				label: "Отправить",
+				get disabled() {
+					return !headline().trim();
+				},
+				onPress: send
+			})];
+		},
+		get children() {
+			return done ? [() => note(props.colors, `Заведён тикет ${done.identifier}.`), (() => {
+				const __nsh_hv0 = element("text");
+				prop(__nsh_hv0, "class", "text-[12px] leading-[18px]");
+				bindProp(__nsh_hv0, "style", () => ({ color: props.colors.accent }));
+				insert(__nsh_hv0, () => done.url);
+				return __nsh_hv0;
+			})()] : failed ? note(props.colors, failed.error) : sending ? note(props.colors, "Движок собирает логи и отправляет отчёт…") : [
+				component(TextInput, {
+					get colors() {
+						return props.colors;
+					},
+					get value() {
+						return headline();
+					},
+					placeholder: kindNow === "bug" ? "Коротко: что случилось" : "Коротко: чего не хватает",
+					accessibilityLabel: "Заголовок",
+					onChange: (value) => headline.set(value)
+				}),
+				(() => {
+					const __nsh_hv1 = element("input");
+					bindProp(__nsh_hv1, "value", () => body());
+					prop(__nsh_hv1, "multiline", true);
+					prop(__nsh_hv1, "maxLength", 2e3);
+					prop(__nsh_hv1, "placeholder", "Что вы делали, что ожидали и что получилось");
+					prop(__nsh_hv1, "accessibilityLabel", "Описание");
+					prop(__nsh_hv1, "onChange", (event) => body.set(event.value));
+					prop(__nsh_hv1, "class", "h-20 rounded-[10px] px-2.5 py-2 text-[13px]");
+					bindProp(__nsh_hv1, "style", () => ({
+						backgroundColor: props.colors.input ?? props.colors.raised,
+						color: props.colors.foreground
+					}));
+					return __nsh_hv1;
+				})(),
+				(() => {
+					const __nsh_hv2 = element("view");
+					prop(__nsh_hv2, "class", "flex-row items-center");
+					prop(__nsh_hv2, "style", { gap: 8 });
+					const __nsh_hv3 = element("text");
+					prop(__nsh_hv3, "class", "text-[12px]");
+					bindProp(__nsh_hv3, "style", () => ({ color: props.colors.muted }));
+					const __nsh_hv4 = text("Логи за");
+					append(__nsh_hv3, __nsh_hv4);
+					append(__nsh_hv2, __nsh_hv3);
+					insert(__nsh_hv2, () => WINDOWS.map((option) => component(PillButton, {
+						get key() {
+							return option.value;
+						},
+						get colors() {
+							return props.colors;
+						},
+						get label() {
+							return option.label;
+						},
+						get tone() {
+							return logWindow() === option.value ? "accent" : "neutral";
+						},
+						onPress: () => logWindow.set(option.value)
+					})));
+					return __nsh_hv2;
+				})(),
+				() => note(props.colors, "Движок приложит логи за это время, версию и систему. Ни имени, ни путей в отчёте нет.")
+			];
+		}
+	});
+}
+
+//#endregion
 //#region switch.tsx
 function Switch(props) {
 	const SIDE = 2;
@@ -1988,7 +2158,7 @@ function PreferencesPage(props) {
 		},
 		title: "Настройки",
 		get children() {
-			return (() => {
+			return [(() => {
 				const __nsh_hv2 = element("view");
 				insert(__nsh_hv2, [component(SectionLabel, {
 					get colors() {
@@ -2043,7 +2213,40 @@ function PreferencesPage(props) {
 					}
 				})]);
 				return __nsh_hv2;
-			})();
+			})(), (() => {
+				const __nsh_hv3 = element("view");
+				insert(__nsh_hv3, [component(SectionLabel, {
+					get colors() {
+						return props.colors;
+					},
+					get children() {
+						return "Помощь";
+					}
+				}), component(Card, {
+					get colors() {
+						return props.colors;
+					},
+					get children() {
+						return [component(CardRow, {
+							get colors() {
+								return props.colors;
+							},
+							title: "Сообщить об ошибке",
+							subtitle: "Движок приложит свои логи за последние часы и заведёт тикет",
+							onPress: () => props.onCommand("report.open", { kind: "bug" })
+						}), component(CardRow, {
+							get colors() {
+								return props.colors;
+							},
+							title: "Предложить идею",
+							subtitle: "Чего не хватает — с логами за выбранное окно",
+							last: true,
+							onPress: () => props.onCommand("report.open", { kind: "feature" })
+						})];
+					}
+				})]);
+				return __nsh_hv3;
+			})()];
 		}
 	});
 }
@@ -4574,6 +4777,10 @@ function command(name, args = {}) {
 		case "connect.open":
 			connectOpen.set(true);
 			return;
+		case "report.open":
+			openReport(args.kind === "feature" ? "feature" : "bug");
+			dispatch("report.dismiss");
+			return;
 		case "pairing.hide":
 			patch({ sync: {
 				...state().sync,
@@ -4808,6 +5015,15 @@ function App() {
 			component(PairingModal, { get colors() {
 				return colors();
 			} }),
+			component(ReportDialog, {
+				get colors() {
+					return colors();
+				},
+				get report() {
+					return state().report ?? null;
+				},
+				onCommand: command
+			}),
 			() => confirmStop() ? component(Modal, {
 				title: "Остановить Mundus?",
 				get colors() {

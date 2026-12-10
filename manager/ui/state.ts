@@ -181,12 +181,22 @@ export type ConnectorRow = {
   detail: string;
 };
 
+/** The answer to «Сообщить об ошибке» / «Предложить идею». The Engine collects
+ * the logs itself, so the dialog shows either the ticket it filed or why it
+ * could not. `null` until the user sends something in this session. */
+export type ReportResult =
+  | { state: "sending" }
+  | { state: "done"; identifier: string; url: string }
+  | { state: "failed"; error: string };
+
 export type ManagerState = {
   /** Which keys the host has been answered for at least once this session: a
    * page draws a skeleton until its own key is here, so a read in flight never
    * reads as «nothing here». Absent without a host (`nsh dev`, the tests read
    * the demo state as already read). */
   read?: Record<string, boolean>;
+  /** The last report this window sent; absent while none is being written. */
+  report?: ReportResult | null;
   engine: { status: EngineStatus; version: string; channel: string; port: number };
   client: { name: string };
   product: { bundleId?: string };

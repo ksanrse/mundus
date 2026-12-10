@@ -13,6 +13,7 @@ import { hotkeyCaptured } from "./state";
 import type { ManagerState } from "./state";
 import type { CommandArgs } from "./commands";
 import { Cancel, Confirm, Modal, note } from "./modal";
+import { openReport, ReportDialog } from "./report";
 import { ServerPage } from "./pages/server";
 import { ActivityPage, PreferencesPage } from "./pages/system";
 import { StoragePage } from "./pages/storage";
@@ -91,6 +92,11 @@ function command(name: string, args: CommandArgs = {}) {
       return;
     case "connect.open":
       connectOpen.set(true);
+      return;
+    case "report.open":
+      openReport(args.kind === "feature" ? "feature" : "bug");
+      // Прошлый ответ больше не нужен: диалог открывается пустым.
+      dispatch("report.dismiss");
       return;
     case "pairing.hide":
       patch({ sync: { ...state().sync, ownCode: "" } });
@@ -301,6 +307,8 @@ function App() {
       </View>
 
       <PairingModal colors={colors()} />
+
+      <ReportDialog colors={colors()} report={state().report ?? null} onCommand={command} />
 
       {confirmStop() ? (
         <Modal

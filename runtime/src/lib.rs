@@ -54,6 +54,7 @@ pub mod macos_dock;
 pub mod manager_api;
 pub mod markdown_vault;
 pub mod protocol_usage;
+pub mod report;
 pub mod storage_maintenance;
 pub mod sync;
 #[cfg(test)]
