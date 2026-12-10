@@ -109,6 +109,12 @@ function command(name: string, args: CommandArgs = {}) {
       patch({ settings: { ...state().settings, telemetry: Boolean(args.value) } });
       dispatch(name, args);
       return;
+    case "settings.autoCrashReport":
+      patch({
+        settings: { ...state().settings, autoCrashReport: Boolean(args.value) },
+      });
+      dispatch(name, args);
+      return;
     case "hex.setLaunchOnLogin":
       if (state().hex) patch({ hex: { ...state().hex!, launchOnLogin: Boolean(args.value) } });
       dispatch(name, args);

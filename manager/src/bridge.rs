@@ -334,6 +334,14 @@ impl NativeComponent for ManagerBridge {
                 json!({ "usage_tracker_enabled": flag }),
                 "settings",
             ),
+            // Авто-отчёт о краше: ручной «Сообщить об ошибке» от этого не
+            // зависит, выключается только автоматическая отправка.
+            "settings.autoCrashReport" => loader.then_reload(
+                "settings",
+                "engine.settings.set",
+                json!({ "auto_crash_report": flag }),
+                "settings",
+            ),
 
             // Connectors: the Engine syncs them; the Manager only asks.
             "connectors.syncNow" => loader.then_reload(

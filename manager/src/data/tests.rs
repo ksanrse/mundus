@@ -34,6 +34,22 @@ fn the_settings_call_reads_only_what_it_owns() {
     assert!(settings.get("autostart").is_none());
 }
 
+/// Авто-отчёт о краше — второй флаг того же ответа: Engine присылает его из
+/// настроек, и выключенный должен доехать до переключателя как `false`.
+#[test]
+fn the_settings_call_carries_the_auto_crash_switch() {
+    let on = shape(
+        "settings",
+        json!({ "usage_tracker": { "enabled": true }, "auto_crash_report": true }),
+    );
+    assert_eq!(on["autoCrashReport"], true);
+    let off = shape(
+        "settings",
+        json!({ "usage_tracker": { "enabled": true }, "auto_crash_report": false }),
+    );
+    assert_eq!(off["autoCrashReport"], false);
+}
+
 /// The route the `settings` page takes: the call lands under `settings.autostart`
 /// and the switch reads it there. The Engine answers an object, the state holds
 /// the position — an object would be truthy in JavaScript and pin the switch on.

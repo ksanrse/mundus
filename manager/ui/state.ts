@@ -230,7 +230,7 @@ export type ManagerState = {
     installSupported: boolean;
     percent: number;
   };
-  settings: { autostart: boolean; telemetry: boolean };
+  settings: { autostart: boolean; telemetry: boolean; autoCrashReport: boolean };
 };
 
 export const demoState: ManagerState = {
@@ -393,7 +393,7 @@ export const demoState: ManagerState = {
     installSupported: true,
     percent: 0,
   },
-  settings: { autostart: true, telemetry: false },
+  settings: { autostart: true, telemetry: false, autoCrashReport: true },
 };
 
 /**
