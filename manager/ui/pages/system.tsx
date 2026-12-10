@@ -86,13 +86,26 @@ export function PreferencesPage(props: PageProps) {
             colors={props.colors}
             title="Телеметрия"
             subtitle="Общая статистика использования Engine"
-            last
             right={
               <Switch
                 colors={props.colors}
                 value={state().settings.telemetry}
                 accessibilityLabel="Телеметрия"
                 onChange={(value) => props.onCommand("settings.telemetry", { value })}
+              />
+            }
+          />
+          <CardRow
+            colors={props.colors}
+            title="Отчёты о сбоях"
+            subtitle="Если Движок упал при запуске, отчёт уйдёт сам — без вашего участия"
+            last
+            right={
+              <Switch
+                colors={props.colors}
+                value={state().settings.autoCrashReport}
+                accessibilityLabel="Автоматически отправлять отчёты о сбоях"
+                onChange={(value) => props.onCommand("settings.autoCrashReport", { value })}
               />
             }
           />

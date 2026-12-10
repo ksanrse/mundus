@@ -192,9 +192,9 @@ pub(crate) fn updates(data: &Value) -> Value {
     })
 }
 
-/// `engine.settings.get` and the two switches the Settings page shows. The
-/// Engine answers `{settings: {autostart, usage_tracker_enabled}}`; one call may
-/// also carry only one of them, so both are read leniently.
+/// `engine.settings.get` and the switches the Settings page shows. The Engine
+/// answers `{usage_tracker: {enabled}, auto_crash_report}`; one call may also
+/// carry only one of them, so both are read leniently.
 pub(crate) fn settings(data: &Value) -> Value {
     // `autostart` is not read here: `engine.autostart.get` holds that switch,
     // and this answer does not mention it. Writing it anyway would drop the
@@ -211,6 +211,8 @@ pub(crate) fn settings(data: &Value) -> Value {
                 "/telemetry",
             ],
         ),
+        // Авто-отчёт о краше: Engine отдаёт флаг из настроек, default — ON.
+        "autoCrashReport": bool_at(data, &["/auto_crash_report", "/auto_crash_report/enabled"]),
     })
 }
 

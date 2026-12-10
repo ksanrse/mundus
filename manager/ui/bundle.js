@@ -1245,7 +1245,8 @@ const demoState = {
 	},
 	settings: {
 		autostart: true,
-		telemetry: false
+		telemetry: false,
+		autoCrashReport: true
 	}
 };
 /**
@@ -2172,44 +2173,66 @@ function PreferencesPage(props) {
 						return props.colors;
 					},
 					get children() {
-						return [component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							title: "Запуск при входе",
-							subtitle: "Движок стартует сам при входе — диктовка работает без Manager",
-							get right() {
-								return component(Switch, {
-									get colors() {
-										return props.colors;
-									},
-									get value() {
-										return state().settings.autostart;
-									},
-									accessibilityLabel: "Запуск при входе",
-									onChange: (value) => props.onCommand("settings.autostart", { value })
-								});
-							}
-						}), component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							title: "Телеметрия",
-							subtitle: "Общая статистика использования Engine",
-							last: true,
-							get right() {
-								return component(Switch, {
-									get colors() {
-										return props.colors;
-									},
-									get value() {
-										return state().settings.telemetry;
-									},
-									accessibilityLabel: "Телеметрия",
-									onChange: (value) => props.onCommand("settings.telemetry", { value })
-								});
-							}
-						})];
+						return [
+							component(CardRow, {
+								get colors() {
+									return props.colors;
+								},
+								title: "Запуск при входе",
+								subtitle: "Движок стартует сам при входе — диктовка работает без Manager",
+								get right() {
+									return component(Switch, {
+										get colors() {
+											return props.colors;
+										},
+										get value() {
+											return state().settings.autostart;
+										},
+										accessibilityLabel: "Запуск при входе",
+										onChange: (value) => props.onCommand("settings.autostart", { value })
+									});
+								}
+							}),
+							component(CardRow, {
+								get colors() {
+									return props.colors;
+								},
+								title: "Телеметрия",
+								subtitle: "Общая статистика использования Engine",
+								get right() {
+									return component(Switch, {
+										get colors() {
+											return props.colors;
+										},
+										get value() {
+											return state().settings.telemetry;
+										},
+										accessibilityLabel: "Телеметрия",
+										onChange: (value) => props.onCommand("settings.telemetry", { value })
+									});
+								}
+							}),
+							component(CardRow, {
+								get colors() {
+									return props.colors;
+								},
+								title: "Отчёты о сбоях",
+								subtitle: "Если Движок упал при запуске, отчёт уйдёт сам — без вашего участия",
+								last: true,
+								get right() {
+									return component(Switch, {
+										get colors() {
+											return props.colors;
+										},
+										get value() {
+											return state().settings.autoCrashReport;
+										},
+										accessibilityLabel: "Автоматически отправлять отчёты о сбоях",
+										onChange: (value) => props.onCommand("settings.autoCrashReport", { value })
+									});
+								}
+							})
+						];
 					}
 				})]);
 				return __nsh_hv2;
@@ -4798,6 +4821,13 @@ function command(name, args = {}) {
 			patch({ settings: {
 				...state().settings,
 				telemetry: Boolean(args.value)
+			} });
+			dispatch(name, args);
+			return;
+		case "settings.autoCrashReport":
+			patch({ settings: {
+				...state().settings,
+				autoCrashReport: Boolean(args.value)
 			} });
 			dispatch(name, args);
 			return;

@@ -171,8 +171,12 @@ impl ManagerState {
         Ok(engine_settings::read_settings(&self.data_dir))
     }
 
-    pub fn set_settings_patch(&self, usage_tracker_enabled: Option<bool>) -> Result<Value, String> {
-        engine_settings::update_settings(&self.data_dir, usage_tracker_enabled)
+    pub fn set_settings_patch(
+        &self,
+        usage_tracker_enabled: Option<bool>,
+        auto_crash_report: Option<bool>,
+    ) -> Result<Value, String> {
+        engine_settings::update_settings(&self.data_dir, usage_tracker_enabled, auto_crash_report)
     }
 
     pub fn autostart(&self) -> Value {
@@ -280,7 +284,7 @@ mod tests {
         let s = ManagerState::new(dir.path().to_path_buf());
         assert_eq!(s.settings().unwrap()["usage_tracker"]["enabled"], true);
         assert_eq!(
-            s.set_settings_patch(Some(false)).unwrap()["usage_tracker"]["enabled"],
+            s.set_settings_patch(Some(false), None).unwrap()["usage_tracker"]["enabled"],
             false
         );
         assert_eq!(s.settings().unwrap()["usage_tracker"]["enabled"], false);

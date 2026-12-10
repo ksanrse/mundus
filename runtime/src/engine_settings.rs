@@ -7,6 +7,9 @@ pub const SETTINGS_FILE_NAME: &str = "engine-manager-settings.json";
 // MIGRATION(KOS-267): remove after 2026-11-01. Settings file written by the
 // Electron shell; it lands in the renamed data dir under its old name.
 pub const LEGACY_SHELL_SETTINGS_FILE_NAME: &str = "kepler-shell-settings.json";
+/// Авто-отчёт о краше при старте (MNDS-13). Default ON: падение без отчёта
+/// остаётся незамеченным, а отчёт анонимный.
+const AUTO_CRASH_REPORT_KEY: &str = "auto_crash_report";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsageTrackerSettingSource {
@@ -145,15 +148,32 @@ pub fn read_settings(data_dir: &Path) -> Value {
     {
         tracker.insert("enabled".into(), Value::Bool(enabled));
     }
+    let auto_crash = object
+        .get(AUTO_CRASH_REPORT_KEY)
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    object.insert(AUTO_CRASH_REPORT_KEY.into(), Value::Bool(auto_crash));
     Value::Object(object)
+}
+
+/// Авто-отчёт о краше включён, пока в настройках не сказано обратное.
+pub fn auto_crash_report_enabled(data_dir: &Path) -> bool {
+    read_object(&settings_path(data_dir))
+        .and_then(|object| object.get(AUTO_CRASH_REPORT_KEY).cloned())
+        .and_then(|value| value.as_bool())
+        .unwrap_or(true)
 }
 
 pub fn update_settings(
     data_dir: &Path,
     usage_tracker_enabled: Option<bool>,
+    auto_crash_report: Option<bool>,
 ) -> Result<Value, String> {
     let path = settings_path(data_dir);
     let mut object = read_object(&path).unwrap_or_default();
+    if let Some(enabled) = auto_crash_report {
+        object.insert(AUTO_CRASH_REPORT_KEY.into(), Value::Bool(enabled));
+    }
     if let Some(enabled) = usage_tracker_enabled {
         let tracker = object
             .entry("usage_tracker")
@@ -201,10 +221,20 @@ mod tests {
         )
         .unwrap();
         assert!(resolve_usage_tracker(dir.path(), None).enabled);
-        let result = update_settings(dir.path(), Some(false)).unwrap();
+        let result = update_settings(dir.path(), Some(false), None).unwrap();
         assert_eq!(result["future_root"]["future"], 7);
         assert_eq!(result["future_root"]["x"], true);
         assert_eq!(result["usage_tracker"]["enabled"], false);
+    }
+
+    #[test]
+    fn auto_crash_reports_default_on_and_can_be_switched_off() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(auto_crash_report_enabled(dir.path()));
+        assert_eq!(read_settings(dir.path())["auto_crash_report"], true);
+        update_settings(dir.path(), None, Some(false)).unwrap();
+        assert!(!auto_crash_report_enabled(dir.path()));
+        assert_eq!(read_settings(dir.path())["auto_crash_report"], false);
     }
 
     #[test]

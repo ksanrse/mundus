@@ -56,7 +56,7 @@ pub(super) fn snapshot() -> Value {
             "installSupported": false,
             "percent": 0.0,
         },
-        "settings": { "autostart": false, "telemetry": false },
+        "settings": { "autostart": false, "telemetry": false, "autoCrashReport": true },
     })
 }
 

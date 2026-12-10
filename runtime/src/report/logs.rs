@@ -80,24 +80,35 @@ pub(super) fn crash_tails(dir: &Path) -> String {
         .collect();
     files.sort();
     let start = files.len().saturating_sub(MAX_CRASH_FILES);
-    let mut out = String::new();
-    for path in &files[start..] {
-        let Ok(body) = std::fs::read_to_string(path) else {
-            continue;
-        };
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("panic.log");
-        let lines: Vec<&str> = body.lines().collect();
-        let from = lines.len().saturating_sub(CRASH_TAIL_LINES);
-        let tail: Vec<String> = lines[from..]
-            .iter()
-            .map(|line| crate::observability::redact_text(line))
-            .collect();
-        out.push_str(&format!("--- {name} ---\n{}\n", tail.join("\n")));
-    }
-    out
+    files[start..].iter().map(|path| crash_tail(path)).collect()
+}
+
+/// Логи для авто-отчёта о краше: хвост именно этого падения и записи Engine за
+/// час до него — то же окно, что увидел бы человек.
+pub(super) fn crash_report_logs(data_dir: &Path, crash: &Path, now: DateTime<Utc>) -> String {
+    let logs = keep_tail(
+        &window_lines(&data_dir.join("logs"), now - Duration::hours(1), now),
+        MAX_LOGS_BYTES,
+    );
+    format!("{}\n{}", crash_tail(crash), logs).trim().to_owned()
+}
+
+/// Хвост одного panic-файла с его именем в заголовке.
+fn crash_tail(path: &Path) -> String {
+    let Ok(body) = std::fs::read_to_string(path) else {
+        return String::new();
+    };
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("panic.log");
+    let lines: Vec<&str> = body.lines().collect();
+    let from = lines.len().saturating_sub(CRASH_TAIL_LINES);
+    let tail: Vec<String> = lines[from..]
+        .iter()
+        .map(|line| crate::observability::redact_text(line))
+        .collect();
+    format!("--- {name} ---\n{}\n", tail.join("\n"))
 }
 
 /// Оставляет самый свежий хвост: старые записи отрезаются первыми.

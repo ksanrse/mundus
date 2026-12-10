@@ -487,6 +487,14 @@ async fn setup() -> Result<SetupState, DynError> {
         source = ?usage_startup.source,
         "usage tracker startup policy resolved"
     );
+    // MNDS-13: падение прошлого запуска оставило panic-файл — отчёт уходит
+    // сам, фоном, чтобы сеть не задерживала старт. Переключатель живёт в
+    // настройках Engine; ручной «Сообщить об ошибке» работает независимо.
+    if engine::engine_settings::auto_crash_report_enabled(&lock_dir) {
+        engine::report::auto_crash::spawn(lock_dir.clone());
+    } else {
+        tracing::info!("auto crash report disabled by settings");
+    }
     let protocol_usage = Arc::new(ProtocolUsageStore::open(&lock_dir)?);
     let dictation_host = DictationHost::new(lock_dir.clone());
     let manager_state = ManagerState::new(lock_dir.clone());

@@ -8,13 +8,17 @@
 //!
 //! Анонимность жёсткая: ни IP, ни пользователя, ни домашних путей в payload.
 //! Логи уже прошли `RedactingWriter`, здесь они чистятся ещё раз, а `meta` —
-//! только version/channel/os/arch.
+//! только version/channel/os/arch и анонимный `deviceKey` этого экземпляра.
+//!
+//! Кроме ручных отчётов Engine отправляет авто-отчёт о краше при старте
+//! (`auto_crash`): тот же payload и тот же POST, но без участия человека.
 
 use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
 
+pub mod auto_crash;
 mod logs;
 use logs::*;
 
@@ -25,6 +29,11 @@ const INGEST_TOKEN: &str = "09372943d42ff8c6e450aea9f6ec13ddb5e607ada647da5a";
 
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_DESCRIPTION_CHARS: usize = 4_000;
+
+/// Анонимный ключ экземпляра: `<data_dir>/device-key.txt`. Приёмник считает по
+/// нему rate limit и склеивает повторы одного устройства, но связать ключ с
+/// человеком нечем — он родился здесь и никуда больше не пишется.
+const DEVICE_KEY_FILE: &str = "device-key.txt";
 
 /// Окно логов, которое пользователь выбирает в диалоге.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +83,10 @@ impl Report {
         let kind = match params.get("kind").and_then(Value::as_str) {
             Some("bug") => "bug",
             Some("feature") => "feature",
-            _ => return Err("Вид отчёта: ожидается bug или feature".to_owned()),
+            // Авто-отчёт о краше приходит не из UI, а из `auto_crash`; разбор
+            // общий, чтобы payload у обоих путей был один.
+            Some("crash") => "crash",
+            _ => return Err("Вид отчёта: ожидается bug, feature или crash".to_owned()),
         };
         let title = required_text(params.get("title"), MAX_TITLE_CHARS, "Заголовок")?;
         let description = text(params.get("description"), MAX_DESCRIPTION_CHARS);
@@ -82,9 +94,18 @@ impl Report {
             kind,
             title,
             description,
-            window: Window::parse(params.get("window"))?,
+            window: window(kind, params.get("window"))?,
         })
     }
+}
+
+/// Окно логов: у падения оно всегда одно — час до краша. Выбор человека
+/// (`window`) на авто-отчёт не влияет.
+fn window(kind: &str, value: Option<&Value>) -> Result<Window, String> {
+    if kind == "crash" {
+        return Ok(Window::Hour1);
+    }
+    Window::parse(value)
 }
 
 fn required_text(value: Option<&Value>, max_chars: usize, field: &str) -> Result<String, String> {
@@ -113,11 +134,7 @@ fn text(value: Option<&Value>, max_chars: usize) -> String {
 pub(crate) async fn submit(data_dir: &Path, params: &Value) -> Result<Value, String> {
     let request = Report::parse(params)?;
     let body = payload(data_dir, &request, Utc::now());
-    let client = engine_base::http::client_builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|error| format!("HTTP-клиент не собрался: {error}"))?;
-    let answer = post(&client, INGEST_URL, &body).await;
+    let answer = deliver(&body).await;
     let identifier = answer
         .as_ref()
         .ok()
@@ -145,26 +162,66 @@ pub(crate) async fn submit(data_dir: &Path, params: &Value) -> Result<Value, Str
     answer
 }
 
+/// Один POST на приёмник: общий путь ручного отчёта и авто-отчёта о краше.
+async fn deliver(body: &Value) -> Result<Value, String> {
+    let client = engine_base::http::client_builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|error| format!("HTTP-клиент не собрался: {error}"))?;
+    post(&client, INGEST_URL, body).await
+}
+
 /// Тело запроса к ingest-приёмнику.
 fn payload(data_dir: &Path, request: &Report, now: DateTime<Utc>) -> Value {
+    payload_with_logs(data_dir, request, now, None)
+}
+
+/// То же тело, но `logs` можно подменить: авто-отчёт о краше кладёт хвост
+/// именно своего panic-файла, а не трёх самых свежих.
+fn payload_with_logs(
+    data_dir: &Path,
+    request: &Report,
+    now: DateTime<Utc>,
+    logs: Option<String>,
+) -> Value {
+    let logs = logs.unwrap_or_else(|| logs_text(data_dir, now - request.window.span(), now));
     json!({
         "app": "mundus",
         "kind": request.kind,
         "title": request.title,
         "description": request.description,
-        "logs": logs_text(data_dir, now - request.window.span(), now),
-        "meta": meta(),
+        "logs": logs,
+        "meta": meta(data_dir),
     })
 }
 
 /// Мета сборки: только то, что помогает разобрать отчёт, и ничего о человеке.
-fn meta() -> Value {
+fn meta(data_dir: &Path) -> Value {
     json!({
         "version": crate::build_info::display_version(),
         "channel": crate::build_info::channel(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
+        "deviceKey": device_key(data_dir),
     })
+}
+
+/// Анонимный ключ экземпляра: случайный UUID, записанный при первом отчёте и
+/// переиспользуемый дальше. Испорченный или нечитаемый файл заменяется новым
+/// ключом, а не ошибкой — отчёт важнее идентичности.
+fn device_key(data_dir: &Path) -> String {
+    let path = data_dir.join(DEVICE_KEY_FILE);
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let existing = existing.trim();
+        if !existing.is_empty() {
+            return existing.to_owned();
+        }
+    }
+    let key = uuid::Uuid::new_v4().to_string();
+    if let Err(error) = std::fs::write(&path, &key) {
+        tracing::warn!(error = %error, "device key not persisted");
+    }
+    key
 }
 
 /// POST на приёмник. Успех — номер и адрес тикета, любой другой ответ —
@@ -181,7 +238,10 @@ async fn post(client: &reqwest::Client, url: &str, body: &Value) -> Result<Value
     let answer: Value = response.json().await.unwrap_or(Value::Null);
     if status.is_success() && answer.get("ok").and_then(Value::as_bool) == Some(true) {
         let issue = json!({
-            "identifier": answer.pointer("/issue/identifier").and_then(Value::as_str).unwrap_or_default(),
+            "identifier": answer
+                .pointer("/issue/identifier")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
             "url": answer.pointer("/issue/url").and_then(Value::as_str).unwrap_or_default(),
         });
         if issue["identifier"]
