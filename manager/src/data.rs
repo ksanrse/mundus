@@ -82,7 +82,16 @@ enum Job {
         /// Ask pages to re-read themselves once the call is done (a download
         /// changes rows the call's own answer does not carry).
         reload: Vec<String>,
+        /// A row that reads this call's progress from the state, if any.
+        watch: Option<Watch>,
     },
+}
+
+/// Where a watched call says where it stands: `path` in the state, under this
+/// `id`. The key is one, not a path of its own — a plugin id carries dots.
+struct Watch {
+    path: &'static str,
+    id: String,
 }
 
 /// Runs the table on one thread of its own: an Engine that is slow or absent
@@ -101,7 +110,18 @@ impl Loader {
                     Job::Route(route) => {
                         note_pending(&context, &state, &route);
                         for (key, op, params) in calls(&route) {
-                            run(&engine, &context, &state, key, op, params, None);
+                            run(
+                                &engine,
+                                &context,
+                                &state,
+                                Run {
+                                    key,
+                                    op,
+                                    params,
+                                    transform: None,
+                                    watch: None,
+                                },
+                            );
                         }
                         resend(&context, &state);
                     }
@@ -111,11 +131,34 @@ impl Loader {
                         params,
                         transform,
                         reload,
+                        watch,
                     } => {
-                        run(&engine, &context, &state, &key, &op, params, transform);
+                        run(
+                            &engine,
+                            &context,
+                            &state,
+                            Run {
+                                key: &key,
+                                op: &op,
+                                params,
+                                transform,
+                                watch: watch.as_ref(),
+                            },
+                        );
                         for route in reload {
                             for (key, op, params) in calls(&route) {
-                                run(&engine, &context, &state, key, op, params, None);
+                                run(
+                                    &engine,
+                                    &context,
+                                    &state,
+                                    Run {
+                                        key,
+                                        op,
+                                        params,
+                                        transform: None,
+                                        watch: None,
+                                    },
+                                );
                             }
                         }
                     }
@@ -138,6 +181,7 @@ impl Loader {
             params,
             transform,
             reload: Vec::new(),
+            watch: None,
         });
     }
 
@@ -148,12 +192,41 @@ impl Loader {
 
     /// A call after which multiple routes must be read again.
     pub fn then_reload_all(&self, key: &str, op: &str, params: Value, routes: Vec<String>) {
+        self.send(key, op, params, routes, None);
+    }
+
+    /// A call a row watches: `path` in the state says `running` under this `id`
+    /// until the Engine answers, and what it failed with after — a download
+    /// takes minutes, and a press that shows nothing reads as nothing happened.
+    pub fn then_reload_all_watched(
+        &self,
+        key: &str,
+        op: &str,
+        params: Value,
+        routes: Vec<String>,
+        path: &'static str,
+        id: &str,
+    ) {
+        self.send(
+            key,
+            op,
+            params,
+            routes,
+            Some(Watch {
+                path,
+                id: id.to_owned(),
+            }),
+        );
+    }
+
+    fn send(&self, key: &str, op: &str, params: Value, routes: Vec<String>, watch: Option<Watch>) {
         let _ = self.jobs.send(Job::Rpc {
             key: key.to_owned(),
             op: op.to_owned(),
             params,
             transform: None,
             reload: routes,
+            watch,
         });
     }
 }
@@ -194,15 +267,29 @@ fn resend(context: &ComponentContext, state: &Arc<Mutex<Value>>) {
     });
 }
 
-fn run(
-    engine: &Engine,
-    context: &ComponentContext,
-    state: &Arc<Mutex<Value>>,
-    key: &str,
-    op: &str,
+/// One call as the loader runs it: the Engine operation, the state path its
+/// answer lands on, the mapping that narrows it, and the row watching it.
+struct Run<'a> {
+    key: &'a str,
+    op: &'a str,
     params: Value,
     transform: Option<fn(Value) -> Value>,
-) {
+    watch: Option<&'a Watch>,
+}
+
+fn run(engine: &Engine, context: &ComponentContext, state: &Arc<Mutex<Value>>, call: Run<'_>) {
+    let Run {
+        key,
+        op,
+        params,
+        transform,
+        watch,
+    } = call;
+    // Said before the call, not after: an install downloads for minutes, and a
+    // row that waited in silence reads as a press that did nothing.
+    if let Some(watch) = watch {
+        say(context, state, watch, json!({ "state": "running" }));
+    }
     let answer = engine.rpc(op, params);
     let mut state = match state.lock() {
         Ok(state) => state,
@@ -212,16 +299,40 @@ fn run(
         Ok(data) => {
             apply(&mut state, key, data, transform);
             crate::log::append("manager", &format!("{op} ok -> {key}"));
+            if let Some(watch) = watch {
+                // The row has the answer, and the reload that follows shows it:
+                // there is no status left to read.
+                write_keyed(&mut state, watch.path, &watch.id, Value::Null);
+            }
         }
         Err(message) => {
             // Keep what the page shows: a failed refresh is not an empty page.
             tracing::warn!(op, error = %message, "engine call failed");
             crate::log::append("manager", &format!("{op} failed -> {key}: {message}"));
+            if let Some(watch) = watch {
+                // A press the Engine refused says so where it was pressed, not
+                // only in the log.
+                write_keyed(
+                    &mut state,
+                    watch.path,
+                    &watch.id,
+                    json!({ "state": "failed", "error": message }),
+                );
+            }
         }
     }
     // The page is told that this key has been asked, whatever the answer: a
     // skeleton that waited for a failed call would never go away.
     mark_read(&mut state, key);
+    context.emit("state", state.clone());
+}
+
+/// Writes one watched call's standing in the state and tells the pages at once.
+fn say(context: &ComponentContext, state: &Arc<Mutex<Value>>, watch: &Watch, value: Value) {
+    let Ok(mut state) = state.lock() else {
+        return;
+    };
+    write_keyed(&mut state, watch.path, &watch.id, value);
     context.emit("state", state.clone());
 }
 
@@ -288,6 +399,35 @@ fn write(state: &mut Value, path: &str, value: Value) {
             *entry = Value::Object(Map::new());
         }
         cursor = entry.as_object_mut().expect("just made an object");
+    }
+}
+
+/// `state.<path>.<id> = value`, where the id is one key and never a path of its
+/// own: a plugin id carries dots, and splitting it would write into a plugin
+/// that does not exist. `null` removes the entry again.
+fn write_keyed(state: &mut Value, path: &str, id: &str, value: Value) {
+    let mut cursor = state;
+    for part in path.split('.') {
+        if !cursor.is_object() {
+            *cursor = Value::Object(Map::new());
+        }
+        let Some(object) = cursor.as_object_mut() else {
+            return;
+        };
+        cursor = object
+            .entry(part.to_owned())
+            .or_insert_with(|| Value::Object(Map::new()));
+    }
+    let Some(object) = cursor.as_object_mut() else {
+        return;
+    };
+    match value {
+        Value::Null => {
+            object.remove(id);
+        }
+        value => {
+            object.insert(id.to_owned(), value);
+        }
     }
 }
 

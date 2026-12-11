@@ -127,6 +127,23 @@ function command(name: string, args: CommandArgs = {}) {
       if (state().hex) patch({ hex: { ...state().hex!, showDockIcon: Boolean(args.value) } });
       dispatch(name, args);
       return;
+    case "plugins.install": {
+      // The press shows at once: an install downloads for minutes before the
+      // Engine answers, and a row that waits in silence reads as a press that
+      // did not land. The bridge keeps it true from there (`plugins.installs`).
+      const id = String(args.id ?? "");
+      patch({
+        plugins: {
+          ...state().plugins,
+          installs: {
+            ...(state().plugins.installs ?? {}),
+            [id]: { state: "running" },
+          },
+        },
+      });
+      dispatch(name, args);
+      return;
+    }
     case "route":
       go(String(args.route));
       return;
