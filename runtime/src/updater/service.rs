@@ -5,8 +5,10 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use super::channel::UpdateChannel;
 #[cfg(unix)]
 use super::macos;
+use super::release_manifest::ManifestFile;
 use super::state::{Phase, UpdaterStatus};
 use super::{cleanup, download, feed, install, version, UpdaterError};
 
@@ -28,6 +30,12 @@ struct PendingUpdate {
 struct Inner {
     status: UpdaterStatus,
     pending: Option<PendingUpdate>,
+    /// The version «Пропустить» deferred: it installs when the Engine exits
+    /// (`install_on_quit`), never under the session that deferred it.
+    deferred: Option<String>,
+    /// «Обновить сейчас» on a version that is not downloaded yet: the install
+    /// follows the download the same press started.
+    apply_after_download: bool,
 }
 
 pub struct UpdaterService {
@@ -36,7 +44,13 @@ pub struct UpdaterService {
     install_supported: bool,
     // `manifest.json` platforms key this Engine updates from.
     platform: &'static str,
-    feed_base: String,
+    // Where a check reads. `None` leaves it to the channel
+    // (`feed::feed_base_for`), as the real Engine does; a test injects its mock
+    // server instead.
+    fixed_feed_base: Option<String>,
+    // The update channel from the settings. It moves while the Engine runs: the
+    // Manager writes a new one, and the next check reads another feed.
+    channel: Mutex<UpdateChannel>,
     downloads_dir: PathBuf,
     client: reqwest::Client,
     // Baked-in product version this binary runs as, fixed for the life of
@@ -53,9 +67,11 @@ pub struct UpdaterService {
 
 impl UpdaterService {
     pub fn new(data_dir: PathBuf) -> Arc<Self> {
-        Self::try_with_feed_base(
+        let channel = UpdateChannel::persisted(&data_dir);
+        Self::try_new(
             data_dir,
-            feed::DEFAULT_FEED_BASE.to_string(),
+            None,
+            channel,
             version::current_version(),
             cfg!(windows) || cfg!(target_os = "macos"),
             feed::host_platform(),
@@ -63,9 +79,10 @@ impl UpdaterService {
         .expect("updater HTTP client")
     }
 
-    fn try_with_feed_base(
+    fn try_new(
         data_dir: PathBuf,
-        feed_base: String,
+        fixed_feed_base: Option<String>,
+        channel: UpdateChannel,
         current_version: String,
         install_supported: bool,
         platform: &'static str,
@@ -85,13 +102,16 @@ impl UpdaterService {
         Ok(Arc::new(Self {
             install_supported,
             platform,
-            feed_base,
+            fixed_feed_base,
+            channel: Mutex::new(channel),
             downloads_dir,
             client: feed::build_client()?,
             current_version: current_version.clone(),
             inner: Mutex::new(Inner {
                 status: UpdaterStatus::idle(current_version),
                 pending: None,
+                deferred: None,
+                apply_after_download: false,
             }),
             downloading: AtomicBool::new(false),
             #[cfg(unix)]
@@ -101,9 +121,10 @@ impl UpdaterService {
 
     #[cfg(test)]
     fn with_feed_base(data_dir: PathBuf, feed_base: String, current_version: &str) -> Arc<Self> {
-        Self::try_with_feed_base(
+        Self::try_new(
             data_dir,
-            feed_base,
+            Some(feed_base),
+            UpdateChannel::DEFAULT,
             current_version.to_string(),
             true,
             "win",
@@ -121,6 +142,13 @@ impl UpdaterService {
         value["canInstall"] =
             (self.install_supported && matches!(status.phase, Phase::Downloaded)).into();
         value["installSupported"] = self.install_supported.into();
+        // «Пропустить» was pressed on exactly this version: the UI drops its
+        // launch prompt until the Engine installs it at exit.
+        value["deferred"] = self
+            .deferred()
+            .zip(status.new_version.as_deref())
+            .is_some_and(|(deferred, offered)| deferred == offered)
+            .into();
         if !self.install_supported {
             value["installUnavailableReason"] =
                 "Автоматическая установка обновлений для этого пакета пока не поддерживается."
@@ -131,15 +159,45 @@ impl UpdaterService {
 
     fn set_status(&self, status: UpdaterStatus) -> Value {
         let json = self.status_json(&status);
+        self.lock().status = status;
+        json
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .status = status;
-        json
     }
 
     pub(crate) fn status(&self) -> Value {
         self.status_json(&self.snapshot())
+    }
+
+    /// The channel's newest installable release for this platform: `None` when
+    /// the channel offers nothing — no stable release published, or a release
+    /// without a build for this platform (the macOS job attaches its half
+    /// after the release exists).
+    async fn resolve_release(
+        &self,
+    ) -> Result<Option<(String, ManifestFile, String)>, UpdaterError> {
+        let Some(feed_base) = self.feed_base().await? else {
+            return Ok(None);
+        };
+        let release = feed::fetch_release(&self.client, &feed_base, self.platform).await?;
+        let Some(file) = release.file else {
+            return Ok(None);
+        };
+        let asset_url = feed::installer_url(&feed_base, &file, self.platform)?;
+        Ok(Some((release.version, file, asset_url)))
+    }
+
+    /// Where a check reads: the address a test injected, or the one the current
+    /// channel names.
+    async fn feed_base(&self) -> Result<Option<String>, UpdaterError> {
+        match &self.fixed_feed_base {
+            Some(base) => Ok(Some(base.clone())),
+            None => feed::feed_base_for(&self.client, self.channel()).await,
+        }
     }
 
     pub(crate) async fn check(self: &Arc<Self>) -> Value {
@@ -151,18 +209,7 @@ impl UpdaterService {
             ..self.snapshot()
         });
         let current = self.current_version.clone();
-        let platform = self.platform;
-        let result = feed::fetch_release(&self.client, &self.feed_base, platform)
-            .await
-            .and_then(|release| {
-                // A release without a build for this platform is "nothing
-                // to install", not an error.
-                let Some(file) = release.file else {
-                    return Ok(None);
-                };
-                let asset_url = feed::installer_url(&self.feed_base, &file, platform)?;
-                Ok(Some((release.version, file, asset_url)))
-            });
+        let result = self.resolve_release().await;
         let checked_at_ms = now_ms();
         match result {
             Ok(Some((new_version, file, asset_url)))
@@ -176,10 +223,15 @@ impl UpdaterService {
                     installer_path: self.downloads_dir.join(file.url),
                 };
                 let keep = cleanup::keep_set(Some(&pending.installer_path));
-                self.inner
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .pending = Some(pending);
+                {
+                    let mut inner = self.lock();
+                    // Отложенной остаётся только та версия, которую человек
+                    // пропустил; новая — снова его выбор.
+                    if inner.deferred.as_deref() != Some(new_version.as_str()) {
+                        inner.deferred = None;
+                    }
+                    inner.pending = Some(pending);
+                }
                 // Superseded payloads go away once the new pending is known.
                 cleanup::sweep_downloads(&self.downloads_dir, &keep);
                 let json = self.set_status(UpdaterStatus {
@@ -194,7 +246,7 @@ impl UpdaterService {
                 json
             }
             Ok(_) => {
-                self.clear_pending();
+                self.reset_pending();
                 // No pending update — nothing in updates/ is still needed.
                 cleanup::sweep_downloads(&self.downloads_dir, &cleanup::keep_set(None));
                 self.set_status(UpdaterStatus {
@@ -294,27 +346,30 @@ impl UpdaterService {
         })
     }
 
-    fn clear_pending(&self) {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pending = None;
+    /// Nothing is on offer any more, so nothing is deferred and nothing waits
+    /// for a download to install itself.
+    fn reset_pending(&self) {
+        let mut inner = self.lock();
+        inner.pending = None;
+        inner.deferred = None;
+        inner.apply_after_download = false;
+    }
+
+    fn deferred(&self) -> Option<String> {
+        self.lock().deferred.clone()
+    }
+
+    /// Whoever armed «Обновить сейчас» takes the flag, so an install runs once.
+    fn take_apply_after_download(&self) -> bool {
+        std::mem::take(&mut self.lock().apply_after_download)
     }
 
     fn snapshot(&self) -> UpdaterStatus {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .status
-            .clone()
+        self.lock().status.clone()
     }
 
     fn snapshot_pending(&self) -> Option<PendingUpdate> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pending
-            .clone()
+        self.lock().pending.clone()
     }
 
     /// Engine-owned update discovery: one check shortly after
@@ -347,6 +402,9 @@ fn now_ms() -> i64 {
 
 #[path = "service_download.rs"]
 mod service_download;
+
+#[path = "service_actions.rs"]
+mod service_actions;
 
 #[cfg(test)]
 #[path = "service_tests.rs"]

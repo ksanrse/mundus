@@ -111,9 +111,10 @@ async fn mac_install_stages_the_dmg_app_over_the_running_bundle_and_relaunches()
     std::env::set_var("STUB_OPEN_MARKER", &open_marker);
     std::env::set_var("MUNDUS_UPDATER_APP_BUNDLE", &installed_app);
 
-    let service = UpdaterService::try_with_feed_base(
+    let service = UpdaterService::try_new(
         dir.path().to_path_buf(),
-        server.base_url(),
+        Some(server.base_url()),
+        UpdateChannel::DEFAULT,
         "0.5.0".into(),
         true,
         "mac",

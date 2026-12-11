@@ -99,13 +99,26 @@ export function PreferencesPage(props: PageProps) {
             colors={props.colors}
             title="Отчёты о сбоях"
             subtitle="Если Движок упал при запуске, отчёт уйдёт сам — без вашего участия"
-            last
             right={
               <Switch
                 colors={props.colors}
                 value={state().settings.autoCrashReport}
                 accessibilityLabel="Автоматически отправлять отчёты о сбоях"
                 onChange={(value) => props.onCommand("settings.autoCrashReport", { value })}
+              />
+            }
+          />
+          <CardRow
+            colors={props.colors}
+            title="Ночные сборки"
+            subtitle="Кроме стабильных выпусков ставить nightly: новые версии раньше, но это пробные сборки"
+            last
+            right={
+              <Switch
+                colors={props.colors}
+                value={state().settings.updateChannel === "nightly"}
+                accessibilityLabel="Ночные сборки"
+                onChange={(value) => props.onCommand("settings.updateChannel", { value })}
               />
             }
           />

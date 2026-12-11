@@ -189,6 +189,9 @@ pub(crate) fn updates(data: &Value) -> Value {
         "channel": text(data, &["/channel"]).unwrap_or_default(),
         "canInstall": bool_at(data, &["/canInstall", "/can_install"]),
         "percent": data.get("percent").and_then(Value::as_f64).unwrap_or(0.0),
+        // «Пропустить» нажат на этой версии: Engine поставит её при выходе, а
+        // диалог запуска больше не спрашивает.
+        "deferred": bool_at(data, &["/deferred"]),
     })
 }
 
@@ -213,6 +216,9 @@ pub(crate) fn settings(data: &Value) -> Value {
         ),
         // Авто-отчёт о краше: Engine отдаёт флаг из настроек, default — ON.
         "autoCrashReport": bool_at(data, &["/auto_crash_report", "/auto_crash_report/enabled"]),
+        // Канал обновлений: `nightly` включает ночные сборки, `stable` — только
+        // стабильные выпуски.
+        "updateChannel": text(data, &["/update_channel"]).unwrap_or_else(|| "stable".into()),
     })
 }
 

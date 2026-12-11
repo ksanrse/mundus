@@ -175,8 +175,20 @@ impl ManagerState {
         &self,
         usage_tracker_enabled: Option<bool>,
         auto_crash_report: Option<bool>,
+        update_channel: Option<&str>,
     ) -> Result<Value, String> {
-        engine_settings::update_settings(&self.data_dir, usage_tracker_enabled, auto_crash_report)
+        let settings = engine_settings::update_settings(
+            &self.data_dir,
+            usage_tracker_enabled,
+            auto_crash_report,
+            update_channel,
+        )?;
+        // Канал — это лента обновлений: движок читает другую с этого момента,
+        // а не со следующего запуска.
+        if let Some(channel) = update_channel {
+            self.updater.set_channel(channel);
+        }
+        Ok(settings)
     }
 
     pub fn autostart(&self) -> Value {
@@ -284,7 +296,7 @@ mod tests {
         let s = ManagerState::new(dir.path().to_path_buf());
         assert_eq!(s.settings().unwrap()["usage_tracker"]["enabled"], true);
         assert_eq!(
-            s.set_settings_patch(Some(false), None).unwrap()["usage_tracker"]["enabled"],
+            s.set_settings_patch(Some(false), None, None).unwrap()["usage_tracker"]["enabled"],
             false
         );
         assert_eq!(s.settings().unwrap()["usage_tracker"]["enabled"], false);

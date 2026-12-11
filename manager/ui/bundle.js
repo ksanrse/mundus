@@ -1241,12 +1241,14 @@ const demoState = {
 		channel: "production",
 		canInstall: false,
 		installSupported: true,
-		percent: 0
+		percent: 0,
+		deferred: false
 	},
 	settings: {
 		autostart: true,
 		telemetry: false,
-		autoCrashReport: true
+		autoCrashReport: true,
+		updateChannel: "stable"
 	}
 };
 /**
@@ -1386,6 +1388,152 @@ function Confirm(props) {
 		get onPress() {
 			return props.onPress;
 		}
+	});
+}
+
+//#endregion
+//#region pages/updates.tsx
+/** Версия, чьё сообщение о запуске человек закрыл на этот сеанс: сам вопрос
+* Engine не изменился, ответ — «позже». */
+const updatePromptClosed = signal("");
+/**
+* «Доступна версия X» — сообщение о запуске: строка под заголовком окна, потому
+* что она нужна на любой странице, а не только на «Сервере». Два ответа и ни
+* одного третьего: «Обновить сейчас» скачивает и ставит одним нажатием,
+* «Пропустить» оставляет установку Engine на выход. Само не ставится ничего.
+*
+* Обычная функция, не компонент: хост сравнивает props ребёнка по идентичности,
+* а Engine правит один объект состояния на месте — граница компонента оставила
+* бы на экране прошлый ответ (так же, как в `updateAction`).
+*/
+function UpdateBanner(props) {
+	const updates = props.state().updates;
+	if (updates.state !== "available" || !updates.newVersion) return null;
+	if (updates.deferred || updatePromptClosed() === updates.newVersion) return null;
+	const version = updates.newVersion;
+	const close = () => updatePromptClosed.set(version);
+	return (() => {
+		const __nsh_hv0 = element("view");
+		prop(__nsh_hv0, "class", "w-full flex-row items-center border-b px-4 py-2");
+		bindProp(__nsh_hv0, "style", () => ({
+			gap: 12,
+			borderColor: props.colors.border,
+			backgroundColor: props.colors.card
+		}));
+		const __nsh_hv1 = element("view");
+		prop(__nsh_hv1, "class", "flex-1 flex-col");
+		prop(__nsh_hv1, "style", { gap: 1 });
+		const __nsh_hv2 = element("text");
+		bindProp(__nsh_hv2, "style", () => ({
+			fontSize: 13,
+			fontWeight: "500",
+			color: props.colors.foreground
+		}));
+		insert(__nsh_hv2, `Доступна версия ${version}`);
+		const __nsh_hv3 = element("text");
+		bindProp(__nsh_hv3, "style", () => ({
+			fontSize: 12,
+			color: props.colors.muted
+		}));
+		const __nsh_hv4 = text("«Пропустить» поставит её, когда Mundus закроется");
+		append(__nsh_hv3, __nsh_hv4);
+		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv1, __nsh_hv3);
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "onPress", close);
+		prop(__nsh_hv5, "role", "button");
+		prop(__nsh_hv5, "accessibilityLabel", "Скрыть сообщение об обновлении");
+		prop(__nsh_hv5, "class", "h-6 w-6 items-center justify-center rounded-md");
+		bindProp(__nsh_hv5, "hoverStyle", () => ({ backgroundColor: props.colors.background }));
+		const __nsh_hv6 = element("text");
+		bindProp(__nsh_hv6, "style", () => ({
+			fontSize: 13,
+			color: props.colors.muted
+		}));
+		const __nsh_hv7 = text("✕");
+		append(__nsh_hv6, __nsh_hv7);
+		append(__nsh_hv5, __nsh_hv6);
+		append(__nsh_hv0, __nsh_hv1);
+		append(__nsh_hv0, __nsh_hv5);
+		insert(__nsh_hv0, [component(Cancel, {
+			get colors() {
+				return props.colors;
+			},
+			label: "Пропустить",
+			onPress: () => {
+				close();
+				props.onCommand("updates.skip");
+			}
+		}), component(Confirm, {
+			get colors() {
+				return props.colors;
+			},
+			label: "Обновить сейчас",
+			onPress: () => {
+				close();
+				props.onCommand("updates.installNow");
+			}
+		})], __nsh_hv5);
+		return __nsh_hv0;
+	})();
+}
+/** The update card's one button: check, download, or install. Nothing is
+* downloaded without this press.
+*
+* A plain function, not a component: the host compares a child component's props
+* by identity, and the Engine patches one state object in place — a component
+* boundary here would keep the first button on screen after the state moved. */
+function updateAction(props) {
+	const { updates } = props;
+	if (updates.percent > 0 && updates.percent < 100) return (() => {
+		const __nsh_hv8 = element("text");
+		bindProp(__nsh_hv8, "style", () => ({
+			fontSize: 12.5,
+			color: props.colors.muted
+		}));
+		insert(__nsh_hv8, () => `${Math.round(updates.percent)}%`);
+		return __nsh_hv8;
+	})();
+	if (updates.canInstall) return (() => {
+		const __nsh_hv9 = element("view");
+		prop(__nsh_hv9, "onPress", () => props.onCommand("updates.install"));
+		prop(__nsh_hv9, "role", "button");
+		prop(__nsh_hv9, "accessibilityLabel", "Установить");
+		prop(__nsh_hv9, "hoverStyle", { opacity: .9 });
+		prop(__nsh_hv9, "class", "items-center justify-center rounded-full");
+		bindProp(__nsh_hv9, "style", () => ({
+			paddingLeft: 8,
+			paddingRight: 8,
+			paddingTop: 4,
+			paddingBottom: 4,
+			backgroundColor: props.colors.success
+		}));
+		const __nsh_hv10 = element("text");
+		bindProp(__nsh_hv10, "style", () => ({
+			fontSize: 13,
+			lineHeight: 15,
+			fontWeight: "500",
+			color: props.colors.background
+		}));
+		const __nsh_hv11 = text("Установить");
+		append(__nsh_hv10, __nsh_hv11);
+		append(__nsh_hv9, __nsh_hv10);
+		return __nsh_hv9;
+	})();
+	if (updates.newVersion) return component(PillButton, {
+		get colors() {
+			return props.colors;
+		},
+		tone: "accent",
+		label: "Скачать",
+		onPress: () => props.onCommand("updates.download")
+	});
+	return component(PillButton, {
+		get colors() {
+			return props.colors;
+		},
+		label: "Проверить",
+		onPress: () => props.onCommand("updates.check")
 	});
 }
 
@@ -1765,68 +1913,6 @@ function Page(props) {
 		append(__nsh_hv4, __nsh_hv5);
 		return __nsh_hv4;
 	})();
-}
-
-//#endregion
-//#region pages/updates.tsx
-/** The update card's one button: check, download, or install. Nothing is
-* downloaded without this press.
-*
-* A plain function, not a component: the host compares a child component's props
-* by identity, and the Engine patches one state object in place — a component
-* boundary here would keep the first button on screen after the state moved. */
-function updateAction(props) {
-	const { updates } = props;
-	if (updates.percent > 0 && updates.percent < 100) return (() => {
-		const __nsh_hv0 = element("text");
-		bindProp(__nsh_hv0, "style", () => ({
-			fontSize: 12.5,
-			color: props.colors.muted
-		}));
-		insert(__nsh_hv0, () => `${Math.round(updates.percent)}%`);
-		return __nsh_hv0;
-	})();
-	if (updates.canInstall) return (() => {
-		const __nsh_hv1 = element("view");
-		prop(__nsh_hv1, "onPress", () => props.onCommand("updates.install"));
-		prop(__nsh_hv1, "role", "button");
-		prop(__nsh_hv1, "accessibilityLabel", "Установить");
-		prop(__nsh_hv1, "hoverStyle", { opacity: .9 });
-		prop(__nsh_hv1, "class", "items-center justify-center rounded-full");
-		bindProp(__nsh_hv1, "style", () => ({
-			paddingLeft: 8,
-			paddingRight: 8,
-			paddingTop: 4,
-			paddingBottom: 4,
-			backgroundColor: props.colors.success
-		}));
-		const __nsh_hv2 = element("text");
-		bindProp(__nsh_hv2, "style", () => ({
-			fontSize: 13,
-			lineHeight: 15,
-			fontWeight: "500",
-			color: props.colors.background
-		}));
-		const __nsh_hv3 = text("Установить");
-		append(__nsh_hv2, __nsh_hv3);
-		append(__nsh_hv1, __nsh_hv2);
-		return __nsh_hv1;
-	})();
-	if (updates.newVersion) return component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		tone: "accent",
-		label: "Скачать",
-		onPress: () => props.onCommand("updates.download")
-	});
-	return component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		label: "Проверить",
-		onPress: () => props.onCommand("updates.check")
-	});
 }
 
 //#endregion
@@ -2218,7 +2304,6 @@ function PreferencesPage(props) {
 								},
 								title: "Отчёты о сбоях",
 								subtitle: "Если Движок упал при запуске, отчёт уйдёт сам — без вашего участия",
-								last: true,
 								get right() {
 									return component(Switch, {
 										get colors() {
@@ -2229,6 +2314,26 @@ function PreferencesPage(props) {
 										},
 										accessibilityLabel: "Автоматически отправлять отчёты о сбоях",
 										onChange: (value) => props.onCommand("settings.autoCrashReport", { value })
+									});
+								}
+							}),
+							component(CardRow, {
+								get colors() {
+									return props.colors;
+								},
+								title: "Ночные сборки",
+								subtitle: "Кроме стабильных выпусков ставить nightly: новые версии раньше, но это пробные сборки",
+								last: true,
+								get right() {
+									return component(Switch, {
+										get colors() {
+											return props.colors;
+										},
+										get value() {
+											return state().settings.updateChannel === "nightly";
+										},
+										accessibilityLabel: "Ночные сборки",
+										onChange: (value) => props.onCommand("settings.updateChannel", { value })
 									});
 								}
 							})
@@ -4850,6 +4955,13 @@ function command(name, args = {}) {
 			} });
 			dispatch(name, args);
 			return;
+		case "settings.updateChannel":
+			patch({ settings: {
+				...state().settings,
+				updateChannel: args.value ? "nightly" : "stable"
+			} });
+			dispatch(name, args);
+			return;
 		case "hex.setLaunchOnLogin":
 			if (state().hex) patch({ hex: {
 				...state().hex,
@@ -5044,7 +5156,7 @@ function App() {
 		append(__nsh_hv2, __nsh_hv3);
 		insert(__nsh_hv2, () => renderPage(currentRoute()));
 		append(__nsh_hv1, __nsh_hv2);
-		insert(__nsh_hv1, component(Bridge, {
+		insert(__nsh_hv1, [component(Bridge, {
 			ref: (node) => {
 				session = { command: (name, args) => node.command(name, args) };
 				connectHost((name) => node.command(name, {}));
@@ -5071,7 +5183,11 @@ function App() {
 					}
 				});
 			}
-		}), __nsh_hv2);
+		}), () => UpdateBanner({
+			colors: colors(),
+			state: () => state(),
+			onCommand: command
+		})], __nsh_hv2);
 		insert(__nsh_hv1, [
 			component(PairingModal, { get colors() {
 				return colors();
