@@ -252,10 +252,37 @@ async fn post(client: &reqwest::Client, url: &str, body: &Value) -> Result<Value
         }
         return Err("Сервис отчётов ответил без тикета".to_owned());
     }
+    // Диалог показывает только `error`; полный ответ с `detail` идёт в лог.
+    tracing::warn!(
+        status = status.as_u16(),
+        answer = %ingest_log_line(status, &answer),
+        "ingest refused the report"
+    );
     Err(ingest_error(
         status,
         answer.get("error").and_then(Value::as_str),
     ))
+}
+
+/// Строка в лог для отказа приёмника: HTTP-код и его собственный ответ целиком.
+/// Настоящая причина (11 дек 2026 — `linear: 403`) приходит в `detail`, а он
+/// до диалога не доходит — без этой строки её добывает только curl.
+fn ingest_log_line(status: reqwest::StatusCode, answer: &Value) -> String {
+    let field = |key: &str| {
+        answer
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    let text = match (field("error"), field("detail")) {
+        (Some(error), Some(detail)) => format!("{error}: {detail}"),
+        (Some(error), None) => error.to_owned(),
+        (None, Some(detail)) => detail.to_owned(),
+        // Не конверт приёмника (пустое тело, HTML прокси): тело как есть.
+        (None, None) => answer.to_string(),
+    };
+    format!("{} {text}", status.as_u16())
 }
 
 /// Коды приёмника по-русски: 401/400/413/429/502 приходят с `{ok:false,error}`,
