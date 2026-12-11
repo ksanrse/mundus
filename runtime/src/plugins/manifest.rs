@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::PluginError;
+use crate::protocol_version::ProtocolVersion;
 
 /// The format this Engine writes and understands. A manifest from a newer
 /// format is refused rather than half-read.
@@ -30,6 +31,13 @@ pub struct PluginManifest {
     #[serde(default)]
     pub summary: String,
     pub source: PluginSource,
+    /// The oldest Engine API this plugin works with, `MAJOR.MINOR.PATCH` like
+    /// [`crate::protocol_version::API_VERSION`], when it needs a particular one.
+    /// A release is installed on its own only while it fits: a plugin that
+    /// needs an Engine the person does not have waits for «Обновить», so an
+    /// update cannot break the app it lives in. Absent means it claims nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_api: Option<String>,
     /// What the person can change, in the order the page shows it.
     #[serde(default)]
     pub settings: Vec<SettingField>,
@@ -238,6 +246,13 @@ impl PluginManifest {
                 return Err(PluginError::Manifest(format!("операция настроек «{op}»")));
             }
         }
+        if let Some(min_api) = self.min_api.as_deref() {
+            if ProtocolVersion::parse(min_api).is_err() {
+                return Err(PluginError::Manifest(format!(
+                    "min_api «{min_api}» — не MAJOR.MINOR.PATCH"
+                )));
+            }
+        }
         if let Some(overlay) = self.overlay.as_ref() {
             if overlay.kind != "pill" {
                 return Err(PluginError::Manifest(format!("оверлей «{}»", overlay.kind)));
@@ -291,6 +306,21 @@ impl PluginManifest {
             PluginSource::Builtin => {}
         }
         Ok(())
+    }
+
+    /// Whether this plugin can run on `api`: a manifest that names a minimum
+    /// needs an API of the same major and at least that new, because a newer
+    /// major is where the Engine stops promising the operations a plugin calls.
+    /// A manifest that names none claims nothing, and is taken by any Engine of
+    /// this format.
+    pub fn compatible_with_api(&self, api: &ProtocolVersion) -> bool {
+        let Some(min_api) = self.min_api.as_deref() else {
+            return true;
+        };
+        let Ok(required) = ProtocolVersion::parse(min_api) else {
+            return false;
+        };
+        required.major == api.major && (required.minor, required.patch) <= (api.minor, api.patch)
     }
 
     /// The Engine calls `values` turn into, in the manifest's own order: one

@@ -186,6 +186,9 @@ fn the_published_catalog_parses_and_mirrors_the_dictation_config() {
         Some("dictation-config.json")
     );
     assert!(dictation.settings.is_empty());
+    // The catalog names the API a release needs, so an update can refuse to
+    // arrive on an Engine the release was not written for (MNDS-3).
+    assert_eq!(dictation.min_api.as_deref(), Some("1.0.0"));
     assert_eq!(
         dictation.source.target().map(|t| t.repository),
         Some("anomalyco/hex")
