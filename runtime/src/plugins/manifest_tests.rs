@@ -170,3 +170,35 @@ fn a_number_field_keeps_its_range() {
     assert!(field.coerce(&json!(4_000)).is_err());
     assert!(field.coerce(&json!("16000")).is_err());
 }
+
+#[test]
+fn a_manifest_that_needs_a_newer_engine_api_does_not_fit_this_one() {
+    let api = crate::protocol_version::API_VERSION_CURRENT;
+    // No claim: any Engine of this format takes it, as before the field existed.
+    let mut parsed = manifest();
+    parsed.validate().expect("no claim");
+    assert!(parsed.compatible_with_api(&api));
+
+    // A floor at the API this Engine speaks, and one below it, are both fits.
+    parsed.min_api = Some("1.0.0".into());
+    parsed.validate().expect("a floor");
+    assert!(parsed.compatible_with_api(&api));
+
+    // A floor above it — a newer minor, or another major — is not.
+    parsed.min_api = Some("1.9.0".into());
+    parsed.validate().expect("a floor");
+    assert!(!parsed.compatible_with_api(&api));
+    parsed.min_api = Some("2.0.0".into());
+    assert!(!parsed.compatible_with_api(&api));
+
+    // A floor the Engine cannot read is refused when the manifest is read, not
+    // guessed at later: a typo in a catalog is a broken catalog.
+    for bad in ["1.0", "1.0.0.0", "v1.0.0", "", "latest"] {
+        let mut parsed = manifest();
+        parsed.min_api = Some(bad.to_owned());
+        assert!(
+            parsed.validate().is_err(),
+            "min_api {bad:?} should be refused"
+        );
+    }
+}

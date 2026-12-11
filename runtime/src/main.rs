@@ -538,6 +538,11 @@ async fn setup() -> Result<SetupState, DynError> {
         }
     });
 
+    // MNDS-3: the plugins that publish a release compatible with this Engine's
+    // API install it themselves, here and on every `plugins.releases` refresh.
+    // Background, like the pill above: a download must not hold up the start.
+    plugins::auto_update::spawn();
+
     // App Index: индексирует Start Menu + UWP. SQLite в lock_dir (рядом с ark.db),
     // icon cache в lock_dir/app-icons/. На старте — load cached синхронно (<10ms),
     // background rescan через spawn ниже.

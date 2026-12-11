@@ -14,6 +14,7 @@
         "bundle": "Hex"
       },
       "settings_file": "dictation-config.json",
+      "min_api": "1.0.0",
       "overlay": {
         "kind": "pill",
         "label": "Диктовка",
