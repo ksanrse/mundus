@@ -23,13 +23,6 @@ impl UpdateChannel {
     /// a machine whose owner never asked for one.
     pub(crate) const DEFAULT: Self = Self::Stable;
 
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Stable => "stable",
-            Self::Nightly => "nightly",
-        }
-    }
-
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
             "stable" => Some(Self::Stable),
@@ -51,10 +44,11 @@ mod tests {
     #[test]
     fn only_the_two_names_are_channels_and_the_default_is_stable() {
         assert_eq!(UpdateChannel::DEFAULT, UpdateChannel::Stable);
-        assert_eq!(UpdateChannel::DEFAULT.as_str(), "stable");
-        for channel in [UpdateChannel::Stable, UpdateChannel::Nightly] {
-            assert_eq!(UpdateChannel::parse(channel.as_str()), Some(channel));
-        }
+        assert_eq!(UpdateChannel::parse("stable"), Some(UpdateChannel::Stable));
+        assert_eq!(
+            UpdateChannel::parse("nightly"),
+            Some(UpdateChannel::Nightly)
+        );
         for value in ["", "production", "Nightly", "beta"] {
             assert_eq!(UpdateChannel::parse(value), None, "{value}");
         }
