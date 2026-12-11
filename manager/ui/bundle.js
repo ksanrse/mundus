@@ -3728,11 +3728,23 @@ function versionLine(plugin) {
 	if (plugin.running) parts.push("запущен");
 	return parts.join(" · ");
 }
+/**
+* What the row says under its name: an install in flight, why the last one
+* failed, or the newer release it can take. An Engine's refusal is the one thing
+* the user cannot guess, so it is said here rather than only in the log.
+*/
+function statusLine(plugin, latest, install) {
+	const line = versionLine(plugin);
+	if (install?.state === "running") return [line, "обновление…"].filter(Boolean).join(" · ");
+	if (install?.state === "failed") return [line, `не удалось обновить: ${install.error}`].filter(Boolean).join(" · ");
+	return latest ? `${line} — есть ${latest}` : line || plugin.summary;
+}
 /** A row of the installed list: change its settings, take an update, remove
 * it. A plugin is a setting of this program, not a program beside it, so
 * nothing here launches one. */
 function InstalledRow(props) {
 	const { colors, plugin } = props;
+	const busy = props.install?.state === "running";
 	return component(CardRow, {
 		colors,
 		icon: "plug",
@@ -3746,7 +3758,7 @@ function InstalledRow(props) {
 			return plugin.name;
 		},
 		get subtitle() {
-			return props.latest ? `${versionLine(plugin)} — есть ${props.latest}` : versionLine(plugin) || plugin.summary;
+			return statusLine(plugin, props.latest, props.install);
 		},
 		get last() {
 			return props.last;
@@ -3759,7 +3771,8 @@ function InstalledRow(props) {
 					() => props.latest ? component(PillButton, {
 						colors,
 						tone: "accent",
-						label: "Обновить",
+						label: busy ? "Обновление…" : "Обновить",
+						disabled: busy,
 						get onPress() {
 							return props.onUpdate;
 						}
@@ -3858,6 +3871,9 @@ function PluginsPage(props) {
 	const state = () => props.state().plugins;
 	const installed = () => state().installed;
 	const available = () => state().catalog.available;
+	/** An install press the Engine has not answered yet, and the last one that
+	* failed — the state's, not the page's, so a re-read cannot lose it. */
+	const installs = () => state().installs ?? {};
 	const isInstalled = (id) => installed().some((plugin) => samePlugin(plugin.id, id));
 	const rest = () => available().filter((plugin) => !isInstalled(plugin.id));
 	/** The newer release a row can take, or nothing: the registry's version only
@@ -3918,6 +3934,9 @@ function PluginsPage(props) {
 										},
 										get latest() {
 											return newer(plugin);
+										},
+										get install() {
+											return installs()[plugin.id];
 										},
 										onLaunch: canLaunch ? () => props.onCommand("plugins.launch", { id: plugin.id }) : void 0,
 										onConfigure: () => props.onCommand("route", { route: `plugin/${plugin.id}` }),
@@ -4852,6 +4871,18 @@ function command(name, args = {}) {
 			} });
 			dispatch(name, args);
 			return;
+		case "plugins.install": {
+			const id = String(args.id ?? "");
+			patch({ plugins: {
+				...state().plugins,
+				installs: {
+					...state().plugins.installs ?? {},
+					[id]: { state: "running" }
+				}
+			} });
+			dispatch(name, args);
+			return;
+		}
 		case "route":
 			go(String(args.route));
 			return;

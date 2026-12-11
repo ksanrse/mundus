@@ -363,18 +363,28 @@ impl NativeComponent for ManagerBridge {
 
             // Plugins: the Engine installs from the catalog and keeps the
             // settings, so every one of these is a call and a re-read.
-            // A download is one blocking call: the page shows its press as
+            // A download is one blocking call: the row it was pressed on says
+            // so from the state while it waits, so an install is watched —
+            // running, then why it failed.
             "plugins.install" | "plugins.remove" | "plugins.launch" => {
+                let id = Self::id(args);
                 let mut routes = vec!["plugins".to_owned()];
                 if self.route == "plugin/computer.mundus.dictation" {
                     routes.push(self.route.clone());
                 }
-                loader.then_reload_all(
-                    "plugins.installed",
-                    name,
-                    json!({ "id": Self::id(args) }),
-                    routes,
-                );
+                let params = json!({ "id": id });
+                if name == "plugins.install" {
+                    loader.then_reload_all_watched(
+                        "plugins.installed",
+                        name,
+                        params,
+                        routes,
+                        "plugins.installs",
+                        &id,
+                    );
+                } else {
+                    loader.then_reload_all("plugins.installed", name, params, routes);
+                }
             }
             "hex.selectModel" => loader.then_reload_all(
                 "hex",

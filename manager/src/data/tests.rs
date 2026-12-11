@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::rows::size;
-use super::{apply, shape, write};
+use super::{apply, shape, write, write_keyed};
 
 #[test]
 fn sizes_read_as_the_page_wants() {
@@ -254,4 +254,35 @@ fn writing_a_path_creates_the_objects_above_it() {
     write(&mut state, "settings.autostart", json!(true));
     assert_eq!(state["settings"]["autostart"], true);
     assert_eq!(state["engine"]["status"], "running");
+}
+
+/// The row an install runs from: its id is one key, so a plugin id with dots in
+/// it lands beside the others instead of opening a path into nothing, and a
+/// finished install leaves no status behind.
+#[test]
+fn a_watched_call_lands_under_its_own_id() {
+    let mut state = json!({ "plugins": { "installed": [] } });
+    let id = "computer.mundus.dictation";
+    write_keyed(
+        &mut state,
+        "plugins.installs",
+        id,
+        json!({ "state": "running" }),
+    );
+    assert_eq!(state["plugins"]["installs"][id]["state"], "running");
+    assert_eq!(state["plugins"]["installed"], json!([]));
+
+    write_keyed(
+        &mut state,
+        "plugins.installs",
+        id,
+        json!({ "state": "failed", "error": "Engine недоступен" }),
+    );
+    assert_eq!(
+        state["plugins"]["installs"][id]["error"],
+        "Engine недоступен"
+    );
+
+    write_keyed(&mut state, "plugins.installs", id, json!(null));
+    assert!(state["plugins"]["installs"].get(id).is_none());
 }

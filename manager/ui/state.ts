@@ -152,6 +152,11 @@ export type PluginStat = {
 /** The numbers a plugin's page shows: a heading and its rows. */
 export type PluginStats = { title: string; fields: PluginStat[] };
 
+/** One press of «Обновить»: the Engine is still working on it, or it said why
+ * it could not. An install downloads for minutes, so the row draws this instead
+ * of looking like nothing happened. */
+export type PluginInstall = { state: "running" } | { state: "failed"; error: string };
+
 export type PluginsState = {
   /** What can be installed. `stale` says the Engine kept yesterday's copy. */
   catalog: { available: PluginRow[]; stale: boolean; url: string };
@@ -160,6 +165,9 @@ export type PluginsState = {
    * plugin is compared with to name an update. Absent for a builtin, and empty
    * while the Engine has not asked the registry. */
   releases: Record<string, { version: string; tag: string }>;
+  /** The plugin an install is running for, per plugin id, and the last one that
+   * failed. Absent until a press, and cleared when an install succeeds. */
+  installs?: Record<string, PluginInstall>;
   /** The plugin whose page is open: its manifest and stored settings. */
   current: {
     id: string;

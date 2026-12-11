@@ -56,6 +56,9 @@ export function PluginsPage(props: PageProps) {
   const state = () => props.state().plugins;
   const installed = () => state().installed;
   const available = () => state().catalog.available;
+  /** An install press the Engine has not answered yet, and the last one that
+   * failed — the state's, not the page's, so a re-read cannot lose it. */
+  const installs = () => state().installs ?? {};
   const isInstalled = (id: string) => installed().some((plugin) => samePlugin(plugin.id, id));
   const rest = () => available().filter((plugin) => !isInstalled(plugin.id));
   /** The newer release a row can take, or nothing: the registry's version only
@@ -91,6 +94,7 @@ export function PluginsPage(props: PageProps) {
                     colors={props.colors}
                     last={index === installed().length - 1}
                     latest={newer(plugin)}
+                    install={installs()[plugin.id]}
                     onLaunch={
                       canLaunch
                         ? () => props.onCommand("plugins.launch", { id: plugin.id })
