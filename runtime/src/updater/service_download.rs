@@ -62,9 +62,16 @@ impl UpdaterService {
                     message: None,
                     checked_at_ms: self.snapshot().checked_at_ms,
                 });
+                // «Обновить сейчас» pressed before the package was here: the
+                // install it asked for runs now, not on some later press.
+                if self.take_apply_after_download() {
+                    self.install();
+                }
             }
             Err(error) => {
                 let _ = tokio::fs::remove_file(&part_path).await;
+                // A failed download leaves no install armed behind it.
+                self.lock().apply_after_download = false;
                 self.set_error(error, self.snapshot().checked_at_ms);
             }
         }

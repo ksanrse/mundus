@@ -55,8 +55,14 @@ pub(super) fn snapshot() -> Value {
             "canInstall": false,
             "installSupported": false,
             "percent": 0.0,
+            "deferred": false,
         },
-        "settings": { "autostart": false, "telemetry": false, "autoCrashReport": true },
+        "settings": {
+            "autostart": false,
+            "telemetry": false,
+            "autoCrashReport": true,
+            "updateChannel": "stable",
+        },
     })
 }
 

@@ -151,6 +151,7 @@ pub(super) async fn dispatch_standard(
                                 .and_then(Value::as_bool)
                         }),
                     params.get("auto_crash_report").and_then(Value::as_bool),
+                    params.get("update_channel").and_then(Value::as_str),
                 )
                 .map(LocalResponse::ok)
                 .unwrap_or_else(LocalResponse::err),

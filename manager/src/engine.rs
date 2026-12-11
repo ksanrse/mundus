@@ -263,26 +263,31 @@ fn env_value(name: &str) -> Option<PathBuf> {
 /// the window, and `ComponentContext` is made to be used from any thread.
 pub fn watch(engine: Engine, context: ComponentContext, state: Arc<Mutex<Value>>) {
     std::thread::spawn(move || {
-        let mut last: Option<(Value, Value)> = None;
+        let mut last: Option<Reading> = None;
         loop {
             let probe = probe(&engine);
             // An Engine the user stopped on purpose is not a broken connection:
             // the answer says "stopped" while the health surface stays quiet.
             let engine_state = settle(probe, previous_status(&state));
-            // Pairing is app-wide: a request must reach the modal on whatever
-            // page the user is on, so the snapshot is polled here and not with
-            // the Devices page. A failed read keeps the previous answer: the
-            // Engine still holds the request, and an empty list here would close
-            // a modal the user has not answered.
+            // Pairing and the launch update are app-wide: a modal and a prompt
+            // must reach the user on whatever page they are on, so both are read
+            // here. A read that fails keeps the last answer — the Engine still
+            // holds what it already told us.
+            let previous = |op: &str, pick: Pick| -> Option<Value> {
+                tracing::warn!(op, "poll failed; keeping the previous answer");
+                last.as_ref().map(pick).cloned()
+            };
             let sync = engine
                 .rpc("get_sync_snapshot", json!({}))
                 .map(|snapshot| crate::data::sync_view(&snapshot))
-                .or_else(|message| {
-                    tracing::warn!(error = %message, "sync snapshot failed");
-                    last.as_ref().map(|(_, sync)| sync.clone()).ok_or(message)
-                })
-                .unwrap_or_else(|_| no_sync());
-            let reading = (engine_state, sync);
+                .or_else(|message| previous("get_sync_snapshot", |(_, s, _)| s).ok_or(message))
+                .unwrap_or_else(|_| crate::data::sync_view(&Value::Null));
+            let updates = engine
+                .rpc("updater.status", json!({}))
+                .map(|status| crate::data::rows::updates(&status))
+                .or_else(|message| previous("updater.status", |(_, _, u)| u).ok_or(message))
+                .unwrap_or_else(|_| crate::data::rows::updates(&Value::Null));
+            let reading = (engine_state, sync, updates);
             if last.as_ref() != Some(&reading) {
                 last = Some(reading.clone());
                 if let Ok(mut state) = state.lock() {
@@ -290,6 +295,7 @@ pub fn watch(engine: Engine, context: ComponentContext, state: Arc<Mutex<Value>>
                     if let Some(object) = state.as_object_mut() {
                         object.insert("engine".into(), reading.0);
                         object.insert("sync".into(), with_shown_code(reading.1, shown.as_ref()));
+                        object.insert("updates".into(), reading.2);
                     }
                     context.emit("state", state.clone());
                 }
@@ -299,10 +305,11 @@ pub fn watch(engine: Engine, context: ComponentContext, state: Arc<Mutex<Value>>
     });
 }
 
-/// What the pages show while no snapshot has arrived.
-fn no_sync() -> Value {
-    json!({ "running": false, "incoming": [], "peers": [] })
-}
+/// What one poll of the Engine answers: the health probe, the sync surface and
+/// the update status. Kept together so the loop compares one value per tick.
+type Reading = (Value, Value, Value);
+/// Where one of those answers sits in a reading.
+type Pick = fn(&Reading) -> &Value;
 
 /// The status the state holds right now, before this poll replaces it.
 fn previous_status(state: &Arc<Mutex<Value>>) -> Option<String> {

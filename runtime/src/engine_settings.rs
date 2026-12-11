@@ -10,6 +10,13 @@ pub const LEGACY_SHELL_SETTINGS_FILE_NAME: &str = "kepler-shell-settings.json";
 /// Авто-отчёт о краше при старте (MNDS-13). Default ON: падение без отчёта
 /// остаётся незамеченным, а отчёт анонимный.
 const AUTO_CRASH_REPORT_KEY: &str = "auto_crash_report";
+/// Канал обновлений (MNDS-35): `stable` — только стабильные выпуски, `nightly`
+/// — ещё и ночные сборки. По нему Engine выбирает ленту (`updater::feed`).
+const UPDATE_CHANNEL_KEY: &str = "update_channel";
+/// Пробная сборка не должна приезжать на машину, у которой об этом не просили,
+/// поэтому канал по умолчанию — только стабильные выпуски.
+const DEFAULT_UPDATE_CHANNEL: &str = "stable";
+const UPDATE_CHANNELS: [&str; 2] = [DEFAULT_UPDATE_CHANNEL, "nightly"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsageTrackerSettingSource {
@@ -153,6 +160,12 @@ pub fn read_settings(data_dir: &Path) -> Value {
         .and_then(Value::as_bool)
         .unwrap_or(true);
     object.insert(AUTO_CRASH_REPORT_KEY.into(), Value::Bool(auto_crash));
+    let channel = object
+        .get(UPDATE_CHANNEL_KEY)
+        .and_then(Value::as_str)
+        .filter(|value| UPDATE_CHANNELS.contains(value))
+        .unwrap_or(DEFAULT_UPDATE_CHANNEL);
+    object.insert(UPDATE_CHANNEL_KEY.into(), Value::String(channel.into()));
     Value::Object(object)
 }
 
@@ -164,13 +177,29 @@ pub fn auto_crash_report_enabled(data_dir: &Path) -> bool {
         .unwrap_or(true)
 }
 
+/// Канал обновлений: `nightly` или `stable` — им Engine выбирает ленту.
+pub fn update_channel(data_dir: &Path) -> String {
+    read_object(&settings_path(data_dir))
+        .and_then(|object| object.get(UPDATE_CHANNEL_KEY).cloned())
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .filter(|value| UPDATE_CHANNELS.contains(&value.as_str()))
+        .unwrap_or_else(|| DEFAULT_UPDATE_CHANNEL.to_owned())
+}
+
 pub fn update_settings(
     data_dir: &Path,
     usage_tracker_enabled: Option<bool>,
     auto_crash_report: Option<bool>,
+    update_channel: Option<&str>,
 ) -> Result<Value, String> {
     let path = settings_path(data_dir);
     let mut object = read_object(&path).unwrap_or_default();
+    if let Some(channel) = update_channel {
+        if !UPDATE_CHANNELS.contains(&channel) {
+            return Err("invalid-update-channel".into());
+        }
+        object.insert(UPDATE_CHANNEL_KEY.into(), Value::String(channel.into()));
+    }
     if let Some(enabled) = auto_crash_report {
         object.insert(AUTO_CRASH_REPORT_KEY.into(), Value::Bool(enabled));
     }
@@ -221,7 +250,7 @@ mod tests {
         )
         .unwrap();
         assert!(resolve_usage_tracker(dir.path(), None).enabled);
-        let result = update_settings(dir.path(), Some(false), None).unwrap();
+        let result = update_settings(dir.path(), Some(false), None, None).unwrap();
         assert_eq!(result["future_root"]["future"], 7);
         assert_eq!(result["future_root"]["x"], true);
         assert_eq!(result["usage_tracker"]["enabled"], false);
@@ -232,7 +261,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(auto_crash_report_enabled(dir.path()));
         assert_eq!(read_settings(dir.path())["auto_crash_report"], true);
-        update_settings(dir.path(), None, Some(false)).unwrap();
+        update_settings(dir.path(), None, Some(false), None).unwrap();
         assert!(!auto_crash_report_enabled(dir.path()));
         assert_eq!(read_settings(dir.path())["auto_crash_report"], false);
     }
@@ -242,5 +271,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(!resolve_usage_tracker(dir.path(), Some(false)).enabled);
         assert!(!settings_path(dir.path()).exists());
+    }
+
+    #[test]
+    fn update_channel_defaults_to_stable_and_rejects_anything_else() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(update_channel(dir.path()), "stable");
+        assert_eq!(read_settings(dir.path())["update_channel"], "stable");
+        let saved = update_settings(dir.path(), None, None, Some("nightly")).unwrap();
+        assert_eq!(saved["update_channel"], "nightly");
+        assert_eq!(update_channel(dir.path()), "nightly");
+        assert_eq!(
+            update_settings(dir.path(), None, None, Some("beta")),
+            Err("invalid-update-channel".into())
+        );
+        assert_eq!(
+            update_channel(dir.path()),
+            "nightly",
+            "a refused value changes nothing"
+        );
     }
 }

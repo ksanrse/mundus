@@ -320,6 +320,15 @@ impl NativeComponent for ManagerBridge {
             "updates.install" => {
                 loader.then_reload("updates", "updater.install", json!({}), "server")
             }
+            // «Обновить сейчас» из сообщения о запуске: скачать (если ещё нет)
+            // и поставить одним нажатием — прогресс виден в той же карточке.
+            "updates.installNow" => {
+                loader.then_reload("updates", "updater.apply", json!({}), "server");
+                self.follow("server", loader.clone(), self.state.clone());
+            }
+            // «Пропустить»: установка при выходе, а не сейчас. Сообщение уходит
+            // само — состояние приходит с `deferred: true`.
+            "updates.skip" => loader.then_reload("updates", "updater.skip", json!({}), "server"),
 
             // Switches the Engine owns: ask it, then show what it says.
             "settings.autostart" => loader.then_reload(
@@ -342,6 +351,18 @@ impl NativeComponent for ManagerBridge {
                 json!({ "auto_crash_report": flag }),
                 "settings",
             ),
+            // Канал обновлений: Engine перечитывает ленту сразу, поэтому после
+            // записи настройки обновляется и карточка обновлений.
+            "settings.updateChannel" => {
+                let channel = if flag { "nightly" } else { "stable" };
+                loader.then_reload(
+                    "settings",
+                    "engine.settings.set",
+                    json!({ "update_channel": channel }),
+                    "settings",
+                );
+                loader.open("server");
+            }
 
             // Connectors: the Engine syncs them; the Manager only asks.
             "connectors.syncNow" => loader.then_reload(

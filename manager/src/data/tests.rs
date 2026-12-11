@@ -246,6 +246,37 @@ fn updates_say_what_the_channel_offers() {
     let updates = shape("updates", status);
     assert_eq!(updates["newVersion"], "0.10.27");
     assert_eq!(updates["canInstall"], true);
+    assert_eq!(updates["deferred"], false, "nothing skipped yet");
+}
+
+/// «Пропустить» откладывает установку до выхода Engine: строка это говорит, а
+/// диалог запуска на этой версии больше не появляется.
+#[test]
+fn a_skipped_update_says_so() {
+    let skipped = shape(
+        "updates",
+        json!({
+            "state": "available",
+            "currentVersion": "0.10.26",
+            "newVersion": "0.10.27",
+            "deferred": true,
+        }),
+    );
+    assert_eq!(skipped["deferred"], true);
+    assert_eq!(
+        skipped["state"], "available",
+        "the update is still on offer"
+    );
+}
+
+/// `engine.settings.get` carries the update channel; a file that predates it
+/// reads as stable, not as an empty switch.
+#[test]
+fn settings_carry_the_update_channel_and_default_to_stable() {
+    let saved = shape("settings", json!({ "update_channel": "nightly" }));
+    assert_eq!(saved["updateChannel"], "nightly");
+    let older = shape("settings", json!({ "usage_tracker": { "enabled": true } }));
+    assert_eq!(older["updateChannel"], "stable");
 }
 
 #[test]

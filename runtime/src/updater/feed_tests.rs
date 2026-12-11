@@ -56,20 +56,104 @@ async fn surfaces_non_success_status_as_network_error() {
 }
 
 #[test]
-fn default_feed_is_the_rolling_pointer_not_the_latest_release() {
+fn nightly_feed_is_the_rolling_pointer_not_the_latest_release() {
     assert_eq!(
-        DEFAULT_FEED_BASE,
+        NIGHTLY_FEED_BASE,
         "https://github.com/makekosmos/cortex/releases/download/nightly"
     );
     assert!(
-        DEFAULT_FEED_BASE.starts_with(RELEASE_DOWNLOAD_ROOT),
+        NIGHTLY_FEED_BASE.starts_with(RELEASE_DOWNLOAD_ROOT),
         "the document and the installers it names are one release host"
     );
     assert!(
-        !DEFAULT_FEED_BASE.contains("/releases/latest/"),
+        !NIGHTLY_FEED_BASE.contains("/releases/latest/"),
         "a component release can take the latest badge; the pointer cannot"
     );
     assert_eq!(MANIFEST_FILE, "manifest.json");
+}
+
+/// The releases listing, newest first, as the API answers it: trial builds,
+/// a component release that took the `latest` badge, and product releases.
+const LISTING: &str = concat!(
+    r#"[{"tag_name":"v0.11.0-nightly.9","prerelease":true,"draft":false,"#,
+    r#""assets":[{"name":"manifest.json"},{"name":"Mundus-0.11.0-nightly.9.dmg"}]},"#,
+    r#"{"tag_name":"nightly","prerelease":true,"draft":false,"#,
+    r#""assets":[{"name":"manifest.json"}]},"#,
+    r#"{"tag_name":"dictation-v0.5.0","prerelease":false,"draft":false,"#,
+    r#""assets":[{"name":"SHA256SUMS.txt"}]},"#,
+    r#"{"tag_name":"v0.10.30","prerelease":false,"draft":false,"#,
+    r#""assets":[{"name":"manifest.json"},{"name":"Mundus-Setup-0.10.30.exe"}]},"#,
+    r#"{"tag_name":"v0.10.29","prerelease":false,"draft":false,"#,
+    r#""assets":[{"name":"manifest.json"}]}]"#
+);
+
+#[test]
+fn stable_feed_is_the_newest_release_that_is_not_a_trial() {
+    assert_eq!(
+        newest_stable_feed(LISTING).unwrap().as_deref(),
+        Some("https://github.com/makekosmos/cortex/releases/download/v0.10.30"),
+        "nightlies and the component release are not stable, and the highest \
+         stable version wins"
+    );
+}
+
+#[test]
+fn stable_feed_skips_a_release_that_has_no_manifest_to_read() {
+    let half_published = LISTING.replace(
+        concat!(
+            r#"{"tag_name":"v0.10.30","prerelease":false,"draft":false,"#,
+            r#""assets":[{"name":"manifest.json"},{"name":"Mundus-Setup-0.10.30.exe"}]},"#
+        ),
+        concat!(
+            r#"{"tag_name":"v0.10.31","prerelease":false,"draft":false,"#,
+            r#""assets":[{"name":"Mundus-Setup-0.10.31.exe"}]},"#
+        ),
+    );
+    assert_ne!(
+        half_published, LISTING,
+        "the newest stable is the one edited"
+    );
+    assert_eq!(
+        newest_stable_feed(&half_published).unwrap().as_deref(),
+        Some("https://github.com/makekosmos/cortex/releases/download/v0.10.29"),
+        "the macOS half of a release lands after the Windows one"
+    );
+}
+
+#[test]
+fn stable_feed_reads_the_version_not_only_the_prerelease_flag() {
+    for entry in [
+        // A trial build that GitHub did not mark as one.
+        r#"{"tag_name":"v0.12.0-nightly.2","assets":[{"name":"manifest.json"}]}"#,
+        // A draft.
+        r#"{"tag_name":"v0.12.0","draft":true,"assets":[{"name":"manifest.json"}]}"#,
+        // A tag that is no version at all.
+        r#"{"tag_name":"latest","assets":[{"name":"manifest.json"}]}"#,
+    ] {
+        let listing = format!(r#"[{entry},{}"#, &LISTING[1..]);
+        assert_eq!(
+            newest_stable_feed(&listing).unwrap().as_deref(),
+            Some("https://github.com/makekosmos/cortex/releases/download/v0.10.30"),
+            "{entry} must not be offered as stable"
+        );
+    }
+}
+
+#[test]
+fn a_listing_without_a_stable_release_offers_nothing() {
+    assert_eq!(newest_stable_feed("[]").unwrap(), None);
+    assert!(matches!(
+        newest_stable_feed("not json"),
+        Err(UpdaterError::MalformedManifest)
+    ));
+}
+
+#[tokio::test]
+async fn the_nightly_channel_answers_from_the_pointer_alone() {
+    let base = feed_base_for(&build_client().unwrap(), UpdateChannel::Nightly)
+        .await
+        .unwrap();
+    assert_eq!(base.as_deref(), Some(NIGHTLY_FEED_BASE));
 }
 
 fn manifest_file(
@@ -89,9 +173,9 @@ fn installer_url_prefers_the_address_the_document_carries() {
     let name = "Mundus-Setup-0.11.0-nightly.2.exe";
     let url = format!("{RELEASE_DOWNLOAD_ROOT}/v0.11.0-nightly.2/{name}");
     let file = manifest_file(name, Some(&url));
-    assert_eq!(installer_url(DEFAULT_FEED_BASE, &file, "win").unwrap(), url);
+    assert_eq!(installer_url(NIGHTLY_FEED_BASE, &file, "win").unwrap(), url);
     assert!(
-        installer_url(DEFAULT_FEED_BASE, &file, "mac").is_err(),
+        installer_url(NIGHTLY_FEED_BASE, &file, "mac").is_err(),
         "a .exe is not a mac installer, with or without an address"
     );
 }

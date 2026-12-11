@@ -53,9 +53,10 @@ async fn unsupported_package_reports_release_without_downloading_foreign_install
         })
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let service = UpdaterService::try_with_feed_base(
+    let service = UpdaterService::try_new(
         dir.path().to_owned(),
-        server.base_url(),
+        Some(server.base_url()),
+        UpdateChannel::DEFAULT,
         crate::build_info::display_version().to_string(),
         false,
         "win",
@@ -331,4 +332,124 @@ async fn release_without_a_build_for_this_platform_is_not_available() {
     let service =
         UpdaterService::with_feed_base(dir.path().to_path_buf(), server.base_url(), "0.5.0");
     assert_eq!(service.check().await["state"], "not-available");
+}
+
+/// A service whose feed offers 99.0.0 and whose mock serves that installer:
+/// the download/install half of the buttons, without network.
+async fn service_with_installer(
+    server: &MockServer,
+    body: &[u8],
+) -> (tempfile::TempDir, Arc<UpdaterService>) {
+    let manifest = manifest_json(
+        "99.0.0",
+        &format!(
+            r#""win":{{"file":"Mundus-Setup-99.0.0.exe","size":{},"sha512":"{}"}}"#,
+            body.len(),
+            hash(body)
+        ),
+    );
+    server
+        .mock_async(move |when, then| {
+            when.method(httpmock::Method::GET).path("/manifest.json");
+            then.status(200).body(manifest);
+        })
+        .await;
+    let payload = body.to_vec();
+    server
+        .mock_async(move |when, then| {
+            when.method(httpmock::Method::GET)
+                .path("/Mundus-Setup-99.0.0.exe");
+            then.status(200).body(payload);
+        })
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let service =
+        UpdaterService::with_feed_base(dir.path().to_path_buf(), server.base_url(), "0.5.0");
+    (dir, service)
+}
+
+async fn wait_for_state(service: &Arc<UpdaterService>, wanted: &str) {
+    for _ in 0..200 {
+        if service.status()["state"] == wanted {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("state never became {wanted}: {}", service.status());
+}
+
+/// «Пропустить»: the version is deferred to the Engine's exit, and the package
+/// is fetched now so that exit has something to install.
+#[tokio::test]
+async fn skipping_defers_the_offer_and_downloads_it_for_the_quit() {
+    let body = b"deferred installer".repeat(40);
+    let server = MockServer::start_async().await;
+    let (_dir, service) = service_with_installer(&server, &body).await;
+    assert_eq!(service.check().await["deferred"], false);
+
+    let skipped = service.skip();
+    assert_eq!(skipped["newVersion"], "99.0.0");
+    assert_eq!(skipped["deferred"], true, "the prompt stops asking");
+
+    wait_for_state(&service, "downloaded").await;
+    let status = service.status();
+    assert_eq!(status["deferred"], true);
+    assert_eq!(status["canInstall"], true);
+}
+
+/// An offer nobody skipped installs nothing when the Engine exits: only the
+/// press of «Пропустить» may hand the package to the quit.
+#[tokio::test]
+async fn an_offer_alone_installs_nothing_on_quit() {
+    let (_dir, service) =
+        service_with_manifest(win_manifest("99.0.0", "a.exe", "AAA", 1), "0.5.0").await;
+    assert_eq!(service.check().await["state"], "available");
+
+    service.install_on_quit();
+
+    assert_eq!(service.status()["state"], "available");
+}
+
+/// «Обновить сейчас» on a version that is not downloaded yet arms the install
+/// and starts the download it waits for (`service_download` runs the install
+/// the moment the package is verified), so the press is one.
+#[tokio::test]
+async fn install_now_arms_the_install_for_the_download_it_starts() {
+    let body = b"installer".repeat(40);
+    let server = MockServer::start_async().await;
+    let (_dir, service) = service_with_installer(&server, &body).await;
+    assert_eq!(service.check().await["state"], "available");
+
+    let armed = service.install_now();
+    assert_eq!(armed["newVersion"], "99.0.0");
+    assert!(
+        service.lock().apply_after_download,
+        "the install waits for the package it just asked for"
+    );
+}
+
+#[tokio::test]
+async fn install_now_without_an_offer_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = UpdaterService::new(dir.path().to_path_buf());
+    assert_eq!(service.install_now()["state"], "error");
+}
+
+/// A channel switch drops the offer the other feed made and asks the new one
+/// right away — the launch prompt must not name a version the chosen channel
+/// does not publish.
+#[tokio::test]
+async fn a_channel_switch_drops_the_old_offer_and_checks_again() {
+    let (_dir, service) =
+        service_with_manifest(win_manifest("99.0.0", "a.exe", "AAA", 1), "0.5.0").await;
+    assert_eq!(service.check().await["state"], "available");
+    assert_eq!(service.channel(), UpdateChannel::DEFAULT);
+
+    service.set_channel("beta");
+    assert_eq!(service.channel(), UpdateChannel::DEFAULT, "not a channel");
+
+    service.set_channel("nightly");
+    assert_eq!(service.channel(), UpdateChannel::Nightly);
+    wait_for_state(&service, "available").await;
+    assert_eq!(service.status()["newVersion"], "99.0.0");
 }

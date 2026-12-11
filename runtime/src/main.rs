@@ -53,6 +53,9 @@ struct SetupState {
     api: EngineApiServer,
     usage_diagnostics: Arc<UsageTrackerDiagnosticsState>,
     usage_tracker_enabled: bool,
+    // MNDS-35: «Пропустить» откладывает установку до выхода — этот Arc
+    // остаётся у `run_core_worker`, чтобы применить её там.
+    updater: Arc<engine::updater::UpdaterService>,
     engine_lock_path: PathBuf,
     _singleton: SingletonGuard,
     // tracing-appender WorkerGuard. Drop'нется когда SetupState упадёт —
@@ -170,6 +173,7 @@ async fn run_core_worker() -> ExitCode {
         api,
         usage_diagnostics,
         usage_tracker_enabled,
+        updater,
         engine_lock_path,
         _singleton,
         _log_guard,
@@ -316,6 +320,9 @@ async fn run_core_worker() -> ExitCode {
     };
     eprintln!("[mundus-engine] shutdown signal received, cleaning up");
     backend_tray.stop();
+    // MNDS-35: «Пропустить» договорился ставить обновление при выходе — это
+    // выход. Пакет уже скачан, иначе Engine его не трогает.
+    updater.install_on_quit();
 
     // Stop new HTTP/WS work before draining runtime-owned processes.
     api_shutdown.begin_shutdown().await;
@@ -581,7 +588,7 @@ async fn setup() -> Result<SetupState, DynError> {
         manager_state,
     )
     .await?;
-    tokio::spawn(updater.run_check_loop());
+    tokio::spawn(updater.clone().run_check_loop());
     let port = ws.port();
     tracing::info!(port = port, "WS listening on 127.0.0.1");
     let dispatcher = Arc::new(ws.dispatcher());
@@ -727,6 +734,7 @@ async fn setup() -> Result<SetupState, DynError> {
         api,
         usage_diagnostics,
         usage_tracker_enabled: usage_startup.enabled,
+        updater,
         engine_lock_path,
         _singleton,
         _log_guard: log_guard,

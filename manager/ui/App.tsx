@@ -13,6 +13,7 @@ import { hotkeyCaptured } from "./state";
 import type { ManagerState } from "./state";
 import type { CommandArgs } from "./commands";
 import { Cancel, Confirm, Modal, note } from "./modal";
+import { UpdateBanner } from "./pages/updates";
 import { openReport, ReportDialog } from "./report";
 import { ServerPage } from "./pages/server";
 import { ActivityPage, PreferencesPage } from "./pages/system";
@@ -112,6 +113,15 @@ function command(name: string, args: CommandArgs = {}) {
     case "settings.autoCrashReport":
       patch({
         settings: { ...state().settings, autoCrashReport: Boolean(args.value) },
+      });
+      dispatch(name, args);
+      return;
+    case "settings.updateChannel":
+      patch({
+        settings: {
+          ...state().settings,
+          updateChannel: args.value ? "nightly" : "stable",
+        },
       });
       dispatch(name, args);
       return;
@@ -301,6 +311,8 @@ function App() {
           state.set({ ...now, hotkey: { ...now.hotkey, ...event } });
         }}
       />
+
+      {UpdateBanner({ colors: colors(), state: () => state(), onCommand: command })}
 
       <View class="min-h-0 flex-1 flex-row">
         {/* The sidebar is the window's other titlebar: its search field sits in

@@ -1,3 +1,6 @@
+use serde::Deserialize;
+
+use super::channel::UpdateChannel;
 use super::release_manifest::{parse_release_manifest, FeedRelease, ManifestFile};
 use super::UpdaterError;
 
@@ -5,15 +8,31 @@ use super::UpdaterError;
 pub(crate) const RELEASE_DOWNLOAD_ROOT: &str =
     "https://github.com/makekosmos/cortex/releases/download";
 
-/// The feed is a rolling pointer release with a fixed tag, never
-/// `/releases/latest`: that address follows whichever release GitHub marks as
-/// latest, and a component release (`dictation-v*`) once took it, leaving the
-/// product without a `manifest.json` to read. Each publish refreshes the
-/// pointer with the newest product document, so this address always answers.
-pub(crate) const DEFAULT_FEED_BASE: &str =
+/// Nightly channel: a rolling pointer release with a fixed tag, never
+/// `/releases/latest`. Each publish refreshes the pointer with the newest
+/// product document (nightly and stable runs alike,
+/// `desktop/scripts/publish-release.mjs::refreshFeedPointer`), so this address
+/// always answers.
+pub(crate) const NIGHTLY_FEED_BASE: &str =
     "https://github.com/makekosmos/cortex/releases/download/nightly";
-/// the one release document.
+
+/// Stable channel: the releases API, the one address that says which release
+/// is stable. Stable publishes carry no pointer tag of their own, and the
+/// `latest` badge cannot stand in for one — a component release took it once
+/// (`dictation-v0.5.0`), so `releases/latest/download/manifest.json` answers
+/// 404 while the newest product release sits below it.
+pub(crate) const RELEASES_API: &str = "https://api.github.com/repos/makekosmos/cortex/releases";
+/// One page of that listing. Nightlies land daily, so this page still reaches
+/// weeks back — the newest stable release is always inside it.
+const RELEASES_PAGE: usize = 30;
+
+/// The one document a feed carries: the release's own, published next to the
+/// installers it names.
 pub(crate) const MANIFEST_FILE: &str = "manifest.json";
+
+/// Where the updater's user agent comes from. GitHub's API refuses a request
+/// without one, and the release downloads read it in their logs.
+const USER_AGENT: &str = concat!("mundus-engine/", env!("CARGO_PKG_VERSION"));
 
 /// `platforms` key in `manifest.json` for the OS this Engine runs on.
 pub(crate) fn host_platform() -> &'static str {
@@ -36,6 +55,7 @@ pub(crate) fn build_client() -> Result<reqwest::Client, UpdaterError> {
 async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, UpdaterError> {
     let response = client
         .get(url)
+        .header(reqwest::header::USER_AGENT, USER_AGENT)
         .send()
         .await
         .map_err(|error| UpdaterError::Network(error.to_string()))?;
@@ -49,6 +69,61 @@ async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, Updat
         .text()
         .await
         .map_err(|error| UpdaterError::Network(error.to_string()))
+}
+
+/// The feed a channel reads: the rolling pointer for nightly, the newest
+/// stable release's own document for stable. `None` when the channel has
+/// nothing to offer yet — no stable release published, nowhere to point.
+pub(crate) async fn feed_base_for(
+    client: &reqwest::Client,
+    channel: UpdateChannel,
+) -> Result<Option<String>, UpdaterError> {
+    match channel {
+        UpdateChannel::Nightly => Ok(Some(NIGHTLY_FEED_BASE.to_owned())),
+        UpdateChannel::Stable => {
+            let url = format!("{RELEASES_API}?per_page={RELEASES_PAGE}");
+            let listing = fetch_text(client, &url).await?;
+            newest_stable_feed(&listing)
+        }
+    }
+}
+
+/// The releases listing, narrowed to the newest release a stable channel may
+/// install: the release itself (a nightly is a prerelease), its version, and
+/// the document it carries. A release without `manifest.json` is skipped — the
+/// macOS job attaches its half after the Windows job creates the release, so
+/// the newest tag can be a release that has nothing to read yet.
+fn newest_stable_feed(listing: &str) -> Result<Option<String>, UpdaterError> {
+    let rows: Vec<ReleaseRow> =
+        serde_json::from_str(listing).map_err(|_| UpdaterError::MalformedManifest)?;
+    let newest = rows
+        .iter()
+        .filter(|row| !row.prerelease && !row.draft)
+        .filter(|row| row.assets.iter().any(|asset| asset.name == MANIFEST_FILE))
+        .filter_map(|row| {
+            let version = semver::Version::parse(row.tag_name.trim().strip_prefix('v')?).ok()?;
+            // A version that says it is a trial stays one, whatever GitHub
+            // marked the release as.
+            version.pre.is_empty().then_some(version)
+        })
+        .max();
+    Ok(newest.map(|version| format!("{RELEASE_DOWNLOAD_ROOT}/v{version}")))
+}
+
+#[derive(Debug, Deserialize)]
+struct ReleaseRow {
+    tag_name: String,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    assets: Vec<AssetRow>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AssetRow {
+    name: String,
 }
 
 /// Newest release for `platform`. A manifest without an entry for it means

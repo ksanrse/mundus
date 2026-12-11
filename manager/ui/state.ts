@@ -237,8 +237,18 @@ export type ManagerState = {
     canInstall: boolean;
     installSupported: boolean;
     percent: number;
+    /// «Пропустить» нажат на этой версии: Engine поставит её при выходе, поэтому
+    /// диалог запуска про неё больше не спрашивает.
+    deferred: boolean;
   };
-  settings: { autostart: boolean; telemetry: boolean; autoCrashReport: boolean };
+  settings: {
+    autostart: boolean;
+    telemetry: boolean;
+    autoCrashReport: boolean;
+    /// Канал обновлений: `stable` — только стабильные выпуски, `nightly` — ещё
+    /// и ночные сборки.
+    updateChannel: string;
+  };
 };
 
 export const demoState: ManagerState = {
@@ -400,8 +410,14 @@ export const demoState: ManagerState = {
     canInstall: false,
     installSupported: true,
     percent: 0,
+    deferred: false,
   },
-  settings: { autostart: true, telemetry: false, autoCrashReport: true },
+  settings: {
+    autostart: true,
+    telemetry: false,
+    autoCrashReport: true,
+    updateChannel: "stable",
+  },
 };
 
 /**
