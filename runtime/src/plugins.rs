@@ -34,6 +34,7 @@ use serde_json::{Map, Value};
 
 use crate::native_apps::{self, NativeAppInstall, NativeAppStore, NativeInstallSpec, MAX_ARCHIVE};
 
+pub mod auto_update;
 pub mod catalog;
 mod hex;
 pub mod manifest;

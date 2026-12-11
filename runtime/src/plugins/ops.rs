@@ -74,9 +74,14 @@ impl From<Result<Value>> for OpResponse {
 /// `plugins.releases`: what the registry says the newest release of each
 /// catalog plugin is. An answer without the registry is an empty map, not an
 /// error: a page that cannot check for updates still has to draw.
+///
+/// A newer release the page is about to name is the one [`super::auto_update`]
+/// takes on its own — the check rides on this refresh, so the version the page
+/// would offer a button for does not wait for a press.
 async fn releases() -> Result<Value> {
     let manifests = catalog::fetch().await?.catalog.plugins;
     let latest = super::releases::latest(&manifests).await;
+    super::auto_update::spawn();
     Ok(serde_json::json!({ "releases": latest }))
 }
 
