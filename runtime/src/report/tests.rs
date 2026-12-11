@@ -257,6 +257,50 @@ async fn post_surfaces_the_receiver_error_text() {
     assert!(error.contains("429"), "текст: {error}");
 }
 
+/// Причина отказа доходит до лога целиком: `detail` не попадает ни в диалог,
+/// ни в текст ошибки, и без этой строки 502 с `linear: 403` виден только curl.
+#[test]
+fn ingest_log_line_carries_the_detail_the_dialog_drops() {
+    use reqwest::StatusCode;
+    let answer = json!({
+        "ok": false,
+        "error": "create_failed",
+        "detail": "Error: linear: 403",
+    });
+
+    let line = ingest_log_line(StatusCode::BAD_GATEWAY, &answer);
+    assert!(line.contains("502"), "строка: {line}");
+    assert!(line.contains("create_failed"), "строка: {line}");
+    assert!(line.contains("linear: 403"), "строка: {line}");
+}
+
+/// Тело без `detail`: код и `error` на месте, лишнего хвоста нет.
+#[test]
+fn ingest_log_line_without_detail_keeps_status_and_error() {
+    use reqwest::StatusCode;
+    let answer = json!({ "ok": false, "error": "rate limited" });
+    assert_eq!(
+        ingest_log_line(StatusCode::TOO_MANY_REQUESTS, &answer),
+        "429 rate limited"
+    );
+}
+
+/// Не конверт приёмника (HTML прокси, пустое тело) — в лог идёт тело как есть,
+/// иначе причина 5xx потеряется совсем.
+#[test]
+fn ingest_log_line_falls_back_to_the_raw_body() {
+    use reqwest::StatusCode;
+    let body = json!("<html>bad gateway</html>");
+    assert!(
+        ingest_log_line(StatusCode::BAD_GATEWAY, &body).contains("bad gateway"),
+        "тело потерялось"
+    );
+    assert!(
+        ingest_log_line(StatusCode::BAD_GATEWAY, &Value::Null).contains("502"),
+        "код потерялся"
+    );
+}
+
 #[test]
 fn every_receiver_status_has_its_own_sentence() {
     use reqwest::StatusCode;
