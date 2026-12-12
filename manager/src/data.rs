@@ -17,39 +17,22 @@ use crate::engine::Engine;
 pub(crate) mod rows;
 pub use rows::sync_view;
 use rows::*;
-pub(crate) use rows::{array, text};
 
 /// One Engine call and where its result goes in the state.
 type Call = (&'static str, &'static str, Value);
 
 /// route → the calls that page needs.
+///
+/// The Activity page has no row here: what it reads depends on the period the
+/// person picked, so the page asks for it (`activity.load`) instead of the
+/// route table guessing a default and the read happening twice.
 fn calls(route: &str) -> Vec<Call> {
-    // One plugin's page: its manifest and its stored settings.
-    if let Some(id) = route.strip_prefix("plugin/") {
-        let mut out = vec![(
-            "plugins.current",
-            "plugins.settings.get",
-            json!({ "id": id }),
-        )];
-        if id == "computer.mundus.dictation" || id == "com.kosmos.dictation" {
-            out.push(("hex", "dictation.hex_status", json!({})));
-        }
-        return out;
-    }
     match route {
         "devices" => vec![("sync", "get_sync_snapshot", json!({}))],
         "storage" => vec![
             ("backups", "manager.db_backups.list", json!({})),
             ("storage", "manager.data.storage", json!({})),
         ],
-        "activity" => vec![(
-            "usage",
-            // `usage.analytics` is the Engine's own name for the daily trend
-            // and the top apps; the page reads both from one answer.
-            "usage.analytics",
-            json!({ "range_days": 21, "top_apps_limit": 8 }),
-        )],
-        "integrations" => vec![("connectors", "integrations.list", json!({}))],
         // The server page owns the update card, so it reads the status too,
         // and the autostart switch on it: a setting read only where another
         // page asked for it is a switch that shows its default.
@@ -57,13 +40,6 @@ fn calls(route: &str) -> Vec<Call> {
             ("updates", "updater.status", json!({})),
             ("settings.autostart", "engine.autostart.get", json!({})),
         ],
-        "plugins" => vec![
-            ("plugins.catalog", "plugins.catalog", json!({})),
-            ("plugins.installed", "plugins.list", json!({})),
-            ("plugins.releases", "plugins.releases", json!({})),
-            ("hex", "dictation.hex_status", json!({})),
-        ],
-        "models" => vec![("models", "models.list", json!({}))],
         "settings" => vec![
             ("settings", "engine.settings.get", json!({})),
             ("settings.autostart", "engine.autostart.get", json!({})),
@@ -82,16 +58,18 @@ enum Job {
         /// Ask pages to re-read themselves once the call is done (a download
         /// changes rows the call's own answer does not carry).
         reload: Vec<String>,
-        /// A row that reads this call's progress from the state, if any.
-        watch: Option<Watch>,
     },
-}
-
-/// Where a watched call says where it stands: `path` in the state, under this
-/// `id`. The key is one, not a path of its own — a plugin id carries dots.
-struct Watch {
-    path: &'static str,
-    id: String,
+    /// The Activity page's read: the instants it asked for, and the period's
+    /// own name, which the page draws its pills from.
+    Activity {
+        period: String,
+        from_ms: i64,
+        to_ms: i64,
+    },
+    /// One application's runs, sliced from the last activity read.
+    ActivityApp {
+        id: String,
+    },
 }
 
 /// Runs the table on one thread of its own: an Engine that is slow or absent
@@ -105,10 +83,13 @@ impl Loader {
     pub fn start(engine: Engine, context: ComponentContext, state: Arc<Mutex<Value>>) -> Self {
         let (jobs, queue) = mpsc::channel::<Job>();
         std::thread::spawn(move || {
+            // The last activity read lives on this thread: the drilldown is a
+            // slice of it, so opening an app costs no Engine call, and nothing
+            // of it ever lands on the UI thread.
+            let mut activity = crate::activity::Cache::default();
             for job in queue {
                 match job {
                     Job::Route(route) => {
-                        note_pending(&context, &state, &route);
                         for (key, op, params) in calls(&route) {
                             run(
                                 &engine,
@@ -119,7 +100,6 @@ impl Loader {
                                     op,
                                     params,
                                     transform: None,
-                                    watch: None,
                                 },
                             );
                         }
@@ -131,7 +111,6 @@ impl Loader {
                         params,
                         transform,
                         reload,
-                        watch,
                     } => {
                         run(
                             &engine,
@@ -142,7 +121,6 @@ impl Loader {
                                 op: &op,
                                 params,
                                 transform,
-                                watch: watch.as_ref(),
                             },
                         );
                         for route in reload {
@@ -156,11 +134,22 @@ impl Loader {
                                         op,
                                         params,
                                         transform: None,
-                                        watch: None,
                                     },
                                 );
                             }
                         }
+                    }
+                    Job::Activity {
+                        period,
+                        from_ms,
+                        to_ms,
+                    } => {
+                        let range = crate::activity::Range::new(from_ms, to_ms);
+                        let value = activity.reload(&engine, &period, &range);
+                        publish_activity(&context, &state, value);
+                    }
+                    Job::ActivityApp { id } => {
+                        context.emit("activity", activity.detail(&id));
                     }
                 }
             }
@@ -181,7 +170,6 @@ impl Loader {
             params,
             transform,
             reload: Vec::new(),
-            watch: None,
         });
     }
 
@@ -192,60 +180,38 @@ impl Loader {
 
     /// A call after which multiple routes must be read again.
     pub fn then_reload_all(&self, key: &str, op: &str, params: Value, routes: Vec<String>) {
-        self.send(key, op, params, routes, None);
-    }
-
-    /// A call a row watches: `path` in the state says `running` under this `id`
-    /// until the Engine answers, and what it failed with after — a download
-    /// takes minutes, and a press that shows nothing reads as nothing happened.
-    pub fn then_reload_all_watched(
-        &self,
-        key: &str,
-        op: &str,
-        params: Value,
-        routes: Vec<String>,
-        path: &'static str,
-        id: &str,
-    ) {
-        self.send(
-            key,
-            op,
-            params,
-            routes,
-            Some(Watch {
-                path,
-                id: id.to_owned(),
-            }),
-        );
-    }
-
-    fn send(&self, key: &str, op: &str, params: Value, routes: Vec<String>, watch: Option<Watch>) {
         let _ = self.jobs.send(Job::Rpc {
             key: key.to_owned(),
             op: op.to_owned(),
             params,
             transform: None,
             reload: routes,
-            watch,
         });
+    }
+
+    /// The Activity page's read for the range it asked for.
+    pub fn activity(&self, period: &str, from_ms: i64, to_ms: i64) {
+        let _ = self.jobs.send(Job::Activity {
+            period: period.to_owned(),
+            from_ms,
+            to_ms,
+        });
+    }
+
+    /// One application's runs, from the last activity read.
+    pub fn activity_app(&self, id: &str) {
+        let _ = self.jobs.send(Job::ActivityApp { id: id.to_owned() });
     }
 }
 
-/// Says «loading» where a page would otherwise read «nothing to show»: the
-/// Engine's answer takes a moment, and a plugin's page has no other way to tell
-/// that moment from a plugin it does not know.
-fn note_pending(context: &ComponentContext, state: &Arc<Mutex<Value>>, route: &str) {
-    let Some(id) = route.strip_prefix("plugin/") else {
-        return;
-    };
+/// Lands one activity answer in the state and tells the pages: the read is one
+/// key, so the page draws its skeleton until `read.activity` arrives.
+fn publish_activity(context: &ComponentContext, state: &Arc<Mutex<Value>>, value: Value) {
     let Ok(mut state) = state.lock() else {
         return;
     };
-    write(
-        &mut state,
-        "plugins.current",
-        json!({ "id": id, "manifest": Value::Null, "values": json!({}), "loading": true }),
-    );
+    write(&mut state, "activity", value);
+    mark_read(&mut state, "activity");
     context.emit("state", state.clone());
 }
 
@@ -268,13 +234,12 @@ fn resend(context: &ComponentContext, state: &Arc<Mutex<Value>>) {
 }
 
 /// One call as the loader runs it: the Engine operation, the state path its
-/// answer lands on, the mapping that narrows it, and the row watching it.
+/// answer lands on, and the mapping that narrows it.
 struct Run<'a> {
     key: &'a str,
     op: &'a str,
     params: Value,
     transform: Option<fn(Value) -> Value>,
-    watch: Option<&'a Watch>,
 }
 
 fn run(engine: &Engine, context: &ComponentContext, state: &Arc<Mutex<Value>>, call: Run<'_>) {
@@ -283,13 +248,7 @@ fn run(engine: &Engine, context: &ComponentContext, state: &Arc<Mutex<Value>>, c
         op,
         params,
         transform,
-        watch,
     } = call;
-    // Said before the call, not after: an install downloads for minutes, and a
-    // row that waited in silence reads as a press that did nothing.
-    if let Some(watch) = watch {
-        say(context, state, watch, json!({ "state": "running" }));
-    }
     let answer = engine.rpc(op, params);
     let mut state = match state.lock() {
         Ok(state) => state,
@@ -299,40 +258,16 @@ fn run(engine: &Engine, context: &ComponentContext, state: &Arc<Mutex<Value>>, c
         Ok(data) => {
             apply(&mut state, key, data, transform);
             crate::log::append("manager", &format!("{op} ok -> {key}"));
-            if let Some(watch) = watch {
-                // The row has the answer, and the reload that follows shows it:
-                // there is no status left to read.
-                write_keyed(&mut state, watch.path, &watch.id, Value::Null);
-            }
         }
         Err(message) => {
             // Keep what the page shows: a failed refresh is not an empty page.
             tracing::warn!(op, error = %message, "engine call failed");
             crate::log::append("manager", &format!("{op} failed -> {key}: {message}"));
-            if let Some(watch) = watch {
-                // A press the Engine refused says so where it was pressed, not
-                // only in the log.
-                write_keyed(
-                    &mut state,
-                    watch.path,
-                    &watch.id,
-                    json!({ "state": "failed", "error": message }),
-                );
-            }
         }
     }
     // The page is told that this key has been asked, whatever the answer: a
     // skeleton that waited for a failed call would never go away.
     mark_read(&mut state, key);
-    context.emit("state", state.clone());
-}
-
-/// Writes one watched call's standing in the state and tells the pages at once.
-fn say(context: &ComponentContext, state: &Arc<Mutex<Value>>, watch: &Watch, value: Value) {
-    let Ok(mut state) = state.lock() else {
-        return;
-    };
-    write_keyed(&mut state, watch.path, &watch.id, value);
     context.emit("state", state.clone());
 }
 
@@ -402,60 +337,17 @@ fn write(state: &mut Value, path: &str, value: Value) {
     }
 }
 
-/// `state.<path>.<id> = value`, where the id is one key and never a path of its
-/// own: a plugin id carries dots, and splitting it would write into a plugin
-/// that does not exist. `null` removes the entry again.
-fn write_keyed(state: &mut Value, path: &str, id: &str, value: Value) {
-    let mut cursor = state;
-    for part in path.split('.') {
-        if !cursor.is_object() {
-            *cursor = Value::Object(Map::new());
-        }
-        let Some(object) = cursor.as_object_mut() else {
-            return;
-        };
-        cursor = object
-            .entry(part.to_owned())
-            .or_insert_with(|| Value::Object(Map::new()));
-    }
-    let Some(object) = cursor.as_object_mut() else {
-        return;
-    };
-    match value {
-        Value::Null => {
-            object.remove(id);
-        }
-        value => {
-            object.insert(id.to_owned(), value);
-        }
-    }
-}
-
 /// The Engine's answer, narrowed to what the pages render.
 fn shape(key: &str, data: Value) -> Value {
-    // Plugins are shaped in a module of their own: nothing here knows them.
-    if let Some(shaped) = crate::plugins::shape(key, &data) {
-        return shaped;
-    }
     match key {
         // `engine.autostart.get` answers `{available, enabled, reason}`; the
         // screen wants the switch's position, not the object it arrives in.
-        // The Engine keeps no installed-app catalog here: the Apps page has
-        // nothing to ask for and renders its empty state.
         "settings.autostart" => Value::Bool(
             data.pointer("/enabled")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         ),
-        "hex" => hex_status(&data),
-        "models" => models(&data),
         "sync" => sync(&data),
-        "connectors" => Value::Array(
-            array(&data, &["/providers", "/data/providers"])
-                .iter()
-                .map(connector_row)
-                .collect(),
-        ),
         "backups" => Value::Array(
             array(&data, &["/backups", "/data/backups"])
                 .iter()
@@ -463,7 +355,6 @@ fn shape(key: &str, data: Value) -> Value {
                 .collect(),
         ),
         "updates" => updates(&data),
-        "usage" => usage(&data),
         "storage" => storage(&data),
         "settings" => settings(&data),
         _ => data,

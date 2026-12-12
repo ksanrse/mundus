@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::rows::size;
-use super::{apply, shape, write, write_keyed};
+use super::{apply, shape, write};
 
 #[test]
 fn sizes_read_as_the_page_wants() {
@@ -111,112 +111,6 @@ fn the_two_settings_answers_do_not_wipe_each_other() {
 }
 
 #[test]
-fn usage_counts_minutes_from_the_engines_milliseconds() {
-    let usage = shape(
-        "usage",
-        json!({
-            "dailyTrend": [
-                { "date": "2026-11-01", "foregroundMs": 600_000 },
-                { "date": "2026-11-02", "foregroundMs": 1_800_000 },
-            ],
-            "topApps": [{ "displayName": "Figma", "foregroundMs": 1_200_000 }],
-        }),
-    );
-    assert_eq!(usage["todayMinutes"], 30);
-    assert_eq!(usage["weekMinutes"], 40);
-    assert_eq!(usage["top"][0]["minutes"], 20);
-}
-
-#[test]
-fn hex_status_carries_readiness_model_and_errors() {
-    let hex = shape(
-        "hex",
-        json!({
-            "state": "ready",
-            "installed": true,
-            "running": true,
-            "compatible": true,
-            "model": "parakeet_ultra",
-            "models": [{
-                "id": "parakeet_ultra",
-                "name": "Parakeet Ultra",
-                "installed": true,
-                "verified": true,
-                "selected": true,
-                "downloadBytes": 420_000_000u64,
-            }],
-            "hotkeyConflict": false,
-            "hexHotkey": "Ctrl+Space",
-            "launchOnLogin": true,
-            "showDockIcon": true,
-            "showMenuBarIcon": true,
-        }),
-    );
-    assert_eq!(hex["state"], "ready");
-    assert_eq!(hex["installed"], true);
-    assert_eq!(hex["running"], true);
-    assert_eq!(hex["model"], "parakeet_ultra");
-    assert_eq!(hex["launchOnLogin"], true);
-    assert_eq!(hex["showDockIcon"], true);
-    assert_eq!(hex["showMenuBarIcon"], true);
-    assert_eq!(hex["models"][0]["id"], "parakeet_ultra");
-    assert_eq!(hex["models"][0]["name"], "Parakeet Ultra");
-    assert_eq!(hex["models"][0]["selected"], true);
-    assert_eq!(hex["models"][0]["downloadBytes"], 420_000_000u64);
-
-    let default_hex = shape("hex", json!({ "state": "not_running" }));
-    assert_eq!(default_hex["launchOnLogin"], false);
-    assert_eq!(default_hex["showDockIcon"], false);
-    assert_eq!(default_hex["showMenuBarIcon"], false);
-}
-
-#[test]
-fn models_inventory_formats_sizes_and_deletable_flags() {
-    let models = shape(
-        "models",
-        json!({
-            "root": "/tmp/mundus/models",
-            "totalBytes": 420_050_000u64,
-            "formats": ["gguf", "onnx"],
-            "models": [
-                {
-                    "id": "gguf/parakeet-ultra-Q8_0.gguf",
-                    "name": "Parakeet Ultra",
-                    "fileName": "parakeet-ultra-Q8_0.gguf",
-                    "format": "gguf",
-                    "path": "/tmp/mundus/models/gguf/parakeet-ultra-Q8_0.gguf",
-                    "sizeBytes": 420_000_000u64,
-                    "active": true,
-                    "system": false,
-                    "deletable": true,
-                    "isDir": false
-                },
-                {
-                    "id": "gguf/silero-vad-v6.2-F32.gguf",
-                    "name": "Silero VAD (системная)",
-                    "fileName": "silero-vad-v6.2-F32.gguf",
-                    "format": "gguf",
-                    "path": "/tmp/mundus/models/gguf/silero-vad-v6.2-F32.gguf",
-                    "sizeBytes": 50_000u64,
-                    "active": false,
-                    "system": true,
-                    "deletable": false,
-                    "isDir": false
-                }
-            ]
-        }),
-    );
-    assert_eq!(models["root"], "/tmp/mundus/models");
-    assert_eq!(models["totalSize"], "420 МБ");
-    assert_eq!(models["models"][0]["size"], "420 МБ");
-    assert_eq!(models["models"][0]["active"], true);
-    assert_eq!(models["models"][0]["deletable"], true);
-    assert_eq!(models["models"][1]["size"], "50 КБ");
-    assert_eq!(models["models"][1]["system"], true);
-    assert_eq!(models["models"][1]["deletable"], false);
-}
-
-#[test]
 fn a_pairing_request_carries_who_is_asking() {
     let snapshot = json!({
         "running": true,
@@ -285,35 +179,4 @@ fn writing_a_path_creates_the_objects_above_it() {
     write(&mut state, "settings.autostart", json!(true));
     assert_eq!(state["settings"]["autostart"], true);
     assert_eq!(state["engine"]["status"], "running");
-}
-
-/// The row an install runs from: its id is one key, so a plugin id with dots in
-/// it lands beside the others instead of opening a path into nothing, and a
-/// finished install leaves no status behind.
-#[test]
-fn a_watched_call_lands_under_its_own_id() {
-    let mut state = json!({ "plugins": { "installed": [] } });
-    let id = "computer.mundus.dictation";
-    write_keyed(
-        &mut state,
-        "plugins.installs",
-        id,
-        json!({ "state": "running" }),
-    );
-    assert_eq!(state["plugins"]["installs"][id]["state"], "running");
-    assert_eq!(state["plugins"]["installed"], json!([]));
-
-    write_keyed(
-        &mut state,
-        "plugins.installs",
-        id,
-        json!({ "state": "failed", "error": "Engine недоступен" }),
-    );
-    assert_eq!(
-        state["plugins"]["installs"][id]["error"],
-        "Engine недоступен"
-    );
-
-    write_keyed(&mut state, "plugins.installs", id, json!(null));
-    assert!(state["plugins"]["installs"].get(id).is_none());
 }

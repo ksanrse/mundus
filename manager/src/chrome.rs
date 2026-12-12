@@ -31,18 +31,15 @@ use gpui::{
     canvas, div, prelude::*, px, Rgba, SharedString, TransformationMatrix, WindowControlArea,
 };
 
-/// The strip `setTitleBar` takes for the app's own bar; the pages' heading row
-/// is laid out inside it. Tall enough that the heading's title and the sidebar's
-/// search field keep air above them — at 36 they hugged the top edge, while the
-/// macOS build puts both in a 48-point band. `ui/chrome.ts` carries the same
-/// number; the two must agree or the caption buttons land in the pages' row.
-pub const TITLEBAR_HEIGHT: f32 = 44.;
-/// A caption button's width, and the three together are the `138` points
-/// `titleBar()` reserves while NSH owns the window.
-const BUTTON_WIDTH: f32 = 46.;
-/// The glyph's box: the SVGs' own 16-point viewBox, so their 6.5-point shapes
-/// land at the size Zeron's titlebar draws them.
-const GLYPH: f32 = 16.;
+/// Atlas uses the same inset from the top and right edges. Keep this in sync
+/// with ui/chrome.ts for the drag region and the page fade.
+const BUTTON_SIZE: f32 = 24.;
+const BUTTON_INSET: f32 = 16.;
+/// The plate's corner, the way Atlas draws its own controls.
+const BUTTON_RADIUS: f32 = 6.;
+/// The glyph's box: the SVGs' own 16-point viewBox, drawn at Atlas's 14 so the
+/// thin shapes of Zeron's titlebar read at the button's size.
+const GLYPH: f32 = 14.;
 
 /// Zeron's caption glyphs, verbatim (`assets/icons/README.md` says where they
 /// come from and under which licence).
@@ -136,13 +133,14 @@ fn button(
     div()
         .id(id)
         .absolute()
-        .top_0()
-        .right(px(area_right))
-        .w(px(BUTTON_WIDTH))
-        .h(px(TITLEBAR_HEIGHT))
+        .top(px(BUTTON_INSET))
+        .right(px(BUTTON_INSET + area_right))
+        .w(px(BUTTON_SIZE))
+        .h(px(BUTTON_SIZE))
         .flex()
         .items_center()
         .justify_center()
+        .rounded(px(BUTTON_RADIUS))
         .window_control_area(area)
         .hover(move |style| style.bg(colors.hover))
         .active(move |style| style.bg(colors.press))
@@ -166,14 +164,14 @@ pub fn controls(dark: bool) -> Option<impl IntoElement> {
                 "caption-min",
                 Control::Minimize,
                 WindowControlArea::Min,
-                BUTTON_WIDTH * 2.,
+                BUTTON_SIZE * 2.,
                 colors,
             ))
             .child(button(
                 "caption-max",
                 Control::Maximize,
                 WindowControlArea::Max,
-                BUTTON_WIDTH,
+                BUTTON_SIZE,
                 colors,
             ))
             .child(button(
@@ -235,7 +233,7 @@ mod native {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use super::{Control, BUTTON_WIDTH, TITLEBAR_HEIGHT};
+    use super::{Control, BUTTON_INSET, BUTTON_SIZE};
 
     /// `HWND`, which is an opaque handle.
     type Hwnd = isize;
@@ -302,15 +300,19 @@ mod native {
     }
 
     /// Which caption button a point is on, from the layout the pages keep clear
-    /// for them: the strip is the rightmost `46 × 3` points of the band.
+    /// for them: three 24-point squares a card gap in from the band's edge.
     fn button_at(position: gpui::Point<Pixels>, window: &Window) -> Option<Control> {
         let width = window.viewport_size().width;
         let (x, y) = (position.x, position.y);
-        let strip = px(BUTTON_WIDTH * 3.);
-        if y < px(0.) || y >= px(TITLEBAR_HEIGHT) || x < width - strip {
+        let top = px(BUTTON_INSET);
+        if y < top || y >= top + px(BUTTON_SIZE) {
             return None;
         }
-        match ((width - x) / px(BUTTON_WIDTH)) as u32 {
+        let from_right = width - x - px(BUTTON_INSET);
+        if from_right < px(0.) || from_right >= px(BUTTON_SIZE * 3.) {
+            return None;
+        }
+        match (from_right / px(BUTTON_SIZE)) as u32 {
             0 => Some(Control::Close),
             1 => Some(Control::Maximize),
             _ => Some(Control::Minimize),

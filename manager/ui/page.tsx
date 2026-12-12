@@ -1,70 +1,18 @@
-import { Image, Scroll, Text, View } from "nsh";
-import { titleBar } from "nsh/desktop";
+import { Scroll, Text, View } from "nsh";
 import { settingsMetrics as M, SkeletonCard } from "./nsh-ui";
 import type { ApplicationTheme } from "./nsh-ui";
-import { captionStrip, headerHeight } from "./chrome";
+import {
+  CARD_GAP,
+  CARD_PADDING_X,
+  CARD_RADIUS,
+  LABEL_GAP,
+  PAGE_GUTTER,
+  PAGE_TOP,
+  SECTION_GAP,
+  captionStrip,
+  headerHeight,
+} from "./chrome";
 import { dragBinding } from "./host";
-import { back, canBack, canForward, forward } from "./history";
-
-/**
- * The same chevron as the kit's, mirrored. The kit draws one glyph pointing
- * right and this renderer has no `rotate`, so the back arrow is its own path:
- * the shape is symmetric about the middle of the box.
- */
-const CHEVRON_LEFT =
-  "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M14.5%206l-6%206%206%206%22%2F%3E%3C%2Fsvg%3E";
-/** The kit's own chevron, pointing right: the forward arrow. */
-const CHEVRON_RIGHT =
-  "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9.5%206l6%206-6%206%22%2F%3E%3C%2Fsvg%3E";
-
-/** One half of the anchors' pill: a chevron, dimmed when there is no step. */
-function Anchor(props: {
-  direction: "back" | "forward";
-  enabled: boolean;
-  colors: ApplicationTheme;
-  onPress: () => void;
-}) {
-  return (
-    <View
-      onPress={() => (props.enabled ? props.onPress() : undefined)}
-      role="button"
-      accessibilityLabel={props.direction === "back" ? "Назад" : "Вперёд"}
-      class="items-center justify-center"
-      style={{
-        width: 34,
-        height: 30,
-        opacity: props.enabled ? 1 : 0.32,
-      }}
-    >
-      <Image
-        src={props.direction === "back" ? CHEVRON_LEFT : CHEVRON_RIGHT}
-        style={{ width: 15, height: 15, tintColor: props.colors.foreground }}
-      />
-    </View>
-  );
-}
-
-/** Back and forward, in one pill: the two halves share a fill and a radius. */
-function Anchors(props: { colors: ApplicationTheme }) {
-  return (
-    <View
-      class="flex-row items-center"
-      style={{
-        height: 30,
-        borderRadius: 8,
-        // The pill clips: the halves stay square inside it, so only the outer
-        // corners are round.
-        overflow: "hidden",
-        backgroundColor: props.colors.raised,
-        marginRight: 12,
-      }}
-    >
-      <Anchor direction="back" enabled={canBack()} colors={props.colors} onPress={back} />
-      <View style={{ width: 1, height: 18, backgroundColor: props.colors.border }} />
-      <Anchor direction="forward" enabled={canForward()} colors={props.colors} onPress={forward} />
-    </View>
-  );
-}
 
 /**
  * A page's body while its data has not arrived: skeleton cards instead of the
@@ -79,68 +27,162 @@ export function Pending(props: {
   avatar?: boolean;
   children: any;
 }) {
-  if (!props.cold) return props.children;
-  return <SkeletonCard colors={props.colors} rows={props.rows ?? 3} avatar={props.avatar} />;
+  return (
+    <>
+      {props.cold ? (
+        <SkeletonCard colors={props.colors} rows={props.rows ?? 3} avatar={props.avatar} />
+      ) : (
+        props.children
+      )}
+    </>
+  );
 }
 
 /**
- * The frame every page sits in: the scroll area, its gutter, the heading row the
- * window is dragged by, and the column the sections stack in.
- *
- * The kit's `SettingsPage` does the same but caps the column at 1180 points,
- * which leaves a strip of bare background on a wide window. A Manager window is
- * the size the person gave it, so the cards take all of it.
+ * The band over the sheet: an empty row the window is dragged by, floating over
+ * the sheet's top edge the way Atlas keeps its bar over a page without tabs.
+ * Nothing of the pages lives here — no back and forward buttons, the sidebar
+ * owns the route — and it stops where the caption buttons start, so a press on
+ * one of them is never a titlebar press.
  */
+export function PageBar() {
+  return (
+    <View
+      class="absolute left-0 right-0 top-0 flex-row items-center"
+      style={{
+        height: headerHeight(),
+        marginRight: captionStrip(),
+      }}
+      {...dragBinding()}
+    />
+  );
+}
+
+/**
+ * The sheet the page lies on: rounded off from the sidebar and the window's
+ * edges, with a hairline border, so the shell's tone shows in the gap around it.
+ * Atlas's own shape, carried by every page of the Manager.
+ */
+export function Sheet(props: { colors: ApplicationTheme; children: any }) {
+  return (
+    <View
+      class="relative min-h-0 min-w-0 flex-1"
+      style={{
+        marginLeft: CARD_GAP,
+        marginTop: CARD_GAP,
+        marginRight: CARD_GAP,
+        marginBottom: CARD_GAP,
+        borderRadius: CARD_RADIUS,
+        borderWidth: 1,
+        borderColor: props.colors.border,
+        backgroundColor: props.colors.background,
+        overflow: "hidden",
+      }}
+    >
+      {props.children}
+      {/* Keep the caption area opaque. The fade ends before the resting heading. */}
+      <View
+        class="absolute left-0 right-0 top-0"
+        style={{
+          height: PAGE_TOP,
+          pointerEvents: "none",
+          backgroundImage: `linear-gradient(180deg, ${props.colors.background} 0%, ${props.colors.background} 80%, ${props.colors.background}00 100%)`,
+        }}
+      />
+    </View>
+  );
+}
+
 export function Page(props: {
   colors: ApplicationTheme;
   title?: string;
+  hint?: string;
   actions?: any;
   children: any;
 }) {
-  const controls = titleBar();
   return (
-    <Scroll class="min-h-0 flex-1" style={{ backgroundColor: props.colors.background }}>
+    <Scroll
+      scrollbar={false}
+      class="min-h-0 flex-1"
+      style={{ backgroundColor: props.colors.background }}
+    >
       <View
         class="w-full"
         style={{
-          paddingLeft: M.pageGutter,
-          paddingRight: M.pageGutter,
-          paddingTop: 0,
+          paddingLeft: PAGE_GUTTER,
+          paddingRight: PAGE_GUTTER,
+          paddingTop: PAGE_TOP,
           paddingBottom: M.pageBottom,
         }}
       >
-        {/* The heading is the window's title row — the band the caption buttons
-            are in — and it stops where those buttons start: this row spans the
-            whole column, so without the reserve a press on a button would land
-            in a drag area and the button would never see it. A press here moves
-            the window, which only the shell can do (`dragBinding`). */}
-        <View
-          class="flex-row items-center"
-          style={{
-            height: headerHeight(),
-            paddingLeft: controls.left,
-            marginRight: captionStrip(),
-          }}
-          {...dragBinding()}
-        >
-          <Anchors colors={props.colors} />
-          {props.title ? (
-            <Text
-              style={{
-                fontSize: 13,
-                lineHeight: 19,
-                fontWeight: "500",
-                color: props.colors.foreground,
-              }}
-            >
-              {props.title}
-            </Text>
-          ) : null}
-          {props.actions ?? null}
+        <View class="flex-row items-center" style={{ marginBottom: LABEL_GAP * 2, gap: 12 }}>
+          <View class="min-w-0 flex-col" style={{ gap: 4 }}>
+            {props.title ? (
+              <Text
+                style={{
+                  fontSize: 24,
+                  lineHeight: 30,
+                  fontWeight: "700",
+                  color: props.colors.foreground,
+                }}
+              >
+                {props.title}
+              </Text>
+            ) : null}
+            {props.hint ? (
+              <Text
+                style={{
+                  fontSize: 13,
+                  lineHeight: 19,
+                  color: props.colors.muted,
+                }}
+              >
+                {props.hint}
+              </Text>
+            ) : null}
+          </View>
           <View class="flex-1" />
+          {props.actions ?? null}
         </View>
-        <View style={{ gap: M.sectionGap, marginTop: M.headerGap }}>{props.children}</View>
+        <View style={{ gap: SECTION_GAP }}>{props.children}</View>
       </View>
     </Scroll>
+  );
+}
+
+/**
+ * A section's heading: Atlas reads it a size over the page's body and a weight
+ * heavier, so a page scans by its sections before it reads a row. The kit's own
+ * `SectionLabel` is 13/500, and the vendored kit is not ours to re-format.
+ */
+export function SectionLabel(props: { children: string; colors: ApplicationTheme; right?: any }) {
+  return (
+    <View
+      class="flex-row items-center justify-between"
+      style={{ marginBottom: 12, paddingLeft: CARD_PADDING_X }}
+    >
+      <Text
+        style={{ fontSize: 12, lineHeight: 19, fontWeight: "600", color: props.colors.foreground }}
+      >
+        {props.children}
+      </Text>
+      {props.right ?? null}
+    </View>
+  );
+}
+
+/** A card's fill and its Atlas radius, so every block on a page agrees. */
+export function Card(props: { colors: ApplicationTheme; children?: any; padded?: boolean }) {
+  return (
+    <View
+      class="rounded-xl border overflow-hidden"
+      style={{
+        backgroundColor: props.colors.card,
+        borderColor: props.colors.border,
+        padding: props.padded ? 12 : 0,
+      }}
+    >
+      {props.children}
+    </View>
   );
 }

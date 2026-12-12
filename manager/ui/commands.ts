@@ -1,4 +1,4 @@
-import type { ManagerState, SettingValue } from "./state";
+import type { ActivityPeriod, ManagerState } from "./state";
 
 /**
  * A press, as the pages hand it to the app: the operation's name and the few
@@ -14,10 +14,8 @@ declare global {
 
 /** What a page may send with a command. Nothing untyped crosses this line. */
 export type CommandArgs = {
-  /** The row a command acts on: a device, a model, a backup. */
+  /** The row a command acts on: a device, a backup, an application. */
   id?: string;
-  /** Human-readable name for confirmations (e.g. deleting a local model). */
-  name?: string;
   /** A switch's new position, or the text a field holds. */
   value?: string | boolean;
   /** A route to open. */
@@ -26,12 +24,8 @@ export type CommandArgs = {
   mode?: "light" | "dark";
   /** A theme key. */
   key?: string;
-  /** A plugin's settings, as its manifest names them (`plugins.settings.set`). */
-  values?: Record<string, SettingValue>;
   /** The Engine's `appearance.set` patch, already named. */
   patch?: { dark_theme?: string; light_theme?: string; follow_apps?: boolean };
-  /** Hex window pane to open (`settings` or `models`). */
-  pane?: string;
   /** Which report the page is writing: a bug or an idea. */
   kind?: "bug" | "feature";
   /** The report's headline. */
@@ -40,6 +34,11 @@ export type CommandArgs = {
   description?: string;
   /** How much log the report carries: `1h`, `3h` or `24h`. */
   window?: "1h" | "3h" | "24h";
+  /** The Activity period the page is asking for, and the local range it
+   * worked out for it (`activity.load`). */
+  period?: ActivityPeriod;
+  fromMs?: number;
+  toMs?: number;
 };
 
 export type Command = (name: string, args?: CommandArgs) => void;

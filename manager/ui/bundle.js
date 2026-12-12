@@ -1,5 +1,5 @@
 import * as rt from "nsh:rt";
-import { append, bindProp, component, element, insert, merge, prop, setup, spread, text } from "nsh:rt";
+import { append, bindProp, component, element, insert, prop, setup, spread, text } from "nsh:rt";
 import { effect, mount, nativeComponent, signal } from "nsh";
 import { currentWindow, titleBar } from "nsh/desktop";
 import { platform } from "os";
@@ -352,28 +352,7 @@ function SearchField(props) {
 		return __nsh_hv7;
 	})();
 }
-function SectionLabel(props) {
-	return (() => {
-		const __nsh_hv20 = element("view");
-		prop(__nsh_hv20, "class", "flex-row items-center justify-between");
-		bindProp(__nsh_hv20, "style", () => ({
-			marginBottom: settingsMetrics.labelGap,
-			paddingLeft: settingsMetrics.cardPaddingX
-		}));
-		const __nsh_hv21 = element("text");
-		bindProp(__nsh_hv21, "style", () => ({
-			fontSize: 13,
-			lineHeight: 18,
-			fontWeight: "500",
-			color: props.colors.foreground
-		}));
-		insert(__nsh_hv21, () => props.children);
-		append(__nsh_hv20, __nsh_hv21);
-		insert(__nsh_hv20, () => props.right ?? null);
-		return __nsh_hv20;
-	})();
-}
-function Card(props) {
+function Card$1(props) {
 	return (() => {
 		const __nsh_hv22 = element("view");
 		prop(__nsh_hv22, "class", "overflow-hidden");
@@ -517,7 +496,7 @@ function SkeletonRow(props) {
 * the Engine has not answered it yet. */
 function SkeletonCard(props) {
 	const rows = props.rows ?? 2;
-	return component(Card, {
+	return component(Card$1, {
 		get colors() {
 			return props.colors;
 		},
@@ -534,37 +513,6 @@ function SkeletonCard(props) {
 			}));
 		}
 	});
-}
-/** Label on the left, control on the right — the "Название" row of settings. */
-function FieldRow(props) {
-	return (() => {
-		const __nsh_hv31 = element("view");
-		prop(__nsh_hv31, "class", "flex-row items-center");
-		bindProp(__nsh_hv31, "style", () => ({
-			height: settingsMetrics.fieldRowHeight,
-			gap: 40,
-			paddingLeft: settingsMetrics.cardPaddingX,
-			paddingRight: settingsMetrics.cardPaddingX,
-			paddingTop: settingsMetrics.cardPaddingY,
-			paddingBottom: settingsMetrics.cardPaddingY,
-			borderBottomWidth: props.last ? 0 : 1,
-			borderColor: props.colors.border
-		}));
-		const __nsh_hv32 = element("text");
-		bindProp(__nsh_hv32, "style", () => ({
-			width: props.labelWidth ?? settingsMetrics.fieldLabelWidth,
-			fontSize: 13,
-			fontWeight: "500",
-			color: props.colors.foreground
-		}));
-		insert(__nsh_hv32, () => props.label);
-		const __nsh_hv33 = element("view");
-		prop(__nsh_hv33, "class", "flex-1");
-		insert(__nsh_hv33, () => props.children);
-		append(__nsh_hv31, __nsh_hv32);
-		append(__nsh_hv31, __nsh_hv33);
-		return __nsh_hv31;
-	})();
 }
 function TextInput(props) {
 	return (() => {
@@ -615,6 +563,68 @@ function PillButton(props) {
 		return __nsh_hv35;
 	})();
 }
+function Switch(props) {
+	const off = !props.value;
+	const SIDE = 2;
+	const KNOB = 18;
+	return (() => {
+		const __nsh_hv37 = element("view");
+		prop(__nsh_hv37, "onPress", () => props.onChange(!props.value));
+		prop(__nsh_hv37, "role", "switch");
+		bindProp(__nsh_hv37, "accessibilityLabel", () => props.accessibilityLabel);
+		bindProp(__nsh_hv37, "accessibilityState", () => ({ checked: props.value }));
+		prop(__nsh_hv37, "class", "justify-center");
+		bindProp(__nsh_hv37, "style", () => ({
+			width: 44,
+			height: 22,
+			borderRadius: 11,
+			backgroundColor: props.value ? props.colors.accent : props.colors.input ?? props.colors.raised,
+			boxShadow: off ? [{
+				x: 0,
+				y: 0,
+				spread: 1,
+				color: "#2f3543",
+				inset: true
+			}] : void 0,
+			cursor: "pointer",
+			transitionProperty: "background-color",
+			transitionDuration: 160,
+			transitionTimingFunction: "ease-out"
+		}));
+		const __nsh_hv38 = element("view");
+		bindProp(__nsh_hv38, "style", () => ({
+			position: "absolute",
+			width: KNOB,
+			height: KNOB,
+			borderRadius: KNOB / 2,
+			left: SIDE,
+			top: SIDE,
+			backgroundColor: "#ffffff",
+			boxShadow: "0 1px 1.75px #00000038",
+			transform: `translateX(${props.value ? 22 : 0}px)`,
+			transitionProperty: "transform",
+			transitionDuration: 160,
+			transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)"
+		}));
+		append(__nsh_hv37, __nsh_hv38);
+		insert(__nsh_hv37, () => off ? (() => {
+			const __nsh_hv39 = element("view");
+			prop(__nsh_hv39, "style", {
+				position: "absolute",
+				width: 6,
+				height: 6,
+				borderRadius: 3,
+				borderWidth: .6,
+				borderColor: "#ffffff",
+				opacity: .75,
+				left: 32,
+				top: 8
+			});
+			return __nsh_hv39;
+		})() : null);
+		return __nsh_hv37;
+	})();
+}
 function StatusDot(props) {
 	const tone = props.tone ?? "success";
 	const color = tone === "success" ? props.colors.success : tone === "danger" ? props.colors.danger : props.colors.muted;
@@ -634,8 +644,8 @@ function StatusDot(props) {
 //#region navigation.ts
 /**
 * Sidebar groups of the Manager. The first group answers "is my Mundus well",
-* the second covers what runs inside it, the third the machines and their data,
-* and the last two the app's own configuration.
+* the second where its data comes from and what that data weighs, the third the
+* machines and their data, and the last the app's own configuration.
 */
 const navigation = [
 	{
@@ -652,23 +662,9 @@ const navigation = [
 		id: "running",
 		entries: [
 			{
-				route: "plugins",
-				label: "Плагины",
-				icon: "apps",
-				accent: "#fa6710",
-				accentTo: "#fc2d3e"
-			},
-			{
-				route: "models",
-				label: "Модели",
-				icon: "chip",
-				accent: "#15b8a4",
-				accentTo: "#915bfc"
-			},
-			{
-				route: "integrations",
-				label: "Интеграции",
-				icon: "plug",
+				route: "sources",
+				label: "Источники",
+				icon: "globe",
 				accent: "#915bfc",
 				accentTo: "#fb3499"
 			},
@@ -696,12 +692,6 @@ const navigation = [
 			icon: "monitor",
 			accent: "#1784fc",
 			accentTo: "#15b8a4"
-		}, {
-			route: "browser",
-			label: "Браузер",
-			icon: "globe",
-			accent: "#915bfc",
-			accentTo: "#1784fc"
 		}]
 	},
 	{
@@ -730,40 +720,24 @@ const initial = globalThis.__MUNDUS_MANAGER_ROUTE__ ?? "server";
 const stack = signal([initial]);
 const at = signal(0);
 const currentRoute = () => stack()[at()];
-const canBack = () => at() > 0;
-const canForward = () => at() < stack().length - 1;
 function go(route) {
 	if (route === currentRoute()) return;
 	const kept = stack().slice(0, at() + 1);
 	stack.set([...kept, route]);
 	at.set(kept.length);
 }
-function back() {
-	if (canBack()) at.set(at() - 1);
-}
-function forward() {
-	if (canForward()) at.set(at() + 1);
-}
 
 //#endregion
 //#region chrome.ts
-/**
-* The band the caption buttons sit in, which the page heading and the sidebar's
-* search field share with them: the first row of the window is the titlebar.
-*
-* 44, not the 36 a bare caption strip needs: at 36 a 32-point search field sits
-* one point off the window's edge and the heading's title two thirds of the way
-* up, which reads as "no titlebar" next to the macOS build, where the same two
-* sit in a 48-point band. Windows gets the same room for its own chrome.
-*/
-const TITLEBAR_HEIGHT = 44;
+/** The draggable band above the page content. */
+const TITLEBAR_HEIGHT = 48;
 function reservesCaptions() {
 	const host = platform();
 	return host === "win32" || host === "windows";
 }
 /** The width of the strip the caption buttons take, in points. */
 function captionStrip() {
-	return reservesCaptions() ? 138 : 0;
+	return reservesCaptions() ? 88 : 0;
 }
 /** Below the lights: the three buttons, then air, so the two bands read apart. */
 const MAC_LIGHTS_INSET = 48;
@@ -775,7 +749,7 @@ const MAC_LIGHTS_INSET = 48;
 function headerHeight() {
 	const host = platform();
 	if (host === "darwin" || host === "macos") return 48;
-	return 44;
+	return 48;
 }
 /**
 * The space above the sidebar's search field.
@@ -789,7 +763,7 @@ function headerHeight() {
 function sidebarTopInset(searchHeight) {
 	const host = platform();
 	if (host === "darwin" || host === "macos") return MAC_LIGHTS_INSET;
-	if (host === "win32" || host === "windows") return (44 - searchHeight) / 2;
+	if (host === "win32" || host === "windows") return (48 - searchHeight) / 2;
 	return 16;
 }
 
@@ -975,6 +949,7 @@ function Sidebar(props) {
 		prop(__nsh_hv8, "class", "min-h-0 flex-1 flex-col");
 		bindProp(__nsh_hv8, "style", () => ({ gap: GAP.searchGap }));
 		const __nsh_hv9 = element("scroll");
+		prop(__nsh_hv9, "scrollbar", false);
 		prop(__nsh_hv9, "class", "min-h-0 flex-1");
 		const __nsh_hv10 = element("view");
 		bindProp(__nsh_hv10, "style", () => ({ gap: GAP.groupGap }));
@@ -1058,6 +1033,176 @@ function dragBinding() {
 }
 
 //#endregion
+//#region page.tsx
+/**
+* A page's body while its data has not arrived: skeleton cards instead of the
+* empty states the page would otherwise show, so a read in flight never reads
+* as «nothing here». The page's own heading and controls stay outside this, so
+* its shape is the same before and after the answers land.
+*/
+function Pending(props) {
+	return [() => props.cold ? component(SkeletonCard, {
+		get colors() {
+			return props.colors;
+		},
+		get rows() {
+			return props.rows ?? 3;
+		},
+		get avatar() {
+			return props.avatar;
+		}
+	}) : props.children];
+}
+/**
+* The band over the sheet: an empty row the window is dragged by, floating over
+* the sheet's top edge the way Atlas keeps its bar over a page without tabs.
+* Nothing of the pages lives here — no back and forward buttons, the sidebar
+* owns the route — and it stops where the caption buttons start, so a press on
+* one of them is never a titlebar press.
+*/
+function PageBar() {
+	return (() => {
+		const __nsh_hv0 = element("view");
+		prop(__nsh_hv0, "class", "absolute left-0 right-0 top-0 flex-row items-center");
+		bindProp(__nsh_hv0, "style", () => ({
+			height: headerHeight(),
+			marginRight: captionStrip()
+		}));
+		spread(__nsh_hv0, dragBinding());
+		return __nsh_hv0;
+	})();
+}
+/**
+* The sheet the page lies on: rounded off from the sidebar and the window's
+* edges, with a hairline border, so the shell's tone shows in the gap around it.
+* Atlas's own shape, carried by every page of the Manager.
+*/
+function Sheet(props) {
+	return (() => {
+		const __nsh_hv1 = element("view");
+		prop(__nsh_hv1, "class", "relative min-h-0 min-w-0 flex-1");
+		bindProp(__nsh_hv1, "style", () => ({
+			marginLeft: 8,
+			marginTop: 8,
+			marginRight: 8,
+			marginBottom: 8,
+			borderRadius: 14,
+			borderWidth: 1,
+			borderColor: props.colors.border,
+			backgroundColor: props.colors.background,
+			overflow: "hidden"
+		}));
+		const __nsh_hv2 = element("view");
+		prop(__nsh_hv2, "class", "absolute left-0 right-0 top-0");
+		bindProp(__nsh_hv2, "style", () => ({
+			height: 40,
+			pointerEvents: "none",
+			backgroundImage: `linear-gradient(180deg, ${props.colors.background} 0%, ${props.colors.background} 80%, ${props.colors.background}00 100%)`
+		}));
+		append(__nsh_hv1, __nsh_hv2);
+		insert(__nsh_hv1, () => props.children, __nsh_hv2);
+		return __nsh_hv1;
+	})();
+}
+function Page(props) {
+	return (() => {
+		const __nsh_hv3 = element("scroll");
+		prop(__nsh_hv3, "scrollbar", false);
+		prop(__nsh_hv3, "class", "min-h-0 flex-1");
+		bindProp(__nsh_hv3, "style", () => ({ backgroundColor: props.colors.background }));
+		const __nsh_hv4 = element("view");
+		prop(__nsh_hv4, "class", "w-full");
+		bindProp(__nsh_hv4, "style", () => ({
+			paddingLeft: 26,
+			paddingRight: 26,
+			paddingTop: 40,
+			paddingBottom: settingsMetrics.pageBottom
+		}));
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "class", "flex-row items-center");
+		prop(__nsh_hv5, "style", {
+			marginBottom: 8 * 2,
+			gap: 12
+		});
+		const __nsh_hv6 = element("view");
+		prop(__nsh_hv6, "class", "min-w-0 flex-col");
+		prop(__nsh_hv6, "style", { gap: 4 });
+		insert(__nsh_hv6, [() => props.title ? (() => {
+			const __nsh_hv7 = element("text");
+			bindProp(__nsh_hv7, "style", () => ({
+				fontSize: 24,
+				lineHeight: 30,
+				fontWeight: "700",
+				color: props.colors.foreground
+			}));
+			insert(__nsh_hv7, () => props.title);
+			return __nsh_hv7;
+		})() : null, () => props.hint ? (() => {
+			const __nsh_hv8 = element("text");
+			bindProp(__nsh_hv8, "style", () => ({
+				fontSize: 13,
+				lineHeight: 19,
+				color: props.colors.muted
+			}));
+			insert(__nsh_hv8, () => props.hint);
+			return __nsh_hv8;
+		})() : null]);
+		const __nsh_hv9 = element("view");
+		prop(__nsh_hv9, "class", "flex-1");
+		append(__nsh_hv5, __nsh_hv6);
+		append(__nsh_hv5, __nsh_hv9);
+		insert(__nsh_hv5, () => props.actions ?? null);
+		const __nsh_hv10 = element("view");
+		prop(__nsh_hv10, "style", { gap: 36 });
+		insert(__nsh_hv10, () => props.children);
+		append(__nsh_hv4, __nsh_hv5);
+		append(__nsh_hv4, __nsh_hv10);
+		append(__nsh_hv3, __nsh_hv4);
+		return __nsh_hv3;
+	})();
+}
+/**
+* A section's heading: Atlas reads it a size over the page's body and a weight
+* heavier, so a page scans by its sections before it reads a row. The kit's own
+* `SectionLabel` is 13/500, and the vendored kit is not ours to re-format.
+*/
+function SectionLabel(props) {
+	return (() => {
+		const __nsh_hv11 = element("view");
+		prop(__nsh_hv11, "class", "flex-row items-center justify-between");
+		prop(__nsh_hv11, "style", {
+			marginBottom: 12,
+			paddingLeft: 10
+		});
+		const __nsh_hv12 = element("text");
+		bindProp(__nsh_hv12, "style", () => ({
+			fontSize: 12,
+			lineHeight: 19,
+			fontWeight: "600",
+			color: props.colors.foreground
+		}));
+		insert(__nsh_hv12, () => props.children);
+		append(__nsh_hv11, __nsh_hv12);
+		insert(__nsh_hv11, () => props.right ?? null);
+		return __nsh_hv11;
+	})();
+}
+/** A card's fill and its Atlas radius, so every block on a page agrees. */
+function Card(props) {
+	return (() => {
+		const __nsh_hv13 = element("view");
+		prop(__nsh_hv13, "class", "rounded-xl border overflow-hidden");
+		bindProp(__nsh_hv13, "style", () => ({
+			backgroundColor: props.colors.card,
+			borderColor: props.colors.border,
+			padding: props.padded ? 12 : 0
+		}));
+		insert(__nsh_hv13, () => props.children);
+		return __nsh_hv13;
+	})();
+}
+
+//#endregion
 //#region state.ts
 /**
 * The Manager's mirror of what the host pushes into the page. `manager.bridge`
@@ -1065,10 +1210,6 @@ function dragBinding() {
 * host — `nsh dev`, `nsh test`, a browser — `demoState` keeps every page
 * readable instead of blank.
 */
-/** The combination the Manager's event tap read, handed to the page that asked
-* for it: the widget shows nothing of its own while the keys are held, and the
-* page stores the result as a setting. */
-const hotkeyCaptured = signal("");
 const demoState = {
 	engine: {
 		status: "running",
@@ -1095,82 +1236,36 @@ const demoState = {
 			current: false
 		}]
 	},
-	hex: {
-		state: "ready",
-		installed: true,
-		running: true,
-		compatible: true,
-		version: "0.9.5",
-		apiVersion: "2",
-		model: "parakeet_ultra",
-		models: [{
-			id: "parakeet_ultra",
-			name: "Parakeet Ultra",
-			installed: true,
-			verified: true,
-			selected: true,
-			downloadBytes: 42e7
-		}, {
-			id: "parakeet-v3",
-			name: "Parakeet v3",
-			installed: false,
-			verified: false,
-			selected: false,
-			downloadBytes: 64e7
-		}],
-		hotkeyConflict: false,
-		hexHotkey: "Ctrl+Space",
-		launchOnLogin: false,
-		showDockIcon: false,
-		showMenuBarIcon: false,
-		error: null
-	},
-	models: {
-		root: "C:\\Users\\you\\AppData\\Local\\Mundus\\models",
-		totalBytes: 42005e4,
-		totalSize: "420 МБ",
-		formats: ["gguf"],
-		models: [{
-			id: "gguf/parakeet-ultra-Q8_0.gguf",
-			name: "Parakeet Ultra",
-			fileName: "parakeet-ultra-Q8_0.gguf",
-			format: "gguf",
-			path: "C:\\Users\\you\\AppData\\Local\\Mundus\\models\\gguf\\parakeet-ultra-Q8_0.gguf",
-			sizeBytes: 42e7,
-			size: "420 МБ",
-			active: true,
-			system: false,
-			deletable: true,
-			isDir: false
-		}, {
-			id: "gguf/silero-vad-v6.2-F32.gguf",
-			name: "Silero VAD (системная)",
-			fileName: "silero-vad-v6.2-F32.gguf",
-			format: "gguf",
-			path: "C:\\Users\\you\\AppData\\Local\\Mundus\\models\\gguf\\silero-vad-v6.2-F32.gguf",
-			sizeBytes: 5e4,
-			size: "50 КБ",
-			active: false,
-			system: true,
-			deletable: false,
-			isDir: false
-		}]
-	},
-	usage: {
-		todayMinutes: 214,
-		weekMinutes: 1486,
-		top: [
+	activity: {
+		period: "today",
+		fromMs: 0,
+		toMs: 0,
+		activeMs: 1269e4,
+		idleMs: 246e4,
+		apps: [
 			{
+				id: "app-vscode",
 				name: "Visual Studio Code",
-				minutes: 96
+				activeMs: 576e4,
+				idleMs: 9e5
 			},
 			{
+				id: "app-figma",
 				name: "Figma",
-				minutes: 41
+				activeMs: 246e4,
+				idleMs: 6e5
 			},
 			{
+				id: "app-ghostty",
 				name: "Ghostty",
-				minutes: 38
+				activeMs: 228e4,
+				idleMs: 24e4
+			},
+			{
+				id: "app-browser",
+				name: "Браузер",
+				activeMs: 219e4,
+				idleMs: 72e4
 			}
 		]
 	},
@@ -1188,52 +1283,6 @@ const demoState = {
 		size: "475 КБ",
 		modified: 1793805202952
 	}],
-	connectors: [{
-		id: "greatfrontend",
-		name: "GreatFrontend",
-		connected: true,
-		kind: "learning",
-		detail: "63 задачи"
-	}, {
-		id: "leetcode",
-		name: "LeetCode",
-		connected: false,
-		kind: "learning",
-		detail: "Не подключено"
-	}],
-	hotkey: {
-		running: true,
-		listenAccess: true,
-		capturing: false,
-		held: []
-	},
-	plugins: {
-		catalog: {
-			available: [{
-				id: "com.kosmos.dictation",
-				name: "Диктовка",
-				summary: "Речь в текст по горячей клавише",
-				version: "",
-				running: false,
-				executable: false
-			}],
-			stale: false,
-			url: "https://raw.githubusercontent.com/makekosmos/cortex/main/plugins/catalog.json"
-		},
-		installed: [{
-			id: "com.kosmos.dictation",
-			name: "Диктовка",
-			summary: "Речь в текст по горячей клавише",
-			version: "0.5.2",
-			running: false,
-			executable: true
-		}],
-		releases: { "com.kosmos.dictation": {
-			version: "0.5.3",
-			tag: "dictation-v0.5.3"
-		} },
-		current: null
-	},
 	updates: {
 		state: "available",
 		currentVersion: "0.10.26",
@@ -1269,11 +1318,15 @@ function statusLabel(status) {
 		default: return "Нет связи";
 	}
 }
-function minutes(value) {
-	const hours = Math.floor(value / 60);
-	const rest = value % 60;
-	if (!hours) return `${rest} мин`;
-	return rest ? `${hours} ч ${rest} мин` : `${hours} ч`;
+/** Milliseconds as a person reads them: hours and minutes, and seconds only
+* when there is nothing bigger to say. */
+function duration(milliseconds) {
+	const total = Math.max(0, Math.round(milliseconds / 1e3));
+	const hours = Math.floor(total / 3600);
+	const minutes = Math.floor(total % 3600 / 60);
+	if (hours) return minutes ? `${hours} ч ${minutes} мин` : `${hours} ч`;
+	if (minutes) return `${minutes} мин`;
+	return `${total} с`;
 }
 /**
 * The product version, as the Engine reports it. The Manager's crate version is
@@ -1283,68 +1336,221 @@ function minutes(value) {
 function productVersion(state) {
 	return state.engine.status === "running" ? state.engine.version : "";
 }
+/** The drilldown the bridge last answered: one app's stretches, or nothing
+* while the page has not asked. */
+const activityDetail = signal(null);
+
+//#endregion
+//#region kit.tsx
+/**
+* The controls every page draws the same way, at Atlas's own numbers: a
+* button is a bordered 13-point box, a group is a rounded-xl card of 13/500
+* rows with 16-point side padding, a section title is 12/600, a switch sits in
+* a 45×29 box. Copied from Atlas's `kit.tsx` / `settings.tsx` so the two
+* apps read as one; the palette stays the Manager's own.
+*/
+/** The interface's body size; Atlas reads it from a signal, we keep one. */
+const UI = 13;
+/** A pressable label: a bordered box that takes the accent when selected. */
+function Button(props) {
+	return (() => {
+		const __nsh_hv0 = element("view");
+		bindProp(__nsh_hv0, "onPress", () => props.disabled ? void 0 : props.onPress);
+		prop(__nsh_hv0, "role", "button");
+		bindProp(__nsh_hv0, "accessibilityLabel", () => props.primary ? props.label : void 0);
+		bindProp(__nsh_hv0, "accessibilityState", () => ({
+			selected: !!props.selected,
+			disabled: !!props.disabled
+		}));
+		prop(__nsh_hv0, "class", "rounded-md border px-3 py-2");
+		bindProp(__nsh_hv0, "style", () => ({
+			backgroundColor: props.selected ? props.colors.card : props.colors.background,
+			borderColor: props.selected ? props.colors.accent : props.colors.border,
+			opacity: props.disabled ? .5 : 1,
+			...props.style
+		}));
+		const __nsh_hv1 = element("text");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: UI,
+			fontWeight: props.primary ? 600 : 400,
+			color: props.textColor ?? (props.selected ? props.colors.foreground : props.colors.muted)
+		}));
+		insert(__nsh_hv1, () => props.label);
+		append(__nsh_hv0, __nsh_hv1);
+		return __nsh_hv0;
+	})();
+}
+/** The quiet line that names a group of rows. */
+function SectionTitle(props) {
+	return (() => {
+		const __nsh_hv7 = element("text");
+		bindProp(__nsh_hv7, "style", () => ({
+			marginBottom: 12,
+			color: props.colors.foreground,
+			fontSize: 12,
+			fontWeight: 600,
+			lineHeight: 19
+		}));
+		insert(__nsh_hv7, () => props.children);
+		return __nsh_hv7;
+	})();
+}
+/** A titled group of rows: the rounded card a settings page is built from. */
+function SettingsSection(props) {
+	return (() => {
+		const __nsh_hv8 = element("view");
+		prop(__nsh_hv8, "style", { marginBottom: 22 });
+		const __nsh_hv10 = element("view");
+		prop(__nsh_hv10, "class", "rounded-xl border overflow-hidden");
+		bindProp(__nsh_hv10, "style", () => ({
+			backgroundColor: props.colors.card,
+			borderColor: props.colors.border
+		}));
+		insert(__nsh_hv10, () => props.children);
+		append(__nsh_hv8, __nsh_hv10);
+		insert(__nsh_hv8, [() => props.title ? component(SectionTitle, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return props.title;
+			}
+		}) : null, () => props.note ? (() => {
+			const __nsh_hv9 = element("text");
+			bindProp(__nsh_hv9, "style", () => ({
+				marginBottom: 8,
+				color: props.colors.muted,
+				fontSize: 12,
+				lineHeight: 17
+			}));
+			insert(__nsh_hv9, () => props.note);
+			return __nsh_hv9;
+		})() : null], __nsh_hv10);
+		return __nsh_hv8;
+	})();
+}
+/**
+* One line of a group: a label, an optional description, and the control on
+* the right. `first` drops the divider the row above would draw.
+*/
+function SettingsRow(props) {
+	const colors = props.colors;
+	const body = (() => {
+		const __nsh_hv11 = element("view");
+		prop(__nsh_hv11, "class", "flex-row items-center");
+		bindProp(__nsh_hv11, "style", () => ({
+			gap: 16,
+			paddingHorizontal: props.flush ? 0 : 16,
+			paddingTop: 13,
+			paddingBottom: 13,
+			borderTopWidth: props.first ? 0 : 1,
+			borderColor: colors.border
+		}));
+		const __nsh_hv12 = element("view");
+		prop(__nsh_hv12, "class", "min-w-0 flex-1");
+		const __nsh_hv13 = element("text");
+		bindProp(__nsh_hv13, "style", () => ({
+			color: colors.foreground,
+			fontSize: UI,
+			fontWeight: 500,
+			lineHeight: 20
+		}));
+		insert(__nsh_hv13, () => props.title);
+		append(__nsh_hv12, __nsh_hv13);
+		insert(__nsh_hv12, () => props.description ? (() => {
+			const __nsh_hv14 = element("text");
+			bindProp(__nsh_hv14, "style", () => ({
+				color: colors.muted,
+				fontSize: 12,
+				lineHeight: 17,
+				marginTop: 3
+			}));
+			insert(__nsh_hv14, () => props.description);
+			return __nsh_hv14;
+		})() : null);
+		append(__nsh_hv11, __nsh_hv12);
+		insert(__nsh_hv11, () => props.leading, __nsh_hv12);
+		insert(__nsh_hv11, () => props.children);
+		return __nsh_hv11;
+	})();
+	if (!props.onPress) return body;
+	return (() => {
+		const __nsh_hv15 = element("view");
+		bindProp(__nsh_hv15, "onPress", () => props.onPress);
+		prop(__nsh_hv15, "role", "button");
+		bindProp(__nsh_hv15, "accessibilityLabel", () => props.title);
+		bindProp(__nsh_hv15, "hoverStyle", () => ({ backgroundColor: colors.raised }));
+		prop(__nsh_hv15, "style", {
+			cursor: "pointer",
+			borderRadius: 10
+		});
+		insert(__nsh_hv15, body);
+		return __nsh_hv15;
+	})();
+}
+/** A switch in Atlas's 45×29 box (the host's own toggle inside). */
+function Toggle(props) {
+	return (() => {
+		const __nsh_hv16 = element("view");
+		prop(__nsh_hv16, "class", "shrink-0 items-center justify-center");
+		prop(__nsh_hv16, "style", {
+			width: 45,
+			height: 29
+		});
+		insert(__nsh_hv16, component(Switch, {
+			get value() {
+				return props.on;
+			},
+			get colors() {
+				return props.colors;
+			},
+			onChange: () => props.onPress(),
+			get accessibilityLabel() {
+				return props.label;
+			}
+		}));
+		return __nsh_hv16;
+	})();
+}
 
 //#endregion
 //#region modal.tsx
 /**
-* The one modal shell of the Manager: a dimmed page, a card with a hairline
-* rule, a title row and a footer row. The backdrop is the card's sibling, not
-* its ancestor — a press inside the card must not close it.
+* The one modal shell of the Manager, at Atlas's Dialog: a dimmed page, a
+* 440-point card rounded-xl with a 14-point title. The backdrop is the card's
+* sibling, not its ancestor — a press inside the card must not close it.
 */
 function Modal(props) {
 	return (() => {
 		const __nsh_hv0 = element("view");
-		prop(__nsh_hv0, "class", "absolute inset-0 items-center justify-center px-6");
+		prop(__nsh_hv0, "class", "absolute inset-0 items-center justify-center bg-[#00000080] px-4");
 		const __nsh_hv1 = element("view");
 		bindProp(__nsh_hv1, "onPress", () => props.onDismiss);
 		prop(__nsh_hv1, "accessibilityLabel", "Закрыть окно");
 		prop(__nsh_hv1, "role", "button");
 		prop(__nsh_hv1, "class", "absolute inset-0");
-		prop(__nsh_hv1, "style", { backgroundColor: "#00000059" });
 		const __nsh_hv2 = element("view");
-		prop(__nsh_hv2, "class", "z-10 flex-col rounded-[16px] border");
+		prop(__nsh_hv2, "class", "z-10 w-full rounded-xl border p-4");
 		bindProp(__nsh_hv2, "style", () => ({
-			width: props.width ?? 420,
+			maxWidth: props.width ?? 440,
 			borderColor: props.colors.border,
 			backgroundColor: props.colors.card
 		}));
-		prop(__nsh_hv2, "role", "none");
-		const __nsh_hv3 = element("view");
-		prop(__nsh_hv3, "class", "w-full flex-row items-center px-5 pb-3 pt-5");
-		prop(__nsh_hv3, "style", { gap: 6 });
-		const __nsh_hv4 = element("text");
-		prop(__nsh_hv4, "class", "flex-1 text-[15px] font-semibold");
-		bindProp(__nsh_hv4, "style", () => ({ color: props.colors.foreground }));
-		insert(__nsh_hv4, () => props.title);
-		const __nsh_hv5 = element("view");
-		bindProp(__nsh_hv5, "onPress", () => props.onDismiss);
-		prop(__nsh_hv5, "role", "button");
-		prop(__nsh_hv5, "accessibilityLabel", "Закрыть карточку");
-		prop(__nsh_hv5, "class", "h-6 w-6 items-center justify-center rounded-md");
-		bindProp(__nsh_hv5, "hoverStyle", () => ({ backgroundColor: props.colors.background }));
-		const __nsh_hv6 = element("text");
-		prop(__nsh_hv6, "class", "text-[13px]");
-		bindProp(__nsh_hv6, "style", () => ({ color: props.colors.muted }));
-		const __nsh_hv7 = text("✕");
-		append(__nsh_hv6, __nsh_hv7);
-		append(__nsh_hv5, __nsh_hv6);
-		append(__nsh_hv3, __nsh_hv4);
-		append(__nsh_hv3, __nsh_hv5);
-		const __nsh_hv8 = element("view");
-		prop(__nsh_hv8, "class", "w-full px-5 pb-5");
-		prop(__nsh_hv8, "style", { gap: 10 });
-		insert(__nsh_hv8, () => props.children);
+		const __nsh_hv3 = element("text");
+		prop(__nsh_hv3, "class", "mb-3 text-[14px]");
+		bindProp(__nsh_hv3, "style", () => ({ color: props.colors.foreground }));
+		insert(__nsh_hv3, () => props.title);
+		const __nsh_hv4 = element("view");
+		prop(__nsh_hv4, "style", { gap: 10 });
+		insert(__nsh_hv4, () => props.children);
 		append(__nsh_hv2, __nsh_hv3);
-		append(__nsh_hv2, __nsh_hv8);
+		append(__nsh_hv2, __nsh_hv4);
 		insert(__nsh_hv2, () => props.footer ? (() => {
-			const __nsh_hv9 = element("view");
-			prop(__nsh_hv9, "class", "flex-row items-center justify-end border-t px-5 py-3");
-			bindProp(__nsh_hv9, "style", () => ({
-				borderColor: props.colors.border,
-				gap: 12
-			}));
-			insert(__nsh_hv9, () => props.footer);
-			return __nsh_hv9;
+			const __nsh_hv5 = element("view");
+			prop(__nsh_hv5, "class", "mt-4 flex-row items-center justify-end");
+			prop(__nsh_hv5, "style", { gap: 12 });
+			insert(__nsh_hv5, () => props.footer);
+			return __nsh_hv5;
 		})() : null);
 		append(__nsh_hv0, __nsh_hv1);
 		append(__nsh_hv0, __nsh_hv2);
@@ -1354,15 +1560,15 @@ function Modal(props) {
 /** A sentence in a modal: the question the user is answering. */
 function note(colors, text) {
 	return (() => {
-		const __nsh_hv10 = element("text");
-		prop(__nsh_hv10, "class", "text-[12px] leading-[18px]");
-		bindProp(__nsh_hv10, "style", () => ({ color: colors.muted }));
-		insert(__nsh_hv10, text);
-		return __nsh_hv10;
+		const __nsh_hv6 = element("text");
+		prop(__nsh_hv6, "class", "text-[12px] leading-[18px]");
+		bindProp(__nsh_hv6, "style", () => ({ color: colors.muted }));
+		insert(__nsh_hv6, text);
+		return __nsh_hv6;
 	})();
 }
 function Cancel(props) {
-	return component(PillButton, {
+	return component(Button, {
 		get colors() {
 			return props.colors;
 		},
@@ -1375,18 +1581,25 @@ function Cancel(props) {
 	});
 }
 function Confirm(props) {
-	return component(PillButton, {
+	return component(Button, {
 		get colors() {
 			return props.colors;
 		},
-		get tone() {
-			return props.tone ?? "accent";
+		primary: true,
+		get selected() {
+			return props.tone !== "danger";
 		},
 		get label() {
 			return props.label;
 		},
 		get onPress() {
 			return props.onPress;
+		},
+		get textColor() {
+			return props.tone === "danger" ? props.colors.danger : void 0;
+		},
+		get style() {
+			return props.tone === "danger" ? { borderColor: props.colors.danger } : void 0;
 		}
 	});
 }
@@ -1708,267 +1921,70 @@ function ReportDialog(props) {
 }
 
 //#endregion
-//#region switch.tsx
-function Switch(props) {
-	const SIDE = 2;
-	const KNOB = 18;
-	return (() => {
-		const __nsh_hv0 = element("view");
-		prop(__nsh_hv0, "onPress", () => props.onChange(!props.value));
-		prop(__nsh_hv0, "role", "switch");
-		bindProp(__nsh_hv0, "accessibilityLabel", () => props.accessibilityLabel);
-		bindProp(__nsh_hv0, "accessibilityState", () => ({ checked: props.value }));
-		prop(__nsh_hv0, "class", "justify-center");
-		bindProp(__nsh_hv0, "style", () => ({
-			width: 44,
-			height: 22,
-			borderRadius: 11,
-			backgroundColor: props.value ? props.colors.accent : props.colors.input ?? props.colors.raised,
-			boxShadow: !props.value ? [{
-				x: 0,
-				y: 0,
-				spread: 1,
-				color: "#2f3543",
-				inset: true
-			}] : void 0,
-			cursor: "pointer",
-			transitionProperty: "background-color",
-			transitionDuration: 110,
-			transitionTimingFunction: "ease-out"
-		}));
-		const __nsh_hv1 = element("view");
-		bindProp(__nsh_hv1, "style", () => ({
-			position: "absolute",
-			width: KNOB,
-			height: KNOB,
-			borderRadius: KNOB / 2,
-			left: SIDE,
-			top: SIDE,
-			backgroundColor: "#ffffff",
-			boxShadow: "0 1px 1.75px #00000038",
-			transform: `translateX(${props.value ? 22 : 0}px)`,
-			transitionProperty: "transform",
-			transitionDuration: 110,
-			transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)"
-		}));
-		append(__nsh_hv0, __nsh_hv1);
-		return __nsh_hv0;
-	})();
-}
-
-//#endregion
-//#region page.tsx
-/**
-* The same chevron as the kit's, mirrored. The kit draws one glyph pointing
-* right and this renderer has no `rotate`, so the back arrow is its own path:
-* the shape is symmetric about the middle of the box.
-*/
-const CHEVRON_LEFT = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M14.5%206l-6%206%206%206%22%2F%3E%3C%2Fsvg%3E";
-/** The kit's own chevron, pointing right: the forward arrow. */
-const CHEVRON_RIGHT = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9.5%206l6%206-6%206%22%2F%3E%3C%2Fsvg%3E";
-/** One half of the anchors' pill: a chevron, dimmed when there is no step. */
-function Anchor(props) {
-	return (() => {
-		const __nsh_hv0 = element("view");
-		prop(__nsh_hv0, "onPress", () => props.enabled ? props.onPress() : void 0);
-		prop(__nsh_hv0, "role", "button");
-		bindProp(__nsh_hv0, "accessibilityLabel", () => props.direction === "back" ? "Назад" : "Вперёд");
-		prop(__nsh_hv0, "class", "items-center justify-center");
-		bindProp(__nsh_hv0, "style", () => ({
-			width: 34,
-			height: 30,
-			opacity: props.enabled ? 1 : .32
-		}));
-		const __nsh_hv1 = element("image");
-		bindProp(__nsh_hv1, "src", () => props.direction === "back" ? CHEVRON_LEFT : CHEVRON_RIGHT);
-		bindProp(__nsh_hv1, "style", () => ({
-			width: 15,
-			height: 15,
-			tintColor: props.colors.foreground
-		}));
-		append(__nsh_hv0, __nsh_hv1);
-		return __nsh_hv0;
-	})();
-}
-/** Back and forward, in one pill: the two halves share a fill and a radius. */
-function Anchors(props) {
-	return (() => {
-		const __nsh_hv2 = element("view");
-		prop(__nsh_hv2, "class", "flex-row items-center");
-		bindProp(__nsh_hv2, "style", () => ({
-			height: 30,
-			borderRadius: 8,
-			overflow: "hidden",
-			backgroundColor: props.colors.raised,
-			marginRight: 12
-		}));
-		const __nsh_hv3 = element("view");
-		bindProp(__nsh_hv3, "style", () => ({
-			width: 1,
-			height: 18,
-			backgroundColor: props.colors.border
-		}));
-		append(__nsh_hv2, __nsh_hv3);
-		insert(__nsh_hv2, component(Anchor, {
-			direction: "back",
-			get enabled() {
-				return canBack();
-			},
-			get colors() {
-				return props.colors;
-			},
-			onPress: back
-		}), __nsh_hv3);
-		insert(__nsh_hv2, component(Anchor, {
-			direction: "forward",
-			get enabled() {
-				return canForward();
-			},
-			get colors() {
-				return props.colors;
-			},
-			onPress: forward
-		}));
-		return __nsh_hv2;
-	})();
-}
-/**
-* A page's body while its data has not arrived: skeleton cards instead of the
-* empty states the page would otherwise show, so a read in flight never reads
-* as «nothing here». The page's own heading and controls stay outside this, so
-* its shape is the same before and after the answers land.
-*/
-function Pending(props) {
-	if (!props.cold) return props.children;
-	return component(SkeletonCard, {
-		get colors() {
-			return props.colors;
-		},
-		get rows() {
-			return props.rows ?? 3;
-		},
-		get avatar() {
-			return props.avatar;
-		}
-	});
-}
-/**
-* The frame every page sits in: the scroll area, its gutter, the heading row the
-* window is dragged by, and the column the sections stack in.
-*
-* The kit's `SettingsPage` does the same but caps the column at 1180 points,
-* which leaves a strip of bare background on a wide window. A Manager window is
-* the size the person gave it, so the cards take all of it.
-*/
-function Page(props) {
-	const controls = titleBar();
-	return (() => {
-		const __nsh_hv4 = element("scroll");
-		prop(__nsh_hv4, "class", "min-h-0 flex-1");
-		bindProp(__nsh_hv4, "style", () => ({ backgroundColor: props.colors.background }));
-		const __nsh_hv5 = element("view");
-		prop(__nsh_hv5, "class", "w-full");
-		bindProp(__nsh_hv5, "style", () => ({
-			paddingLeft: settingsMetrics.pageGutter,
-			paddingRight: settingsMetrics.pageGutter,
-			paddingTop: 0,
-			paddingBottom: settingsMetrics.pageBottom
-		}));
-		const __nsh_hv6 = element("view");
-		prop(__nsh_hv6, "class", "flex-row items-center");
-		bindProp(__nsh_hv6, "style", () => ({
-			height: headerHeight(),
-			paddingLeft: controls.left,
-			marginRight: captionStrip()
-		}));
-		spread(__nsh_hv6, dragBinding());
-		const __nsh_hv8 = element("view");
-		prop(__nsh_hv8, "class", "flex-1");
-		append(__nsh_hv6, __nsh_hv8);
-		insert(__nsh_hv6, [
-			component(Anchors, { get colors() {
-				return props.colors;
-			} }),
-			() => props.title ? (() => {
-				const __nsh_hv7 = element("text");
-				bindProp(__nsh_hv7, "style", () => ({
-					fontSize: 13,
-					lineHeight: 19,
-					fontWeight: "500",
-					color: props.colors.foreground
-				}));
-				insert(__nsh_hv7, () => props.title);
-				return __nsh_hv7;
-			})() : null,
-			() => props.actions ?? null
-		], __nsh_hv8);
-		const __nsh_hv9 = element("view");
-		bindProp(__nsh_hv9, "style", () => ({
-			gap: settingsMetrics.sectionGap,
-			marginTop: settingsMetrics.headerGap
-		}));
-		insert(__nsh_hv9, () => props.children);
-		append(__nsh_hv5, __nsh_hv6);
-		append(__nsh_hv5, __nsh_hv9);
-		append(__nsh_hv4, __nsh_hv5);
-		return __nsh_hv4;
-	})();
-}
-
-//#endregion
 //#region pages/server.tsx
 /** The page of the reference: what the Engine is doing right now. */
 function ServerPage(props) {
 	const state = () => props.state();
 	const code = state().sync.ownCode;
 	const engineRunning = () => state().engine.status === "running";
-	const engineBusy = () => state().engine.status === "starting" || state().engine.status === "stopping";
 	const releaseWaiting = () => {
 		const updates = state().updates;
 		return updates.canInstall || !!updates.newVersion || updates.percent > 0 && updates.percent < 100;
 	};
+	const lead = (name) => component(Icon, {
+		name,
+		size: 16,
+		get color() {
+			return props.colors.muted;
+		}
+	});
 	return component(Page, {
 		get colors() {
 			return props.colors;
 		},
 		title: "Сервер",
+		hint: "Движок Mundus и подключение к нему",
 		get children() {
 			return [
-				component(Card, {
+				component(SettingsSection, {
 					get colors() {
 						return props.colors;
 					},
 					get children() {
-						return [component(CardRow, {
+						return [component(SettingsRow, {
 							get colors() {
 								return props.colors;
 							},
-							logo: true,
+							first: true,
 							get title() {
 								return productVersion(state()) ? `Mundus ${productVersion(state())}` : "Mundus";
 							},
-							get subtitle() {
+							get description() {
 								return productVersion(state()) ? `${statusLabel(state().engine.status)} · канал ${state().engine.channel}` : statusLabel(state().engine.status);
 							},
-							last: true,
-							get right() {
+							get children() {
 								return (() => {
 									const __nsh_hv0 = element("view");
-									prop(__nsh_hv0, "class", "flex-row items-center gap-2");
-									insert(__nsh_hv0, [component(PillButton, {
+									prop(__nsh_hv0, "class", "flex-row items-center");
+									prop(__nsh_hv0, "style", { gap: 8 });
+									insert(__nsh_hv0, [component(Button, {
 										get colors() {
 											return props.colors;
 										},
-										get tone() {
-											return engineRunning() ? "danger" : "accent";
+										primary: true,
+										get selected() {
+											return !engineRunning();
 										},
 										get label() {
 											return engineRunning() ? "Остановить" : "Запустить";
 										},
-										get disabled() {
-											return engineBusy();
+										onPress: () => props.onCommand(engineRunning() ? "server.stop" : "server.start"),
+										get textColor() {
+											return engineRunning() ? props.colors.danger : void 0;
 										},
-										onPress: () => props.onCommand(engineRunning() ? "server.stop" : "server.start")
+										get style() {
+											return engineRunning() ? { borderColor: props.colors.danger } : void 0;
+										}
 									}), () => releaseWaiting() ? updateAction({
 										...props,
 										updates: state().updates
@@ -1976,156 +1992,144 @@ function ServerPage(props) {
 									return __nsh_hv0;
 								})();
 							}
-						}), component(CardRow, {
+						}), component(SettingsRow, {
 							get colors() {
 								return props.colors;
 							},
 							title: "Запуск при входе",
-							last: true,
-							get right() {
-								return component(Switch, {
+							get children() {
+								return component(Toggle, {
 									get colors() {
 										return props.colors;
 									},
-									get value() {
+									label: "Запуск при входе",
+									get on() {
 										return state().settings.autostart;
 									},
-									accessibilityLabel: "Запуск при входе",
-									onChange: (value) => props.onCommand("settings.autostart", { value })
+									onPress: () => props.onCommand("settings.autostart", { value: !state().settings.autostart })
 								});
 							}
 						})];
 					}
 				}),
-				(() => {
-					const __nsh_hv1 = element("view");
-					insert(__nsh_hv1, [component(SectionLabel, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return "Коннектор";
-						}
-					}), component(Card, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return [
-								component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									icon: "globe",
-									title: "Подключить другие устройства",
-									get subtitle() {
-										return state().sync.running ? "Синхронизация включена" : "Синхронизация выключена";
-									},
-									get right() {
-										return component(PillButton, {
-											get colors() {
-												return props.colors;
-											},
-											tone: "accent",
-											label: "Подключить",
-											onPress: () => props.onCommand("connect.open")
-										});
-									}
-								}),
-								component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									icon: "key",
-									title: "Код этого компьютера",
-									subtitle: code ? "Введите его на другом устройстве" : "Покажите код тому, кого подключаете",
-									get right() {
-										return component(PillButton, {
-											get colors() {
-												return props.colors;
-											},
-											label: code ? "Скрыть" : "Показать",
-											onPress: () => props.onCommand(code ? "pairing.hide" : "pairing.code")
-										});
-									}
-								}),
-								() => code ? component(FieldRow, {
-									get colors() {
-										return props.colors;
-									},
-									label: "Код",
-									get children() {
-										return (() => {
-											const __nsh_hv2 = element("text");
-											bindProp(__nsh_hv2, "style", () => ({
-												fontSize: 11.5,
-												color: props.colors.muted
-											}));
-											insert(__nsh_hv2, code);
-											return __nsh_hv2;
-										})();
-									}
-								}) : null,
-								component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									icon: "monitor",
-									title: "Девайсов подключено",
-									get subtitle() {
-										return state().sync.peers.length ? `${state().sync.peers.length} в списке` : "Пока ни одного";
-									},
-									last: true,
-									get right() {
-										return component(PillButton, {
-											get colors() {
-												return props.colors;
-											},
-											label: "Открыть",
-											onPress: () => props.onCommand("route", { route: "devices" })
-										});
-									}
-								})
-							];
-						}
-					})]);
-					return __nsh_hv1;
-				})(),
-				(() => {
-					const __nsh_hv3 = element("view");
-					insert(__nsh_hv3, [component(SectionLabel, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return "Компьютер";
-						}
-					}), component(Card, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return component(FieldRow, {
+				component(SettingsSection, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Коннектор",
+					get children() {
+						return [
+							component(SettingsRow, {
 								get colors() {
 									return props.colors;
 								},
-								label: "Имя",
+								first: true,
+								get leading() {
+									return lead("globe");
+								},
+								title: "Подключить другие устройства",
+								get description() {
+									return state().sync.running ? "Синхронизация включена" : "Синхронизация выключена";
+								},
+								get children() {
+									return component(Button, {
+										get colors() {
+											return props.colors;
+										},
+										primary: true,
+										selected: true,
+										label: "Подключить",
+										onPress: () => props.onCommand("connect.open")
+									});
+								}
+							}),
+							component(SettingsRow, {
+								get colors() {
+									return props.colors;
+								},
+								get leading() {
+									return lead("key");
+								},
+								title: "Код этого компьютера",
+								description: code ? "Введите его на другом устройстве" : "Покажите код тому, кого подключаете",
+								get children() {
+									return component(Button, {
+										get colors() {
+											return props.colors;
+										},
+										label: code ? "Скрыть" : "Показать",
+										onPress: () => props.onCommand(code ? "pairing.hide" : "pairing.code")
+									});
+								}
+							}),
+							() => code ? component(SettingsRow, {
+								get colors() {
+									return props.colors;
+								},
+								flush: true,
+								title: "Код",
 								get children() {
 									return (() => {
-										const __nsh_hv4 = element("text");
-										bindProp(__nsh_hv4, "style", () => ({
-											fontSize: 13,
-											color: props.colors.foreground
+										const __nsh_hv1 = element("text");
+										bindProp(__nsh_hv1, "style", () => ({
+											fontSize: 12,
+											color: props.colors.muted
 										}));
-										insert(__nsh_hv4, () => state().client.name);
-										return __nsh_hv4;
+										insert(__nsh_hv1, code);
+										return __nsh_hv1;
 									})();
 								}
-							});
-						}
-					})]);
-					return __nsh_hv3;
-				})()
+							}) : null,
+							component(SettingsRow, {
+								get colors() {
+									return props.colors;
+								},
+								get leading() {
+									return lead("monitor");
+								},
+								title: "Девайсов подключено",
+								get description() {
+									return state().sync.peers.length ? `${state().sync.peers.length} в списке` : "Пока ни одного";
+								},
+								get children() {
+									return component(Button, {
+										get colors() {
+											return props.colors;
+										},
+										label: "Открыть",
+										onPress: () => props.onCommand("route", { route: "devices" })
+									});
+								}
+							})
+						];
+					}
+				}),
+				component(SettingsSection, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Компьютер",
+					get children() {
+						return component(SettingsRow, {
+							get colors() {
+								return props.colors;
+							},
+							first: true,
+							title: "Имя",
+							get children() {
+								return (() => {
+									const __nsh_hv2 = element("text");
+									bindProp(__nsh_hv2, "style", () => ({
+										fontSize: 13,
+										color: props.colors.foreground
+									}));
+									insert(__nsh_hv2, () => state().client.name);
+									return __nsh_hv2;
+								})();
+							}
+						});
+					}
+				})
 			];
 		}
 	});
@@ -2133,248 +2137,479 @@ function ServerPage(props) {
 
 //#endregion
 //#region pages/system.tsx
+function PreferencesPage(props) {
+	const state = () => props.state();
+	const toggle = (label, value, command, description, first) => component(SettingsRow, {
+		get colors() {
+			return props.colors;
+		},
+		title: label,
+		description,
+		first,
+		get children() {
+			return component(Toggle, {
+				get colors() {
+					return props.colors;
+				},
+				label,
+				on: value,
+				onPress: () => props.onCommand(command, { value: !value })
+			});
+		}
+	});
+	return component(Page, {
+		get colors() {
+			return props.colors;
+		},
+		title: "Настройки",
+		hint: "Запуск, обновления и помощь",
+		get children() {
+			return [component(SettingsSection, {
+				get colors() {
+					return props.colors;
+				},
+				title: "Общие",
+				get children() {
+					return [
+						() => toggle("Запуск при входе", state().settings.autostart, "settings.autostart", "Движок стартует сам при входе, без Manager", true),
+						() => toggle("Телеметрия", state().settings.telemetry, "settings.telemetry", "Общая статистика использования Engine"),
+						() => toggle("Отчёты о сбоях", state().settings.autoCrashReport, "settings.autoCrashReport", "Если Движок упал при запуске, отчёт уйдёт сам — без вашего участия"),
+						() => toggle("Ночные сборки", state().settings.updateChannel === "nightly", "settings.updateChannel", "Кроме стабильных выпусков ставить nightly: новые версии раньше, но это пробные сборки")
+					];
+				}
+			}), component(SettingsSection, {
+				get colors() {
+					return props.colors;
+				},
+				title: "Помощь",
+				get children() {
+					return [component(SettingsRow, {
+						get colors() {
+							return props.colors;
+						},
+						first: true,
+						title: "Сообщить об ошибке",
+						description: "Движок приложит свои логи за последние часы и заведёт тикет",
+						onPress: () => props.onCommand("report.open", { kind: "bug" })
+					}), component(SettingsRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Предложить идею",
+						description: "Чего не хватает — с логами за выбранное окно",
+						onPress: () => props.onCommand("report.open", { kind: "feature" })
+					})];
+				}
+			})];
+		}
+	});
+}
+
+//#endregion
+//#region pages/activity.tsx
+/**
+* Время в приложениях. The Engine keeps usage as compact spans of one UTC day
+* and answers them paged (`usage.timeline`); this page asks for the local range
+* it wants, and the Manager clips that range exactly, so a span that started
+* before local midnight counts for the part inside it. Idle time is the Engine's
+* own flag, shown apart: a window left in front while the person is away is not
+* time in the app.
+*/
+const PERIODS = [
+	{
+		id: "today",
+		label: "Сегодня"
+	},
+	{
+		id: "week",
+		label: "7 дней"
+	},
+	{
+		id: "month",
+		label: "30 дней"
+	}
+];
+/** The period the person picked. Module-level, because the page is rebuilt
+* every time the sidebar comes back to it and the choice is not a page's state
+* it should lose. */
+const chosen = signal("today");
+/** The application whose stretches are open, if any. */
+const expanded = signal("");
+/** How many stretches one drilldown draws before it stops listing them. */
+const INTERVALS_SHOWN = 60;
+/**
+* The local range of one period: midnight of the first local day, to now. The
+* calendar question — which day is today, where midnight was — belongs to the
+* page's `Date`, and the Engine only knows UTC days.
+*/
+function rangeFor(period) {
+	const now = /* @__PURE__ */ new Date();
+	const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+	const back = period === "week" ? 6 : period === "month" ? 29 : 0;
+	if (back) start.setDate(start.getDate() - back);
+	return {
+		fromMs: start.getTime(),
+		toMs: now.getTime()
+	};
+}
+function clock(milliseconds) {
+	const date = new Date(milliseconds);
+	return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+function shortDate(milliseconds) {
+	const date = new Date(milliseconds);
+	return `${String(date.getDate()).padStart(2, "0")}.${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+/** The line under the total: what exactly was read. Without an answer yet the
+* page's own range stands in, so the line names the period being read instead
+* of saying nothing. */
+function rangeLabel(period, fromMs, toMs) {
+	const range = fromMs && toMs ? {
+		fromMs,
+		toMs
+	} : rangeFor(period);
+	if (period === "today") return `сегодня, ${clock(range.fromMs)} – ${clock(range.toMs)}`;
+	return `${shortDate(range.fromMs)} – ${shortDate(range.toMs)}`;
+}
+function share(app, total) {
+	if (!total) return "";
+	return `${Math.round(app.activeMs / total * 100)}%`;
+}
+function IntervalLine(props) {
+	const length = props.interval.endMs - props.interval.startMs;
+	const start = props.interval.startMs, end = props.interval.endMs;
+	const ending = shortDate(start) === shortDate(end) ? clock(end) : shortDate(end) + " " + clock(end);
+	const span = shortDate(start) + "  " + clock(start) + " – " + ending;
+	return (() => {
+		const __nsh_hv0 = element("view");
+		prop(__nsh_hv0, "class", "flex-row items-center");
+		prop(__nsh_hv0, "style", {
+			gap: 8,
+			paddingVertical: 2
+		});
+		const __nsh_hv1 = element("text");
+		prop(__nsh_hv1, "class", "font-mono");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: 12,
+			color: props.colors.foreground
+		}));
+		insert(__nsh_hv1, span);
+		const __nsh_hv2 = element("text");
+		bindProp(__nsh_hv2, "style", () => ({
+			fontSize: 12,
+			color: props.colors.muted
+		}));
+		insert(__nsh_hv2, () => props.interval.idle ? `простой · ${duration(length)}` : duration(length));
+		append(__nsh_hv0, __nsh_hv1);
+		append(__nsh_hv0, __nsh_hv2);
+		return __nsh_hv0;
+	})();
+}
+function Intervals(props) {
+	const detail = () => activityDetail();
+	const mine = () => detail()?.id === props.app.id ? detail().intervals : null;
+	return (() => {
+		const __nsh_hv3 = element("view");
+		prop(__nsh_hv3, "style", {
+			paddingLeft: 12,
+			paddingRight: 12,
+			paddingBottom: 10
+		});
+		insert(__nsh_hv3, [
+			() => !mine()?.length ? (() => {
+				const __nsh_hv4 = element("text");
+				bindProp(__nsh_hv4, "style", () => ({
+					fontSize: 12,
+					color: props.colors.muted
+				}));
+				insert(__nsh_hv4, () => mine() ? "Интервалов нет" : "Читаем интервалы…");
+				return __nsh_hv4;
+			})() : null,
+			() => mine()?.slice(0, INTERVALS_SHOWN).map((interval, index) => component(IntervalLine, {
+				get key() {
+					return `${interval.startMs}-${index}`;
+				},
+				interval,
+				get colors() {
+					return props.colors;
+				}
+			})),
+			() => (mine()?.length ?? 0) > INTERVALS_SHOWN ? (() => {
+				const __nsh_hv5 = element("text");
+				bindProp(__nsh_hv5, "style", () => ({
+					fontSize: 12,
+					color: props.colors.muted
+				}));
+				insert(__nsh_hv5, () => `…и ещё ${(mine()?.length ?? 0) - INTERVALS_SHOWN}`);
+				return __nsh_hv5;
+			})() : null
+		]);
+		return __nsh_hv3;
+	})();
+}
+function PeriodButton(props) {
+	const press = () => props.pick(props.period.id);
+	return (() => {
+		const __nsh_hv6 = element("view");
+		insert(__nsh_hv6, () => chosen() === props.period.id ? component(PillButton, {
+			get colors() {
+				return props.colors;
+			},
+			tone: "accent",
+			get label() {
+				return props.period.label;
+			},
+			onPress: press
+		}) : component(PillButton, {
+			get colors() {
+				return props.colors;
+			},
+			get label() {
+				return props.period.label;
+			},
+			onPress: press
+		}));
+		return __nsh_hv6;
+	})();
+}
 function ActivityPage(props) {
-	const usage = () => props.state().usage;
-	/** The days are summed from the usage table, so the first read of a session
-	* takes a moment: a skeleton meanwhile, never «нечего показать». */
-	const cold = () => !isRead(props.state(), "usage");
+	const activity = () => props.state().activity;
+	const apps = () => activity().apps;
+	const total = () => activity().activeMs + activity().idleMs;
+	/** The spans of a month are summed before the page shows a number, so the
+	* first read of a period takes a moment: a skeleton meanwhile, never
+	* «нечего показать». */
+	const cold = () => !isRead(props.state(), "activity");
+	const load = (period) => {
+		const range = rangeFor(period);
+		props.onCommand("activity.load", {
+			period,
+			fromMs: range.fromMs,
+			toMs: range.toMs
+		});
+	};
+	effect(() => {
+		const period = chosen();
+		const range = rangeFor(period);
+		props.onCommand("activity.load", {
+			period,
+			fromMs: range.fromMs,
+			toMs: range.toMs
+		});
+	});
+	const pick = (period) => {
+		if (period === chosen()) return;
+		expanded.set("");
+		activityDetail.set(null);
+		chosen.set(period);
+	};
+	const toggle = (app) => {
+		if (expanded() === app.id) {
+			expanded.set("");
+			return;
+		}
+		expanded.set(app.id);
+		props.onCommand("activity.app", { id: app.id });
+	};
 	return component(Page, {
 		get colors() {
 			return props.colors;
 		},
 		title: "Активность",
 		get children() {
-			return component(Pending, {
+			return [(() => {
+				const __nsh_hv7 = element("view");
+				prop(__nsh_hv7, "class", "flex-row items-center");
+				prop(__nsh_hv7, "style", { gap: 8 });
+				insert(__nsh_hv7, () => PERIODS.map((period) => component(PeriodButton, {
+					get colors() {
+						return props.colors;
+					},
+					period,
+					pick
+				})));
+				return __nsh_hv7;
+			})(), () => activity().error ? component(Card, {
+				get colors() {
+					return props.colors;
+				},
+				padded: true,
+				get children() {
+					return (() => {
+						const __nsh_hv8 = element("view");
+						prop(__nsh_hv8, "style", { gap: 8 });
+						const __nsh_hv9 = element("text");
+						bindProp(__nsh_hv9, "style", () => ({
+							fontSize: 13,
+							fontWeight: "600",
+							color: props.colors.foreground
+						}));
+						const __nsh_hv10 = text("Активность не прочитана");
+						append(__nsh_hv9, __nsh_hv10);
+						const __nsh_hv11 = element("text");
+						bindProp(__nsh_hv11, "style", () => ({
+							fontSize: 12,
+							lineHeight: 17,
+							color: props.colors.muted
+						}));
+						insert(__nsh_hv11, () => activity().error);
+						const __nsh_hv12 = element("view");
+						prop(__nsh_hv12, "class", "flex-row");
+						prop(__nsh_hv12, "style", { gap: 8 });
+						insert(__nsh_hv12, component(PillButton, {
+							get colors() {
+								return props.colors;
+							},
+							tone: "accent",
+							label: "Повторить",
+							onPress: () => load(chosen())
+						}));
+						append(__nsh_hv8, __nsh_hv9);
+						append(__nsh_hv8, __nsh_hv11);
+						append(__nsh_hv8, __nsh_hv12);
+						return __nsh_hv8;
+					})();
+				}
+			}) : component(Pending, {
 				get cold() {
 					return cold();
 				},
 				get colors() {
 					return props.colors;
 				},
-				rows: 2,
+				rows: 3,
 				get children() {
 					return [(() => {
-						const __nsh_hv0 = element("view");
-						insert(__nsh_hv0, [component(SectionLabel, {
+						const __nsh_hv13 = element("view");
+						insert(__nsh_hv13, [component(SectionLabel, {
 							get colors() {
 								return props.colors;
 							},
 							get children() {
-								return "Экранное время";
+								return "За период";
 							}
 						}), component(Card, {
 							get colors() {
 								return props.colors;
 							},
+							padded: true,
 							get children() {
-								return [component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									title: "Сегодня",
-									get subtitle() {
-										return minutes(usage().todayMinutes);
-									}
-								}), component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									title: "За неделю",
-									get subtitle() {
-										return minutes(usage().weekMinutes);
-									},
-									last: true
-								})];
+								return (() => {
+									const __nsh_hv14 = element("view");
+									prop(__nsh_hv14, "style", { gap: 4 });
+									const __nsh_hv15 = element("text");
+									bindProp(__nsh_hv15, "style", () => ({
+										fontSize: 28,
+										lineHeight: 34,
+										fontWeight: "600",
+										color: props.colors.foreground
+									}));
+									insert(__nsh_hv15, () => duration(activity().activeMs));
+									const __nsh_hv16 = element("text");
+									bindProp(__nsh_hv16, "style", () => ({
+										fontSize: 12,
+										lineHeight: 16,
+										color: props.colors.muted
+									}));
+									insert(__nsh_hv16, () => `активно · простой ${duration(activity().idleMs)}`);
+									const __nsh_hv17 = element("text");
+									bindProp(__nsh_hv17, "style", () => ({
+										fontSize: 11.5,
+										lineHeight: 16,
+										color: props.colors.muted
+									}));
+									insert(__nsh_hv17, () => rangeLabel(chosen(), activity().fromMs, activity().toMs));
+									append(__nsh_hv14, __nsh_hv15);
+									append(__nsh_hv14, __nsh_hv16);
+									append(__nsh_hv14, __nsh_hv17);
+									return __nsh_hv14;
+								})();
 							}
 						})]);
-						return __nsh_hv0;
+						return __nsh_hv13;
 					})(), (() => {
-						const __nsh_hv1 = element("view");
-						insert(__nsh_hv1, [component(SectionLabel, {
+						const __nsh_hv18 = element("view");
+						insert(__nsh_hv18, [component(SectionLabel, {
 							get colors() {
 								return props.colors;
 							},
+							get right() {
+								return activity().warning ? (() => {
+									const __nsh_hv19 = element("text");
+									bindProp(__nsh_hv19, "style", () => ({
+										fontSize: 12,
+										color: props.colors.muted
+									}));
+									insert(__nsh_hv19, () => activity().warning);
+									return __nsh_hv19;
+								})() : null;
+							},
 							get children() {
-								return "Чаще всего";
+								return "Приложения";
 							}
 						}), component(Card, {
 							get colors() {
 								return props.colors;
 							},
 							get children() {
-								return usage().top.length ? usage().top.map((program, index) => component(CardRow, {
-									get key() {
-										return program.name;
-									},
+								return apps().length ? apps().map((app, index) => (() => {
+									const __nsh_hv20 = element("view");
+									bindProp(__nsh_hv20, "key", () => app.id);
+									insert(__nsh_hv20, [component(CardRow, {
+										get colors() {
+											return props.colors;
+										},
+										get title() {
+											return app.name;
+										},
+										get subtitle() {
+											return `${duration(app.activeMs)} активно · простой ${duration(app.idleMs)}`;
+										},
+										onPress: () => toggle(app),
+										get last() {
+											return index === apps().length - 1 && expanded() !== app.id;
+										},
+										get right() {
+											return (() => {
+												const __nsh_hv21 = element("text");
+												bindProp(__nsh_hv21, "style", () => ({
+													fontSize: 12,
+													color: props.colors.muted
+												}));
+												insert(__nsh_hv21, () => share(app, activity().activeMs));
+												return __nsh_hv21;
+											})();
+										}
+									}), () => expanded() === app.id ? component(Intervals, {
+										app,
+										get colors() {
+											return props.colors;
+										}
+									}) : null]);
+									return __nsh_hv20;
+								})()) : component(CardRow, {
 									get colors() {
 										return props.colors;
 									},
-									get title() {
-										return program.name;
+									icon: "pulse",
+									get iconFill() {
+										return props.colors.raised;
 									},
-									get subtitle() {
-										return minutes(program.minutes);
-									},
-									get last() {
-										return index === usage().top.length - 1;
-									}
-								})) : component(CardRow, {
-									get colors() {
-										return props.colors;
+									get accent() {
+										return props.colors.muted;
 									},
 									title: "Пока нечего показать",
 									get subtitle() {
-										return platform() === "darwin" ? "Движок пока считает активность только на Windows" : "Учёт активности выключен или пуст";
+										return total() ? "Ни одно приложение не было в фокусе" : "Учёт активности выключен или пуст";
 									},
 									last: true
 								});
 							}
 						})]);
-						return __nsh_hv1;
+						return __nsh_hv18;
 					})()];
 				}
-			});
-		}
-	});
-}
-function PreferencesPage(props) {
-	const state = () => props.state();
-	return component(Page, {
-		get colors() {
-			return props.colors;
-		},
-		title: "Настройки",
-		get children() {
-			return [(() => {
-				const __nsh_hv2 = element("view");
-				insert(__nsh_hv2, [component(SectionLabel, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return "Общие";
-					}
-				}), component(Card, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return [
-							component(CardRow, {
-								get colors() {
-									return props.colors;
-								},
-								title: "Запуск при входе",
-								subtitle: "Движок стартует сам при входе — диктовка работает без Manager",
-								get right() {
-									return component(Switch, {
-										get colors() {
-											return props.colors;
-										},
-										get value() {
-											return state().settings.autostart;
-										},
-										accessibilityLabel: "Запуск при входе",
-										onChange: (value) => props.onCommand("settings.autostart", { value })
-									});
-								}
-							}),
-							component(CardRow, {
-								get colors() {
-									return props.colors;
-								},
-								title: "Телеметрия",
-								subtitle: "Общая статистика использования Engine",
-								get right() {
-									return component(Switch, {
-										get colors() {
-											return props.colors;
-										},
-										get value() {
-											return state().settings.telemetry;
-										},
-										accessibilityLabel: "Телеметрия",
-										onChange: (value) => props.onCommand("settings.telemetry", { value })
-									});
-								}
-							}),
-							component(CardRow, {
-								get colors() {
-									return props.colors;
-								},
-								title: "Отчёты о сбоях",
-								subtitle: "Если Движок упал при запуске, отчёт уйдёт сам — без вашего участия",
-								get right() {
-									return component(Switch, {
-										get colors() {
-											return props.colors;
-										},
-										get value() {
-											return state().settings.autoCrashReport;
-										},
-										accessibilityLabel: "Автоматически отправлять отчёты о сбоях",
-										onChange: (value) => props.onCommand("settings.autoCrashReport", { value })
-									});
-								}
-							}),
-							component(CardRow, {
-								get colors() {
-									return props.colors;
-								},
-								title: "Ночные сборки",
-								subtitle: "Кроме стабильных выпусков ставить nightly: новые версии раньше, но это пробные сборки",
-								last: true,
-								get right() {
-									return component(Switch, {
-										get colors() {
-											return props.colors;
-										},
-										get value() {
-											return state().settings.updateChannel === "nightly";
-										},
-										accessibilityLabel: "Ночные сборки",
-										onChange: (value) => props.onCommand("settings.updateChannel", { value })
-									});
-								}
-							})
-						];
-					}
-				})]);
-				return __nsh_hv2;
-			})(), (() => {
-				const __nsh_hv3 = element("view");
-				insert(__nsh_hv3, [component(SectionLabel, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return "Помощь";
-					}
-				}), component(Card, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return [component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							title: "Сообщить об ошибке",
-							subtitle: "Движок приложит свои логи за последние часы и заведёт тикет",
-							onPress: () => props.onCommand("report.open", { kind: "bug" })
-						}), component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							title: "Предложить идею",
-							subtitle: "Чего не хватает — с логами за выбранное окно",
-							last: true,
-							onPress: () => props.onCommand("report.open", { kind: "feature" })
-						})];
-					}
-				})]);
-				return __nsh_hv3;
-			})()];
+			})];
 		}
 	});
 }
@@ -2395,7 +2630,6 @@ function partColor(id) {
 		case "backups":
 		case "sqlite_reserved":
 		case "free_pages": return "#d9b852";
-		case "dictation_models":
 		case "types": return "#9b87db";
 		case "packages":
 		case "sync": return "#659bc8";
@@ -2492,6 +2726,7 @@ function StoragePage(props) {
 			return props.colors;
 		},
 		title: "Хранилище",
+		hint: "Сколько занимают данные и как их сохранить",
 		get children() {
 			return [(() => {
 				const __nsh_hv0 = element("view");
@@ -2812,1732 +3047,6 @@ function StoragePage(props) {
 }
 
 //#endregion
-//#region pages/models.tsx
-const FORMAT_ORDER = [
-	"gguf",
-	"coreml",
-	"mlx",
-	"onnx"
-];
-function formatTitle(format) {
-	switch (format.toLowerCase()) {
-		case "gguf": return "GGUF";
-		case "coreml": return "CoreML";
-		case "mlx": return "MLX";
-		case "onnx": return "ONNX";
-		default: return format.toUpperCase();
-	}
-}
-function groupByFormat(models) {
-	const byFormat = /* @__PURE__ */ new Map();
-	for (const row of models) {
-		const key = (row.format || "other").toLowerCase();
-		const list = byFormat.get(key) ?? [];
-		list.push(row);
-		byFormat.set(key, list);
-	}
-	const ordered = [];
-	for (const fmt of FORMAT_ORDER) {
-		const rows = byFormat.get(fmt);
-		if (rows?.length) {
-			ordered.push({
-				format: fmt,
-				rows
-			});
-			byFormat.delete(fmt);
-		}
-	}
-	const rest = Array.from(byFormat.keys()).sort();
-	for (const fmt of rest) {
-		const rows = byFormat.get(fmt);
-		if (rows?.length) ordered.push({
-			format: fmt,
-			rows
-		});
-	}
-	return ordered;
-}
-function rowSubtitle(row) {
-	const parts = [formatTitle(row.format)];
-	if (row.size) parts.push(row.size);
-	if (row.active) parts.push("активна в Hex");
-	if (row.system) parts.push("системная");
-	if (row.fileName && row.fileName !== row.name) parts.push(row.fileName);
-	return parts.join(" · ");
-}
-/** Page showing all locally cached models grouped by format, with deletion. */
-function ModelsPage(props) {
-	const inv = () => props.state().models;
-	const groups = () => groupByFormat(inv().models);
-	return component(Page, {
-		get colors() {
-			return props.colors;
-		},
-		title: "Модели",
-		get children() {
-			return !isRead(props.state(), "models") ? component(SkeletonCard, {
-				get colors() {
-					return props.colors;
-				},
-				rows: 4
-			}) : [component(Card, {
-				get colors() {
-					return props.colors;
-				},
-				get children() {
-					return component(CardRow, {
-						get colors() {
-							return props.colors;
-						},
-						icon: "chip",
-						accent: "#15b8a4",
-						accentTo: "#915bfc",
-						get title() {
-							return inv().models.length ? `${inv().models.length} мод. · ${inv().totalSize || "0 Б"}` : "Установленных моделей нет";
-						},
-						get subtitle() {
-							return inv().root || "Каталог моделей Mundus";
-						},
-						last: true
-					});
-				}
-			}), () => !inv().models.length ? component(Card, {
-				get colors() {
-					return props.colors;
-				},
-				get children() {
-					return component(CardRow, {
-						get colors() {
-							return props.colors;
-						},
-						icon: "chip",
-						get iconFill() {
-							return props.colors.raised;
-						},
-						get accent() {
-							return props.colors.muted;
-						},
-						title: "Модели ещё не загружены",
-						subtitle: "Скачайте модель распознавания на странице Диктовки",
-						last: true,
-						get right() {
-							return component(PillButton, {
-								get colors() {
-									return props.colors;
-								},
-								tone: "accent",
-								label: "Открыть Диктовку",
-								onPress: () => props.onCommand("route", { route: "plugin/computer.mundus.dictation" })
-							});
-						}
-					});
-				}
-			}) : groups().map((group) => (() => {
-				const __nsh_hv0 = element("view");
-				bindProp(__nsh_hv0, "key", () => group.format);
-				insert(__nsh_hv0, [component(SectionLabel, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return formatTitle(group.format);
-					}
-				}), component(Card, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return group.rows.map((row, index) => component(CardRow, {
-							get key() {
-								return row.id;
-							},
-							get colors() {
-								return props.colors;
-							},
-							icon: "chip",
-							get iconFill() {
-								return props.colors.raised;
-							},
-							get accent() {
-								return row.active ? props.colors.success : props.colors.muted;
-							},
-							get title() {
-								return row.name;
-							},
-							get subtitle() {
-								return rowSubtitle(row);
-							},
-							get last() {
-								return index === group.rows.length - 1;
-							},
-							get right() {
-								return (() => {
-									const __nsh_hv1 = element("view");
-									prop(__nsh_hv1, "class", "flex-row items-center gap-2");
-									insert(__nsh_hv1, [() => row.active ? component(StatusDot, {
-										get colors() {
-											return props.colors;
-										},
-										tone: "success"
-									}) : null, () => row.deletable ? component(PillButton, {
-										get colors() {
-											return props.colors;
-										},
-										tone: "danger",
-										label: "Удалить",
-										onPress: () => props.onCommand("models.delete", {
-											id: row.id,
-											name: row.name
-										})
-									}) : null]);
-									return __nsh_hv1;
-								})();
-							}
-						}));
-					}
-				})]);
-				return __nsh_hv0;
-			})())];
-		}
-	});
-}
-
-//#endregion
-//#region pages/plugin-fields.tsx
-/** A choice as a row of buttons: one is on, the rest ask to be. */
-function ChoiceRow(props) {
-	const { colors, value } = props;
-	return component(FieldRow, {
-		colors,
-		get label() {
-			return props.label;
-		},
-		get last() {
-			return props.last;
-		},
-		labelWidth: 210,
-		get children() {
-			return (() => {
-				const __nsh_hv0 = element("view");
-				prop(__nsh_hv0, "class", "flex-row flex-wrap items-center");
-				prop(__nsh_hv0, "style", { gap: 6 });
-				insert(__nsh_hv0, () => props.options.map((option) => component(PillButton, {
-					get key() {
-						return option.label;
-					},
-					colors,
-					get tone() {
-						return same(option.value, value) ? "accent" : "neutral";
-					},
-					get label() {
-						return option.label;
-					},
-					onPress: () => props.onPick(option.value)
-				})));
-				return __nsh_hv0;
-			})();
-		}
-	});
-}
-/** Two stored values are the same choice: `"ru"` with `"ru"`, `600000` with
-* `600000`, `null` with `null` — not `"5"` with `5`. */
-function same(option, value) {
-	return JSON.stringify(option ?? null) === JSON.stringify(value ?? null);
-}
-/** The open picker: which field, and what has been typed into it. One at a
-* time, so the page never stacks two lists on top of each other. */
-const picking = signal({
-	key: "",
-	query: ""
-});
-/** A long choice (a hundred languages) as one current value and a searchable
-* list behind it — a row of a hundred buttons is not a choice, it is a wall. */
-function PickerRow(props) {
-	const { colors } = props;
-	const selected = props.options.find((option) => same(option.value, props.value));
-	return component(FieldRow, {
-		colors,
-		get label() {
-			return props.label;
-		},
-		get last() {
-			return props.last;
-		},
-		labelWidth: 210,
-		get children() {
-			return (() => {
-				const __nsh_hv1 = element("view");
-				prop(__nsh_hv1, "class", "w-full flex-row justify-end");
-				insert(__nsh_hv1, component(PillButton, {
-					colors,
-					tone: "neutral",
-					get label() {
-						return selected?.label ?? "Не выбрано";
-					},
-					onPress: () => picking.set({
-						key: props.fieldKey,
-						query: ""
-					})
-				}));
-				return __nsh_hv1;
-			})();
-		}
-	});
-}
-/** The list a `PickerRow` opens: drawn beside the page, not inside the row, so
-* it covers the window the way every other modal of the Manager does. */
-function PickerModal(props) {
-	const { colors } = props;
-	const close = () => picking.set({
-		key: "",
-		query: ""
-	});
-	const matching = () => {
-		const needle = picking().query.trim().toLowerCase();
-		if (!needle) return props.options;
-		return props.options.filter((option) => option.label.toLowerCase().includes(needle));
-	};
-	return component(Modal, {
-		get title() {
-			return props.title;
-		},
-		colors,
-		onDismiss: close,
-		width: 380,
-		get children() {
-			return [component(SearchField, {
-				colors,
-				get value() {
-					return picking().query;
-				},
-				placeholder: "Поиск",
-				onChange: (next) => picking.set({
-					key: picking().key,
-					query: next
-				})
-			}), (() => {
-				const __nsh_hv2 = element("scroll");
-				prop(__nsh_hv2, "class", "min-h-0");
-				prop(__nsh_hv2, "style", { height: 320 });
-				insert(__nsh_hv2, () => matching().map((option) => (() => {
-					const __nsh_hv3 = element("view");
-					bindProp(__nsh_hv3, "key", () => option.label);
-					prop(__nsh_hv3, "role", "button");
-					bindProp(__nsh_hv3, "accessibilityLabel", () => option.label);
-					prop(__nsh_hv3, "onPress", () => {
-						close();
-						props.onPick(option.value);
-					});
-					prop(__nsh_hv3, "class", "h-9 flex-row items-center justify-between rounded-md px-2");
-					bindProp(__nsh_hv3, "hoverStyle", () => ({ backgroundColor: colors.background }));
-					const __nsh_hv4 = element("text");
-					prop(__nsh_hv4, "class", "text-[13px]");
-					bindProp(__nsh_hv4, "style", () => ({ color: colors.foreground }));
-					insert(__nsh_hv4, () => option.label);
-					append(__nsh_hv3, __nsh_hv4);
-					insert(__nsh_hv3, () => same(option.value, props.value) ? (() => {
-						const __nsh_hv5 = element("text");
-						prop(__nsh_hv5, "class", "text-[13px]");
-						bindProp(__nsh_hv5, "style", () => ({ color: colors.accent }));
-						const __nsh_hv6 = text("✓");
-						append(__nsh_hv5, __nsh_hv6);
-						return __nsh_hv5;
-					})() : null);
-					return __nsh_hv3;
-				})()));
-				return __nsh_hv2;
-			})()];
-		}
-	});
-}
-/** The label column: wide enough for a two-word setting name, so a field never
-* wraps into the control's row (`Подсказка для расшифровки` is the longest). */
-const LABEL_WIDTH = 210;
-
-//#endregion
-//#region pages/plugin-hotkey.tsx
-/** `FnFn` is a double tap, shown as one block: `Fn + Fn`. */
-function hotkeyLabel(value) {
-	const text = value.trim();
-	if (!text) return "Не задано";
-	if (text.includes("+")) return text.split("+").map((part) => part.trim()).filter(Boolean).join(" + ");
-	const half = Math.floor(text.length / 2);
-	if (text.length >= 2 && text.length % 2 === 0 && text.slice(0, half) === text.slice(half)) return `${text.slice(0, half)} + ${text.slice(half)}`;
-	return text;
-}
-/** The glyph of each modifier the Engine names in a hotkey string. */
-const KEYCAPS = /* @__PURE__ */ new Map([
-	["ctrl", "⌃"],
-	["alt", "⌥"],
-	["shift", "⇧"],
-	["cmd", "⌘"],
-	["fn", "Fn"]
-]);
-/** A modifier's glyph, or the name itself when it has none. */
-function keycap(name) {
-	return KEYCAPS.get(name) ?? name;
-}
-function Keycap(props) {
-	return (() => {
-		const __nsh_hv0 = element("view");
-		prop(__nsh_hv0, "class", "items-center justify-center");
-		bindProp(__nsh_hv0, "style", () => ({
-			minWidth: 26,
-			height: 26,
-			paddingLeft: 6,
-			paddingRight: 6,
-			borderRadius: 7,
-			backgroundColor: props.dim ? props.colors.card : props.colors.background,
-			borderWidth: 1,
-			borderColor: props.colors.border
-		}));
-		const __nsh_hv1 = element("text");
-		bindProp(__nsh_hv1, "style", () => ({
-			fontSize: 13,
-			color: props.dim ? props.colors.faint : props.colors.foreground
-		}));
-		insert(__nsh_hv1, () => props.label);
-		append(__nsh_hv0, __nsh_hv1);
-		return __nsh_hv0;
-	})();
-}
-/**
-* The hotkey picker, the way Raycast shows one: a chip that becomes a small
-* keycap panel while the person presses a combination. Nothing is typed — the
-* Manager's own event tap reads the keys, so the result is the same whether
-* this window has the focus or not.
-*/
-function HotkeyRecorder(props) {
-	if (props.capturing) return (() => {
-		const __nsh_hv2 = element("view");
-		prop(__nsh_hv2, "class", "w-full flex-col items-end");
-		prop(__nsh_hv2, "style", { rowGap: 6 });
-		const __nsh_hv3 = element("view");
-		prop(__nsh_hv3, "class", "flex-row items-center");
-		bindProp(__nsh_hv3, "style", () => ({
-			columnGap: 6,
-			padding: 6,
-			borderRadius: 10,
-			backgroundColor: props.colors.raised,
-			borderWidth: 1,
-			borderColor: props.colors.accent
-		}));
-		insert(__nsh_hv3, () => props.held.length ? props.held.map((key) => component(Keycap, {
-			key,
-			get label() {
-				return keycap(key);
-			},
-			get colors() {
-				return props.colors;
-			}
-		})) : (() => {
-			const __nsh_hv4 = element("text");
-			bindProp(__nsh_hv4, "style", () => ({
-				fontSize: 12,
-				color: props.colors.muted,
-				paddingLeft: 6,
-				paddingRight: 6
-			}));
-			const __nsh_hv5 = text("Нажми сочетание");
-			append(__nsh_hv4, __nsh_hv5);
-			return __nsh_hv4;
-		})());
-		const __nsh_hv6 = element("text");
-		bindProp(__nsh_hv6, "style", () => ({
-			fontSize: 11,
-			color: props.colors.muted
-		}));
-		const __nsh_hv7 = text("Esc — отмена");
-		append(__nsh_hv6, __nsh_hv7);
-		append(__nsh_hv2, __nsh_hv3);
-		append(__nsh_hv2, __nsh_hv6);
-		return __nsh_hv2;
-	})();
-	return (() => {
-		const __nsh_hv8 = element("view");
-		prop(__nsh_hv8, "class", "w-full flex-col items-end");
-		prop(__nsh_hv8, "style", { rowGap: 4 });
-		const __nsh_hv9 = element("text");
-		bindProp(__nsh_hv9, "onPress", () => props.onStart);
-		bindProp(__nsh_hv9, "style", () => ({
-			fontSize: 12,
-			color: props.colors.foreground,
-			backgroundColor: props.colors.raised,
-			paddingLeft: 10,
-			paddingRight: 10,
-			paddingTop: 4,
-			paddingBottom: 4,
-			borderRadius: 8,
-			borderWidth: 1,
-			borderColor: props.colors.border
-		}));
-		insert(__nsh_hv9, () => hotkeyLabel(props.value));
-		append(__nsh_hv8, __nsh_hv9);
-		insert(__nsh_hv8, () => props.listenAccess ? null : (() => {
-			const __nsh_hv10 = element("text");
-			bindProp(__nsh_hv10, "onPress", () => props.onOpenSettings);
-			bindProp(__nsh_hv10, "style", () => ({
-				fontSize: 11,
-				color: props.colors.muted
-			}));
-			const __nsh_hv11 = text("Хоткей молчит: нет «Мониторинга ввода» — открыть настройки");
-			append(__nsh_hv10, __nsh_hv11);
-			return __nsh_hv10;
-		})());
-		return __nsh_hv8;
-	})();
-}
-
-//#endregion
-//#region pages/plugin-stats.tsx
-/** Thousands separated by a space: `13 205`, not `13205`. */
-function grouped(value) {
-	const digits = String(Math.abs(Math.round(value)));
-	let out = "";
-	for (let at = 0; at < digits.length; at += 1) {
-		if (at > 0 && (digits.length - at) % 3 === 0) out += " ";
-		out += digits[at];
-	}
-	return value < 0 ? `-${out}` : out;
-}
-/** Seconds as time the way a person reads it: «2 ч 5 мин», «40 сек». */
-function asDuration(seconds) {
-	const total = Math.max(0, Math.round(seconds));
-	const hours = Math.floor(total / 3600);
-	const minutes = Math.floor(total % 3600 / 60);
-	if (hours > 0) return `${grouped(hours)} ч ${minutes} мин`;
-	if (minutes > 0) return `${minutes} мин`;
-	return `${total} сек`;
-}
-/** One number as the manifest asked for it to be printed. */
-function statValue(field) {
-	if (field.value === null || field.value === void 0) return "—";
-	const number = Number(field.value);
-	if (!Number.isFinite(number)) return String(field.value);
-	if (field.format === "duration") return asDuration(number);
-	return grouped(number);
-}
-/** The numbers a plugin reports, resolved by the Engine: a page that names no
-* operation can still show any plugin's statistics. */
-function StatsBlock(props) {
-	const { colors, stats } = props;
-	if (!stats.fields.length) return null;
-	return (() => {
-		const __nsh_hv0 = element("view");
-		insert(__nsh_hv0, [component(SectionLabel, {
-			colors,
-			get children() {
-				return stats.title || "Статистика";
-			}
-		}), component(Card, {
-			colors,
-			get children() {
-				return stats.fields.map((field, index) => component(FieldRow, {
-					get key() {
-						return field.key;
-					},
-					colors,
-					get label() {
-						return field.label;
-					},
-					labelWidth: 210,
-					get last() {
-						return index === stats.fields.length - 1;
-					},
-					get children() {
-						return (() => {
-							const __nsh_hv1 = element("text");
-							bindProp(__nsh_hv1, "style", () => ({
-								fontSize: 15,
-								color: colors.foreground
-							}));
-							insert(__nsh_hv1, () => statValue(field));
-							return __nsh_hv1;
-						})();
-					}
-				}));
-			}
-		})]);
-		return __nsh_hv0;
-	})();
-}
-
-//#endregion
-//#region pages/plugin-hex.tsx
-function isDictationPlugin(id) {
-	return id === "computer.mundus.dictation" || id === "com.kosmos.dictation";
-}
-function DictationPluginPage(props) {
-	const current = () => props.state().plugins.current;
-	const plugin = () => props.state().plugins.installed.find((row) => row.id === props.id);
-	const name = () => current()?.id === props.id && current()?.manifest?.name || plugin()?.name || "Диктовка";
-	const stats = () => {
-		const row = current();
-		return row && row.id === props.id ? row.stats ?? null : null;
-	};
-	return component(Page, {
-		get colors() {
-			return props.colors;
-		},
-		get title() {
-			return name();
-		},
-		get children() {
-			return [
-				component(HexPluginTopCard, {
-					get id() {
-						return props.id;
-					},
-					get name() {
-						return name();
-					},
-					get hasRow() {
-						return Boolean(plugin());
-					},
-					get installed() {
-						return Boolean(plugin() || props.state().hex?.installed);
-					},
-					get running() {
-						return Boolean(plugin()?.running || props.state().hex?.running);
-					},
-					get hex() {
-						return props.state().hex;
-					},
-					get colors() {
-						return props.colors;
-					},
-					get onCommand() {
-						return props.onCommand;
-					}
-				}),
-				component(HexSections, {
-					get id() {
-						return props.id;
-					},
-					get installed() {
-						return Boolean(plugin());
-					},
-					get hex() {
-						return props.state().hex;
-					},
-					get colors() {
-						return props.colors;
-					},
-					get onCommand() {
-						return props.onCommand;
-					}
-				}),
-				() => stats() ? component(StatsBlock, {
-					get stats() {
-						return stats();
-					},
-					get colors() {
-						return props.colors;
-					}
-				}) : null,
-				(() => {
-					const __nsh_hv0 = element("view");
-					insert(__nsh_hv0, [component(SectionLabel, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return "Настройки";
-						}
-					}), component(HexSettingsNote, {
-						get installed() {
-							return Boolean(plugin());
-						},
-						get hex() {
-							return props.state().hex;
-						},
-						get colors() {
-							return props.colors;
-						},
-						get onCommand() {
-							return props.onCommand;
-						}
-					})]);
-					return __nsh_hv0;
-				})()
-			];
-		}
-	});
-}
-function HexPluginTopCard(props) {
-	return (() => {
-		const __nsh_hv1 = element("view");
-		insert(__nsh_hv1, [component(SectionLabel, {
-			get colors() {
-				return props.colors;
-			},
-			get children() {
-				return "Плагин";
-			}
-		}), component(Card, {
-			get colors() {
-				return props.colors;
-			},
-			get children() {
-				return [
-					component(CardRow, {
-						get colors() {
-							return props.colors;
-						},
-						icon: "plug",
-						get accent() {
-							return props.colors.accent;
-						},
-						get accentTo() {
-							return props.colors.accent;
-						},
-						get title() {
-							return props.name;
-						},
-						get right() {
-							return (() => {
-								const __nsh_hv2 = element("view");
-								prop(__nsh_hv2, "class", "flex-row items-center gap-2");
-								insert(__nsh_hv2, [() => props.running ? component(StatusDot, { get colors() {
-									return props.colors;
-								} }) : null, component(HexPluginActions, {
-									get id() {
-										return props.id;
-									},
-									get hasRow() {
-										return props.hasRow;
-									},
-									get installed() {
-										return props.installed;
-									},
-									get running() {
-										return props.running;
-									},
-									get colors() {
-										return props.colors;
-									},
-									get onCommand() {
-										return props.onCommand;
-									}
-								})]);
-								return __nsh_hv2;
-							})();
-						}
-					}),
-					component(CardRow, {
-						get colors() {
-							return props.colors;
-						},
-						title: "Запускать при входе",
-						get right() {
-							return component(Switch, {
-								get colors() {
-									return props.colors;
-								},
-								get value() {
-									return props.hex?.launchOnLogin ?? false;
-								},
-								accessibilityLabel: "Запускать при входе",
-								onChange: (value) => {
-									if (props.running) props.onCommand("hex.setLaunchOnLogin", { value });
-								}
-							});
-						}
-					}),
-					component(CardRow, {
-						get colors() {
-							return props.colors;
-						},
-						title: "Показывать иконку в строке меню",
-						get right() {
-							return component(Switch, {
-								get colors() {
-									return props.colors;
-								},
-								get value() {
-									return props.hex?.showMenuBarIcon ?? false;
-								},
-								accessibilityLabel: "Показывать иконку в строке меню",
-								onChange: (value) => props.onCommand("hex.setShowMenuBarIcon", { value })
-							});
-						}
-					}),
-					component(CardRow, {
-						get colors() {
-							return props.colors;
-						},
-						title: "Показывать иконку в Dock",
-						last: true,
-						get right() {
-							return component(Switch, {
-								get colors() {
-									return props.colors;
-								},
-								get value() {
-									return props.hex?.showDockIcon ?? false;
-								},
-								accessibilityLabel: "Показывать иконку в Dock",
-								onChange: (value) => props.onCommand("hex.setShowDockIcon", { value })
-							});
-						}
-					})
-				];
-			}
-		})]);
-		return __nsh_hv1;
-	})();
-}
-function HexPluginActions(props) {
-	return [() => !props.installed ? component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		tone: "accent",
-		label: "Установить",
-		onPress: () => props.onCommand("plugins.install", { id: props.id })
-	}) : [component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		tone: "accent",
-		get label() {
-			return props.running ? "Открыть Hex" : "Запустить";
-		},
-		onPress: () => props.running ? props.onCommand("hex.openSettings", { pane: "settings" }) : props.onCommand("plugins.launch", { id: props.id })
-	}), () => props.hasRow ? component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		tone: "danger",
-		label: "Удалить",
-		onPress: () => props.onCommand("plugins.remove", { id: props.id })
-	}) : null]];
-}
-function HexSettingsNote(props) {
-	return component(Card, {
-		get colors() {
-			return props.colors;
-		},
-		get children() {
-			return component(CardRow, {
-				get colors() {
-					return props.colors;
-				},
-				title: "Горячая клавиша и параметры записи настраиваются напрямую в Hex",
-				get subtitle() {
-					return props.hex?.hexHotkey ? `Текущий хоткей Hex: ${props.hex.hexHotkey}` : void 0;
-				},
-				last: true,
-				get right() {
-					return props.hex?.installed || props.installed ? component(PillButton, {
-						get colors() {
-							return props.colors;
-						},
-						label: "Открыть настройки Hex",
-						onPress: () => props.onCommand("hex.openSettings", { pane: "settings" })
-					}) : null;
-				}
-			});
-		}
-	});
-}
-function formatBytes(bytes) {
-	if (!bytes) return "";
-	if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} ГБ`;
-	return `${Math.max(1, Math.round(bytes / 1e6))} МБ`;
-}
-function HexSections(props) {
-	const hex = () => props.hex;
-	const ready = () => hex()?.state === "ready";
-	const installed = () => Boolean(hex()?.installed || props.installed);
-	const models = () => hex()?.models ?? [];
-	const statusSubtitle = () => {
-		const current = hex();
-		const parts = [];
-		if (!current) parts.push("Проверяем статус Hex");
-		else if (current.error) parts.push(current.error);
-		else if (current.running) parts.push("Запущен");
-		else if (current.installed) parts.push("Установлен, но не запущен");
-		else parts.push("Не установлен");
-		if (current?.version) parts.push(`v${current.version}`);
-		if (current?.model) parts.push(`модель ${current.model}`);
-		return parts.join(" · ");
-	};
-	return [(() => {
-		const __nsh_hv3 = element("view");
-		insert(__nsh_hv3, [component(SectionLabel, {
-			get colors() {
-				return props.colors;
-			},
-			get children() {
-				return "Hex";
-			}
-		}), component(Card, {
-			get colors() {
-				return props.colors;
-			},
-			get children() {
-				return component(CardRow, {
-					get colors() {
-						return props.colors;
-					},
-					icon: "chip",
-					get iconFill() {
-						return props.colors.raised;
-					},
-					get accent() {
-						return ready() ? props.colors.success : props.colors.muted;
-					},
-					title: "Движок распознавания Hex",
-					get subtitle() {
-						return statusSubtitle();
-					},
-					last: true,
-					get right() {
-						return (() => {
-							const __nsh_hv4 = element("view");
-							prop(__nsh_hv4, "class", "flex-row items-center gap-2");
-							insert(__nsh_hv4, [component(StatusDot, {
-								get colors() {
-									return props.colors;
-								},
-								get tone() {
-									return ready() ? "success" : "muted";
-								}
-							}), () => installed() ? component(PillButton, {
-								get colors() {
-									return props.colors;
-								},
-								label: "Открыть настройки Hex",
-								onPress: () => props.onCommand("hex.openSettings", { pane: "settings" })
-							}) : null]);
-							return __nsh_hv4;
-						})();
-					}
-				});
-			}
-		})]);
-		return __nsh_hv3;
-	})(), (() => {
-		const __nsh_hv5 = element("view");
-		const __nsh_hv6 = element("view");
-		prop(__nsh_hv6, "class", "flex-row items-center justify-between");
-		insert(__nsh_hv6, [component(SectionLabel, {
-			get colors() {
-				return props.colors;
-			},
-			get children() {
-				return "Модели распознавания (общий пул Mundus + Hex)";
-			}
-		}), component(PillButton, {
-			get colors() {
-				return props.colors;
-			},
-			label: "Все модели",
-			onPress: () => props.onCommand("route", { route: "models" })
-		})]);
-		append(__nsh_hv5, __nsh_hv6);
-		insert(__nsh_hv5, [component(Card, {
-			get colors() {
-				return props.colors;
-			},
-			get children() {
-				return !models().length ? component(CardRow, {
-					get colors() {
-						return props.colors;
-					},
-					icon: "chip",
-					get iconFill() {
-						return props.colors.raised;
-					},
-					get accent() {
-						return props.colors.muted;
-					},
-					get title() {
-						return hex()?.running ? "Список моделей недоступен" : "Hex не запущен";
-					},
-					get subtitle() {
-						return hex()?.installed ? "Запустите Hex, чтобы загрузить и выбрать модель распознавания" : "Установите Hex, чтобы выбирать модели распознавания";
-					},
-					last: true,
-					get right() {
-						return hex()?.installed && !hex()?.running ? component(PillButton, {
-							get colors() {
-								return props.colors;
-							},
-							tone: "accent",
-							label: "Запустить",
-							onPress: () => props.onCommand("plugins.launch", { id: props.id })
-						}) : null;
-					}
-				}) : models().map((model, index) => {
-					const sizeText = formatBytes(model.downloadBytes);
-					const subtitle = model.selected ? "Активная модель · синхронизирована в пуле Mundus" : model.installed ? "Установлена · синхронизирована в пуле Mundus" : sizeText ? `Доступна · ${sizeText}` : "Доступна для загрузки";
-					return component(CardRow, {
-						get key() {
-							return model.id;
-						},
-						get colors() {
-							return props.colors;
-						},
-						icon: "chip",
-						get iconFill() {
-							return props.colors.raised;
-						},
-						get accent() {
-							return model.selected ? props.colors.success : props.colors.muted;
-						},
-						get title() {
-							return model.name || model.id;
-						},
-						subtitle,
-						get last() {
-							return index === models().length - 1;
-						},
-						get right() {
-							return model.selected ? component(PillButton, {
-								get colors() {
-									return props.colors;
-								},
-								tone: "accent",
-								label: "Выбрана",
-								onPress: () => {}
-							}) : model.installed ? component(PillButton, {
-								get colors() {
-									return props.colors;
-								},
-								label: "Выбрать",
-								onPress: () => props.onCommand("hex.selectModel", { id: model.id })
-							}) : component(PillButton, {
-								get colors() {
-									return props.colors;
-								},
-								tone: "accent",
-								label: "Скачать и выбрать",
-								onPress: () => props.onCommand("hex.selectModel", { id: model.id })
-							});
-						}
-					});
-				});
-			}
-		}), () => note(props.colors, "Установленные модели связываются между Hex и общим каталогом Mundus (models/gguf) без повторного скачивания.")]);
-		return __nsh_hv5;
-	})()];
-}
-
-//#endregion
-//#region pages/plugin-rows.tsx
-function versionLine(plugin) {
-	const parts = [];
-	if (plugin.version) parts.push(`Версия ${plugin.version}`);
-	if (plugin.running) parts.push("запущен");
-	return parts.join(" · ");
-}
-/**
-* What the row says under its name: an install in flight, why the last one
-* failed, or the newer release it can take. An Engine's refusal is the one thing
-* the user cannot guess, so it is said here rather than only in the log.
-*/
-function statusLine(plugin, latest, install) {
-	const line = versionLine(plugin);
-	if (install?.state === "running") return [line, "обновление…"].filter(Boolean).join(" · ");
-	if (install?.state === "failed") return [line, `не удалось обновить: ${install.error}`].filter(Boolean).join(" · ");
-	return latest ? `${line} — есть ${latest}` : line || plugin.summary;
-}
-/** A row of the installed list: change its settings, take an update, remove
-* it. A plugin is a setting of this program, not a program beside it, so
-* nothing here launches one. */
-function InstalledRow(props) {
-	const { colors, plugin } = props;
-	const busy = props.install?.state === "running";
-	return component(CardRow, {
-		colors,
-		icon: "plug",
-		get accent() {
-			return colors.accent;
-		},
-		get accentTo() {
-			return colors.accent;
-		},
-		get title() {
-			return plugin.name;
-		},
-		get subtitle() {
-			return statusLine(plugin, props.latest, props.install);
-		},
-		get last() {
-			return props.last;
-		},
-		get right() {
-			return (() => {
-				const __nsh_hv0 = element("view");
-				prop(__nsh_hv0, "class", "flex-row items-center gap-2");
-				insert(__nsh_hv0, [
-					() => props.latest ? component(PillButton, {
-						colors,
-						tone: "accent",
-						label: busy ? "Обновление…" : "Обновить",
-						disabled: busy,
-						get onPress() {
-							return props.onUpdate;
-						}
-					}) : null,
-					() => props.onLaunch ? component(PillButton, {
-						colors,
-						get label() {
-							return plugin.running ? "Открыть" : "Запустить";
-						},
-						get onPress() {
-							return props.onLaunch;
-						}
-					}) : null,
-					component(PillButton, {
-						colors,
-						label: "Настроить",
-						get onPress() {
-							return props.onConfigure;
-						}
-					}),
-					component(PillButton, {
-						colors,
-						tone: "danger",
-						label: "Удалить",
-						get onPress() {
-							return props.onRemove;
-						}
-					})
-				]);
-				return __nsh_hv0;
-			})();
-		}
-	});
-}
-/** One catalog entry the Engine has not installed yet. */
-function AvailableRow(props) {
-	const { colors, plugin } = props;
-	return component(CardRow, {
-		colors,
-		icon: "apps",
-		get accent() {
-			return colors.muted;
-		},
-		get accentTo() {
-			return colors.muted;
-		},
-		get title() {
-			return plugin.name;
-		},
-		get subtitle() {
-			return plugin.summary;
-		},
-		get last() {
-			return props.last;
-		},
-		get right() {
-			return component(PillButton, {
-				colors,
-				tone: "accent",
-				label: "Установить",
-				get onPress() {
-					return props.onInstall;
-				}
-			});
-		}
-	});
-}
-
-//#endregion
-//#region pages/plugins.tsx
-/** Whether the registry names a release the install is not on. A plugin with
-* no version of its own (a builtin, or an install nothing recorded) has nothing
-* to compare, and an empty answer is no answer. */
-function hasNewer(installedVersion, latest) {
-	return !!latest && !!installedVersion && latest !== installedVersion;
-}
-/**
-* The catalog and an install can name one plugin in two id shapes: the id was
-* `com.kosmos.…` before the product's brand moved, and a catalog served from
-* before that move still lists it. A plugin that is installed must not appear
-* under «Доступные» because its old name is still in the catalog.
-*/
-function samePlugin(a, b) {
-	const bare = (id) => id.startsWith("com.kosmos.") ? id.slice(11) : id.startsWith("computer.mundus.") ? id.slice(16) : id;
-	return a === b || bare(a) === bare(b);
-}
-/**
-* What Mundus can gain and what it already has.
-*
-* The catalog is the Engine's (`plugins.catalog`), the install is its too
-* (`plugins.install`), and this page only names what it is told — a new plugin
-* appears here because it is in the catalog, not because the Manager was built
-* knowing it.
-*/
-function PluginsPage(props) {
-	const state = () => props.state().plugins;
-	const installed = () => state().installed;
-	const available = () => state().catalog.available;
-	/** An install press the Engine has not answered yet, and the last one that
-	* failed — the state's, not the page's, so a re-read cannot lose it. */
-	const installs = () => state().installs ?? {};
-	const isInstalled = (id) => installed().some((plugin) => samePlugin(plugin.id, id));
-	const rest = () => available().filter((plugin) => !isInstalled(plugin.id));
-	/** The newer release a row can take, or nothing: the registry's version only
-	* counts when it differs from the installed one, so a plugin on the newest
-	* release has no button about it. */
-	const newer = (plugin) => {
-		const releases = state().releases ?? {};
-		const key = Object.keys(releases).find((id) => samePlugin(id, plugin.id));
-		const latest = key ? releases[key]?.version : "";
-		return hasNewer(plugin.version, latest) ? latest : void 0;
-	};
-	return component(Page, {
-		get colors() {
-			return props.colors;
-		},
-		title: "Плагины",
-		get children() {
-			return component(Pending, {
-				get cold() {
-					return !isRead(props.state(), "plugins.installed");
-				},
-				get colors() {
-					return props.colors;
-				},
-				rows: 1,
-				avatar: true,
-				get children() {
-					return [(() => {
-						const __nsh_hv0 = element("view");
-						insert(__nsh_hv0, [component(SectionLabel, {
-							get colors() {
-								return props.colors;
-							},
-							get children() {
-								return "Установленные";
-							}
-						}), component(Card, {
-							get colors() {
-								return props.colors;
-							},
-							get children() {
-								return installed().length ? installed().map((plugin, index) => {
-									const running = plugin.running || isDictationPlugin(plugin.id) && Boolean(props.state().hex?.running);
-									const canLaunch = plugin.executable || isDictationPlugin(plugin.id);
-									return component(InstalledRow, {
-										get key() {
-											return plugin.id;
-										},
-										plugin: {
-											...plugin,
-											running
-										},
-										get colors() {
-											return props.colors;
-										},
-										get last() {
-											return index === installed().length - 1;
-										},
-										get latest() {
-											return newer(plugin);
-										},
-										get install() {
-											return installs()[plugin.id];
-										},
-										onLaunch: canLaunch ? () => props.onCommand("plugins.launch", { id: plugin.id }) : void 0,
-										onConfigure: () => props.onCommand("route", { route: `plugin/${plugin.id}` }),
-										onUpdate: () => props.onCommand("plugins.install", { id: plugin.id }),
-										onRemove: () => props.onCommand("plugins.remove", { id: plugin.id })
-									});
-								}) : component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									icon: "plug",
-									get iconFill() {
-										return props.colors.raised;
-									},
-									get accent() {
-										return props.colors.muted;
-									},
-									title: "Пока ничего не установлено",
-									subtitle: "Выберите плагин из списка ниже",
-									last: true
-								});
-							}
-						})]);
-						return __nsh_hv0;
-					})(), () => available().length && !rest().length ? null : (() => {
-						const __nsh_hv1 = element("view");
-						insert(__nsh_hv1, [
-							component(SectionLabel, {
-								get colors() {
-									return props.colors;
-								},
-								get right() {
-									return state().catalog.stale ? (() => {
-										const __nsh_hv2 = element("text");
-										bindProp(__nsh_hv2, "style", () => ({
-											fontSize: 12,
-											color: props.colors.muted
-										}));
-										const __nsh_hv3 = text("Список сохранён: Engine не смог обновить его");
-										append(__nsh_hv2, __nsh_hv3);
-										return __nsh_hv2;
-									})() : null;
-								},
-								get children() {
-									return "Доступные";
-								}
-							}),
-							component(Card, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return rest().length ? rest().map((plugin, index) => component(AvailableRow, {
-										get key() {
-											return plugin.id;
-										},
-										plugin,
-										get colors() {
-											return props.colors;
-										},
-										get last() {
-											return index === rest().length - 1;
-										},
-										onInstall: () => props.onCommand("plugins.install", { id: plugin.id })
-									})) : component(CardRow, {
-										get colors() {
-											return props.colors;
-										},
-										icon: "check",
-										get iconFill() {
-											return props.colors.raised;
-										},
-										get accent() {
-											return props.colors.muted;
-										},
-										title: "Список пуст",
-										subtitle: "Engine не получил каталог плагинов",
-										last: true
-									});
-								}
-							}),
-							() => rest().length ? (() => {
-								const __nsh_hv4 = element("view");
-								prop(__nsh_hv4, "style", {
-									marginTop: 8,
-									paddingLeft: 12
-								});
-								const __nsh_hv5 = element("text");
-								bindProp(__nsh_hv5, "style", () => ({
-									fontSize: 12,
-									lineHeight: 16,
-									color: props.colors.muted
-								}));
-								const __nsh_hv6 = text("Загрузка идёт в фоне — плагин появится в списке выше, когда Engine его установит.");
-								append(__nsh_hv5, __nsh_hv6);
-								append(__nsh_hv4, __nsh_hv5);
-								return __nsh_hv4;
-							})() : null
-						]);
-						return __nsh_hv1;
-					})()];
-				}
-			});
-		}
-	});
-}
-/** The values a page has typed but not sent yet, per plugin. */
-const drafts = signal({
-	id: "",
-	values: {}
-});
-/**
-* One plugin's page, drawn from its manifest: the Engine stores the settings,
-* the plugin reads them from the file the manifest names, and this page writes
-* nothing the manifest does not declare.
-*/
-function PluginPage(props) {
-	if (isDictationPlugin(props.id)) return component(DictationPluginPage, props);
-	const current = () => props.state().plugins.current;
-	const plugin = () => props.state().plugins.installed.find((row) => row.id === props.id);
-	const manifest = () => {
-		const row = current();
-		return row && row.id === props.id && row.manifest ? row.manifest : null;
-	};
-	const stored = () => {
-		const row = current();
-		return row && row.id === props.id ? row.values : {};
-	};
-	const typed = () => drafts().id === props.id ? drafts().values : {};
-	const dirty = () => Object.keys(typed()).length > 0;
-	const valueOf = (key) => key in typed() ? typed()[key] : stored()[key];
-	const draft = (key, value) => drafts.set({
-		id: props.id,
-		values: {
-			...typed(),
-			[key]: value
-		}
-	});
-	const send = (key, value) => props.onCommand("plugins.set", {
-		id: props.id,
-		values: { [key]: value }
-	});
-	const save = () => {
-		if (!dirty()) return;
-		props.onCommand("plugins.set", {
-			id: props.id,
-			values: typed()
-		});
-		drafts.set({
-			id: props.id,
-			values: {}
-		});
-	};
-	effect(() => {
-		const captured = hotkeyCaptured();
-		if (!captured) return;
-		hotkeyCaptured.set("");
-		send("hotkey", captured);
-	});
-	const stats = () => {
-		const row = current();
-		return row && row.id === props.id ? row.stats ?? null : null;
-	};
-	/** The choice whose list is open, if any: `picking` holds its key. */
-	const pickingField = () => {
-		const key = picking().key;
-		const field = manifest()?.settings.find((row) => row.key === key);
-		if (!field || field.kind.type !== "choice") return null;
-		return {
-			key: field.key,
-			label: field.label,
-			options: field.kind.options
-		};
-	};
-	return [component(Page, {
-		get colors() {
-			return props.colors;
-		},
-		get title() {
-			return manifest()?.name ?? plugin()?.name ?? "Плагин";
-		},
-		get actions() {
-			return manifest() && dirty() ? (() => {
-				const __nsh_hv7 = element("view");
-				prop(__nsh_hv7, "style", { marginLeft: 12 });
-				insert(__nsh_hv7, component(PillButton, {
-					get colors() {
-						return props.colors;
-					},
-					tone: "accent",
-					label: "Сохранить",
-					onPress: save
-				}));
-				return __nsh_hv7;
-			})() : null;
-		},
-		get children() {
-			return !manifest() ? component(Card, {
-				get colors() {
-					return props.colors;
-				},
-				get children() {
-					return component(CardRow, {
-						get colors() {
-							return props.colors;
-						},
-						icon: "plug",
-						get iconFill() {
-							return props.colors.raised;
-						},
-						get accent() {
-							return props.colors.muted;
-						},
-						get title() {
-							return current()?.id === props.id && current()?.loading ? "Загружаем настройки" : "Настройки недоступны";
-						},
-						get subtitle() {
-							return current()?.id === props.id && current()?.loading ? "Ждём ответа Engine" : "Engine не сообщил описание плагина — нажмите, чтобы повторить";
-						},
-						get onPress() {
-							return current()?.id === props.id && current()?.loading ? void 0 : () => props.onCommand("route.reload", {});
-						},
-						last: true
-					});
-				}
-			}) : [
-				(() => {
-					const __nsh_hv8 = element("view");
-					insert(__nsh_hv8, [component(SectionLabel, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return "Плагин";
-						}
-					}), component(Card, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return component(CardRow, {
-								get colors() {
-									return props.colors;
-								},
-								icon: "plug",
-								get accent() {
-									return props.colors.accent;
-								},
-								get accentTo() {
-									return props.colors.accent;
-								},
-								get title() {
-									return manifest().name;
-								},
-								get subtitle() {
-									return manifest().summary;
-								},
-								last: true,
-								get right() {
-									return (() => {
-										const __nsh_hv9 = element("view");
-										prop(__nsh_hv9, "class", "flex-row items-center gap-2");
-										insert(__nsh_hv9, () => plugin()?.running ? component(StatusDot, { get colors() {
-											return props.colors;
-										} }) : null);
-										return __nsh_hv9;
-									})();
-								}
-							});
-						}
-					})]);
-					return __nsh_hv8;
-				})(),
-				() => stats() ? component(StatsBlock, {
-					get stats() {
-						return stats();
-					},
-					get colors() {
-						return props.colors;
-					}
-				}) : null,
-				(() => {
-					const __nsh_hv10 = element("view");
-					insert(__nsh_hv10, [component(SectionLabel, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return "Настройки";
-						}
-					}), () => manifest().settings.length ? component(Card, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return manifest().settings.map((field, index) => {
-								const last = index === manifest().settings.length - 1;
-								const value = valueOf(field.key);
-								if (field.kind.type === "toggle") return component(CardRow, {
-									get key() {
-										return field.key;
-									},
-									get colors() {
-										return props.colors;
-									},
-									get title() {
-										return field.label;
-									},
-									get subtitle() {
-										return field.hint;
-									},
-									last,
-									get right() {
-										return component(Switch, {
-											get colors() {
-												return props.colors;
-											},
-											get value() {
-												return Boolean(value);
-											},
-											get accessibilityLabel() {
-												return field.label;
-											},
-											onChange: (on) => send(field.key, on)
-										});
-									}
-								});
-								const kind = field.kind;
-								if (kind.type === "switch") return component(CardRow, {
-									get key() {
-										return field.key;
-									},
-									get colors() {
-										return props.colors;
-									},
-									get title() {
-										return field.label;
-									},
-									get subtitle() {
-										return field.hint;
-									},
-									last,
-									get right() {
-										return component(Switch, {
-											get colors() {
-												return props.colors;
-											},
-											get value() {
-												return !same(kind.off, value) && Boolean(value);
-											},
-											get accessibilityLabel() {
-												return field.label;
-											},
-											onChange: (on) => send(field.key, on ? kind.on : kind.off)
-										});
-									}
-								});
-								if (kind.type === "choice") {
-									const options = kind.options;
-									if (field.key === "localModel" || options.length > 6) return component(PickerRow, {
-										get key() {
-											return field.key;
-										},
-										get fieldKey() {
-											return field.key;
-										},
-										get label() {
-											return field.label;
-										},
-										options,
-										value,
-										get colors() {
-											return props.colors;
-										},
-										last
-									});
-									return component(ChoiceRow, {
-										get key() {
-											return field.key;
-										},
-										get label() {
-											return field.label;
-										},
-										options,
-										value,
-										get colors() {
-											return props.colors;
-										},
-										last,
-										onPick: (next) => send(field.key, next)
-									});
-								}
-								const numeric = field.kind.type === "number";
-								if (field.key === "hotkey") {
-									const hotkey = () => props.state().hotkey;
-									return component(FieldRow, {
-										get key() {
-											return field.key;
-										},
-										get colors() {
-											return props.colors;
-										},
-										get label() {
-											return field.label;
-										},
-										last,
-										labelWidth: 210,
-										get children() {
-											return component(HotkeyRecorder, {
-												get value() {
-													return String(value ?? "");
-												},
-												get colors() {
-													return props.colors;
-												},
-												get capturing() {
-													return hotkey().capturing;
-												},
-												get held() {
-													return hotkey().held;
-												},
-												get listenAccess() {
-													return hotkey().listenAccess;
-												},
-												onStart: () => props.onCommand("hotkey.capture"),
-												onOpenSettings: () => props.onCommand("hotkey.settings")
-											});
-										}
-									});
-								}
-								return component(FieldRow, {
-									get key() {
-										return field.key;
-									},
-									get colors() {
-										return props.colors;
-									},
-									get label() {
-										return field.label;
-									},
-									last,
-									labelWidth: 210,
-									get children() {
-										return component(TextInput, {
-											get colors() {
-												return props.colors;
-											},
-											get value() {
-												return String(value ?? "");
-											},
-											placeholder: numeric ? "Число" : "Не задано",
-											get accessibilityLabel() {
-												return field.label;
-											},
-											onChange: (text) => draft(field.key, numeric ? Number(text) : text),
-											onSubmit: () => {
-												const next = valueOf(field.key);
-												if (next !== void 0) send(field.key, next);
-												drafts.set({
-													id: props.id,
-													values: {}
-												});
-											}
-										});
-									}
-								});
-							});
-						}
-					}) : [component(Card, { get colors() {
-						return props.colors;
-					} }), () => note(props.colors, "У этого плагина нет настроек.")]]);
-					return __nsh_hv10;
-				})()
-			];
-		}
-	}), () => (() => {
-		const picked = pickingField();
-		return picked ? component(PickerModal, {
-			get title() {
-				return picked.label;
-			},
-			get options() {
-				return picked.options;
-			},
-			get value() {
-				return valueOf(picked.key);
-			},
-			get colors() {
-				return props.colors;
-			},
-			onPick: (next) => send(picked.key, next)
-		}) : null;
-	})()];
-}
-
-//#endregion
 //#region pages/network.tsx
 function DevicesPage(props) {
 	const state = () => props.state();
@@ -4547,6 +3056,7 @@ function DevicesPage(props) {
 			return props.colors;
 		},
 		title: "Девайсы",
+		hint: "Другие компьютеры, подключённые к этому Mundus",
 		get children() {
 			return [
 				(() => {
@@ -4701,16 +3211,19 @@ function DevicesPage(props) {
 		}
 	});
 }
-/** Connectors are the Engine's (`integrations.list`): the Manager shows what it
-* reports and can ask for a sync. Which services exist is the Engine's catalog,
-* not a list the Manager keeps. */
-function IntegrationsPage(props) {
-	const connectors = () => props.state().connectors;
+/**
+* Where Mundus gets what it knows. The one source this Engine answers for is
+* the activity it records on this machine; it has no operation for an outside
+* service, so the page names no service and offers no switch that would write
+* nowhere — it says what is there and links to it.
+*/
+function SourcesPage(props) {
 	return component(Page, {
 		get colors() {
 			return props.colors;
 		},
-		title: "Интеграции",
+		title: "Источники",
+		hint: "Откуда Mundus берёт данные на этом компьютере",
 		get children() {
 			return [(() => {
 				const __nsh_hv4 = element("view");
@@ -4719,60 +3232,9 @@ function IntegrationsPage(props) {
 						return props.colors;
 					},
 					get children() {
-						return "Коннекторы";
+						return "На этом компьютере";
 					}
 				}), component(Card, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return connectors().length ? connectors().map((connector, index, list) => component(CardRow, {
-							get key() {
-								return connector.id;
-							},
-							get colors() {
-								return props.colors;
-							},
-							icon: "plug",
-							get iconFill() {
-								return props.colors.raised;
-							},
-							get accent() {
-								return connector.connected ? props.colors.success : props.colors.muted;
-							},
-							get title() {
-								return connector.name;
-							},
-							get subtitle() {
-								return connector.detail || (connector.connected ? "Подключено" : "Не подключено");
-							},
-							get last() {
-								return index === list.length - 1;
-							},
-							get right() {
-								return component(StatusDot, {
-									get colors() {
-										return props.colors;
-									},
-									get tone() {
-										return connector.connected ? "success" : "muted";
-									}
-								});
-							}
-						})) : component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							title: "Коннекторов нет",
-							subtitle: "Engine не сообщает о подключённых сервисах",
-							last: true
-						});
-					}
-				})]);
-				return __nsh_hv4;
-			})(), (() => {
-				const __nsh_hv5 = element("view");
-				insert(__nsh_hv5, component(Card, {
 					get colors() {
 						return props.colors;
 					},
@@ -4785,47 +3247,33 @@ function IntegrationsPage(props) {
 							get iconFill() {
 								return props.colors.raised;
 							},
-							title: "Синхронизировать сейчас",
-							subtitle: "Забрать свежие данные из подключённых сервисов",
+							get accent() {
+								return props.colors.accent;
+							},
+							title: "Активность",
+							subtitle: "Время работы в приложениях",
 							last: true,
 							get right() {
 								return component(PillButton, {
 									get colors() {
 										return props.colors;
 									},
-									tone: "accent",
-									label: "Синхронизировать",
-									onPress: () => props.onCommand("connectors.syncNow")
+									label: "Открыть",
+									onPress: () => props.onCommand("route", { route: "activity" })
 								});
 							}
 						});
 					}
-				}));
-				return __nsh_hv5;
-			})()];
-		}
-	});
-}
-/**
-* The Manager hosts no browser of its own and the Engine exposes no browser
-* settings, so the page states what is true and offers nothing to press: a
-* control that never reaches the Engine is worse than no control.
-*/
-function BrowserPage(props) {
-	return component(Page, {
-		get colors() {
-			return props.colors;
-		},
-		title: "Браузер",
-		get children() {
-			return (() => {
-				const __nsh_hv6 = element("view");
-				insert(__nsh_hv6, [component(SectionLabel, {
+				})]);
+				return __nsh_hv4;
+			})(), (() => {
+				const __nsh_hv5 = element("view");
+				insert(__nsh_hv5, [component(SectionLabel, {
 					get colors() {
 						return props.colors;
 					},
 					get children() {
-						return "Ссылки";
+						return "Внешние сервисы";
 					}
 				}), component(Card, {
 					get colors() {
@@ -4836,30 +3284,21 @@ function BrowserPage(props) {
 							get colors() {
 								return props.colors;
 							},
-							icon: "external",
+							icon: "globe",
 							get iconFill() {
 								return props.colors.raised;
 							},
-							title: "Системный браузер",
-							subtitle: "Mundus не держит свой: ссылки открывает тот браузер, который выбран в системе",
-							last: true,
-							get right() {
-								return (() => {
-									const __nsh_hv7 = element("text");
-									bindProp(__nsh_hv7, "style", () => ({
-										fontSize: 12.5,
-										color: props.colors.muted
-									}));
-									const __nsh_hv8 = text("Системный");
-									append(__nsh_hv7, __nsh_hv8);
-									return __nsh_hv7;
-								})();
-							}
+							get accent() {
+								return props.colors.muted;
+							},
+							title: "Hevy",
+							subtitle: "Импорт тренировок из CSV в терминале через just hevy-import --csv <файл>",
+							last: true
 						});
 					}
 				})]);
-				return __nsh_hv6;
-			})();
+				return __nsh_hv5;
+			})()];
 		}
 	});
 }
@@ -4871,7 +3310,6 @@ const search = signal("");
 const confirmStop = signal(false);
 const confirmInstall = signal(false);
 const restoreId = signal("");
-const deleteModel = signal(null);
 const connectOpen = signal(false);
 const connectCode = signal("");
 const Bridge = nativeComponent("manager.bridge", {
@@ -4879,8 +3317,7 @@ const Bridge = nativeComponent("manager.bridge", {
 	events: [
 		"state",
 		"navigate",
-		"hotkey",
-		"hotkeyState"
+		"activity"
 	]
 });
 let session;
@@ -4914,12 +3351,6 @@ function command(name, args = {}) {
 			return;
 		case "backups.restore":
 			restoreId.set(String(args.id ?? ""));
-			return;
-		case "models.delete":
-			deleteModel.set({
-				id: String(args.id ?? ""),
-				name: String(args.name ?? args.id ?? "")
-			});
 			return;
 		case "connect.open":
 			connectOpen.set(true);
@@ -4962,39 +3393,6 @@ function command(name, args = {}) {
 			} });
 			dispatch(name, args);
 			return;
-		case "hex.setLaunchOnLogin":
-			if (state().hex) patch({ hex: {
-				...state().hex,
-				launchOnLogin: Boolean(args.value)
-			} });
-			dispatch(name, args);
-			return;
-		case "hex.setShowMenuBarIcon":
-			if (state().hex) patch({ hex: {
-				...state().hex,
-				showMenuBarIcon: Boolean(args.value)
-			} });
-			dispatch(name, args);
-			return;
-		case "hex.setShowDockIcon":
-			if (state().hex) patch({ hex: {
-				...state().hex,
-				showDockIcon: Boolean(args.value)
-			} });
-			dispatch(name, args);
-			return;
-		case "plugins.install": {
-			const id = String(args.id ?? "");
-			patch({ plugins: {
-				...state().plugins,
-				installs: {
-					...state().plugins.installs ?? {},
-					[id]: { state: "running" }
-				}
-			} });
-			dispatch(name, args);
-			return;
-		}
 		case "route":
 			go(String(args.route));
 			return;
@@ -5009,7 +3407,7 @@ function command(name, args = {}) {
 function useHiddenChrome() {
 	effect(() => currentWindow().set({ titleBar: {
 		style: "hidden",
-		height: 44
+		height: 48
 	} }));
 }
 function renderPage(page) {
@@ -5019,49 +3417,28 @@ function renderPage(page) {
 		onCommand: command
 	};
 	switch (page) {
-		case "plugins": return component(PluginsPage, props);
-		case "models": return component(ModelsPage, props);
-		case "integrations": return component(IntegrationsPage, props);
+		case "sources": return component(SourcesPage, props);
 		case "storage": return component(StoragePage, props);
 		case "activity": return component(ActivityPage, props);
 		case "devices": return component(DevicesPage, props);
-		case "browser": return component(BrowserPage, props);
 		case "settings": return component(PreferencesPage, props);
-		default: {
-			const id = page.startsWith("plugin/") ? page.slice(7) : "";
-			if (id) return component(PluginPage, merge(props, { id }));
-			return component(ServerPage, props);
-		}
+		default: return component(ServerPage, props);
 	}
 }
 /**
-* The sidebar: the product's own groups, then the plugins that are installed.
-* A plugin is not a page the Manager was built around — it sits below the
-* machine's settings because it is the person's addition, and it disappears
-* with the plugin.
+* The sidebar: the product's own groups, and nothing built from data — every
+* row is a page the Manager was built around.
 */
 function sidebarGroups() {
-	const installed = state().plugins.installed;
 	const status = state().engine.status;
 	const caption = status === "running" ? "Работает" : status === "starting" ? "Запускается" : status === "stopping" ? "Останавливается" : "Не отвечает";
-	const groups = navigation.map((group) => ({
+	return navigation.map((group) => ({
 		...group,
 		entries: group.entries.map((entry) => entry.route === "server" ? {
 			...entry,
 			caption
 		} : entry)
 	}));
-	if (!installed.length) return groups;
-	return [...groups, {
-		id: "plugins-installed",
-		entries: installed.map((plugin) => ({
-			route: `plugin/${plugin.id}`,
-			label: plugin.name,
-			icon: "plug",
-			accent: "#15b8a4",
-			accentTo: "#1784fc"
-		}))
-	}];
 }
 /**
 * The pairing request the Engine is holding, if there is one to answer. The
@@ -5120,7 +3497,7 @@ function App() {
 	return (() => {
 		const __nsh_hv1 = element("view");
 		prop(__nsh_hv1, "class", "h-full w-full");
-		bindProp(__nsh_hv1, "style", () => ({ backgroundColor: colors().background }));
+		bindProp(__nsh_hv1, "style", () => ({ backgroundColor: colors().shell }));
 		const __nsh_hv2 = element("view");
 		prop(__nsh_hv2, "class", "min-h-0 flex-1 flex-row");
 		const __nsh_hv3 = element("view");
@@ -5153,8 +3530,18 @@ function App() {
 			onSearch: (value) => search.set(value),
 			onNavigate: (next) => go(next)
 		}));
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "class", "relative min-h-0 min-w-0 flex-1");
+		insert(__nsh_hv5, [component(Sheet, {
+			get colors() {
+				return colors();
+			},
+			get children() {
+				return renderPage(currentRoute());
+			}
+		}), component(PageBar, {})]);
 		append(__nsh_hv2, __nsh_hv3);
-		insert(__nsh_hv2, () => renderPage(currentRoute()));
+		append(__nsh_hv2, __nsh_hv5);
 		append(__nsh_hv1, __nsh_hv2);
 		insert(__nsh_hv1, [component(Bridge, {
 			ref: (node) => {
@@ -5170,19 +3557,7 @@ function App() {
 				if (before !== "running" && next.engine.status === "running") dispatch("route.reload");
 			},
 			onNavigate: (event) => go(event.route),
-			onHotkey: (event) => {
-				if (event.accelerator) hotkeyCaptured.set(event.accelerator);
-			},
-			onHotkeyState: (event) => {
-				const now = state();
-				state.set({
-					...now,
-					hotkey: {
-						...now.hotkey,
-						...event
-					}
-				});
-			}
+			onActivity: (event) => activityDetail.set(event)
 		}), () => UpdateBanner({
 			colors: colors(),
 			state: () => state(),
@@ -5226,7 +3601,7 @@ function App() {
 					})];
 				},
 				get children() {
-					return note(colors(), "Atlas и диктовка потеряют связь с этим компьютером до следующего запуска. Данные останутся на месте.");
+					return note(colors(), "Atlas потеряет связь с этим компьютером до следующего запуска. Данные останутся на месте.");
 				}
 			}) : null,
 			() => confirmInstall() ? component(Modal, {
@@ -5283,35 +3658,6 @@ function App() {
 				},
 				get children() {
 					return note(colors(), `База заменится копией ${restoreId()}. Всё, что записано после неё, пропадёт.`);
-				}
-			}) : null,
-			() => deleteModel() ? component(Modal, {
-				title: "Удалить модель?",
-				get colors() {
-					return colors();
-				},
-				onDismiss: () => deleteModel.set(null),
-				get footer() {
-					return [component(Cancel, {
-						get colors() {
-							return colors();
-						},
-						onPress: () => deleteModel.set(null)
-					}), component(Confirm, {
-						get colors() {
-							return colors();
-						},
-						tone: "danger",
-						label: "Удалить",
-						onPress: () => {
-							const target = deleteModel();
-							deleteModel.set(null);
-							if (target) dispatch("models.delete", { id: target.id });
-						}
-					})];
-				},
-				get children() {
-					return note(colors(), `Файл модели «${deleteModel().name}» будет удалён с диска.`);
 				}
 			}) : null,
 			() => connectOpen() ? component(Modal, {

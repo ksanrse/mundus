@@ -4,25 +4,24 @@
 
 #![windows_subsystem = "windows"]
 
+mod activity;
 mod assets;
 mod boot;
 mod bridge;
 mod chrome;
 mod data;
 mod engine;
-mod hotkey_view;
 mod identity;
 mod lifecycle;
 mod log;
 mod menu;
-mod plugins;
 mod report;
 
 use gpui::prelude::*;
 use gpui::{px, size, App, AppContext, Bounds, WindowBounds, WindowOptions};
 #[cfg(target_os = "windows")]
 use gpui_fast_backend as _;
-use manager_nsh::{AppView, Bundle, NshApp};
+use manager_nsh::{AppOptions, AppView, Bundle, NshApp};
 
 const WINDOW_TITLE: &str = identity::PRODUCT_NAME;
 // A control panel, not a workspace: a small window is enough, and the person
@@ -201,12 +200,19 @@ fn main() {
         if lifecycle::reveal_existing(&title) {
             std::process::exit(0);
         }
-        boot_trace(&boot, "hotkey mirror");
         let opening = cx.open_window(options, move |window, cx| {
             window.set_window_title(title.as_str());
             boot_trace(&boot, "window object");
             let view = cx.new(|cx| {
-                let view = AppView::new(manager_nsh::AppOptions::default(), window, cx);
+                // The pages are the content of *this* window. Without
+                // `inline_root` NSH mounts the app root in a desktop window of
+                // its own, so the person gets two windows — ours and an empty
+                // black one the pages never draw in.
+                let options = AppOptions {
+                    inline_root: true,
+                    ..Default::default()
+                };
+                let view = AppView::new(options, window, cx);
                 view.register_component(
                     "manager.bridge",
                     std::rc::Rc::new(|context| Box::new(bridge::ManagerBridge::new(context))),
@@ -247,8 +253,8 @@ fn main() {
             };
             cx.update(|cx| {
                 // Closing hides the window instead of ending the process, so the tray's
-                // «Открыть интерфейс» is instant. Dictation does not depend on either:
-                // its hotkey and pill live outside this process.
+                // «Открыть интерфейс» is instant. The Engine is a process of its
+                // own, so the window is never what keeps it alive.
                 let _ = opened.update(cx, |_, window, cx| {
                     lifecycle::remember(window);
                     lifecycle::guard_close(window, cx);

@@ -176,7 +176,7 @@ export function Sidebar(props: {
           colors={props.colors}
           onChange={props.onSearch}
         />
-        <Scroll class="min-h-0 flex-1">
+        <Scroll scrollbar={false} class="min-h-0 flex-1">
           <View style={{ gap: GAP.groupGap }}>
             {props.groups.map((group, index) => {
               const entries = group.entries.filter(
