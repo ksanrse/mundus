@@ -79,7 +79,7 @@ const LISTING: &str = concat!(
     r#""assets":[{"name":"manifest.json"},{"name":"Mundus-0.11.0-nightly.9.dmg"}]},"#,
     r#"{"tag_name":"nightly","prerelease":true,"draft":false,"#,
     r#""assets":[{"name":"manifest.json"}]},"#,
-    r#"{"tag_name":"dictation-v0.5.0","prerelease":false,"draft":false,"#,
+    r#"{"tag_name":"memoria-v0.5.0","prerelease":false,"draft":false,"#,
     r#""assets":[{"name":"SHA256SUMS.txt"}]},"#,
     r#"{"tag_name":"v0.10.30","prerelease":false,"draft":false,"#,
     r#""assets":[{"name":"manifest.json"},{"name":"Mundus-Setup-0.10.30.exe"}]},"#,

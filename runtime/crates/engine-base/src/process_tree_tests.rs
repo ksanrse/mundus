@@ -160,7 +160,7 @@ async fn job_holder_mode() {
 /// covers an explicit `terminate_and_wait`; this covers the *involuntary*
 /// path — process death closes the job handle and the kernel applies
 /// KILL_ON_JOB_CLOSE. `job_holder_mode` stands in for the Engine process and
-/// `cmd /c ping` for whisper-server.
+/// `cmd /c ping` for the sidecar it spawned.
 #[cfg(windows)]
 #[test]
 fn parent_death_kills_job_child() {

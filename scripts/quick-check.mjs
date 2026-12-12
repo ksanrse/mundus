@@ -18,7 +18,6 @@ const cortex = resolve(import.meta.dirname, "..");
 // Longest prefix first: runtime/crates/* must win over runtime/.
 const CRATE_MAP = [
   { prefix: "runtime/crates/engine-base/", packages: ["engine-base", "engine"] },
-  { prefix: "runtime/crates/engine-dictation/", packages: ["engine-dictation", "engine"] },
   { prefix: "runtime/crates/engine-indexes/", packages: ["engine-indexes", "engine"] },
   { prefix: "runtime/crates/pe-version-info/", packages: ["pe-version-info"] },
   { prefix: "core/crates/domain/", packages: ["domain"] },

@@ -7,7 +7,6 @@ pub(super) async fn run(args: ConnectionLoopArgs) -> Result<(), WsServerError> {
         mut sink,
         mut stream,
         command_bus,
-        dictation_host,
         ark_host,
         correlation_id,
         client_id,
@@ -17,7 +16,6 @@ pub(super) async fn run(args: ConnectionLoopArgs) -> Result<(), WsServerError> {
         hello,
     } = args;
     let mut bus_rx = command_bus.subscribe();
-    let mut dict_rx = dictation_host.subscribe();
     let mut ark_evt_rx = ark_host.subscribe_events();
 
     loop {
@@ -56,20 +54,6 @@ pub(super) async fn run(args: ConnectionLoopArgs) -> Result<(), WsServerError> {
             aevt = ark_evt_rx.recv() => {
                 match aevt {
                     Ok((_name, payload)) => {
-                        let text = Message::Text(payload.to_string().into());
-                        if send_message(&mut sink, text, &shutdown).await.is_err() {
-                            break;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
-
-            // 2a''. Dictation events (state_changed / transcript / config_changed) → forward.
-            devt = dict_rx.recv() => {
-                match devt {
-                    Ok(payload) => {
                         let text = Message::Text(payload.to_string().into());
                         if send_message(&mut sink, text, &shutdown).await.is_err() {
                             break;

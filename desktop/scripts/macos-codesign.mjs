@@ -63,10 +63,6 @@ export function signingCommands({
 }) {
   const mainExe = path.join(appRoot, "Contents", "MacOS", mainExecutableName);
   const stamp = timestamp ?? (identity ? "--timestamp" : "--timestamp=none");
-  // The hardened runtime refuses the microphone without an audio-input
-  // entitlement, and this build carries no entitlements file yet. A local
-  // identity therefore signs without it; a Developer ID (KOS-349) brings
-  // both.
   const runtime = identity && hardened ? ["--options", "runtime"] : [];
   const flags = identity ? [...runtime, stamp] : ["--timestamp=none"];
   // A signing identity kept outside the login keychain is passed explicitly:

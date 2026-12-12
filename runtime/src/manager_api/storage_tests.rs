@@ -16,8 +16,8 @@ fn bytes_of(value: &Value, id: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// The layout mirrors the real data dir: ark.db sidecars, backups,
-/// dictation models, package store, updates, indexes and stray files.
+/// The layout mirrors the real data dir: ark.db sidecars, backups, the package
+/// store, updates, indexes and stray files.
 #[test]
 fn storage_breakdown_splits_known_dirs_and_buckets_the_rest() {
     let dir = tempfile::tempdir().unwrap();
@@ -35,7 +35,6 @@ fn storage_breakdown_splits_known_dirs_and_buckets_the_rest() {
     put(root, "ark.db-wal", 10);
     put(root, "backups/ark-backup.db", 100);
     put(root, "backups/ark.db-shm", 5);
-    put(root, "models/dictation/ggml.bin", 2200);
     put(root, "models/other.bin", 30);
     put(root, "packages/blobs/deadbeef.bin", 400);
     put(root, "updates/Mundus-Setup-0.9.37.exe", 317);
@@ -49,7 +48,6 @@ fn storage_breakdown_splits_known_dirs_and_buckets_the_rest() {
     let db_bytes = bytes_of(&breakdown, "database");
     assert!(db_bytes > 10, "ark.db pages + wal");
     assert_eq!(bytes_of(&breakdown, "backups"), 105);
-    assert_eq!(bytes_of(&breakdown, "dictation_models"), 2200);
     assert_eq!(bytes_of(&breakdown, "packages"), 400);
     assert_eq!(bytes_of(&breakdown, "updates"), 317);
     assert_eq!(bytes_of(&breakdown, "file_index"), 120);

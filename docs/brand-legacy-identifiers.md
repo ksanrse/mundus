@@ -11,7 +11,7 @@ not control. `scripts/check-brand.mjs` enforces this list — it reads
 | Identifier                                                                 | Where                                                                                                                                                           | Why it stays                                                                                     |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `makekosmos` (GitHub org/repo URLs)                                        | component pins, updater channel `makekosmos/cortex`, docs links | Org rename is a separate change; GitHub redirects keep old URLs valid.                           |
-| `com.kosmos.*`                                                             | signed-catalog package ids (`com.kosmos.hevy`, `com.kosmos.integrations.fatsecret`, `com.kosmos.core` owner ids)                                                                                                    | Package and canonical type ids persisted in user DBs and remote catalogs we do not control. The product's **own** component id moved to `computer.mundus.dictation` and is migrated on start — see below. |
+| `com.kosmos.*`                                                             | signed-catalog package ids (`com.kosmos.hevy`, `com.kosmos.integrations.fatsecret`, `com.kosmos.core` owner ids)                                                                                                    | Package and canonical type ids persisted in user DBs and remote catalogs we do not control. Historical Dictation installs may use either id below. |
 | `kosmos-root-2026`, `kosmos-release-2026`                                  | `package_service` signing key id                                                                                                                                | The key id is embedded in signed catalogs and installed trust state; rotation is KOS-265.        |
 | `publisher: "kosmos"`                                                      | package manifests persisted by old installs                                                                                                                    | Persisted contract in already-installed package state.                                           |
 | `extensions.kosmos` / `"kosmos":` JSON keys                                | ARK object extensions in user DBs (`taskBucket` etc.)                                                                                                           | Persisted user data.                                                                             |
@@ -30,23 +30,9 @@ not control. `scripts/check-brand.mjs` enforces this list — it reads
 | `kepler-fallback`                                                          | fallback device id written into `*-device-id.txt`                                                                                                               | Existing installs persist this value in sync identity.                                           |
 | `window.kosmosApp` / `window.kepler`                                       | legacy page globals read by pinned component builds                                                                                                            | Renaming breaks already-built clients; the Engine no longer serves pages.                         |
 
-## Component ids moved with the rename
+## Historical component ids
 
-The product's own components are named `computer.mundus.*` (`computer.mundus.engine`
-is the launchd label). The one component id that used `com.kosmos.*` moved:
-
-| Old id | New id | Migrated by |
-| --- | --- | --- |
-| `com.kosmos.dictation` | `computer.mundus.dictation` | `native_apps::RENAMED_IDS` on every Engine start |
-
-An install is its directory (`Apps/<id>`), so the migration renames the
-directory and rewrites `id` in `install.json` / `plugin.json`; a locked
-executable is retried on the next start, and two installs under both ids are
-left alone rather than guessed about.
-
-The Engine hardcodes no app ids at all (`native_apps::NATIVE_APPS` is empty):
-components are declared by the plugin catalog, so a component's id lives in
-`plugins/catalog.json`, not in the binary.
+Earlier Engines migrated `com.kosmos.dictation` to `computer.mundus.dictation`. Removing Dictation support leaves existing installation folders and user data intact.
 
 `com.kosmos.*` is still correct where the id is **not ours**: package ids in the
 signed catalog and canonical type/owner ids already written into user databases.
@@ -68,7 +54,6 @@ existing user data is not orphaned.
 | ---------------------------------------------------- | ---------------------------------------------------- |
 | `%APPDATA%\Kosmos`, `%LOCALAPPDATA%\Kosmos`          | roaming/local user data roots; Engine renames them.  |
 | `kepler-singleton.lock.db`, `kepler-device-id.txt`, `kepler-shell-settings.json`, `engine.lock.json` under `%APPDATA%\Kosmos`      | files inside the legacy roaming dir / written by the Engine shim.                                                                                                           |
-| `Kosmos-dev`, `Mundus-dev`                                                                                                       | dev-worktree directory names recognised by the dictation local-models discovery; contributor checkouts keep pre-rename dir names                                            |
 | `kepler-backend.exe`, `Kosmos*.exe`, `Kosmos.exe`                                                                                  | process/image names of running 0.9.x builds; installer kill-list + Engine-binary detection.                                                                                 |
 | `KOSMOS_*` / `KEPLER_*` env vars                                                                                                   | read as fallbacks where a user or dev may have set them (`brand::env` / `brand.mjs::env` read `MUNDUS_*` first); `KOSMOS_*_VERSION` is still sent to pinned sibling builds. |
 | `# === kepler-focus BEGIN/END ===`, `hosts.kepler-backup`                                                                          | hosts-file section written by the previous focus helper; recognised and rewritten on next write.                                                                            |

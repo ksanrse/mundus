@@ -2647,7 +2647,6 @@ function partColor(id) {
 		case "integrations": return "#ab9cb8";
 		case "runtime_state":
 		case "schema": return "#8f9b7a";
-		case "recordings":
 		case "usage_tracker": return "#d79067";
 		default: return id.startsWith("database_file") ? "#88acbe" : "#89919b";
 	}

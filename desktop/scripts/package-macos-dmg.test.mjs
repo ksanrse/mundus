@@ -55,13 +55,17 @@ test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () =>
         existsSync(
           path.join(appPath, "Contents", "MacOS", "native", "macos", "hotkey-hold-monitor"),
         ),
-        true,
+        false,
       );
       assert.equal(
         existsSync(path.join(appPath, "Contents", "MacOS", "native", "macos", "engine-menu-bar")),
         true,
       );
       const plist = await readFile(path.join(appPath, "Contents", "Info.plist"), "utf8");
+      assert.doesNotMatch(
+        plist,
+        /NSMicrophoneUsageDescription|NSSpeechRecognitionUsageDescription/,
+      );
       assert.match(plist, /<key>CFBundleIconFile<\/key>\s*<string>mundus<\/string>/);
       assert.match(plist, /<key>LSUIElement<\/key>\s*<true\/>/);
       if (process.platform === "darwin") {

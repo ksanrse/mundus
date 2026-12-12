@@ -50,7 +50,6 @@ function partColor(id: string): string {
     case "runtime_state":
     case "schema":
       return "#8f9b7a";
-    case "recordings":
     case "usage_tracker":
       return "#d79067";
     default:

@@ -26,14 +26,14 @@ use crate::protocol_version::{
     Compatibility, ProtocolVersion, API_VERSION, API_VERSION_CURRENT, PROTOCOL_VERSION,
 };
 
-// 32 MiB — `dictation.speech.transcribe` ships base64 WAV in the JSON body
-// (~43 KiB/s at 16 kHz mono), so the old 1 MiB cap 413'd any recording
-// longer than ~24 s. 32 MiB covers ~12 min of dictation.
+// 32 MiB — a request body is one JSON document, and an object upsert may carry
+// base64 attachments. The cap bounds what a single authenticated-local call can
+// make the Engine buffer.
 const MAX_HTTP_BODY_BYTES: usize = 32 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 // Wire header names stay `x-kosmos-*`: pinned component builds
-// (dictation and the Manager builds already installed) send exactly
-// these names — persisted contract, see docs/brand-legacy-identifiers.md.
+// (the Manager builds already installed) send exactly these names —
+// persisted contract, see docs/brand-legacy-identifiers.md.
 const CLIENT_PID_HEADER: &str = "x-kosmos-client-pid";
 const API_VERSION_HEADER: &str = "x-kosmos-api-version";
 // The class header is neutral now; the pre-rename name stays on the accepted

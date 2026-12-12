@@ -354,51 +354,6 @@ fn corrupt_record_reads_as_absent() {
 }
 
 #[test]
-fn an_install_under_the_old_id_moves_to_the_renamed_one() {
-    let dir = TempDir::new().unwrap();
-    let apps = dir.path().join("Apps");
-    let old = apps.join("com.kosmos.dictation");
-    fs::create_dir_all(old.join("0.4.7")).unwrap();
-    fs::write(
-        old.join(INSTALL_FILE),
-        br#"{"id":"com.kosmos.dictation","version":"0.4.7"}"#,
-    )
-    .unwrap();
-    fs::write(old.join(PLUGIN_FILE), br#"{"id":"com.kosmos.dictation"}"#).unwrap();
-
-    // Opening the store is what migrates: every start re-runs it.
-    let _store = NativeAppStore::new(apps.clone()).unwrap();
-
-    assert!(!old.exists(), "the old directory is gone");
-    let new = apps.join("computer.mundus.dictation");
-    assert!(new.join("0.4.7").is_dir(), "the payload moved with it");
-    let record: serde_json::Value =
-        serde_json::from_slice(&fs::read(new.join(INSTALL_FILE)).unwrap()).unwrap();
-    assert_eq!(record["id"], "computer.mundus.dictation");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&fs::read(new.join(PLUGIN_FILE)).unwrap()).unwrap();
-    assert_eq!(manifest["id"], "computer.mundus.dictation");
-}
-
-#[test]
-fn a_second_install_under_the_new_id_is_left_alone() {
-    let dir = TempDir::new().unwrap();
-    let apps = dir.path().join("Apps");
-    let old = apps.join("com.kosmos.dictation");
-    let new = apps.join("computer.mundus.dictation");
-    fs::create_dir_all(&old).unwrap();
-    fs::create_dir_all(&new).unwrap();
-    fs::write(old.join(INSTALL_FILE), br#"{"id":"com.kosmos.dictation"}"#).unwrap();
-
-    let _store = NativeAppStore::new(apps.clone()).unwrap();
-
-    // Two installs of one app: guessing which one is wanted would be worse
-    // than leaving both where they are.
-    assert!(old.join(INSTALL_FILE).is_file());
-    assert!(new.is_dir());
-}
-
-#[test]
 fn a_retired_component_install_is_deleted() {
     let dir = TempDir::new().unwrap();
     let apps = dir.path().join("Apps");

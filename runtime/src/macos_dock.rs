@@ -1,9 +1,8 @@
 // `mundus-engine` ships inside `Mundus Manager.app/Contents/MacOS`,
 // so on macOS it inherits the bundle's identity and the default `Regular`
-// activation policy. Its first WindowServer connection (arboard's
-// NSPasteboard during dictation inject, spawned AppKit-linked helpers, AX
-// calls) would then register it as a foreground app and the Dock renders a
-// second "Mundus Manager" tile next to the real one.
+// activation policy. Its first WindowServer connection (spawned AppKit-linked
+// helpers, AX calls) would then register it as a foreground app and the Dock
+// renders a second "Mundus Manager" tile next to the real one.
 //
 // Transforming the process to UIElement — the runtime equivalent of
 // `LSUIElement` — keeps it a background agent: no Dock tile and no Cmd-Tab

@@ -29,14 +29,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use engine::{
     ark_host::ArkHost,
     auth, backend_tray, crash_reporter, db_backup,
-    dictation::{self, DictationHost},
     engine_api::EngineApiServer,
     engine_control::{self, ControlMessage},
     engine_supervisor::{self, ProcessMode},
     lock_file::{self, EngineLockFile, ENGINE_LOCK_FILE_FORMAT_VERSION},
     manager_api::ManagerState,
     observability::{self, CORRELATION_ID_ENV},
-    plugins,
     protocol_usage::ProtocolUsageStore,
     protocol_version::{API_VERSION, API_VERSION_CURRENT, PROTOCOL_VERSION},
     singleton::SingletonGuard,
@@ -503,52 +501,8 @@ async fn setup() -> Result<SetupState, DynError> {
         tracing::info!("auto crash report disabled by settings");
     }
     let protocol_usage = Arc::new(ProtocolUsageStore::open(&lock_dir)?);
-    let dictation_host = DictationHost::new(lock_dir.clone());
     let manager_state = ManagerState::new(lock_dir.clone());
     let updater = manager_state.updater();
-
-    // Hotkey hooks are Engine-owned; without package workers the normalized
-    // trigger always goes to the in-engine orchestration path.
-    let mut dictation_events = dictation_host.subscribe();
-    let dictation_host_for_triggers = dictation_host.clone();
-    tokio::spawn(async move {
-        loop {
-            match dictation_events.recv().await {
-                Ok(event) => {
-                    dictation::handle_engine_trigger(&dictation_host_for_triggers, &event).await;
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
-
-    // The pill is a plugin process, kept warm: started with the Engine and
-    // again before a dictation, so the first frame lands in a window that is
-    // already there. The Engine draws none of it.
-    plugins::pill::ensure_running();
-    let mut pill_events = dictation_host.subscribe();
-    tokio::spawn(async move {
-        loop {
-            match pill_events.recv().await {
-                Ok(event) => {
-                    let recording = event.get("event").and_then(|value| value.as_str())
-                        == Some("dictation_state_changed")
-                        && event.get("state").and_then(|value| value.as_str()) == Some("recording");
-                    if recording {
-                        tokio::task::spawn_blocking(plugins::pill::ensure_running);
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
-
-    // MNDS-3: the plugins that publish a release compatible with this Engine's
-    // API install it themselves, here and on every `plugins.releases` refresh.
-    // Background, like the pill above: a download must not hold up the start.
-    plugins::auto_update::spawn();
 
     // App Index: индексирует Start Menu + UWP. SQLite в lock_dir (рядом с ark.db),
     // icon cache в lock_dir/app-icons/. На старте — load cached синхронно (<10ms),
@@ -576,7 +530,7 @@ async fn setup() -> Result<SetupState, DynError> {
     };
     file_index.bind_self();
 
-    let ws = WsServer::bind_with_hosts(
+    let ws = WsServer::bind_with_manager(
         ark.clone(),
         token.clone(),
         app_index.clone(),
@@ -584,7 +538,6 @@ async fn setup() -> Result<SetupState, DynError> {
         usage_diagnostics.clone(),
         protocol_usage.clone(),
         correlation_id.clone(),
-        dictation_host,
         manager_state,
     )
     .await?;
