@@ -1,4 +1,3 @@
-
 use super::*;
 
 /// 2026-05-04 00:00:00Z, a Monday: the day the doc's examples use.
