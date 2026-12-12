@@ -219,6 +219,10 @@ The file contains app IDs, second boundaries and idle/private flags. Recovered
 intervals have no window title. The first observation after restart starts a
 new interval, leaving the time the process was down unaccounted for.
 
+An untitled fragment fills only gaps in that device's existing intervals.
+If the store committed a heartbeat just before the crash, replay preserves
+its title, duration and flags. Replaying a second time adds no extra seconds.
+
 An open interval is checkpointed about every ten seconds while the tracker
 receives samples. A crash can lose time since the last checkpoint. During a
 storage outage, the queue keeps up to 64 fragments after coalescing adjacent

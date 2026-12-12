@@ -4,9 +4,11 @@ use rusqlite::Connection;
 use serde_json::json;
 
 mod compact_days;
+mod untitled_replay;
 pub(in crate::usage_queries) use compact_days::{
     later_instant, load_compact_spans, CompactSpan, LEGACY_SESSIONS_ONLY,
 };
+use untitled_replay::uncovered_seconds;
 
 fn upsert_usage_day_fragment(
     conn: &Connection,
@@ -27,28 +29,50 @@ fn upsert_usage_day_fragment(
     let mut apps = payload_strings(&usage_day.payload_json, "a");
     let mut titles = payload_strings(&usage_day.payload_json, "t");
     let mut spans = payload_spans(&usage_day.payload_json);
-    let app_index = dictionary_index(&mut apps, &write.tracked_app_id);
-    let title_index = write
-        .window_title
-        .as_deref()
-        .map(|title| dictionary_index(&mut titles, title))
-        .unwrap_or(-1);
     let start_second = fragment_start.saturating_sub(day_start_unix);
     let duration_seconds = fragment_end.saturating_sub(fragment_start);
-    let replacement = vec![
-        start_second,
-        duration_seconds,
-        app_index,
-        title_index,
-        write.flags,
-    ];
-    if let Some(existing) = spans
-        .iter_mut()
-        .find(|span| span[0] == start_second && span[2] == app_index)
-    {
-        *existing = replacement;
+    if write.window_title.is_none() {
+        // A replayed range arrives without its title, so it adds only the
+        // seconds the day does not already hold — see `untitled_replay`.
+        let ranges = uncovered_seconds(
+            &spans,
+            start_second,
+            start_second.saturating_add(duration_seconds),
+        );
+        if !ranges.is_empty() {
+            let app_index = dictionary_index(&mut apps, &write.tracked_app_id);
+            for (from, to) in ranges {
+                spans.push(vec![
+                    from,
+                    to.saturating_sub(from),
+                    app_index,
+                    -1,
+                    write.flags,
+                ]);
+            }
+        }
     } else {
-        spans.push(replacement);
+        let app_index = dictionary_index(&mut apps, &write.tracked_app_id);
+        let title_index = write
+            .window_title
+            .as_deref()
+            .map(|title| dictionary_index(&mut titles, title))
+            .unwrap_or(-1);
+        let replacement = vec![
+            start_second,
+            duration_seconds,
+            app_index,
+            title_index,
+            write.flags,
+        ];
+        if let Some(existing) = spans
+            .iter_mut()
+            .find(|span| span[0] == start_second && span[2] == app_index)
+        {
+            *existing = replacement;
+        } else {
+            spans.push(replacement);
+        }
     }
     usage_day.payload_json = json!({
         "a": apps,
