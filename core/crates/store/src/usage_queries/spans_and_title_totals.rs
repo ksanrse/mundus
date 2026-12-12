@@ -2,7 +2,12 @@ use super::{dictionary_index, merge_usage_spans, payload_spans, payload_strings}
 use chrono::{Duration, Utc};
 use domain::types::{UsageDay, UsageSpanWrite, UsageTitleTotal};
 use rusqlite::Connection;
-use serde_json::{json, Value};
+use serde_json::json;
+
+mod compact_days;
+pub(in crate::usage_queries) use compact_days::{
+    later_instant, load_compact_spans, CompactSpan, LEGACY_SESSIONS_ONLY,
+};
 
 fn upsert_usage_day_fragment(
     conn: &Connection,
@@ -91,41 +96,29 @@ pub fn upsert_usage_span(
     Ok(days)
 }
 
+/// Time behind window titles that match `query`. Only compact days carry
+/// titles, so this reads spans. A private span resolves to no title at all, so
+/// its text can never be matched or measured through this query.
 pub fn get_usage_title_total(conn: &Connection, query: &str) -> Result<UsageTitleTotal, String> {
     let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return Ok(UsageTitleTotal {
-            active_seconds: 0,
-            idle_seconds: 0,
-        });
-    }
-    let mut statement = conn
-        .prepare("SELECT payload_json FROM usage_days ORDER BY day ASC")
-        .map_err(|error| error.to_string())?;
-    let payloads = statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|error| error.to_string())?;
     let mut total = UsageTitleTotal {
         active_seconds: 0,
         idle_seconds: 0,
     };
-    for payload in payloads {
-        let payload: Value = serde_json::from_str(&payload.map_err(|error| error.to_string())?)
-            .unwrap_or_else(|_| json!({}));
-        let titles = payload_strings(&payload, "t");
-        for span in payload_spans(&payload) {
-            let title_matches = usize::try_from(span[3])
-                .ok()
-                .and_then(|index| titles.get(index))
-                .is_some_and(|title| title.to_lowercase().contains(&query));
-            if !title_matches {
-                continue;
-            }
-            if span[4] & 1 == 1 {
-                total.idle_seconds = total.idle_seconds.saturating_add(span[1]);
-            } else {
-                total.active_seconds = total.active_seconds.saturating_add(span[1]);
-            }
+    if query.is_empty() {
+        return Ok(total);
+    }
+    for span in load_compact_spans(conn, true)? {
+        let Some(title) = span.title.as_deref() else {
+            continue;
+        };
+        if !title.to_lowercase().contains(&query) {
+            continue;
+        }
+        if span.is_idle() {
+            total.idle_seconds = total.idle_seconds.saturating_add(span.duration_seconds);
+        } else {
+            total.active_seconds = total.active_seconds.saturating_add(span.duration_seconds);
         }
     }
     Ok(total)

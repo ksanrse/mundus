@@ -1,6 +1,7 @@
 use super::process_queries::normalize_usage_binding_value;
+use super::spans_and_title_totals::LEGACY_SESSIONS_ONLY;
 use domain::types::UsageTimeBinding;
-use rusqlite::Row;
+use rusqlite::{params, Connection};
 use std::collections::HashMap;
 
 #[derive(Debug)]
@@ -10,19 +11,25 @@ pub(super) struct UsageTimeBindingIndex {
     ids_by_process_name: HashMap<String, String>,
 }
 
-#[derive(Debug)]
-pub(super) struct UsageTrackedAggregateRow {
-    pub(super) normalized_path: Option<String>,
-    pub(super) normalized_process_name: Option<String>,
-    pub(super) total_seconds: i64,
+/// The binding one tracked app contributes its time to.
+#[derive(Debug, Clone)]
+pub(super) struct UsageBindingTarget {
+    pub(super) binding_id: String,
+    pub(super) binding_name: String,
+}
+
+/// Active time accumulated for one tracked app id.
+#[derive(Debug, Default)]
+pub(super) struct UsageAppTotal {
+    pub(super) seconds: i64,
     pub(super) session_count: i64,
     pub(super) last_seen: Option<String>,
 }
 
+/// Seconds one tracked app recorded on one day.
 #[derive(Debug)]
-pub(super) struct UsageTrackedDailyRow {
-    pub(super) normalized_path: Option<String>,
-    pub(super) normalized_process_name: Option<String>,
+pub(super) struct UsageAppDailySeconds {
+    pub(super) tracked_app_id: String,
     pub(super) date: String,
     pub(super) seconds: i64,
 }
@@ -67,41 +74,6 @@ pub(super) fn build_usage_binding_index(bindings: &[UsageTimeBinding]) -> UsageT
     index
 }
 
-pub(super) fn append_usage_binding_where_clause(
-    index: &UsageTimeBindingIndex,
-    params: &mut Vec<String>,
-) -> Option<String> {
-    let mut clauses = Vec::new();
-
-    if !index.ids_by_path.is_empty() {
-        let placeholders = (0..index.ids_by_path.len())
-            .map(|offset| format!("?{}", params.len() + offset + 1))
-            .collect::<Vec<_>>()
-            .join(", ");
-        clauses.push(format!(
-            "tracked_apps.normalized_exe_path IN ({placeholders})"
-        ));
-        params.extend(index.ids_by_path.keys().cloned());
-    }
-
-    if !index.ids_by_process_name.is_empty() {
-        let placeholders = (0..index.ids_by_process_name.len())
-            .map(|offset| format!("?{}", params.len() + offset + 1))
-            .collect::<Vec<_>>()
-            .join(", ");
-        clauses.push(format!(
-            "LOWER(COALESCE(tracked_apps.process_name, '')) IN ({placeholders})"
-        ));
-        params.extend(index.ids_by_process_name.keys().cloned());
-    }
-
-    if clauses.is_empty() {
-        None
-    } else {
-        Some(format!("WHERE ({})", clauses.join(" OR ")))
-    }
-}
-
 pub(super) fn find_usage_binding_for_tracked_row(
     normalized_path: Option<&str>,
     normalized_process_name: Option<&str>,
@@ -139,23 +111,104 @@ pub(super) fn find_usage_binding_for_tracked_row(
         })
 }
 
-pub(super) fn map_usage_tracked_aggregate_row(
-    row: &Row<'_>,
-) -> rusqlite::Result<UsageTrackedAggregateRow> {
-    Ok(UsageTrackedAggregateRow {
-        normalized_path: row.get(0)?,
-        normalized_process_name: row.get(1)?,
-        total_seconds: row.get::<_, Option<i64>>(2)?.unwrap_or(0),
-        session_count: row.get::<_, Option<i64>>(3)?.unwrap_or(0),
-        last_seen: row.get(4)?,
-    })
+/// Resolve every tracked app once. Sessions and compact spans both identify an
+/// app by `tracked_apps.id`, so a binding is looked up here instead of once per
+/// usage row.
+pub(super) fn load_usage_binding_targets(
+    conn: &Connection,
+    index: &UsageTimeBindingIndex,
+) -> Result<HashMap<String, UsageBindingTarget>, String> {
+    let mut statement = conn
+        .prepare("SELECT id, normalized_exe_path, COALESCE(process_name, '') FROM tracked_apps")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+
+    let mut targets = HashMap::new();
+    for row in rows {
+        let (tracked_app_id, normalized_path, process_name) =
+            row.map_err(|error| error.to_string())?;
+        if let Some((binding_id, binding_name)) =
+            find_usage_binding_for_tracked_row(Some(&normalized_path), Some(&process_name), index)
+        {
+            targets.insert(
+                tracked_app_id,
+                UsageBindingTarget {
+                    binding_id,
+                    binding_name,
+                },
+            );
+        }
+    }
+    Ok(targets)
 }
 
-pub(super) fn map_usage_tracked_daily_row(row: &Row<'_>) -> rusqlite::Result<UsageTrackedDailyRow> {
-    Ok(UsageTrackedDailyRow {
-        normalized_path: row.get(0)?,
-        normalized_process_name: row.get(1)?,
-        date: row.get(2)?,
-        seconds: row.get::<_, Option<i64>>(3)?.unwrap_or(0),
-    })
+/// Sessions written before compact days cover nothing, so they still count —
+/// but only for a device and day with no `usage_days` row of their own.
+pub(super) fn load_legacy_app_totals(
+    conn: &Connection,
+) -> Result<Vec<(String, UsageAppTotal)>, String> {
+    let mut statement = conn
+        .prepare(&format!(
+            "SELECT tracked_app_id,
+                    CAST(COALESCE(SUM(foreground_ms), 0) / 1000 AS INTEGER) AS total_seconds,
+                    SUM(CASE WHEN foreground_ms > 0 THEN 1 ELSE 0 END) AS session_count,
+                    MAX(COALESCE(ended_at, started_at)) AS last_seen
+             FROM usage_sessions
+             WHERE {LEGACY_SESSIONS_ONLY}
+             GROUP BY tracked_app_id"
+        ))
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                UsageAppTotal {
+                    seconds: row.get::<_, Option<i64>>(1)?.unwrap_or(0),
+                    session_count: row.get::<_, Option<i64>>(2)?.unwrap_or(0),
+                    last_seen: row.get(3)?,
+                },
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())
+}
+
+/// Legacy seconds per tracked app and day inside the requested date range.
+pub(super) fn load_legacy_daily_seconds(
+    conn: &Connection,
+    range_start: &str,
+    range_end: &str,
+) -> Result<Vec<UsageAppDailySeconds>, String> {
+    let mut statement = conn
+        .prepare(&format!(
+            "SELECT tracked_app_id,
+                    SUBSTR(COALESCE(ended_at, started_at), 1, 10) AS date,
+                    CAST(SUM(foreground_ms) / 1000 AS INTEGER) AS seconds
+             FROM usage_sessions
+             WHERE {LEGACY_SESSIONS_ONLY}
+               AND SUBSTR(COALESCE(ended_at, started_at), 1, 10) BETWEEN ?1 AND ?2
+             GROUP BY tracked_app_id, date
+             HAVING seconds > 0"
+        ))
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map(params![range_start, range_end], |row| {
+            Ok(UsageAppDailySeconds {
+                tracked_app_id: row.get(0)?,
+                date: row.get(1)?,
+                seconds: row.get::<_, Option<i64>>(2)?.unwrap_or(0),
+            })
+        })
+        .map_err(|error| error.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())
 }
