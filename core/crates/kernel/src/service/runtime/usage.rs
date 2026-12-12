@@ -179,25 +179,6 @@ pub(super) async fn get_usage_title_total(
     usage_read(state, db::UsageReadQuery::TitleTotal(query)).await
 }
 
-pub(super) async fn get_usage_analytics(
-    state: &Arc<ServiceState>,
-    range_days: Option<i64>,
-    top_apps_limit: Option<i64>,
-    recent_sessions_limit: Option<i64>,
-) -> Result<Value, String> {
-    usage_read(
-        state,
-        db::UsageReadQuery::Analytics {
-            range_days: range_days.unwrap_or(21),
-            top_apps_limit: top_apps_limit.unwrap_or(8),
-            recent_sessions_limit: recent_sessions_limit.unwrap_or(24),
-            // Resolved by the Engine at service construction, not from request data.
-            windows_dir: state.windows_dir.clone(),
-        },
-    )
-    .await
-}
-
 pub(super) async fn list_recent_usage_processes(
     state: &Arc<ServiceState>,
     limit: Option<i64>,
@@ -262,7 +243,10 @@ pub(super) async fn get_usage_timeline(
     .await
 }
 
-async fn usage_read(state: &ServiceState, query: db::UsageReadQuery) -> Result<Value, String> {
+pub(super) async fn usage_read(
+    state: &ServiceState,
+    query: db::UsageReadQuery,
+) -> Result<Value, String> {
     get_db_handle(state)?
         .query_with_store(db::CommandContext::engine(), query)
         .await

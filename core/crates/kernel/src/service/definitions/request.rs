@@ -195,10 +195,16 @@ pub(crate) enum Request {
     UpsertUsageSpan { usage_span: UsageSpanWrite },
     #[serde(rename = "usage.totals")]
     GetUsageTitleTotal { query: String },
+    /// Either the trailing `range_days` window or the exact `[from_ms, to_ms)`
+    /// interval; the two forms are mutually exclusive per request.
     #[serde(rename = "usage.analytics", alias = "get_usage_analytics")]
     GetUsageAnalytics {
         #[serde(default)]
         range_days: Option<i64>,
+        #[serde(default)]
+        from_ms: Option<i64>,
+        #[serde(default)]
+        to_ms: Option<i64>,
         #[serde(default)]
         top_apps_limit: Option<i64>,
         #[serde(default)]

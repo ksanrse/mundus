@@ -194,5 +194,6 @@ mod objects;
 mod system;
 mod types;
 mod usage;
+mod usage_analytics;
 
 pub(crate) use dispatch::handle_request;

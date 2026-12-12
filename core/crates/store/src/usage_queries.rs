@@ -11,7 +11,7 @@ mod summary;
 mod summary_queries;
 mod timeline;
 
-pub use analytics::load_usage_analytics;
+pub use analytics::{load_usage_analytics, load_usage_analytics_between};
 pub use linked_app_usage::{summarize_linked_app_usage, LinkedAppUsageSummary};
 pub use process_projection::{canonical_app_key, is_system_path, merge_top_apps};
 pub use process_queries::{list_recent_usage_processes, search_usage_processes};

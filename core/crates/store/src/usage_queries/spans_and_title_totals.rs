@@ -1,5 +1,4 @@
 use super::{dictionary_index, merge_usage_spans, payload_spans, payload_strings};
-use chrono::{Duration, Utc};
 use domain::types::{UsageDay, UsageSpanWrite, UsageTitleTotal};
 use rusqlite::Connection;
 use serde_json::json;
@@ -130,16 +129,4 @@ pub(super) fn clamp_positive_i64(value: i64, fallback: i64) -> i64 {
     } else {
         fallback
     }
-}
-
-pub(super) fn iso_date_days_ago(days_ago: i64) -> String {
-    (Utc::now().date_naive() - Duration::days(days_ago))
-        .format("%Y-%m-%d")
-        .to_string()
-}
-
-pub(super) fn enumerate_dates(range_days: i64) -> Vec<String> {
-    (0..range_days)
-        .map(|index| iso_date_days_ago(range_days - index - 1))
-        .collect()
 }

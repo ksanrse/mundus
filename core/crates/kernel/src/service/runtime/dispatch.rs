@@ -33,11 +33,20 @@ pub(crate) async fn handle_request(
         Request::GetUsageTitleTotal { query } => usage::get_usage_title_total(state, query).await,
         Request::GetUsageAnalytics {
             range_days,
+            from_ms,
+            to_ms,
             top_apps_limit,
             recent_sessions_limit,
         } => {
-            usage::get_usage_analytics(state, range_days, top_apps_limit, recent_sessions_limit)
-                .await
+            usage_analytics::get_usage_analytics(
+                state,
+                range_days,
+                from_ms,
+                to_ms,
+                top_apps_limit,
+                recent_sessions_limit,
+            )
+            .await
         }
         Request::ListRecentUsageProcesses { limit } => {
             usage::list_recent_usage_processes(state, limit).await

@@ -152,8 +152,54 @@ share the most recently seen ID. Keep the original IDs in history because the
 representative may change on update. Missing IDs are omitted. Retain their
 time under their original IDs. Never use a document title as a fallback.
 
+## An exact interval for `usage.analytics`
+
+`usage.analytics` reads one window of recorded usage. A request names that
+window either as the trailing day count `range_days` or as the exact interval
+`from_ms` with `to_ms`, never as both.
+
+```json
+{ "operation": "usage.analytics", "from_ms": 1777852800000, "to_ms": 1777886400000 }
+```
+
+| Parameter               | Required | Type    | Default | Meaning                                                                    |
+| ----------------------- | -------- | ------- | ------- | -------------------------------------------------------------------------- |
+| `range_days`            | no       | integer | `21`    | Trailing UTC days ending today, both ends included. At most `3650`.        |
+| `from_ms`               | pair     | integer | —       | Start of the interval in Unix milliseconds, included. At or after `0`.     |
+| `to_ms`                 | pair     | integer | —       | End of the interval in Unix milliseconds, excluded. Above `from_ms`.       |
+| `top_apps_limit`        | no       | integer | `8`     | Ranked applications returned.                                             |
+| `recent_sessions_limit` | no       | integer | `24`    | Recent sessions returned.                                                 |
+
+`from_ms` and `to_ms` are read together: one without the other is rejected.
+`to_ms` is exclusive, so a span starting exactly at `from_ms` counts and one
+starting exactly at `to_ms` does not. Both forms cover at most 3,650 days, the
+widest history Atlas asks for; a wider window is rejected rather than cut down,
+because a silent truncation would look like missing activity. A `range_days`
+at or below `0` still reads as the default `21`, as it did before the interval
+existed.
+
+The response is the same snapshot either way, and its numbers are clipped to
+the window: time that falls inside it counts, time that falls outside it does
+not. `dailyTrend` covers the UTC days the window touches, so a window across
+midnight reports both days.
+
+A request that names no window keeps the old answer: the trailing `range_days`
+days, `21` by default. Old callers need no change, and the pre-dotted alias
+accepts the interval too.
+
+The operation returns an error envelope (`ok: false`) and no partial snapshot
+for:
+
+- `range_days` above `3650`;
+- `range_days` sent together with `from_ms` or `to_ms`;
+- `from_ms` without `to_ms`, or `to_ms` without `from_ms`;
+- `from_ms` below `0`, or `from_ms` not below `to_ms`;
+- any included instant after 9999-12-31 UTC;
+- an interval wider than 3,650 days.
+
 ## Related operations
 
 `usage.analytics` still answers to its pre-dotted name `get_usage_analytics`,
 which the current Atlas client sends. That alias is a compatibility shim, not
-a second operation: new callers use `usage.analytics`.
+a second operation: new callers use `usage.analytics`, and both names accept
+the same parameters.

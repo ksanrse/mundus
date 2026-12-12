@@ -14,6 +14,15 @@ pub(crate) enum UsageReadQuery {
         recent_sessions_limit: i64,
         windows_dir: Option<String>,
     },
+    /// The same snapshot over `[from_ms, to_ms)` in Unix milliseconds. The two
+    /// window shapes are separate variants so a request cannot carry both.
+    AnalyticsBetween {
+        from_ms: i64,
+        to_ms: i64,
+        top_apps_limit: i64,
+        recent_sessions_limit: i64,
+        windows_dir: Option<String>,
+    },
     AppLabels(Vec<String>),
     RecentProcesses(i64),
     SearchProcesses {
@@ -62,6 +71,19 @@ impl StoreReadQuery for UsageReadQuery {
                 windows_dir,
             } => serialize(capabilities.usage().analytics(
                 range_days,
+                top_apps_limit,
+                recent_sessions_limit,
+                windows_dir.as_deref(),
+            )),
+            Self::AnalyticsBetween {
+                from_ms,
+                to_ms,
+                top_apps_limit,
+                recent_sessions_limit,
+                windows_dir,
+            } => serialize(capabilities.usage().analytics_between(
+                from_ms,
+                to_ms,
                 top_apps_limit,
                 recent_sessions_limit,
                 windows_dir.as_deref(),

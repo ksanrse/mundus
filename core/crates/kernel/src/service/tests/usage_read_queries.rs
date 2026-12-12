@@ -42,6 +42,8 @@ async fn usage_read_rpcs_return_empty_database_results() {
         &state,
         Request::GetUsageAnalytics {
             range_days: None,
+            from_ms: None,
+            to_ms: None,
             top_apps_limit: None,
             recent_sessions_limit: None,
         },
