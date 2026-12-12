@@ -332,8 +332,15 @@ mod tests {
         .await
         .unwrap();
 
+        // The default rolling window eventually excludes this fixed fixture.
+        let start = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
+            .unwrap()
+            .timestamp_millis();
         let report = host
-            .request("usage.analytics", serde_json::json!({}))
+            .request(
+                "usage.analytics",
+                serde_json::json!({ "from_ms": start, "to_ms": start + 600_000 }),
+            )
             .await
             .unwrap();
         let explorer = report.data["topApps"]
@@ -343,6 +350,7 @@ mod tests {
             .find(|r| r["processName"] == "explorer.exe")
             .expect("explorer row present");
         assert_eq!(explorer["isSystem"], true);
+        assert_eq!(explorer["foregroundMs"], 600_000);
         shutdown(host).await;
     }
 }
