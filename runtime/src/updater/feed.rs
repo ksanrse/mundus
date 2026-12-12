@@ -18,9 +18,9 @@ pub(crate) const NIGHTLY_FEED_BASE: &str =
 
 /// Stable channel: the releases API, the one address that says which release
 /// is stable. Stable publishes carry no pointer tag of their own, and the
-/// `latest` badge cannot stand in for one — a component release took it once
-/// (`dictation-v0.5.0`), so `releases/latest/download/manifest.json` answers
-/// 404 while the newest product release sits below it.
+/// `latest` badge cannot stand in for one — a component release took it once,
+/// so `releases/latest/download/manifest.json` answered 404 while the newest
+/// product release sat below it.
 pub(crate) const RELEASES_API: &str = "https://api.github.com/repos/makekosmos/cortex/releases";
 /// One page of that listing. Nightlies land daily, so this page still reaches
 /// weeks back — the newest stable release is always inside it.

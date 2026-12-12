@@ -6,7 +6,6 @@ pub struct WsServer {
     pub(super) ark_host: Arc<ArkHost>,
     pub(super) auth_token: Arc<String>,
     pub(super) command_bus: Arc<CommandBus>,
-    pub(super) dictation_host: Arc<DictationHost>,
     pub(super) protocol_usage: Arc<ProtocolUsageStore>,
     pub(super) correlation_id: Arc<String>,
     pub(super) lifecycle: Arc<WsLifecycle>,
@@ -25,7 +24,7 @@ impl WsServer {
         protocol_usage: Arc<ProtocolUsageStore>,
         correlation_id: String,
     ) -> Result<Self, WsServerError> {
-        Self::bind_with_hosts(
+        Self::bind_with_manager(
             ark_host,
             auth_token,
             app_index,
@@ -33,16 +32,15 @@ impl WsServer {
             usage_diagnostics,
             protocol_usage,
             correlation_id,
-            DictationHost::new(data_dir.clone()),
             ManagerState::new(data_dir),
         )
         .await
     }
 
-    /// Binds with Engine-owned Dictation and manager instances shared by
-    /// Host WebSocket clients.
+    /// Binds with the Engine-owned Manager instance shared by the Manager's
+    /// WebSocket clients.
     #[allow(clippy::too_many_arguments)]
-    pub async fn bind_with_hosts(
+    pub async fn bind_with_manager(
         ark_host: Arc<ArkHost>,
         auth_token: String,
         app_index: Arc<AppIndex>,
@@ -50,7 +48,6 @@ impl WsServer {
         usage_diagnostics: Arc<UsageTrackerDiagnosticsState>,
         protocol_usage: Arc<ProtocolUsageStore>,
         correlation_id: String,
-        dictation_host: Arc<DictationHost>,
         manager_state: ManagerState,
     ) -> Result<Self, WsServerError> {
         let addr: SocketAddr = "127.0.0.1:0"
@@ -63,7 +60,6 @@ impl WsServer {
         let dispatcher = make_dispatcher(
             ark_host.clone(),
             command_bus.clone(),
-            dictation_host.clone(),
             app_index.clone(),
             file_index.clone(),
             usage_diagnostics.clone(),
@@ -79,7 +75,6 @@ impl WsServer {
             ark_host,
             auth_token: Arc::new(auth_token),
             command_bus,
-            dictation_host,
             protocol_usage,
             correlation_id: Arc::new(correlation_id),
             lifecycle,
@@ -145,7 +140,6 @@ impl WsServer {
 fn make_dispatcher(
     ark_host: Arc<ArkHost>,
     command_bus: Arc<CommandBus>,
-    dictation_host: Arc<DictationHost>,
     app_index: Arc<AppIndex>,
     file_index: Arc<FileIndex>,
     usage_diagnostics: Arc<UsageTrackerDiagnosticsState>,
@@ -159,7 +153,6 @@ fn make_dispatcher(
         Arc::new(move |request: crate::engine_dispatch::DispatchRequest| {
             let ark_host = ark_host.clone();
             let command_bus = command_bus.clone();
-            let dictation_host = dictation_host.clone();
             let app_index = app_index.clone();
             let file_index = file_index.clone();
             let usage_diagnostics = usage_diagnostics.clone();
@@ -173,7 +166,6 @@ fn make_dispatcher(
                     request,
                     ark_host,
                     command_bus,
-                    dictation_host,
                     app_index,
                     file_index,
                     usage_diagnostics,

@@ -170,8 +170,12 @@ mod sync_lifecycle;
 mod sync_ticket_pending;
 mod task_merge;
 mod type_registration;
+mod usage_analytics_fixture;
+mod usage_analytics_range;
+mod usage_analytics_refusals;
 mod usage_commands;
 mod usage_read_queries;
+mod usage_timeline;
 
 /// Выставляет capturing-транспорт и выставляет SyncRuntime в `state.sync`.
 /// Возвращает буфер перехваченных сообщений.

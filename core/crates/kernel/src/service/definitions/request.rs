@@ -36,6 +36,8 @@ fn default_sync_filter() -> Value {
 fn accepted_parameter_names(operation: &str) -> Option<&'static [&'static str]> {
     match operation {
         "types.register" => Some(&["typeId", "version", "schema", "name", "appId"]),
+        "usage.apps.labels" => Some(&["app_ids"]),
+        "usage.timeline" => Some(&["day", "device_id", "offset", "limit", "include_titles"]),
         _ => None,
     }
 }
@@ -79,6 +81,7 @@ impl Request {
 /// the two drift apart.
 #[cfg(test)]
 pub(crate) const OPERATION_NAMES: &[&str] = &[
+    "usage.apps.labels",
     "usage.apps.upsert",
     "usage.apps.delete",
     "usage.sessions.upsert",
@@ -91,6 +94,7 @@ pub(crate) const OPERATION_NAMES: &[&str] = &[
     "usage.processes.recent",
     "usage.processes.search",
     "usage.summary",
+    "usage.timeline",
     "objects.list",
     "objects.volume",
     "time.running",
@@ -141,6 +145,13 @@ pub(crate) const OPERATION_NAMES: &[&str] = &[
     "test.panic",
 ];
 
+/// Legacy wire names still accepted as serde aliases. They are not part of the
+/// operation surface — new callers use the dotted name from `OPERATION_NAMES` —
+/// so they carry no naming rule themselves; `operation_names.rs` only checks
+/// that they stay disjoint from the table and still decode.
+#[cfg(test)]
+pub(crate) const OPERATION_ALIASES: &[&str] = &["get_usage_analytics"];
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub(crate) enum Request {
@@ -184,10 +195,16 @@ pub(crate) enum Request {
     UpsertUsageSpan { usage_span: UsageSpanWrite },
     #[serde(rename = "usage.totals")]
     GetUsageTitleTotal { query: String },
-    #[serde(rename = "usage.analytics")]
+    /// Either the trailing `range_days` window or the exact `[from_ms, to_ms)`
+    /// interval; the two forms are mutually exclusive per request.
+    #[serde(rename = "usage.analytics", alias = "get_usage_analytics")]
     GetUsageAnalytics {
         #[serde(default)]
         range_days: Option<i64>,
+        #[serde(default)]
+        from_ms: Option<i64>,
+        #[serde(default)]
+        to_ms: Option<i64>,
         #[serde(default)]
         top_apps_limit: Option<i64>,
         #[serde(default)]
@@ -211,6 +228,22 @@ pub(crate) enum Request {
         range_start: Option<String>,
         #[serde(default)]
         range_end: Option<String>,
+    },
+    #[serde(rename = "usage.apps.labels")]
+    UsageAppLabels { app_ids: Vec<String> },
+    /// Read-only chronological page of the compact spans stored for one UTC
+    /// day. `offset`/`limit` page through the day as it is at read time.
+    #[serde(rename = "usage.timeline")]
+    UsageTimeline {
+        day: String,
+        #[serde(default)]
+        device_id: Option<String>,
+        #[serde(default)]
+        offset: Option<i64>,
+        #[serde(default)]
+        limit: Option<i64>,
+        #[serde(default)]
+        include_titles: bool,
     },
     /// One read door for objects: these filters select what the six old
     /// list/search operations did.

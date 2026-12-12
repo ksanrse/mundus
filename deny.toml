@@ -78,9 +78,6 @@ skip = [
 
     # --- http / TLS roots -----------------------------------------------------
     { name = "base64" },
-    # hickory-resolver 0.25 (engine-dictation) pins webpki-roots 0.26 while the
-    # iroh stack uses 1.x.
-    { name = "webpki-roots" },
 
     # --- platform / misc transitive --------------------------------------------
     # Split mostly by upstream majors we do not control (netdev/netlink for

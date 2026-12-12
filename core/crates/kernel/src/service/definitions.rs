@@ -78,6 +78,8 @@ pub(crate) use ::domain::object_write::ObjectWriteSnapshot;
 mod request;
 pub(crate) use request::reject_unknown_parameters;
 #[cfg(test)]
+pub(crate) use request::OPERATION_ALIASES;
+#[cfg(test)]
 pub(crate) use request::OPERATION_NAMES;
 pub(crate) use request::{DataVolumeScope, Request, SyncPolicyRuleInput};
 

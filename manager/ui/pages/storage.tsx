@@ -1,5 +1,6 @@
 import { Text, View, signal } from "nsh";
-import { Card, CardRow, PillButton, SectionLabel } from "../nsh-ui";
+import { CardRow, PillButton } from "../nsh-ui";
+import { Card, SectionLabel } from "../page";
 import type { PageProps } from "../commands";
 import type { StoragePart } from "../state";
 import { isRead } from "../state";
@@ -22,7 +23,6 @@ function partColor(id: string): string {
     case "sqlite_reserved":
     case "free_pages":
       return "#d9b852";
-    case "dictation_models":
     case "types":
       return "#9b87db";
     case "packages":
@@ -50,7 +50,6 @@ function partColor(id: string): string {
     case "runtime_state":
     case "schema":
       return "#8f9b7a";
-    case "recordings":
     case "usage_tracker":
       return "#d79067";
     default:
@@ -130,7 +129,7 @@ export function StoragePage(props: PageProps) {
    * exact, never rounded or guessed. */
   const cold = () => !isRead(props.state(), "storage") || !isRead(props.state(), "backups");
   return (
-    <Page colors={props.colors} title="Хранилище">
+    <Page colors={props.colors} title="Хранилище" hint="Сколько занимают данные и как их сохранить">
       <View class="flex-row" style={{ gap: 8 }}>
         <PillButton
           colors={props.colors}

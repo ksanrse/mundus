@@ -310,3 +310,112 @@ fn complete_through_snapshot_excludes_mid_stream_appends() {
     assert!(pull_usage(&server, "dev-a", &client, true) >= 1);
     assert_eq!(usage_cursor(&client, "dev-a"), 7);
 }
+
+/// What the serve path hands a peer per sequenced usage entity: current state,
+/// version hlc and tombstone flag. Ref compaction may not move any of it.
+fn served_usage_state(connection: &Connection) -> Vec<(String, String, String, serde_json::Value)> {
+    let mut served: Vec<_> =
+        store::sync_entities::collect_entities(connection, &VersionVector::new(), "device")
+            .unwrap()
+            .into_iter()
+            .filter(|entity| domain::types::is_sequenced_usage_entity(&entity.entity_type))
+            .map(|entity| {
+                (
+                    entity.entity_type,
+                    entity.id,
+                    entity.hlc,
+                    serde_json::to_value(&entity.data).unwrap(),
+                )
+            })
+            .collect();
+    served.sort_by(|left, right| (&left.0, &left.1).cmp(&(&right.0, &right.1)));
+    served.dedup();
+    served
+}
+
+/// The per-entity version hlc the serve path resolves state through; the write
+/// path stamps it in `usage_sync_versions`.
+fn stamp_version(connection: &Connection, id: &str, hlc: &str) {
+    connection
+        .execute(
+            "INSERT INTO usage_sync_versions(entity_type, entity_id, hlc)
+             VALUES ('usage_session', ?1, ?2)
+             ON CONFLICT(entity_type, entity_id) DO UPDATE SET hlc = excluded.hlc",
+            rusqlite::params![id, hlc],
+        )
+        .unwrap();
+}
+
+#[test]
+fn peer_offline_past_the_horizon_converges_to_the_same_state() {
+    let server = setup_db();
+    store::usage::upsert_tracked_app(&server, &make_tracked_app("app-1")).unwrap();
+    for id in ["s-1", "s-2"] {
+        store::usage::upsert_usage_session(&server, &make_usage_session(id, "app-1")).unwrap();
+    }
+    for (seq, id) in [(1, "s-1"), (2, "s-2")] {
+        let hlc = format!("2026-08-01T00:00:0{seq}.000Z:{seq:06}:dev-a");
+        store::usage_sync_log::record_usage_sequence(
+            &server,
+            "usage_session",
+            id,
+            "dev-a",
+            seq,
+            &hlc,
+            false,
+        )
+        .unwrap();
+        stamp_version(&server, id, &hlc);
+    }
+
+    let client = setup_db();
+    store::usage::upsert_tracked_app(&client, &make_tracked_app("app-1")).unwrap();
+    assert_eq!(pull_usage(&server, "dev-a", &client, true), 2);
+    assert_eq!(usage_cursor(&client, "dev-a"), 2);
+    let stale = served_usage_state(&client);
+
+    // Six weeks of churn while the peer is off, then the pass the Engine runs:
+    // every superseded ref older than the horizon goes, so the whole window the
+    // peer would have walked incrementally is gone and only the newest ref per
+    // entity is left to carry the state.
+    for step in 3_u64..=40 {
+        let id = if step % 2 == 0 { "s-1" } else { "s-2" };
+        let offset = step - 3; // days after the peer's last sync
+        let day = if offset < 30 {
+            format!("2026-08-{:02}", offset + 2)
+        } else {
+            format!("2026-09-{:02}", offset - 29)
+        };
+        let hlc = format!("{day}T00:00:00.000Z:{step:06}:dev-a");
+        let mut session = make_usage_session(id, "app-1");
+        session.runtime_ms = 600_000 + step as i64 * 1_000;
+        store::usage::upsert_usage_session(&server, &session).unwrap();
+        store::usage_sync_log::record_usage_sequence(
+            &server,
+            "usage_session",
+            id,
+            "dev-a",
+            step,
+            &hlc,
+            false,
+        )
+        .unwrap();
+        stamp_version(&server, id, &hlc);
+    }
+    assert_eq!(
+        compact_usage_sync_log(&server, Some("dev-a"), "2026-09-09T00:00:00.000Z", 1_000).unwrap(),
+        38,
+        "the peer's whole incremental window is compacted away"
+    );
+
+    assert_eq!(pull_usage(&server, "dev-a", &client, true), 2);
+    let fresh = served_usage_state(&client);
+    assert_ne!(stale, fresh, "the peer must pick up the newer state");
+    assert_eq!(
+        fresh,
+        served_usage_state(&server),
+        "state, hlc and entity set converge with the source"
+    );
+    assert_eq!(usage_cursor(&client, "dev-a"), 40);
+    assert_eq!(pull_usage(&server, "dev-a", &client, true), 0);
+}

@@ -74,3 +74,5 @@ mod transactions_and_usage_tests;
 mod type_bootstrap_tests;
 #[cfg(test)]
 mod type_registry_mutation_tests;
+#[cfg(test)]
+mod usage_timeline_tests;

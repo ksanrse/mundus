@@ -1,6 +1,4 @@
 ; Mundus Desktop installer (Engine + Manager component) — no Electron.
-; Agenda and Dictation are native apps installed by the Engine from
-; their GitHub releases (KOS-265); only components\manager ships here.
 ;
 ; KOS-306: this script spawns no script host and no per-image process kills —
 ; both look like dropper behaviour to Defender's first-sight ML. Everything

@@ -21,16 +21,8 @@ pub use snapshot::data_directory;
 use snapshot::snapshot;
 
 /// Which page the sidebar is on. The pages ask for it and mirror what we say.
-const ROUTES: [&str; 9] = [
-    "server",
-    "plugins",
-    "models",
-    "integrations",
-    "storage",
-    "activity",
-    "devices",
-    "browser",
-    "settings",
+const ROUTES: &[&str] = &[
+    "server", "sources", "storage", "activity", "devices", "settings",
 ];
 
 /// Routes whose data keeps moving while a job runs (a download, an update):
@@ -75,12 +67,6 @@ impl ManagerBridge {
                 context.emit("navigate", json!({ "route": asked }));
             });
         }
-        // The sidebar lists installed plugins on every page, not only on the
-        // one that installs them, so that is read from the start.
-        loader.open("plugins");
-        // The global hotkey is the Engine's; this window only mirrors what it
-        // reports, so closing the pages leaves the key working.
-        crate::hotkey_view::attach(context.clone());
         Self {
             context,
             state,
@@ -91,12 +77,8 @@ impl ManagerBridge {
     }
 
     fn publish(&self) {
-        let hotkey = crate::hotkey_view::status();
         let state = {
-            let mut state = self.state.lock().expect("the state lock");
-            if let Some(object) = state.as_object_mut() {
-                object.insert("hotkey".into(), hotkey);
-            }
+            let state = self.state.lock().expect("the state lock");
             state.clone()
         };
         self.context.emit("state", state);
@@ -184,9 +166,9 @@ fn ticket(value: Value) -> Value {
     }
 }
 
-/// A page the sidebar can open: one of the listed routes, or a plugin's own.
+/// A page the sidebar can open: one of the listed routes.
 fn is_route(route: &str) -> bool {
-    ROUTES.contains(&route) || route.starts_with("plugin/")
+    ROUTES.contains(&route)
 }
 
 /// Whether a page still has something in flight.
@@ -239,8 +221,7 @@ impl NativeComponent for ManagerBridge {
         self.context.emit("navigate", json!({ "route": route }));
     }
 
-    /// A plugin's own page, `plugin/<id>`: the id is the plugin's, so the
-    /// route is built rather than listed.
+    /// One press from a page: an Engine operation, or a move of the window.
     fn command(&mut self, name: &str, args: &Value, window: &mut Window, cx: &mut App) {
         let Some(loader) = self.loader.clone() else {
             return;
@@ -364,14 +345,6 @@ impl NativeComponent for ManagerBridge {
                 loader.open("server");
             }
 
-            // Connectors: the Engine syncs them; the Manager only asks.
-            "connectors.syncNow" => loader.then_reload(
-                "connectors",
-                "integrations.sync_now",
-                json!({}),
-                "integrations",
-            ),
-
             // Отчёт об ошибке или идее: логи собирает Engine, поэтому ответ
             // приходит в диалог, а не в страницу (`state.report`).
             "report.submit" => {
@@ -382,118 +355,31 @@ impl NativeComponent for ManagerBridge {
             // The rest of the page's presses move it, not the Engine.
             "connect.open" => self.context.emit("navigate", json!({ "route": "devices" })),
 
-            // Plugins: the Engine installs from the catalog and keeps the
-            // settings, so every one of these is a call and a re-read.
-            // A download is one blocking call: the row it was pressed on says
-            // so from the state while it waits, so an install is watched —
-            // running, then why it failed.
-            "plugins.install" | "plugins.remove" | "plugins.launch" => {
-                let id = Self::id(args);
-                let mut routes = vec!["plugins".to_owned()];
-                if self.route == "plugin/computer.mundus.dictation" {
-                    routes.push(self.route.clone());
-                }
-                let params = json!({ "id": id });
-                if name == "plugins.install" {
-                    loader.then_reload_all_watched(
-                        "plugins.installed",
-                        name,
-                        params,
-                        routes,
-                        "plugins.installs",
-                        &id,
-                    );
-                } else {
-                    loader.then_reload_all("plugins.installed", name, params, routes);
-                }
-            }
-            "hex.selectModel" => loader.then_reload_all(
-                "hex",
-                "dictation.hex_select_model",
-                json!({ "model": Self::id(args) }),
-                vec![
-                    "plugin/computer.mundus.dictation".to_owned(),
-                    "models".to_owned(),
-                ],
-            ),
-            "hex.setLaunchOnLogin" => loader.call(
-                "hex",
-                "dictation.hex_set_launch_on_login",
-                json!({ "enabled": flag }),
-                None,
-            ),
-            "hex.setShowDockIcon" => loader.call(
-                "hex",
-                "dictation.hex_set_show_dock_icon",
-                json!({ "enabled": flag }),
-                None,
-            ),
-            "hex.setShowMenuBarIcon" => loader.call(
-                "hex",
-                "dictation.hex_set_show_menu_bar_icon",
-                json!({ "enabled": flag }),
-                None,
-            ),
-            "hex.openSettings" => loader.then_reload(
-                "hexAction",
-                "dictation.hex_open_settings",
-                json!({ "pane": args.get("pane").and_then(Value::as_str).unwrap_or("settings") }),
-                "plugin/computer.mundus.dictation",
-            ),
-            "models.delete" => loader.then_reload_all(
-                "models",
-                "models.delete",
-                json!({ "id": Self::id(args) }),
-                vec![
-                    "models".to_owned(),
-                    "plugin/computer.mundus.dictation".to_owned(),
-                ],
-            ),
             // A page whose answer never came asks for it again.
             "route.reload" => loader.open(&self.route),
-            // The page that sent this is the plugin's own (`plugin/<id>`).
-            "plugins.set" => loader.then_reload(
-                "plugins.current",
-                "plugins.settings.set",
-                json!({
-                    "id": Self::id(args),
-                    "values": args.get("values").cloned().unwrap_or_else(|| json!({})),
-                }),
-                &self.route.clone(),
-            ),
+
+            // The Activity page owns the local calendar — the range is the two
+            // instants it derived from its own `Date` — and the read of them is
+            // the loader's, on its own thread, one page of one UTC day at a
+            // time. Nothing of a month of spans passes through the UI thread.
+            "activity.load" => {
+                let period = match args.get("period").and_then(Value::as_str) {
+                    Some("week") => "week",
+                    Some("month") => "month",
+                    _ => "today",
+                };
+                // A press without instants is a broken press, not a default:
+                // the loader refuses the empty range and the page says why.
+                let instant =
+                    |key: &str| args.get(key).and_then(Value::as_f64).unwrap_or_default() as i64;
+                loader.activity(period, instant("fromMs"), instant("toMs"));
+            }
+            // One app's runs, sliced from the read already in memory.
+            "activity.app" => loader.activity_app(&Self::id(args)),
 
             // The window's bar and its sidebar: a press there moves the window,
             // which the host has to start itself (`chrome::start_move`).
             "window.drag" => crate::chrome::start_move(window, cx),
-            // The settings page asks for a combination; the Engine's hook reads
-            // the next press. A cancel leaves the stored hotkey as it was.
-            "hotkey.capture" => {
-                crate::hotkey_view::capture();
-                self.publish();
-            }
-            "hotkey.cancel" => {
-                crate::hotkey_view::cancel();
-                self.publish();
-            }
-            // macOS keeps the grant in the Input Monitoring pane; the page
-            // cannot open it, so the Manager does — and asks the Engine for the
-            // access again, because a row appears there only after the app that
-            // holds the tap requests it.
-            "hotkey.settings" => {
-                crate::hotkey_view::request_access();
-                // Windows has no pane to open: its hotkey is a hook, not a
-                // permission, so the request alone is the whole job.
-                #[cfg(target_os = "macos")]
-                {
-                    const INPUT_MONITORING: &str = concat!(
-                        "x-apple.systempreferences:",
-                        "com.apple.preference.security?Privacy_ListenEvent"
-                    );
-                    let _ = std::process::Command::new("open")
-                        .arg(INPUT_MONITORING)
-                        .spawn();
-                }
-            }
             _ => {}
         }
     }

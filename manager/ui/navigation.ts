@@ -2,12 +2,12 @@ import type { NavGroup } from "./nsh-ui";
 
 /**
  * Sidebar groups of the Manager. The first group answers "is my Mundus well",
- * the second covers what runs inside it, the third the machines and their data,
- * and the last two the app's own configuration.
+ * the second where its data comes from and what that data weighs, the third the
+ * machines and their data, and the last the app's own configuration.
  */
 export const navigation: NavGroup[] = [
   // The server on its own: whether Mundus is well is a different question
-  // from what runs inside it, so it sits above the first group.
+  // from what it holds, so it sits above the first group.
   {
     id: "server",
     entries: [
@@ -23,12 +23,10 @@ export const navigation: NavGroup[] = [
   {
     id: "running",
     entries: [
-      { route: "plugins", label: "Плагины", icon: "apps", accent: "#fa6710", accentTo: "#fc2d3e" },
-      { route: "models", label: "Модели", icon: "chip", accent: "#15b8a4", accentTo: "#915bfc" },
       {
-        route: "integrations",
-        label: "Интеграции",
-        icon: "plug",
+        route: "sources",
+        label: "Источники",
+        icon: "globe",
         accent: "#915bfc",
         accentTo: "#fb3499",
       },
@@ -58,7 +56,6 @@ export const navigation: NavGroup[] = [
         accent: "#1784fc",
         accentTo: "#15b8a4",
       },
-      { route: "browser", label: "Браузер", icon: "globe", accent: "#915bfc", accentTo: "#1784fc" },
     ],
   },
   {

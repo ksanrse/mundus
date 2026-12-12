@@ -22,17 +22,7 @@ test("every Swift helper the build script compiles is in the tree", async () => 
   const source = await readFile(scriptPath, "utf8");
   assert.match(source, /process\.platform !== "darwin"/);
   const sources = [...source.matchAll(/sources: \["([^"]+)"\]/g)].map((match) => match[1]);
-  assert.deepEqual(sources, [
-    "engine-menu-bar.swift",
-    "hotkey-hold-monitor.swift",
-    "capture-hotkey.swift",
-    "audio-capturer.swift",
-    "microphone-access.swift",
-    "speech-recognizer.swift",
-    "input-monitoring-request.swift",
-    "get-selected-text.swift",
-    "paste-text.swift",
-  ]);
+  assert.deepEqual(sources, ["engine-menu-bar.swift"]);
   for (const name of sources)
     assert.equal(existsSync(path.join(repoRoot, "runtime", "native", "macos", name)), true, name);
 });

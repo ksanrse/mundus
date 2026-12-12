@@ -91,17 +91,27 @@ fn usage_log_refs(conn: &Connection) -> Vec<(String, i64, String, String)> {
     .unwrap()
 }
 
-fn served_usage_ids(conn: &Connection, device_id: &str) -> Vec<String> {
-    let mut ids: Vec<String> =
+/// What the serve path hands a peer per sequenced usage entity: the current
+/// row, its version hlc and its tombstone flag. Compaction only deletes refs,
+/// so none of it may move.
+fn served_usage_state(conn: &Connection, device_id: &str) -> Vec<(String, String, String, bool)> {
+    let mut served: Vec<_> =
         crate::sync_entities::collect_entities(conn, &VersionVector::new(), device_id)
             .unwrap()
             .into_iter()
             .filter(|entity| domain::types::is_sequenced_usage_entity(&entity.entity_type))
-            .map(|entity| entity.id)
+            .map(|entity| {
+                (
+                    entity.entity_type,
+                    entity.id,
+                    entity.hlc,
+                    entity.deleted == Some(true),
+                )
+            })
             .collect();
-    ids.sort();
-    ids.dedup();
-    ids
+    served.sort();
+    served.dedup();
+    served
 }
 
 #[test]
@@ -399,7 +409,7 @@ fn compaction_keeps_usage_aggregates_and_served_set_identical() {
     let analytics_before =
         crate::usage_queries::load_usage_analytics(&conn, 21, 8, 24, None).unwrap();
     let title_before = crate::usage_queries::get_usage_title_total(&conn, "news").unwrap();
-    let served_before = served_usage_ids(&conn, "dev");
+    let served_before = served_usage_state(&conn, "dev");
 
     // Full compaction loop, tiny batches like the Engine runs them.
     while compact_usage_sync_log(&conn, Some("dev"), "2026-09-01T00:00:00.000Z", 2).unwrap() > 0 {}
@@ -416,7 +426,11 @@ fn compaction_keeps_usage_aggregates_and_served_set_identical() {
         crate::usage_queries::get_usage_title_total(&conn, "news").unwrap(),
         title_before
     );
-    assert_eq!(served_usage_ids(&conn, "dev"), served_before);
+    assert_eq!(
+        served_usage_state(&conn, "dev"),
+        served_before,
+        "a peer is served the same state, hlc and tombstone flags either way"
+    );
 
     // Every entity keeps its newest ref — nothing a peer could still
     // need is dropped.

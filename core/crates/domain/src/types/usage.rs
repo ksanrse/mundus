@@ -138,3 +138,39 @@ pub struct UsageTimeSummary {
     pub daily_totals: Vec<UsageTimeDailyTotal>,
     pub per_binding_totals: Vec<UsageTimeRangeTotal>,
 }
+
+/// One UTC day of compact usage spans, chronologically ordered across the
+/// devices that reported that day.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageTimeline {
+    pub day: String,
+    pub items: Vec<UsageTimelineItem>,
+    /// Offset of the next page, `None` when this page is the last one.
+    pub next_offset: Option<i64>,
+}
+
+/// A single compact span. `start_second` counts from the UTC midnight of the
+/// requested day; `app_id` is the tracked app id, never an executable path.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageTimelineItem {
+    pub device_id: String,
+    pub app_id: String,
+    pub start_second: i64,
+    pub duration_seconds: i64,
+    pub idle: bool,
+    pub private: bool,
+    /// Only present when the caller asked for titles and the span is not
+    /// private.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Display identity shared by version-specific ids of the same installed application.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageAppLabel {
+    pub canonical_id: String,
+    pub display_name: String,
+}

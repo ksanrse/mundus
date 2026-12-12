@@ -1,5 +1,6 @@
-import { Text, View } from "nsh";
-import { Card, CardRow, PillButton, SectionLabel, StatusDot } from "../nsh-ui";
+import { View } from "nsh";
+import { CardRow, PillButton, StatusDot } from "../nsh-ui";
+import { Card, SectionLabel } from "../page";
 import type { PageProps } from "../commands";
 import { Page } from "../page";
 
@@ -7,7 +8,11 @@ export function DevicesPage(props: PageProps) {
   const state = () => props.state();
   const peers = () => state().sync.peers;
   return (
-    <Page colors={props.colors} title="Девайсы">
+    <Page
+      colors={props.colors}
+      title="Девайсы"
+      hint="Другие компьютеры, подключённые к этому Mundus"
+    >
       <View>
         <SectionLabel colors={props.colors}>Этот компьютер</SectionLabel>
         <Card colors={props.colors}>
@@ -92,90 +97,51 @@ export function DevicesPage(props: PageProps) {
   );
 }
 
-/** Connectors are the Engine's (`integrations.list`): the Manager shows what it
- * reports and can ask for a sync. Which services exist is the Engine's catalog,
- * not a list the Manager keeps. */
-export function IntegrationsPage(props: PageProps) {
-  const connectors = () => props.state().connectors;
+/**
+ * Where Mundus gets what it knows. The one source this Engine answers for is
+ * the activity it records on this machine; it has no operation for an outside
+ * service, so the page names no service and offers no switch that would write
+ * nowhere — it says what is there and links to it.
+ */
+export function SourcesPage(props: PageProps) {
   return (
-    <Page colors={props.colors} title="Интеграции">
+    <Page
+      colors={props.colors}
+      title="Источники"
+      hint="Откуда Mundus берёт данные на этом компьютере"
+    >
       <View>
-        <SectionLabel colors={props.colors}>Коннекторы</SectionLabel>
-        <Card colors={props.colors}>
-          {connectors().length ? (
-            connectors().map((connector, index, list) => (
-              <CardRow
-                key={connector.id}
-                colors={props.colors}
-                icon="plug"
-                iconFill={props.colors.raised}
-                accent={connector.connected ? props.colors.success : props.colors.muted}
-                title={connector.name}
-                subtitle={
-                  connector.detail || (connector.connected ? "Подключено" : "Не подключено")
-                }
-                last={index === list.length - 1}
-                right={
-                  <StatusDot
-                    colors={props.colors}
-                    tone={connector.connected ? "success" : "muted"}
-                  />
-                }
-              />
-            ))
-          ) : (
-            <CardRow
-              colors={props.colors}
-              title="Коннекторов нет"
-              subtitle="Engine не сообщает о подключённых сервисах"
-              last
-            />
-          )}
-        </Card>
-      </View>
-      <View>
+        <SectionLabel colors={props.colors}>На этом компьютере</SectionLabel>
         <Card colors={props.colors}>
           <CardRow
             colors={props.colors}
             icon="pulse"
             iconFill={props.colors.raised}
-            title="Синхронизировать сейчас"
-            subtitle="Забрать свежие данные из подключённых сервисов"
+            accent={props.colors.accent}
+            title="Активность"
+            subtitle="Время работы в приложениях"
             last
             right={
               <PillButton
                 colors={props.colors}
-                tone="accent"
-                label="Синхронизировать"
-                onPress={() => props.onCommand("connectors.syncNow")}
+                label="Открыть"
+                onPress={() => props.onCommand("route", { route: "activity" })}
               />
             }
           />
         </Card>
       </View>
-    </Page>
-  );
-}
-
-/**
- * The Manager hosts no browser of its own and the Engine exposes no browser
- * settings, so the page states what is true and offers nothing to press: a
- * control that never reaches the Engine is worse than no control.
- */
-export function BrowserPage(props: PageProps) {
-  return (
-    <Page colors={props.colors} title="Браузер">
       <View>
-        <SectionLabel colors={props.colors}>Ссылки</SectionLabel>
+        <SectionLabel colors={props.colors}>Внешние сервисы</SectionLabel>
         <Card colors={props.colors}>
           <CardRow
             colors={props.colors}
-            icon="external"
+            icon="globe"
             iconFill={props.colors.raised}
-            title="Системный браузер"
-            subtitle="Mundus не держит свой: ссылки открывает тот браузер, который выбран в системе"
+            accent={props.colors.muted}
+            title="Hevy"
+            subtitle="Тренировки из CSV · just hevy-import --csv <файл>"
             last
-            right={<Text style={{ fontSize: 12.5, color: props.colors.muted }}>Системный</Text>}
           />
         </Card>
       </View>

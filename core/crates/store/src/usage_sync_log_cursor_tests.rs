@@ -254,6 +254,112 @@ fn own_refs_compact_by_journal_head_when_cursor_is_frozen() {
     assert_eq!(usage_log_refs(&connection).len(), 1, "the newest ref stays");
 }
 
+/// Fixture clock: day 0 is 2026-11-01, day `LAST_DAY` is "today".
+const LAST_DAY: u32 = 39;
+
+fn fixture_day(offset: u32) -> String {
+    match offset {
+        0..=29 => format!("2026-11-{:02}", offset + 1),
+        _ => format!("2026-12-{:02}", offset - 29),
+    }
+}
+
+fn fixture_cutoff(days_ago: u32) -> String {
+    format!("{}T00:00:00.000Z", fixture_day(LAST_DAY - days_ago))
+}
+
+/// The horizon is the rule's only size knob: what it keeps is one newest ref
+/// per entity plus the churn of the last `days` days, spread evenly over the
+/// days. This proves the mechanism behind the numbers in
+/// `docs/usage-storage.md` and that a shorter horizon drops refs only, never
+/// the surviving (newest) ref a peer resolves an entity through.
+#[test]
+fn horizon_bounds_churn_to_one_ref_per_entity_per_day() {
+    fn churned_log() -> Connection {
+        let connection = setup_db();
+        let mut seq = 0;
+        let mut record = |kind: &str, id: &str, day: u32, deleted: bool| {
+            seq += 1;
+            crate::usage_sync_log::record_usage_sequence(
+                &connection,
+                kind,
+                id,
+                "dev",
+                seq,
+                &format!("{}T12:00:00.000Z:{seq:06}:dev", fixture_day(day)),
+                deleted,
+            )
+            .unwrap();
+        };
+        // Five entities written once, long ago: the floor the rule keeps forever.
+        for index in 0..5 {
+            record("usage_session", &format!("floor-{index}"), 0, false);
+        }
+        // One session rewritten every day: the churn the horizon bounds.
+        for day in 0..=LAST_DAY {
+            record("usage_session", "s-churn", day, false);
+        }
+        // Deleted entity: an old ref plus the tombstone ref that supersedes it.
+        record("usage_session", "s-gone", 0, false);
+        record("usage_session", "s-gone", 35, true);
+        connection
+    }
+
+    fn newest_refs(connection: &Connection) -> Vec<(String, String)> {
+        let mut refs = connection
+            .prepare(
+                "SELECT l.entity_id, l.hlc FROM usage_sync_log l
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM usage_sync_log n
+                     WHERE n.entity_type = l.entity_type
+                       AND n.entity_id = l.entity_id
+                       AND n.hlc > l.hlc
+                 ) ORDER BY l.entity_id",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        refs.sort();
+        refs
+    }
+
+    let long = churned_log();
+    assert_eq!(newest_refs(&long).len(), 7, "one newest ref per entity");
+    assert_eq!(
+        compact_usage_sync_log(&long, Some("dev"), &fixture_cutoff(30), 1_000).unwrap(),
+        10,
+        "30 days ago leaves a month of churn plus the superseded tombstone ref"
+    );
+    let long_refs = usage_log_refs(&long).len();
+    assert_eq!(long_refs, 37, "5 floor + 31 churn days + 1 tombstone");
+
+    let short = churned_log();
+    assert_eq!(
+        compact_usage_sync_log(
+            &short,
+            Some("dev"),
+            &fixture_cutoff(super::USAGE_SYNC_LOG_RETENTION_DAYS as u32),
+            1_000,
+        )
+        .unwrap(),
+        33,
+    );
+    let short_refs = usage_log_refs(&short).len();
+    assert_eq!(short_refs, 14, "5 floor + 8 churn days + 1 tombstone");
+    assert!(
+        short_refs * 2 < long_refs,
+        "a week of retention must at least halve a month of churn: {short_refs} vs {long_refs}"
+    );
+    assert_eq!(
+        newest_refs(&short),
+        newest_refs(&long),
+        "the surviving ref per entity — what a peer resolves state, hlc and the \
+         tombstone through — is identical either way"
+    );
+}
+
 #[test]
 fn compaction_with_no_own_device_binds_everything_to_cursors() {
     let connection = setup_db();

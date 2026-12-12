@@ -86,11 +86,11 @@ the node executable path — rather than `undefined`. Always pass
 
 ## Intentional gaps
 
-- Tray, global shortcuts, dictation capture, foreground-window targeting,
+- Tray, global shortcuts, foreground-window targeting,
   autostart, and start-menu integration remain Windows-only; the Engine
   stubs them out off-Windows.
-- The Arcadia and Dictation package workers are Windows-only: on Linux
-  `games.*`/`dictation.trigger` operations answer `unavailable`.
+- The Arcadia package worker is Windows-only: on Linux
+  `games.*` operations answer `unavailable`.
 
 ## OS-branch audit (KOS-100)
 
@@ -106,5 +106,5 @@ holding the app checkouts:
 
 ```text
 rg -n 'process\.platform|os\.platform|navigator\.platform|navigator\.userAgent|\bwin32\b|\bdarwin\b|data-platform|platform="' \
-  arcadia/src dictation/src
+  arcadia/src
 ```

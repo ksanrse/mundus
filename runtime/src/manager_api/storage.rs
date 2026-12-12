@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 enum Category {
     Database,
     Backups,
-    DictationModels,
     Packages,
     Updates,
     FileIndex,
@@ -24,7 +23,6 @@ enum Category {
     Logs,
     Settings,
     RuntimeState,
-    Recordings,
     Tools,
     Other,
 }
@@ -34,7 +32,6 @@ impl Category {
         match self {
             Category::Database => "База данных",
             Category::Backups => "Резервные копии",
-            Category::DictationModels => "Модели диктовки",
             Category::Packages => "Пакеты",
             Category::Updates => "Загруженные обновления",
             Category::FileIndex => "Индекс файлов",
@@ -45,8 +42,7 @@ impl Category {
             Category::Logs => "Журналы",
             Category::Settings => "Настройки приложений",
             Category::RuntimeState => "Состояние Engine",
-            Category::Recordings => "Записи диктовки",
-            Category::Tools => "Движки распознавания",
+            Category::Tools => "Инструменты",
             Category::Other => "Дополнительные файлы",
         }
     }
@@ -55,7 +51,6 @@ impl Category {
         match self {
             Category::Database => "database",
             Category::Backups => "backups",
-            Category::DictationModels => "dictation_models",
             Category::Packages => "packages",
             Category::Updates => "updates",
             Category::FileIndex => "file_index",
@@ -66,7 +61,6 @@ impl Category {
             Category::Logs => "logs",
             Category::Settings => "settings",
             Category::RuntimeState => "runtime_state",
-            Category::Recordings => "recordings",
             Category::Tools => "tools",
             Category::Other => "other",
         }
@@ -76,7 +70,6 @@ impl Category {
 const ALL_CATEGORIES: &[Category] = &[
     Category::Database,
     Category::Backups,
-    Category::DictationModels,
     Category::Packages,
     Category::Updates,
     Category::FileIndex,
@@ -87,7 +80,6 @@ const ALL_CATEGORIES: &[Category] = &[
     Category::Logs,
     Category::Settings,
     Category::RuntimeState,
-    Category::Recordings,
     Category::Tools,
     Category::Other,
 ];
@@ -103,7 +95,6 @@ fn classify(name: &str, is_package_root: bool) -> Category {
         "Apps" | "Engine" => Category::Installations,
         "cache" | "icon-cache" | "app-icons" | "icons" => Category::Cache,
         "logs" => Category::Logs,
-        "dictation" => Category::Recordings,
         "tools" | "runtimes" => Category::Tools,
         "crashes" | "support-bundles" => Category::Logs,
         _ if name.contains("config")
@@ -127,15 +118,6 @@ fn classify(name: &str, is_package_root: bool) -> Category {
         _ if name.starts_with("ark.db.") => Category::Backups,
         _ if name.starts_with("file-index.db") => Category::FileIndex,
         _ if name.starts_with("app-index.db") => Category::AppIndex,
-        _ => Category::Other,
-    }
-}
-
-/// `models/` holds dictation assets (`dictation/`, legacy `whisper/`);
-/// anything else in there is still reported, under «Прочее».
-fn classify_models_entry(name: &str) -> Category {
-    match name {
-        "dictation" | "whisper" => Category::DictationModels,
         _ => Category::Other,
     }
 }
@@ -177,22 +159,6 @@ fn storage_breakdown(data_dir: &Path, package_root: &Path) -> Value {
             let is_package_root = package_root
                 .as_deref()
                 .is_some_and(|root| std::fs::canonicalize(&path).is_ok_and(|p| p == *root));
-            let is_dir = entry.file_type().is_ok_and(|ft| ft.is_dir());
-            if name == "models" && is_dir {
-                if let Ok(models) = std::fs::read_dir(&path) {
-                    for model_entry in models.flatten() {
-                        let category =
-                            classify_models_entry(&model_entry.file_name().to_string_lossy());
-                        let bytes = entry_bytes(&model_entry);
-                        add_path(&mut acc, category, bytes);
-                        details
-                            .entry(category as usize)
-                            .or_default()
-                            .push(json!({"path": model_entry.path(), "bytes": bytes}));
-                    }
-                }
-                continue;
-            }
             let category = classify(&name, is_package_root);
             let bytes = entry_bytes(&entry);
             add_path(&mut acc, category, bytes);

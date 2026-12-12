@@ -23,33 +23,20 @@ const ALLOWED = new Map([
   // embed-resource =3.0.11: Windows resource compiler helper, pinned so every
   // shipped exe's VERSIONINFO is reproducible.
   ["runtime/crates/pe-version-info/Cargo.toml::embed-resource", "=3.0.11"],
-  // The Manager and the Dictation pill share one gpui stack, bought from
-  // crates.io since MNDS-8 (no `[patch.crates-io]` fork any more): 0.13.0 with
-  // gpui-fast 0.1.22 and gpui-pre 0.3.16. Two gpui or wgpu versions in one
-  // process are two incompatible types, so both manifests pin the exact
-  // versions, and they must move together with Atlas and Dictation.
+  // Keep the Manager GPUI stack in sync with Atlas.
   ["manager/Cargo.toml::gpui", "=0.13.0"],
   ["manager/Cargo.toml::gpui-component", "=0.13.0"],
   ["manager/Cargo.toml::gpui-fast-backend", "=0.1.22"],
-  ["plugins/dictation/Cargo.toml::gpui", "=0.13.0"],
-  ["plugins/dictation/Cargo.toml::gpui-fast-backend", "=0.1.22"],
   // nsh-platform-gpui =0.9.0, named in manager/manager-nsh — the one in-tree
   // seam between the Manager and the host. The host runs the bundle `nsh`
   // emits, so it moves with the tool that builds `manager/ui`, and 0.9.0 is
   // also what demands gpui-fast ^0.1.22, which is why gpui-kit is 0.13.
   ["manager/manager-nsh/Cargo.toml::nsh-platform-gpui", "=0.9.0"],
-  // wgpu =30.0.1 and image =0.25.10: the pill's shader runs on the device
-  // gpui-fast creates, and `gpu_scope` hands that device an `image` buffer,
-  // so a caret bump of either would not compile against gpui's own device.
-  // gpui-fast 0.1.22 resolves wgpu 30: the pill moved with it.
-  ["plugins/dictation/Cargo.toml::wgpu", "=30.0.1"],
-  ["plugins/dictation/Cargo.toml::image", "=0.25.10"],
   // raw-window-handle =0.6.2: the Manager reads its own HWND out of the window
-  // (`chrome`) and the pill does the same, and the trait they use has to be
+  // (`chrome`) and the trait it uses has to be
   // the one gpui-fast was built against — a caret bump would give it a second,
   // incompatible `HasWindowHandle` implementation to resolve.
   ["manager/Cargo.toml::raw-window-handle", "=0.6.2"],
-  ["plugins/dictation/Cargo.toml::raw-window-handle", "=0.6.2"],
   // KOS-423 is a reproducible comparison of Automerge, Loro, and Yrs merge
   // behavior and encoded sizes. Pin all inputs, including JSON serialization,
   // so regenerating its standalone lockfile cannot silently change results.

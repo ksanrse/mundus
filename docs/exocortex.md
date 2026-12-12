@@ -64,7 +64,7 @@ enforces the whitelist, so a new edge has to be argued for, not discovered.
 
 `ArkService::call` is the operation surface: `{"op","params"}` in,
 `{"ok","data","error"}` out. The Engine exposes it to Atlas over HTTP and
-WebSocket; in-process callers (agents, dictation) use `ArkHost`.
+WebSocket; in-process callers (including the activity tracker) use `ArkHost`.
 Adding an operation means adding it there, not opening a second path to the
 database.
 

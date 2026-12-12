@@ -1,5 +1,5 @@
 //! Measure only product-owned roots outside the active data directory.
-use super::{classify, classify_models_entry, directory_bytes, Category};
+use super::{classify, directory_bytes, Category};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -58,19 +58,6 @@ pub(super) fn add_external_storage(value: &mut Value, data_dir: &Path, package_r
         if let Ok(entries) = std::fs::read_dir(local) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if name == "models" && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                    if let Ok(models) = std::fs::read_dir(entry.path()) {
-                        for model in models.flatten() {
-                            add_root(
-                                value,
-                                &model.path(),
-                                classify_models_entry(&model.file_name().to_string_lossy()),
-                                &mut counted,
-                            );
-                        }
-                    }
-                    continue;
-                }
                 let category = classify(&name, false);
                 // Only the installed roaming ARK database is represented in БД.
                 if !matches!(category, Category::Database) {
@@ -89,7 +76,6 @@ pub(super) fn add_external_storage(value: &mut Value, data_dir: &Path, package_r
             );
         }
     }
-    add_model_assets(value, data_dir, &mut counted);
     #[cfg(target_os = "macos")]
     {
         add_root(
@@ -114,25 +100,6 @@ pub(super) fn add_external_storage(value: &mut Value, data_dir: &Path, package_r
             );
         }
     }
-}
-
-fn add_model_assets(value: &mut Value, data_dir: &Path, counted: &mut Vec<PathBuf>) {
-    let Some(assets) = crate::data_dir::mundus_local_data_dir()
-        .or_else(|| crate::data_dir::mundus_config_dir().ok())
-    else {
-        return;
-    };
-    let models = assets.join("models/dictation");
-    if let Ok(entries) = std::fs::read_dir(models) {
-        for entry in entries.flatten() {
-            add_root(value, &entry.path(), Category::DictationModels, counted);
-        }
-    }
-    let tools = assets.join("tools/dictation/whisper.cpp");
-    if let Some(parent) = tools.parent() {
-        add_root(value, parent, Category::Tools, counted);
-    }
-    let _ = data_dir;
 }
 
 #[cfg(test)]
@@ -162,23 +129,5 @@ mod tests {
         add_root(&mut value, root, Category::Other, &mut counted);
         assert_eq!(value["total_bytes"], 74);
         assert_eq!(value["categories"][1]["bytes"], 64);
-    }
-
-    #[test]
-    fn external_parakeet_assets_are_counted_and_named_without_duplicate_paths() {
-        let dir = tempfile::tempdir().unwrap();
-        let model = dir.path().join("parakeet-tdt-0.6b-v3-ultra-int8");
-        std::fs::create_dir(&model).unwrap();
-        std::fs::write(model.join("encoder-model.int8.onnx"), [0; 64]).unwrap();
-        let mut value = json!({"total_bytes":0, "categories":[]});
-        let mut counted = vec![];
-        add_root(&mut value, &model, Category::DictationModels, &mut counted);
-        add_root(&mut value, &model, Category::DictationModels, &mut counted);
-        super::super::presentation::describe(&mut value);
-        assert_eq!(value["total_bytes"], 64);
-        assert_eq!(
-            value["categories"][0]["detail"][0]["label"],
-            "Parakeet Ultra"
-        );
     }
 }

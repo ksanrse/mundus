@@ -119,8 +119,9 @@ impl Engine {
             .set("X-Kosmos-Client-Pid", &std::process::id().to_string());
         if matches!(
             operation,
-            // Отчёт об ошибке шлёт логи наружу — это дольше обычного вызова.
-            "plugins.install" | "dictation.hex_select_model" | "updater.download" | "report.submit"
+            // Отчёт об ошибке шлёт логи наружу, а обновление качает пакет —
+            // оба дольше обычного вызова.
+            "updater.download" | "report.submit"
         ) {
             request = request.timeout(Duration::from_secs(600));
         }
@@ -142,8 +143,8 @@ impl Engine {
 
     fn agent(&self) -> &'static ureq::Agent {
         // One pool for the whole process: a fresh Agent per call threw the
-        // keep-alive socket away, and a page that polls (the hotkey mirror
-        // does, four times a second) piled TIME_WAIT sockets up until the
+        // keep-alive socket away, and a page that polls (the Activity read
+        // walks a page per UTC day) piled TIME_WAIT sockets up until the
         // machine ran out of ephemeral ports.
         static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
         AGENT.get_or_init(|| {

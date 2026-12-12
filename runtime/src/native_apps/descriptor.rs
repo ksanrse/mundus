@@ -1,7 +1,7 @@
 // The naming rules that tie GitHub Releases assets to install records. The
-// product ships no hardcoded apps: the catalog declares the plugins
-// (`plugins/catalog.json`), and what the Engine installs is always described
-// by a manifest, never by a table in the binary.
+// product ships no hardcoded apps: Atlas and every other app is installed from
+// its own release, described by [`ReleaseTarget`], never by a table in the
+// binary.
 
 /// One hardcoded store row: everything needed to name, locate and verify a
 /// release asset without a catalog service. Ids are persisted identifiers
@@ -29,8 +29,8 @@ pub struct NativeAppDescriptor {
 /// publishes the assets, the tag prefix in front of the version, the asset name
 /// stem, and the bundle name a darwin tarball ships.
 ///
-/// Everything that reads a repository's releases works from this, so a plugin
-/// from a catalog and a shipped app from [`NATIVE_APPS`] are described by the
+/// Everything that reads a repository's releases works from this, so an app
+/// installed from a release and one from [`NATIVE_APPS`] are described by the
 /// same three strings rather than by a descriptor the code has to know.
 #[derive(Debug, Clone, Copy)]
 pub struct ReleaseTarget<'a> {
@@ -95,11 +95,11 @@ impl<'a> ReleaseTarget<'a> {
 
 /// The store's app list — empty, on purpose.
 ///
-/// Atlas is the product's app, and every component with code is a plugin the
-/// catalog declares ([`crate::plugins`]): a new one is a new manifest, not a
-/// new row here. The table survives for the store that installs, launches and
-/// shortcuts whatever an install record says ([`ReleaseTarget`] carries the
-/// naming rules), so nothing in this file has to know an id.
+/// Atlas is the product's app, and it installs from its own releases like any
+/// other: a new one is a new install record, not a new row here. The table
+/// survives for the store that installs, launches and shortcuts whatever an
+/// install record says ([`ReleaseTarget`] carries the naming rules), so nothing
+/// in this file has to know an id.
 pub const NATIVE_APPS: &[NativeAppDescriptor] = &[];
 
 /// The descriptor the unit tests exercise — release naming, install layout,

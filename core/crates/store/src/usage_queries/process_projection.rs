@@ -1,5 +1,6 @@
 pub use domain::app_identity::canonical_app_key;
 use domain::types::{TopAppEntry, UsageProcessCandidate};
+use rusqlite::Connection;
 use std::collections::{HashMap, HashSet};
 
 // Canonical app identity + top-apps merge.
@@ -115,4 +116,152 @@ pub fn merge_top_apps(
     });
     merged.truncate(limit);
     merged
+}
+
+// Older trackers sometimes stored a document or profile title as display_name.
+// Resolve those labels on read without changing synced history.
+
+/// Separators Windows apps put between an open document and their own name.
+const TITLE_SEPARATORS: [&str; 5] = [" — ", " – ", " - ", " | ", " · "];
+
+/// Formats that mean "this string names a document". Code extensions are absent
+/// on purpose: ".js" in "Node.js" is a product name, not an open file.
+const DOCUMENT_EXTENSIONS: [&str; 20] = [
+    "md", "txt", "pdf", "doc", "docx", "rtf", "odt", "csv", "xls", "xlsx", "ppt", "pptx", "png",
+    "jpg", "jpeg", "gif", "svg", "mp4", "log", "zip",
+];
+
+/// Ids whose stored `display_name` is one of their own recorded window titles.
+///
+/// One scan per request, shared by all returned rows.
+pub(super) fn load_names_echoed_by_titles(conn: &Connection) -> Result<HashSet<String>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT DISTINCT usage_sessions.tracked_app_id
+             FROM usage_sessions
+             JOIN tracked_apps ON tracked_apps.id = usage_sessions.tracked_app_id
+             WHERE usage_sessions.window_title = tracked_apps.display_name COLLATE NOCASE",
+        )
+        .map_err(|e| e.to_string())?;
+    let echoed = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<HashSet<String>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(echoed)
+}
+
+/// The label to show for an app whose stored `display_name` may be a legacy
+/// window title. `None` means the row carries no stored name at all, so the
+/// caller keeps its own fallback.
+///
+/// `name_echoed_by_title` is read-time evidence that the stored name is one of
+/// the app's own recorded window titles.
+pub(super) fn resolve_app_label(
+    display_name: Option<&str>,
+    process_name: Option<&str>,
+    exe_path: Option<&str>,
+    name_echoed_by_title: bool,
+) -> Option<String> {
+    let stored = display_name
+        .map(str::trim)
+        .filter(|value| !value.is_empty())?;
+    let stem = exe_stem(process_name, exe_path);
+    let Some(executable) = stem.as_deref() else {
+        return Some(stored.to_string());
+    };
+    let key = normalize_label(executable);
+    // Product names can themselves contain separators (Code - Insiders).
+    if TITLE_SEPARATORS.iter().any(|sep| executable.contains(sep))
+        && normalize_label(stored).ends_with(&key)
+        && app_label(stored).is_some()
+    {
+        return Some(stored.to_string());
+    }
+    // A profile can follow the product. Only trust segments supported by
+    // the executable, never an arbitrary last tab, chat or workspace name.
+    let mut rest = stored;
+    while let Some((prefix, candidate)) = split_last_segment(rest) {
+        if names_product(candidate, &key) {
+            return Some(candidate.to_string());
+        }
+        rest = prefix;
+    }
+    if name_echoed_by_title || app_label(stored).is_none() {
+        return if names_product(rest, &key) {
+            Some(rest.to_string())
+        } else {
+            stem
+        };
+    }
+    Some(stored.to_string())
+}
+
+fn names_product(candidate: &str, key: &str) -> bool {
+    if key.is_empty() || app_label(candidate).is_none() {
+        return false;
+    }
+    let label = normalize_label(candidate);
+    label == key
+        || (key.chars().count() >= 3 && label.ends_with(key))
+        || matches!(
+            (key, label.as_str()),
+            ("msedge", "microsoftedge") | ("winword", "microsoftword")
+        )
+}
+
+fn split_last_segment(name: &str) -> Option<(&str, &str)> {
+    let (index, separator) = TITLE_SEPARATORS
+        .into_iter()
+        .filter_map(|separator| name.rfind(separator).map(|index| (index, separator)))
+        .max_by_key(|(index, _)| *index)?;
+    Some((&name[..index], name[index + separator.len()..].trim()))
+}
+
+/// A usable app label: no path, no document, no leftover title text.
+fn app_label(candidate: &str) -> Option<&str> {
+    let candidate = candidate.trim();
+    let length = candidate.chars().count();
+    if !(2..=48).contains(&length)
+        || candidate.contains('/')
+        || candidate.contains('\\')
+        || candidate.contains("://")
+        || !candidate.chars().any(char::is_alphabetic)
+        || ends_with_document_extension(candidate)
+    {
+        return None;
+    }
+    Some(candidate)
+}
+
+fn ends_with_document_extension(name: &str) -> bool {
+    match name.rsplit_once('.') {
+        Some((stem, extension)) => {
+            !stem.trim().is_empty()
+                && DOCUMENT_EXTENSIONS
+                    .iter()
+                    .any(|known| extension.trim().eq_ignore_ascii_case(known))
+        }
+        None => false,
+    }
+}
+
+fn normalize_label(text: &str) -> String {
+    text.chars()
+        .filter(|character| character.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Executable name without its directory and extension — the tracker's own
+/// fallback for an app with no usable metadata.
+fn exe_stem(process_name: Option<&str>, exe_path: Option<&str>) -> Option<String> {
+    let file = [process_name, exe_path]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|value| !value.is_empty())?;
+    let file = file.rsplit(['/', '\\']).next().unwrap_or(file).trim();
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem).trim();
+    (!stem.is_empty()).then(|| stem.to_string())
 }

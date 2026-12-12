@@ -38,27 +38,25 @@ pipeline that ships them to Windows and macOS every night.
 
 ---
 
+Mundus collects personal data from sources you choose, keeps a local history,
+and lets applications such as Atlas use it with your permission.
+See [product direction and first milestone](docs/product.md) (in Russian). See the [Hevy workout import guide](docs/hevy.md) for CSV and API imports.
+
 ## What lives here
 
 Mundus Desktop is the Engine plus a set of native apps that sit on top of it.
 This repository owns the Engine and everything around it.
 
-|                  | Path                    | What it is                                                                                                                                                                               |
-| ---------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ⚙️ **Engine**    | `runtime/`              | `mundus-engine`: Engine API (`/v1/rpc`, WebSocket), package host and supervisor, focus, dictation, updater, tray, autostart. Privileged ops sit behind a one-time UAC grant |
-| 🗄️ **ARK**       | `core/crates/kernel/` | Rust + SQLite data core, hosted in-process by the Engine. Append-only schema, HLC clocks, p2p sync over iroh, relay, or LAN beacon                                                       |
-| 🖥️ **Manager**   | `manager/`              | The Engine's control panel: a Rust/GPUI host (`nsh-platform-gpui`) running TSX pages. A separate Cargo workspace with its own `Cargo.lock`                                               |
-| 📦 **Packaging** | `desktop/`              | NSIS installer, macOS DMG, release BOM, manifest, and publishing                                                                                                                         |
-| 🧪 **Gate**      | `scripts/`              | Local check planner (`check-*.mjs`), `dev.mjs`, `justfile` and `hk.pkl` contracts                                                                                                        |
-| 📚 **Docs**      | `docs/`                 | Decisions and measurements (`docs/experiments/` is a measurement log, not rules)                                                                                                         |
+|                  | Path                  | What it is                                                                                                                                                                          |
+| ---------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ⚙️ **Engine**    | `runtime/`            | `mundus-engine`: Engine API (`/v1/rpc`, WebSocket), package host and supervisor, focus, activity tracking, updater, tray, autostart. Privileged ops sit behind a one-time UAC grant |
+| 🗄️ **ARK**       | `core/crates/kernel/` | Rust + SQLite data core, hosted in-process by the Engine. Append-only schema, HLC clocks, p2p sync over iroh, relay, or LAN beacon                                                  |
+| 🖥️ **Manager**   | `manager/`            | The Engine's control panel: a Rust/GPUI host (`nsh-platform-gpui`) running TSX pages. A separate Cargo workspace with its own `Cargo.lock`                                          |
+| 📦 **Packaging** | `desktop/`            | NSIS installer, macOS DMG, release BOM, manifest, and publishing                                                                                                                    |
+| 🧪 **Gate**      | `scripts/`            | Local check planner (`check-*.mjs`), `dev.mjs`, `justfile` and `hk.pkl` contracts                                                                                                   |
+| 📚 **Docs**      | `docs/`               | Decisions and measurements (`docs/experiments/` is a measurement log, not rules)                                                                                                    |
 
-The components live in sibling repositories and arrive through the plugin
-catalog (`plugins/catalog.json`): the Engine installs them from their GitHub
-Releases into `%LOCALAPPDATA%\Mundus\Apps`; the installer does not bundle them.
-
-| Plugin       | Repository                                                        |
-| ------------ | ----------------------------------------------------------------- |
-| 🎙️ Dictation | [`makekosmos/dictation`](https://github.com/makekosmos/dictation) |
+Atlas reads activity through the [local API](docs/usage-timeline.md).
 
 ## Download
 
@@ -94,16 +92,14 @@ copying the app to /Applications.
 
 ```mermaid
 flowchart LR
-    subgraph apps["Plugins (sibling repos)"]
-        dictation["Dictation"]
-    end
+    atlas["Atlas"]
 
     manager["Manager<br/><sub>manager/ui · TSX</sub>"]
 
     subgraph engine["mundus-engine"]
         api["Engine API<br/><sub>/v1/rpc · WebSocket</sub>"]
         host["Package host<br/>+ supervisor"]
-        priv["Privileged ops<br/><sub>focus · mic · hotkeys · paste</sub>"]
+        priv["Privileged ops<br/><sub>focus · activity</sub>"]
         updater["Updater · tray · autostart"]
         ark[("ARK<br/><sub>Rust + SQLite</sub>")]
     end
@@ -111,7 +107,7 @@ flowchart LR
     peers(["Other devices"])
     feed(["GitHub Releases<br/><sub>manifest.json</sub>"])
 
-    dictation --> api
+    atlas --> api
     manager --> api
     api --> host & priv & ark
     ark <-. "iroh · relay · beacon" .-> peers
@@ -177,7 +173,7 @@ CI: it also runs checks that CI does not.
 | **CI · Ubuntu**         | rustfmt for both workspaces, actionlint, `cargo deny check bans`, dependency pins, toolchain versions               |
 | **CI · Windows, macOS** | Clippy with `-D warnings`, build, Engine tests via nextest, Manager Clippy/tests/build, macOS native helpers        |
 | **Installer smoke**     | On installer PRs and before every nightly: builds the Windows installer, then installs, upgrades, and uninstalls it |
-| **Local only**          | brand, source size, test skips, layout, `bun fmt`, core pin, static tests, runtime staging                           |
+| **Local only**          | brand, source size, test skips, layout, `bun fmt`, core pin, static tests, runtime staging                          |
 
 ```sh
 just check                 # full local gate (scripts/check-plan-commands.mjs)
@@ -253,10 +249,10 @@ flowchart LR
 A green CI run publishes nothing. The release workflow has two channels, and
 they differ in who the build is for:
 
-| Channel   | Trigger   | Version               | Latest badge | Pin on `main`       |
-| --------- | --------- | --------------------- | ------------ | ------------------- |
-| `nightly` | schedule  | `X.Y.Z-nightly.N`     | never        | untouched           |
-| `stable`  | manual    | `X.Y.Z`               | yes          | bumped and committed |
+| Channel   | Trigger  | Version           | Latest badge | Pin on `main`        |
+| --------- | -------- | ----------------- | ------------ | -------------------- |
+| `nightly` | schedule | `X.Y.Z-nightly.N` | never        | untouched            |
+| `stable`  | manual   | `X.Y.Z`           | yes          | bumped and committed |
 
 A nightly is a trial build: it marks the commit it was built from with a tag,
 publishes the installers as a GitHub prerelease, and leaves
@@ -329,20 +325,17 @@ BOM validator or the provenance emitter.
   synced data bumps the sync version vector.
 - **The product is Mundus.** `just check-fast` guards legacy names
   ([`docs/brand-legacy-identifiers.md`](docs/brand-legacy-identifiers.md)).
-- **One gpui version.** The Manager pins the same `gpui` as Atlas and
-  Dictation. Bump them together.
+- **One gpui version.** The Manager pins the same `gpui` as Atlas. Bump them together.
 
 The full rule set for contributors and agents is in [`AGENTS.md`](AGENTS.md).
 
 ## Docs
 
-| Topic                     | Doc                                                              |
-| ------------------------- | ---------------------------------------------------------------- |
-| ARK architecture          | [`docs/exocortex.md`](docs/exocortex.md)                 |
-| Sync: iroh, relay, beacon | [`docs/sync.md`](docs/sync.md)                                   |
-| Write boundary            | [`docs/write-boundary.md`](docs/write-boundary.md)               |
-| Dictation dev loop        | [`docs/dictation-dev.md`](docs/dictation-dev.md)                 |
-| Dictation models          | [`docs/dictation-dev.md`](docs/dictation-dev.md)                 |
-| Linux development         | [`docs/linux-dev.md`](docs/linux-dev.md)                         |
-| Packaging and releases    | [`desktop/DEV.md`](desktop/DEV.md)                               |
-| Manager                   | [`manager/README.md`](manager/README.md)                           |
+| Topic                     | Doc                                                |
+| ------------------------- | -------------------------------------------------- |
+| ARK architecture          | [`docs/exocortex.md`](docs/exocortex.md)           |
+| Sync: iroh, relay, beacon | [`docs/sync.md`](docs/sync.md)                     |
+| Write boundary            | [`docs/write-boundary.md`](docs/write-boundary.md) |
+| Linux development         | [`docs/linux-dev.md`](docs/linux-dev.md)           |
+| Packaging and releases    | [`desktop/DEV.md`](desktop/DEV.md)                 |
+| Manager                   | [`manager/README.md`](manager/README.md)           |
