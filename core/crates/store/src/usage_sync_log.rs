@@ -198,8 +198,11 @@ pub fn finish_usage_entity_sync(conn: &Connection, entity: &SyncEntity) -> Resul
 // worker never holds the DB through a multi-million-row sweep.
 
 /// Age horizon for compaction: refs younger than this are always kept, so
-/// devices that sync regularly observe a gapless stream.
-pub const USAGE_SYNC_LOG_RETENTION_DAYS: i64 = 30;
+/// devices that sync regularly observe a gapless stream. It is the only size
+/// knob the rule has — everything else it keeps is one surviving ref per
+/// entity. The measured tradeoff and the cost to an offline peer are in
+/// `docs/usage-storage.md`.
+pub const USAGE_SYNC_LOG_RETENTION_DAYS: i64 = 7;
 
 fn usage_cursors(conn: &Connection) -> Result<Vec<(String, i64)>, String> {
     let raw = conn
