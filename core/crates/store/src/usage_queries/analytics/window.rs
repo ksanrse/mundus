@@ -28,12 +28,13 @@ impl Window {
     pub(super) fn new(from_ms: i64, to_ms: i64) -> Result<Self, String> {
         if from_ms < 0 || to_ms <= from_ms {
             return Err(format!(
-                "expected a non-empty Unix millisecond range, got [{from_ms}, {to_ms})"
+                "usage analytics period must be a non-empty range of unix milliseconds \
+                 from 1970, got [{from_ms}, {to_ms})"
             ));
         }
         if to_ms - from_ms > MAX_WINDOW_MS {
             return Err(format!(
-                "usage analytics cannot cover more than {MAX_WINDOW_DAYS} days, \
+                "usage analytics period must not cover more than {MAX_WINDOW_DAYS} days, \
                  got [{from_ms}, {to_ms})"
             ));
         }
