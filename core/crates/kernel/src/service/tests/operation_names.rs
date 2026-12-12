@@ -1,7 +1,7 @@
 //! Every operation the service accepts must read `section.verb`.
 
 use super::*;
-use crate::service::definitions::OPERATION_NAMES;
+use crate::service::definitions::{OPERATION_ALIASES, OPERATION_NAMES};
 
 #[test]
 fn operation_names_are_lowercase_dotted_and_complete() {
@@ -35,7 +35,33 @@ fn operation_names_are_lowercase_dotted_and_complete() {
         .split(", ")
         .map(|token| token.trim_matches('`').to_string())
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(known, seen, "the operation table drifted from the router");
+    // Aliases are accepted names too, but they are not operations: they must
+    // stay out of the table and map onto a name that is in it.
+    let mut accepted = seen.clone();
+    for alias in OPERATION_ALIASES {
+        assert!(
+            !seen.contains(*alias),
+            "{alias} is both an alias and an operation name"
+        );
+        assert!(
+            accepted.insert((*alias).to_string()),
+            "{alias} is listed twice"
+        );
+    }
+    assert_eq!(
+        known, accepted,
+        "the operation table drifted from the router"
+    );
+}
+
+#[test]
+fn usage_analytics_keeps_its_legacy_alias() {
+    let legacy = serde_json::from_value::<Request>(json!({ "operation": "get_usage_analytics" }))
+        .expect("the Atlas client's operation name still decodes");
+    let dotted = serde_json::from_value::<Request>(json!({ "operation": "usage.analytics" }))
+        .expect("the dotted name decodes");
+    assert!(matches!(legacy, Request::GetUsageAnalytics { .. }));
+    assert!(matches!(dotted, Request::GetUsageAnalytics { .. }));
 }
 
 #[test]

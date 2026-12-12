@@ -1,4 +1,4 @@
-use super::process_projection::merge_top_apps;
+use super::process_projection::{load_names_echoed_by_titles, merge_top_apps, resolve_app_label};
 use super::spans_and_title_totals::{clamp_positive_i64, enumerate_dates, iso_date_days_ago};
 use chrono::Utc;
 use domain::types::{
@@ -130,6 +130,7 @@ pub fn load_usage_analytics(
     // identity (path case / version folders / updates collapse to one row),
     // then sorted by active time. The SQL therefore has no LIMIT — the
     // `top_apps_limit` applies after the merge.
+    let names_echoed_by_titles = load_names_echoed_by_titles(conn)?;
     let mut stmt = conn
         .prepare(
             "SELECT tracked_apps.id,
@@ -150,18 +151,22 @@ pub fn load_usage_analytics(
         .map_err(|e| e.to_string())?;
     let top_app_rows = stmt
         .query_map([], |row| {
+            let id: String = row.get(0)?;
             let display_name: Option<String> = row.get(1)?;
             let process_name: String = row.get(2)?;
+            let normalized_path: String = row.get(3)?;
+            let display_name = resolve_app_label(
+                display_name.as_deref(),
+                Some(&process_name),
+                Some(&normalized_path),
+                names_echoed_by_titles.contains(&id),
+            )
+            .unwrap_or_else(|| process_name.clone());
             Ok(TopAppEntry {
-                id: row.get(0)?,
-                display_name: display_name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or(&process_name)
-                    .to_string(),
+                id,
+                display_name,
                 process_name,
-                normalized_path: row.get(3)?,
+                normalized_path,
                 icon_ref: row.get(4)?,
                 runtime_ms: row.get::<_, Option<i64>>(5)?.unwrap_or(0),
                 foreground_ms: row.get::<_, Option<i64>>(6)?.unwrap_or(0),
@@ -198,17 +203,20 @@ pub fn load_usage_analytics(
         .map_err(|e| e.to_string())?;
     let recent_sessions = stmt
         .query_map(params![recent_sessions_limit], |row| {
+            let tracked_app_id: String = row.get(1)?;
             let display_name: Option<String> = row.get(2)?;
             let process_name: String = row.get(3)?;
+            let display_name = resolve_app_label(
+                display_name.as_deref(),
+                Some(&process_name),
+                None,
+                names_echoed_by_titles.contains(&tracked_app_id),
+            )
+            .unwrap_or_else(|| process_name.clone());
             Ok(RecentSessionEntry {
                 id: row.get(0)?,
-                tracked_app_id: row.get(1)?,
-                display_name: display_name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or(&process_name)
-                    .to_string(),
+                tracked_app_id,
+                display_name,
                 process_name,
                 platform: row.get(4)?,
                 device_name: row.get(5)?,
@@ -217,6 +225,7 @@ pub fn load_usage_analytics(
                 runtime_ms: row.get::<_, Option<i64>>(8)?.unwrap_or(0),
                 foreground_ms: row.get::<_, Option<i64>>(9)?.unwrap_or(0),
                 idle_ms: row.get::<_, Option<i64>>(10)?.unwrap_or(0),
+                // The title stays its own field: the label above is the app.
                 window_title: row.get(11)?,
             })
         })

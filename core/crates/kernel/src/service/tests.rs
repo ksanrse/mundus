@@ -172,6 +172,7 @@ mod task_merge;
 mod type_registration;
 mod usage_commands;
 mod usage_read_queries;
+mod usage_timeline;
 
 /// Выставляет capturing-транспорт и выставляет SyncRuntime в `state.sync`.
 /// Возвращает буфер перехваченных сообщений.

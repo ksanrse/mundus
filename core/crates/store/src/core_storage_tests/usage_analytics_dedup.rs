@@ -208,6 +208,13 @@ fn load_usage_analytics_dedups_version_dirs_on_stored_data() {
     crate::usage::upsert_tracked_app(&conn, &new_app).unwrap();
     crate::usage::upsert_tracked_app(&conn, &explorer).unwrap();
 
+    let labels =
+        crate::usage_queries::load_app_labels(&conn, &["app-old".into(), "missing".into()])
+            .unwrap();
+    assert_eq!(labels.len(), 1);
+    assert_eq!(labels["app-old"].canonical_id, "app-new");
+    assert_eq!(labels["app-old"].display_name, "Discord");
+
     let mut s_old = make_usage_session("s-old", "app-old");
     s_old.foreground_ms = 600_000;
     let mut s_new = make_usage_session("s-new", "app-new");

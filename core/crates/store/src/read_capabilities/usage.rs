@@ -42,4 +42,29 @@ impl UsageReadCapabilities<'_> {
     ) -> Result<domain::types::UsageTimeSummary, String> {
         crate::usage_queries::load_usage_summary(self.connection, bindings, range_start, range_end)
     }
+
+    pub fn app_labels(
+        &self,
+        ids: &[String],
+    ) -> Result<std::collections::BTreeMap<String, domain::types::UsageAppLabel>, String> {
+        crate::usage_queries::load_app_labels(self.connection, ids)
+    }
+
+    pub fn timeline(
+        &self,
+        day: &str,
+        device_id: Option<&str>,
+        offset: i64,
+        limit: i64,
+        include_titles: bool,
+    ) -> Result<domain::types::UsageTimeline, String> {
+        crate::usage_queries::load_usage_timeline(
+            self.connection,
+            day,
+            device_id,
+            offset,
+            limit,
+            include_titles,
+        )
+    }
 }

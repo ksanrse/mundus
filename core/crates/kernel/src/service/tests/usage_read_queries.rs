@@ -68,6 +68,40 @@ async fn usage_read_rpcs_return_empty_database_results() {
 }
 
 #[tokio::test]
+async fn usage_analytics_answers_to_the_atlas_client_name() {
+    let fixture = service_fixture();
+    initialize_test_database(
+        &fixture.state,
+        fixture.db_path().to_string_lossy().into_owned(),
+    )
+    .await
+    .unwrap();
+    let service = ArkService::open(fixture.db_path().to_str().unwrap())
+        .await
+        .expect("production actor opens the database");
+
+    let dotted = service
+        .call("usage.analytics", json!({}))
+        .await
+        .expect("the dotted name is the operation");
+    // The Atlas client still sends the pre-dotted name and snake_case params.
+    let legacy = service
+        .call("get_usage_analytics", json!({ "range_days": 7 }))
+        .await
+        .expect("the legacy client name is an alias of the same operation");
+    assert_eq!(dotted["summary"]["sessionCount"], json!(0));
+    assert_eq!(legacy["summary"]["sessionCount"], json!(0));
+    assert_eq!(dotted["topApps"], json!([]));
+    assert_eq!(legacy["topApps"], json!([]));
+
+    service
+        .shutdown(std::time::Instant::now() + std::time::Duration::from_secs(2))
+        .await
+        .unwrap();
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
 async fn usage_summary_is_reached_by_its_wire_name() {
     let fixture = service_fixture();
     initialize_test_database(

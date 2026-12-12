@@ -55,6 +55,14 @@ pub(crate) async fn handle_request(
             range_start,
             range_end,
         } => usage::get_usage_summary(state, bindings, range_start, range_end).await,
+        Request::UsageAppLabels { app_ids } => usage::get_usage_app_labels(state, app_ids).await,
+        Request::UsageTimeline {
+            day,
+            device_id,
+            offset,
+            limit,
+            include_titles,
+        } => usage::get_usage_timeline(state, day, device_id, offset, limit, include_titles).await,
 
         Request::ObjectsList {
             type_id,

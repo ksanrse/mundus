@@ -1,12 +1,15 @@
 use serde_json::Value;
 
 mod analytics;
+mod app_labels;
+pub use app_labels::load_app_labels;
 mod linked_app_usage;
 mod process_projection;
 mod process_queries;
 mod spans_and_title_totals;
 mod summary;
 mod summary_queries;
+mod timeline;
 
 pub use analytics::load_usage_analytics;
 pub use linked_app_usage::{summarize_linked_app_usage, LinkedAppUsageSummary};
@@ -14,6 +17,7 @@ pub use process_projection::{canonical_app_key, is_system_path, merge_top_apps};
 pub use process_queries::{list_recent_usage_processes, search_usage_processes};
 pub use spans_and_title_totals::{get_usage_title_total, upsert_usage_span};
 pub use summary::load_usage_summary;
+pub use timeline::{load_usage_timeline, DEFAULT_USAGE_TIMELINE_LIMIT};
 
 pub(super) fn payload_strings(payload: &Value, key: &str) -> Vec<String> {
     payload

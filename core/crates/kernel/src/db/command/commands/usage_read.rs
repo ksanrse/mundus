@@ -14,6 +14,7 @@ pub(crate) enum UsageReadQuery {
         recent_sessions_limit: i64,
         windows_dir: Option<String>,
     },
+    AppLabels(Vec<String>),
     RecentProcesses(i64),
     SearchProcesses {
         query: String,
@@ -23,6 +24,13 @@ pub(crate) enum UsageReadQuery {
         bindings: Vec<crate::types::UsageTimeBinding>,
         range_start: Option<String>,
         range_end: Option<String>,
+    },
+    Timeline {
+        day: String,
+        device_id: Option<String>,
+        offset: i64,
+        limit: i64,
+        include_titles: bool,
     },
 }
 
@@ -58,6 +66,7 @@ impl StoreReadQuery for UsageReadQuery {
                 recent_sessions_limit,
                 windows_dir.as_deref(),
             )),
+            Self::AppLabels(ids) => serialize(capabilities.usage().app_labels(&ids)),
             Self::RecentProcesses(limit) => serialize(capabilities.usage().recent_processes(limit)),
             Self::SearchProcesses { query, limit } => {
                 serialize(capabilities.usage().search_processes(&query, limit))
@@ -70,6 +79,19 @@ impl StoreReadQuery for UsageReadQuery {
                 &bindings,
                 range_start.as_deref(),
                 range_end.as_deref(),
+            )),
+            Self::Timeline {
+                day,
+                device_id,
+                offset,
+                limit,
+                include_titles,
+            } => serialize(capabilities.usage().timeline(
+                &day,
+                device_id.as_deref(),
+                offset,
+                limit,
+                include_titles,
             )),
         }
     }

@@ -1,4 +1,5 @@
 mod fixtures;
+mod legacy_display_names;
 mod todo_project_and_usage;
 mod usage_analytics_dedup;
 mod usage_queries_and_objects;
