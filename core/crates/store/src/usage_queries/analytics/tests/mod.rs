@@ -113,6 +113,41 @@ pub(super) fn store_session(
     .expect("session is stored");
 }
 
+/// Stores one session the tracker never closed: it recorded time against the
+/// instant it started, and carries no end.
+pub(super) fn store_open_session(
+    conn: &Connection,
+    id: &str,
+    device: &str,
+    app_id: &str,
+    started_ms: i64,
+    (foreground_ms, idle_ms): (i64, i64),
+) {
+    let instant = super::window::iso_timestamp;
+    crate::usage::upsert_usage_session(
+        conn,
+        &UsageSession {
+            id: id.to_string(),
+            tracked_app_id: app_id.to_string(),
+            device_id: device.to_string(),
+            device_name: "Test Device".to_string(),
+            platform: "windows".to_string(),
+            started_at: instant(started_ms),
+            ended_at: None,
+            runtime_ms: foreground_ms + idle_ms,
+            foreground_ms,
+            idle_ms,
+            window_title: None,
+            process_name: "demo.exe".to_string(),
+            exe_path: "C:\\Apps\\Demo\\demo.exe".to_string(),
+            pid_start: Some(1),
+            pid_end: None,
+            meta_json: serde_json::json!({}),
+        },
+    )
+    .expect("open session is stored");
+}
+
 pub(super) fn store_event(conn: &Connection, id: &str, app_id: &str, occurred_ms: i64) {
     crate::usage::upsert_usage_event(
         conn,
@@ -143,6 +178,7 @@ pub(super) fn answer(conn: &Connection, from_ms: i64, to_ms: i64) -> UsageAnalyt
         .expect("analytics answers")
 }
 
+mod boundaries;
 mod compact;
 mod legacy_history;
 mod spans_edges;

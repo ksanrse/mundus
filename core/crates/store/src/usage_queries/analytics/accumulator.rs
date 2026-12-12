@@ -6,6 +6,7 @@
 //! is counted apart, not as a different session. A gap between them is a break
 //! in the record, so the next span opens a new session.
 
+use super::split;
 use super::window::{date_label, weekday_hour};
 use std::collections::{BTreeMap, HashMap};
 
@@ -125,7 +126,8 @@ pub(super) struct Totals {
     recent_limit: usize,
     pub(super) apps: HashMap<String, AppTime>,
     pub(super) days: BTreeMap<String, DayTime>,
-    /// `(weekday, hour)` of a span's or session's start to active time in it.
+    /// `(weekday, hour)` to the active time the person spent in it. A stretch
+    /// that crosses an hour adds to each of the hours it crossed.
     pub(super) hours: BTreeMap<(i64, i64), i64>,
     pub(super) sessions: i64,
     pub(super) runtime_ms: i64,
@@ -184,11 +186,11 @@ impl Totals {
     }
 
     /// Takes one stored session: a session is its own stretch of time, however
-    /// closely it follows another.
+    /// closely it follows another. Midnight and the top of an hour split its
+    /// time; the session itself stays one.
     pub(super) fn push_session(&mut self, session: StoredSession) {
+        self.add_days(&session);
         let day = self.days.entry(date_label(session.start_ms)).or_default();
-        day.foreground_ms = day.foreground_ms.saturating_add(session.foreground_ms);
-        day.idle_ms = day.idle_ms.saturating_add(session.idle_ms);
         day.sessions = day.sessions.saturating_add(1);
 
         let app = self.apps.entry(session.app_id.clone()).or_default();
@@ -198,10 +200,7 @@ impl Totals {
         app.sessions = app.sessions.saturating_add(1);
         app.last_seen_ms = app.last_seen_ms.max(session.end_ms);
 
-        if let Some(bucket) = weekday_hour(session.start_ms) {
-            let hour = self.hours.entry(bucket).or_default();
-            *hour = hour.saturating_add(session.foreground_ms);
-        }
+        self.add_hours(session.start_ms, session.end_ms, session.foreground_ms);
 
         self.sessions = self.sessions.saturating_add(1);
         self.runtime_ms = self.runtime_ms.saturating_add(session.runtime_ms);
@@ -233,13 +232,37 @@ impl Totals {
             app.foreground_ms = app.foreground_ms.saturating_add(length);
             day.foreground_ms = day.foreground_ms.saturating_add(length);
             self.foreground_ms = self.foreground_ms.saturating_add(length);
-            if let Some(bucket) = weekday_hour(slice.start_ms) {
-                let hour = self.hours.entry(bucket).or_default();
-                *hour = hour.saturating_add(length);
-            }
+            self.add_hours(slice.start_ms, slice.end_ms, length);
         }
         self.runtime_ms = self.runtime_ms.saturating_add(length);
         self.mark_instants(slice.start_ms, slice.end_ms);
+    }
+
+    /// Credits active time to every UTC hour the stretch crossed, and to no
+    /// other: a stretch that began in one hour does not own the rest of it.
+    fn add_hours(&mut self, start_ms: i64, end_ms: i64, foreground_ms: i64) {
+        for piece in split::by_hour(start_ms, end_ms, foreground_ms) {
+            if piece.ms == 0 {
+                continue;
+            }
+            if let Some(bucket) = weekday_hour(piece.start_ms) {
+                let hour = self.hours.entry(bucket).or_default();
+                *hour = hour.saturating_add(piece.ms);
+            }
+        }
+    }
+
+    /// Spreads a stored session's time over the UTC days it ran through: each
+    /// day keeps the part of the row's own length that falls on it.
+    fn add_days(&mut self, session: &StoredSession) {
+        for piece in split::by_day(session.start_ms, session.end_ms, session.foreground_ms) {
+            let day = self.days.entry(date_label(piece.start_ms)).or_default();
+            day.foreground_ms = day.foreground_ms.saturating_add(piece.ms);
+        }
+        for piece in split::by_day(session.start_ms, session.end_ms, session.idle_ms) {
+            let day = self.days.entry(date_label(piece.start_ms)).or_default();
+            day.idle_ms = day.idle_ms.saturating_add(piece.ms);
+        }
     }
 
     fn mark_instants(&mut self, start_ms: i64, end_ms: i64) {

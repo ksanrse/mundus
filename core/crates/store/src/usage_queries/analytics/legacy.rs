@@ -5,31 +5,39 @@
 //! crate's rule for which rows are still theirs to count: a day a device
 //! reported compact spans for is already that device's wall clock, so its
 //! sessions for that day would count the same hour twice. Nothing is rewritten.
+//!
+//! A row belongs to the period by the part of its wall clock the period holds,
+//! whichever day it started or ended on, and the time it recorded is split
+//! where it crossed midnight or the top of an hour. It stays one session.
 
 use super::accumulator::{StoredSession, Totals};
-use super::window::{date_label, Window, MS_PER_DAY};
+use super::window::{iso_timestamp, Window, MS_PER_DAY};
 use crate::usage_queries::spans_and_title_totals::LEGACY_SESSIONS_ONLY;
 use chrono::DateTime;
 use rusqlite::{params, Connection};
 
 /// Reads every stored session that still owns part of `window`.
 pub(super) fn read(conn: &Connection, window: &Window, totals: &mut Totals) -> Result<(), String> {
-    // The stored day of a session is the day it ended on, so the two days
-    // either side of the period can still hold a session with time inside it.
-    let first_day = date_label(window.from_ms.saturating_sub(MS_PER_DAY));
-    let last_day = date_label(window.to_ms.saturating_add(MS_PER_DAY));
+    // A session is found by the part of its wall clock the period holds, not by
+    // the day it ended on: one that began long before the period, or closed
+    // well after it, still has time inside. Stored instants are RFC3339 UTC and
+    // so order as text; a day of slack keeps any other offset inside the read,
+    // and `trim` decides the exact overlap.
+    let floor = iso_timestamp(window.from_ms.saturating_sub(MS_PER_DAY));
+    let ceiling = iso_timestamp(window.to_ms.saturating_add(MS_PER_DAY));
     let sql = format!(
         "SELECT id, tracked_app_id, device_id, device_name, platform,
                 started_at, ended_at, runtime_ms, foreground_ms, idle_ms,
                 window_title, process_name
          FROM usage_sessions
-         WHERE SUBSTR(COALESCE(ended_at, started_at), 1, 10) BETWEEN ?1 AND ?2
+         WHERE started_at < ?2
+           AND COALESCE(ended_at, started_at) > ?1
            AND {LEGACY_SESSIONS_ONLY}
          ORDER BY started_at ASC, id ASC"
     );
     let mut statement = conn.prepare(&sql).map_err(|error| error.to_string())?;
     let rows = statement
-        .query_map(params![first_day, last_day], |row| {
+        .query_map(params![floor, ceiling], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,

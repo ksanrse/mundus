@@ -15,6 +15,7 @@ mod accumulator;
 mod legacy;
 mod report;
 mod spans;
+mod split;
 mod window;
 
 #[cfg(test)]
