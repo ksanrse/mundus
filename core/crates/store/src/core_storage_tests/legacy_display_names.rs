@@ -38,10 +38,10 @@ fn legacy_window_titles_resolve_to_one_app_label() {
 
     let mut first = titled_session(&code, "s-first", "main.rs - Mundus - Visual Studio Code");
     first.foreground_ms = 600_000;
+    stamp_session_days_ago(&mut first, 4);
     let mut second = titled_session(&code, "s-second", "lib.rs - Mundus - Visual Studio Code");
     second.foreground_ms = 300_000;
-    second.started_at = "2026-01-02T00:00:00.000Z".to_string();
-    second.ended_at = Some("2026-01-02T00:10:00.000Z".to_string());
+    stamp_session_days_ago(&mut second, 2);
     crate::usage::upsert_usage_session(&conn, &first).unwrap();
     crate::usage::upsert_usage_session(&conn, &second).unwrap();
 
@@ -98,7 +98,8 @@ fn profile_and_workspace_names_are_not_application_labels() {
         let conn = setup_db();
         let app = titled_app("app", Some(title), process, "c:\\apps\\demo.exe");
         crate::usage::upsert_tracked_app(&conn, &app).unwrap();
-        let session = titled_session(&app, "session", title);
+        let mut session = titled_session(&app, "session", title);
+        stamp_session_days_ago(&mut session, 0);
         crate::usage::upsert_usage_session(&conn, &session).unwrap();
         let stats = crate::usage_queries::load_usage_analytics(&conn, 1, 1, 1, None).unwrap();
         assert_eq!(stats.top_apps[0].display_name, expected, "{title}");
@@ -125,8 +126,10 @@ fn legitimate_product_name_is_shown_as_stored() {
     );
     crate::usage::upsert_tracked_app(&conn, &code).unwrap();
 
-    let opened = titled_session(&code, "s-open", "main.rs - Mundus - Visual Studio Code");
-    let idle = titled_session(&code, "s-idle", "Visual Studio Code");
+    let mut opened = titled_session(&code, "s-open", "main.rs - Mundus - Visual Studio Code");
+    stamp_session_days_ago(&mut opened, 4);
+    let mut idle = titled_session(&code, "s-idle", "Visual Studio Code");
+    stamp_session_days_ago(&mut idle, 2);
     crate::usage::upsert_usage_session(&conn, &opened).unwrap();
     crate::usage::upsert_usage_session(&conn, &idle).unwrap();
 
@@ -153,11 +156,12 @@ fn product_name_with_a_hyphen_is_not_split() {
         "c:\\apps\\code-insiders\\code - insiders.exe",
     );
     crate::usage::upsert_tracked_app(&conn, &insiders).unwrap();
-    let session = titled_session(
+    let mut session = titled_session(
         &insiders,
         "s-insiders",
         "main.rs - Visual Studio Code - Insiders",
     );
+    stamp_session_days_ago(&mut session, 2);
     crate::usage::upsert_usage_session(&conn, &session).unwrap();
 
     let snapshot = crate::usage_queries::load_usage_analytics(&conn, 21, 10, 24, None).unwrap();
@@ -183,7 +187,8 @@ fn legacy_document_name_falls_back_to_the_exe_name() {
         "c:\\apps\\notepad\\notepad.exe",
     );
     crate::usage::upsert_tracked_app(&conn, &notepad).unwrap();
-    let session = titled_session(&notepad, "s-readme", "README.md - Notepad");
+    let mut session = titled_session(&notepad, "s-readme", "README.md - Notepad");
+    stamp_session_days_ago(&mut session, 2);
     crate::usage::upsert_usage_session(&conn, &session).unwrap();
 
     let snapshot = crate::usage_queries::load_usage_analytics(&conn, 21, 10, 24, None).unwrap();
@@ -207,7 +212,8 @@ fn app_without_stored_name_keeps_the_process_fallback() {
         "c:\\apps\\notepad\\notepad.exe",
     );
     crate::usage::upsert_tracked_app(&conn, &bare).unwrap();
-    let session = titled_session(&bare, "s-bare", "README.md - Notepad");
+    let mut session = titled_session(&bare, "s-bare", "README.md - Notepad");
+    stamp_session_days_ago(&mut session, 2);
     crate::usage::upsert_usage_session(&conn, &session).unwrap();
 
     let snapshot = crate::usage_queries::load_usage_analytics(&conn, 21, 10, 24, None).unwrap();
@@ -241,10 +247,12 @@ fn resolved_labels_keep_active_time_ranking() {
     idle_heavy.runtime_ms = 900_000;
     idle_heavy.foreground_ms = 120_000;
     idle_heavy.idle_ms = 780_000;
+    stamp_session_days_ago(&mut idle_heavy, 4);
     let mut focused = titled_session(&notes, "s-focus", "Notes");
     focused.runtime_ms = 400_000;
     focused.foreground_ms = 400_000;
     focused.idle_ms = 0;
+    stamp_session_days_ago(&mut focused, 2);
     crate::usage::upsert_usage_session(&conn, &idle_heavy).unwrap();
     crate::usage::upsert_usage_session(&conn, &focused).unwrap();
 
