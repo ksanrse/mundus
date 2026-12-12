@@ -185,6 +185,18 @@ impl UsageTimeline {
             .flush(&self.owed, tail.as_ref(), now_unix, force);
     }
 
+    /// End at the last confirmed sample when a pause happened between ticks.
+    #[cfg(any(windows, test))]
+    pub(super) fn interrupt(&mut self) {
+        if let Some(tail) = self
+            .active
+            .take()
+            .and_then(|cursor| cursor.unflushed_tail())
+        {
+            self.queue(tail);
+        }
+    }
+
     fn observe(&mut self, current: Option<UsageTimelineKey>, now_unix: i64) {
         if self.active.as_ref().map(|cursor| &cursor.key) != current.as_ref() {
             let resume_at_unix = self

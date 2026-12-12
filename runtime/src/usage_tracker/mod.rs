@@ -64,7 +64,7 @@ use windows_capture::{
 #[cfg(target_os = "windows")]
 use windows_events::{is_workstation_locked, PlatformSignals};
 #[cfg(target_os = "windows")]
-use windows_signals::Attribution;
+use windows_signals::{needs_desktop_lock_probe, Attribution, TrackerEvent};
 #[cfg(target_os = "windows")]
 use windows_wake::{next_wake, IdleState};
 
@@ -491,18 +491,50 @@ impl Tracker {
     }
 
     /// Applies the platform events collected since the previous tick.
+    ///
+    /// Each axis arrives as its last transition, so the tick applies the state
+    /// the machine ended in: a suspend and a resume inside one tick leave
+    /// attribution running, and an unlock that is locked again before the tick
+    /// leaves it paused.
     fn drain_events(&mut self) {
-        let Some(signals) = self.signals.as_ref() else {
-            return;
-        };
-        for event in signals.take() {
-            self.attribution.apply(event);
+        let events = self
+            .signals
+            .as_ref()
+            .map(PlatformSignals::take)
+            .unwrap_or_default();
+        for event in &events {
+            // Both edges can arrive before a single tick. The last signal
+            // restores attribution but cannot establish time spent away.
+            if matches!(event, TrackerEvent::Resumed | TrackerEvent::SessionUnlocked) {
+                self.timeline.interrupt();
+            }
+            self.attribution.apply(*event);
         }
-        if !signals.is_running() {
-            // A pump that died never reports the matching unlock or resume:
-            // its state is a guess, and a tracker stuck paused records nothing
-            // at all. Attribution wins over a dead witness.
-            self.attribution = Attribution::starting(None);
+
+        let pump_alive = self
+            .signals
+            .as_ref()
+            .is_some_and(PlatformSignals::is_running);
+        if !pump_alive {
+            // A pump that died never reports the matching unlock or resume: its
+            // state is a guess, and a tracker stuck paused records nothing at
+            // all. Attribution wins over a dead witness, and the desktop query
+            // is the only lock witness left.
+            self.attribution.apply(TrackerEvent::Resumed);
+            self.attribution.reconcile_locked(is_workstation_locked());
+            return;
+        }
+        // Without the session notification no lock event ever arrives, so the
+        // desktop is asked every tick — otherwise a lock goes unnoticed and a
+        // missed unlock leaves the tracker paused forever.
+        let lock_events = self
+            .signals
+            .as_ref()
+            .is_some_and(PlatformSignals::notifies_lock);
+        // Even a registered pump can miss an unlock. Verify on the next
+        // fallback tick, never on the tick that just received a lock.
+        if needs_desktop_lock_probe(&events, lock_events && !self.attribution.is_paused()) {
+            self.attribution.reconcile_locked(is_workstation_locked());
         }
     }
 

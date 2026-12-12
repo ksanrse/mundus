@@ -2,6 +2,24 @@
 
 use super::*;
 
+#[test]
+fn resuming_between_samples_does_not_charge_a_short_pause() {
+    let mut timeline = UsageTimeline::new(std::time::Duration::from_secs(5));
+    let key = app("editor");
+    tick(&mut timeline, Some(key.clone()), 100, true);
+    tick(&mut timeline, Some(key.clone()), 105, true);
+    timeline.interrupt();
+    timeline.interrupt();
+    assert_eq!(
+        ranges(&tick(&mut timeline, Some(key), 120, true)),
+        vec![(100, 105)]
+    );
+    assert_eq!(
+        ranges(&tick(&mut timeline, None, 125, true)),
+        vec![(120, 125)]
+    );
+}
+
 fn app(id: &str) -> UsageTimelineKey {
     UsageTimelineKey {
         tracked_app_id: id.to_string(),
