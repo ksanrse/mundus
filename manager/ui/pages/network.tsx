@@ -140,7 +140,7 @@ export function SourcesPage(props: PageProps) {
             iconFill={props.colors.raised}
             accent={props.colors.muted}
             title="Hevy"
-            subtitle="Импорт тренировок из CSV в терминале через just hevy-import --csv <файл>"
+            subtitle="Тренировки из CSV · just hevy-import --csv <файл>"
             last
           />
         </Card>
