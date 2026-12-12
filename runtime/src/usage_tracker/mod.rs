@@ -12,6 +12,9 @@
 #[cfg(target_os = "windows")]
 mod windows_capture;
 
+#[cfg(any(windows, test))]
+mod usage_timeline;
+
 #[cfg(windows)]
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -30,6 +33,8 @@ use crate::app_index::{
 use crate::ark_host::ArkHost;
 
 #[cfg(target_os = "windows")]
+use usage_timeline::{UsageTimeline, UsageTimelineKey};
+#[cfg(target_os = "windows")]
 use windows_capture::{
     capture_foreground_window_with_diagnostics, process_window_state, ForegroundWindowSample,
     ProcessProbeCache, ProcessProbeDiagnostics, ProcessWindowState, WindowSnapshot, PLATFORM,
@@ -39,12 +44,6 @@ const TRACKER_DEVICE_ID_KEY: &str = "usage_tracker.device_id";
 const DEFAULT_POLL_MS: u64 = 5_000;
 const DEFAULT_IDLE_SECS: u64 = 180;
 const SESSION_HEARTBEAT_FLUSH_MS: i64 = 60_000;
-const USAGE_SPAN_HEARTBEAT_SECS: i64 = 60;
-/// A persisted usage span may extend at most this far past its last flush:
-/// span boundaries are wall-clock, so a stalled tick (sleep/hibernate) would
-/// otherwise stretch the last foreground span across the whole sleep —
-/// the same phantom-hours bug as session deltas.
-const MAX_USAGE_SPAN_GAP_SECS: i64 = USAGE_SPAN_HEARTBEAT_SECS * 4;
 const WINDOW_TITLE_STABILITY_MS: i64 = 10_000;
 const HIDDEN_INACTIVE_SESSION_TTL_MS: i64 = 10 * 60_000;
 const MAX_ACTIVE_SESSIONS: usize = 256;
@@ -275,7 +274,7 @@ async fn run(
     // ту же дату. Между перезапусками backend'а first_seen_at будет «сегодня» —
     // приемлемо, regression от прежнего поведения минимальная (см. proposal 8.4).
     let mut first_seen_cache: HashMap<String, String> = HashMap::new();
-    let mut active_usage_span: Option<ActiveUsageSpan> = None;
+    let mut active_usage_timeline = UsageTimeline::new(opts.poll_interval);
 
     loop {
         let tick_started = std::time::Instant::now();
@@ -393,15 +392,15 @@ async fn run(
             .as_ref()
             .and_then(|key| active_sessions.get(key))
             .map(UsageTimelineKey::from_session);
-        if let Err(error) = update_usage_timeline(
-            &ark,
-            &identity,
-            &mut active_usage_span,
-            timeline_key,
-            captured_at_unix,
-            &captured_at,
-        )
-        .await
+        if let Err(error) = active_usage_timeline
+            .record_tick(
+                &ark,
+                &identity,
+                timeline_key,
+                captured_at_unix,
+                &captured_at,
+            )
+            .await
         {
             eprintln!("[usage-tracker] persist compact usage span failed: {error}");
         }
@@ -427,11 +426,15 @@ async fn run(
 /// happened to stay focused. Ticks land at ~poll_interval, so 4× poll (with a
 /// 60s floor) covers scheduling jitter without letting a stall mint phantom
 /// hours.
+fn maximum_tick_gap(poll_interval: Duration) -> Duration {
+    poll_interval.saturating_mul(4).max(Duration::from_secs(60))
+}
+
 fn capped_tick_delta_ms(elapsed: Duration, poll_interval: Duration) -> i64 {
-    let cap_ms = (poll_interval.as_millis() * 4)
-        .max(60_000)
-        .min(i64::MAX as u128) as i64;
-    (elapsed.as_millis().min(i64::MAX as u128) as i64).min(cap_ms)
+    if elapsed > maximum_tick_gap(poll_interval) {
+        return 0;
+    }
+    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
 }
 
 #[cfg(target_os = "windows")]
@@ -531,35 +534,6 @@ struct PendingWindowTitle {
     title: Option<String>,
     first_seen_at: String,
     stable_ms: i64,
-}
-
-#[cfg(target_os = "windows")]
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct UsageTimelineKey {
-    tracked_app_id: String,
-    window_title: Option<String>,
-    is_idle: bool,
-    is_private: bool,
-}
-
-#[cfg(target_os = "windows")]
-impl UsageTimelineKey {
-    fn from_session(session: &ActiveSession) -> Self {
-        Self {
-            tracked_app_id: session.tracked_app.id.clone(),
-            window_title: session.persisted_window_title.clone(),
-            is_idle: session.current_is_idle,
-            is_private: session.current_is_private,
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
-#[derive(Debug, Clone)]
-struct ActiveUsageSpan {
-    key: UsageTimelineKey,
-    started_at_unix: i64,
-    last_flushed_at_unix: i64,
 }
 
 /// Локальный snapshot полей TrackedApp. Не используем kernel::types::TrackedApp
@@ -879,82 +853,6 @@ fn percentile(samples: &mut [i64], percentile: usize) -> i64 {
     samples.sort_unstable();
     let rank = ((samples.len() - 1) * percentile) / 100;
     samples[rank]
-}
-
-#[cfg(target_os = "windows")]
-async fn persist_compact_usage_span(
-    ark: &Arc<ArkHost>,
-    identity: &TrackerIdentity,
-    span: &ActiveUsageSpan,
-    ended_at_unix: i64,
-    updated_at: &str,
-) -> Result<(), String> {
-    if ended_at_unix <= span.started_at_unix {
-        return Ok(());
-    }
-    let flags = i64::from(span.key.is_idle) | (i64::from(span.key.is_private) << 1);
-    ark_request(
-        ark,
-        "usage.spans.upsert",
-        json!({
-            "usage_span": {
-                "deviceId": identity.device_id,
-                "startedAtUnix": span.started_at_unix,
-                "endedAtUnix": ended_at_unix,
-                "trackedAppId": span.key.tracked_app_id,
-                "windowTitle": span.key.window_title,
-                "flags": flags,
-                "updatedAt": updated_at,
-            }
-        }),
-    )
-    .await
-    .map(|_| ())
-}
-
-#[cfg(target_os = "windows")]
-async fn update_usage_timeline(
-    ark: &Arc<ArkHost>,
-    identity: &TrackerIdentity,
-    active: &mut Option<ActiveUsageSpan>,
-    current: Option<UsageTimelineKey>,
-    now_unix: i64,
-    updated_at: &str,
-) -> Result<(), String> {
-    let state_changed = active.as_ref().map(|span| &span.key) != current.as_ref();
-    if state_changed {
-        if let Some(previous) = active.as_ref() {
-            let ended_at = clamp_span_end(previous, now_unix);
-            persist_compact_usage_span(ark, identity, previous, ended_at, updated_at).await?;
-        }
-        *active = current.map(|key| ActiveUsageSpan {
-            key,
-            started_at_unix: now_unix,
-            last_flushed_at_unix: now_unix,
-        });
-        return Ok(());
-    }
-
-    if let Some(span) = active.as_mut() {
-        if now_unix.saturating_sub(span.last_flushed_at_unix) >= USAGE_SPAN_HEARTBEAT_SECS {
-            let ended_at = clamp_span_end(span, now_unix);
-            persist_compact_usage_span(ark, identity, span, ended_at, updated_at).await?;
-            span.last_flushed_at_unix = now_unix;
-        }
-    }
-    Ok(())
-}
-
-/// Wall-clock span end, clamped to at most MAX_USAGE_SPAN_GAP_SECS past the
-/// last flush — a stalled/suspended tick must not stretch the span.
-#[cfg(target_os = "windows")]
-fn clamp_span_end(span: &ActiveUsageSpan, now_unix: i64) -> i64 {
-    now_unix
-        .min(
-            span.last_flushed_at_unix
-                .saturating_add(MAX_USAGE_SPAN_GAP_SECS),
-        )
-        .max(span.started_at_unix)
 }
 
 #[cfg(target_os = "windows")]
@@ -1381,7 +1279,7 @@ mod tests {
     #[test]
     fn tick_delta_is_capped_so_stalls_do_not_mint_phantom_time() {
         // Regression: a suspended tracker must not credit the whole
-        // gap. Normal ticks stay untouched; an 8h sleep collapses to the cap.
+        // gap. Normal ticks stay untouched; a suspended interval earns no time.
         let poll = Duration::from_millis(DEFAULT_POLL_MS);
         assert_eq!(
             capped_tick_delta_ms(Duration::from_millis(5_000), poll),
@@ -1391,31 +1289,7 @@ mod tests {
             capped_tick_delta_ms(Duration::from_millis(45_000), poll),
             45_000
         );
-        assert_eq!(
-            capped_tick_delta_ms(Duration::from_secs(8 * 3600), poll),
-            60_000
-        );
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn usage_span_end_is_capped_past_last_flush() {
-        let span = ActiveUsageSpan {
-            key: UsageTimelineKey {
-                tracked_app_id: "app".to_string(),
-                window_title: None,
-                is_idle: false,
-                is_private: false,
-            },
-            started_at_unix: 1_000,
-            last_flushed_at_unix: 1_060,
-        };
-        // Normal heartbeat pace — end follows now.
-        assert_eq!(clamp_span_end(&span, 1_120), 1_120);
-        // Stall: end is clamped to last_flush + MAX_USAGE_SPAN_GAP_SECS.
-        assert_eq!(clamp_span_end(&span, 1_060 + 8 * 3_600), 1_300);
-        // Clock skew backwards never produces an end before the start.
-        assert_eq!(clamp_span_end(&span, 100), 1_000);
+        assert_eq!(capped_tick_delta_ms(Duration::from_secs(8 * 3600), poll), 0);
     }
 
     #[cfg(target_os = "windows")]
