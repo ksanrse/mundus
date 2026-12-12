@@ -7,6 +7,9 @@ use crate::usage_queries::{payload_spans, payload_strings};
 use rusqlite::Connection;
 use serde_json::Value;
 
+#[cfg(test)]
+mod tests;
+
 /// Flag bit 0 — the span is idle, not time the user spent in the app.
 const IDLE_FLAG: i64 = 1;
 /// Flag bit 1 — the span is private; its title is never reported.
@@ -20,12 +23,56 @@ const SECONDS_PER_UTC_DAY: i64 = 86_400;
 /// that reported a `usage_days` row for a day owns that day: its sessions for
 /// the same day are the same wall clock already stored as spans. Splice this
 /// into a `WHERE` clause; it takes no parameters.
-pub(in crate::usage_queries) const LEGACY_SESSIONS_ONLY: &str = "NOT EXISTS (
-        SELECT 1 FROM usage_days AS covered
+///
+/// The day a device's compact history begins is where that rule would drop
+/// history the compact record never held, because coverage usually starts
+/// mid-day: a session that closed at or before that day's first interval
+/// cannot overlap anything stored as spans, so it stays. Everything else on a
+/// covered day stays the compact record's — the same wall clock stored twice, a
+/// session still open, one that ran into the first interval, one that closed
+/// inside the second that interval begins on, and every session of a later
+/// covered day.
+///
+/// So the exception asks three questions of one session: is it closed, did it
+/// end on its device's earliest compact day, and did that day's earliest
+/// interval start at or after its end. Each is an index lookup on `(device_id,
+/// day)`; only the last reads a payload, and only for the sessions of that one
+/// day.
+///
+/// A day's `$.s` is written sorted by start, so its first element is the day's
+/// earliest interval and `$.s[0][0]` is that interval's offset; the `86399`
+/// bound is the last second a start can fall on, and it also rejects a first
+/// element that is not a number. The first day of a device has to carry a
+/// readable interval to open coverage at all: a broken or empty first payload
+/// keeps its sessions hidden instead of guessing a boundary.
+pub(in crate::usage_queries) const LEGACY_SESSIONS_ONLY: &str = "(
+    NOT EXISTS (
+        SELECT 1
+          FROM usage_days AS covered
          WHERE covered.device_id = usage_sessions.device_id
-           AND covered.day = SUBSTR(
+           AND covered.day >= SUBSTR(usage_sessions.started_at, 1, 10)
+           AND covered.day <= SUBSTR(
                COALESCE(usage_sessions.ended_at, usage_sessions.started_at), 1, 10)
-    )";
+    )
+    OR (
+        usage_sessions.ended_at IS NOT NULL
+        AND (SELECT MIN(earliest.day)
+               FROM usage_days AS earliest
+              WHERE earliest.device_id = usage_sessions.device_id
+            ) = SUBSTR(usage_sessions.ended_at, 1, 10)
+        AND EXISTS (
+            SELECT 1
+              FROM usage_days AS first_day
+             WHERE first_day.device_id = usage_sessions.device_id
+               AND first_day.day = SUBSTR(usage_sessions.ended_at, 1, 10)
+               AND json_valid(first_day.payload_json)
+               AND json_extract(first_day.payload_json, '$.s[0][0]') BETWEEN 0 AND 86399
+               AND julianday(usage_sessions.started_at) < julianday(usage_sessions.ended_at)
+               AND julianday(usage_sessions.ended_at) <= julianday(
+                   first_day.day, json_extract(first_day.payload_json, '$.s[0][0]') || ' seconds')
+        )
+    )
+)";
 
 /// One compact span resolved against the dictionaries of its own day row.
 /// `title` is `Some` only when the reader asked for titles and the span is not

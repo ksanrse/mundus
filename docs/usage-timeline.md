@@ -197,6 +197,20 @@ for:
 - any included instant after 9999-12-31 UTC;
 - an interval wider than 3,650 days.
 
+## Reading history across an upgrade
+
+New foreground time comes from compact intervals. Analytics also includes
+legacy sessions on days without compact records for that device. On the first
+compact day, a closed session with a positive duration is retained if it ends
+at or before the first compact interval. Overlapping legacy sessions are
+excluded as a whole because their totals do not identify which seconds were
+active. A malformed first day cannot establish a trusted cutoff.
+
+The hourly chart splits active time at UTC hour boundaries. Legacy session
+totals are distributed proportionally to elapsed time. The interval list in
+Manager shows only compact history, so a period containing legacy-only time
+can have a larger analytics total than the interval list.
+
 ## What counts as activity on Windows
 
 Foreground changes wake the tracker. A fallback poll runs every five seconds
