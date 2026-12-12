@@ -197,6 +197,20 @@ for:
 - any included instant after 9999-12-31 UTC;
 - an interval wider than 3,650 days.
 
+## What counts as activity on Windows
+
+Foreground changes wake the tracker. A fallback poll runs every five seconds
+by default. Intervals have whole-second resolution, so a switch and return
+within one second may leave no separate entry. Time while the session is
+locked or the computer is asleep is excluded.
+
+After three minutes without input by default, the tracker marks the foreground
+interval idle. Audible playback from the foreground executable on the default
+output device can keep the interval active. This uses the audio session's
+level meter, without recording audio. Silent video can count as idle, and
+audio from a different tab of the same browser can count as activity. These
+are estimates of app use, not a measure of attention.
+
 ## Recovery on Windows
 
 The tracker periodically checkpoints its open interval and queued writes to
