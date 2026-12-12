@@ -158,6 +158,28 @@ fn idle_and_private_states_keep_their_own_spans() {
 }
 
 #[test]
+fn several_switches_inside_one_second_never_emit_an_empty_range() {
+    let mut timeline = UsageTimeline::new(std::time::Duration::from_secs(5));
+    let first = app("app");
+    let second = app("other");
+    // Event updates arrive on every focus change, so one second can carry three.
+    assert!(tick(&mut timeline, Some(first.clone()), 1_000, true).is_empty());
+    assert!(tick(&mut timeline, Some(second.clone()), 1_000, true).is_empty());
+    assert!(tick(&mut timeline, Some(first.clone()), 1_000, true).is_empty());
+    assert!(timeline.owed.is_empty());
+    assert!(tick(&mut timeline, Some(first.clone()), 1_001, true).is_empty());
+    // The second belongs to the state that held it: one range, no hole.
+    assert_eq!(
+        ranges(&tick(&mut timeline, Some(first), 1_060, true)),
+        vec![(1_000, 1_060)]
+    );
+}
+
+mod journal_file;
+mod restart;
+mod support;
+
+#[test]
 fn backward_clock_never_writes_a_negative_span() {
     let mut timeline = UsageTimeline::new(std::time::Duration::from_secs(5));
     let key = app("app");

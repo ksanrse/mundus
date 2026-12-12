@@ -197,6 +197,21 @@ for:
 - any included instant after 9999-12-31 UTC;
 - an interval wider than 3,650 days.
 
+## Recovery on Windows
+
+The tracker periodically checkpoints its open interval and queued writes to
+`usage-timeline/tail-<device digest>.log` under the Engine data directory.
+The file contains app IDs, second boundaries and idle/private flags. Recovered
+intervals have no window title. The first observation after restart starts a
+new interval, leaving the time the process was down unaccounted for.
+
+An open interval is checkpointed about every ten seconds while the tracker
+receives samples. A crash can lose time since the last checkpoint. During a
+storage outage, the queue keeps up to 64 fragments after coalescing adjacent
+ones. Overflow drops the oldest fragment and logs the loss. Recovery ignores
+future entries, entries ending more than seven days ago and individual
+intervals longer than six hours.
+
 ## Related operations
 
 `usage.analytics` still answers to its pre-dotted name `get_usage_analytics`,

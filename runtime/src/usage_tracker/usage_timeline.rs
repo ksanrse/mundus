@@ -15,6 +15,24 @@
 //!
 //! Sessions and spans share a gap threshold. Keep the observed tail before a
 //! suspend and resume with a fresh interval after it.
+//!
+//! Two more things bound what a crash costs. The queue below is what the store
+//! still owes, so it is both what an ARK outage accumulates and what a restart
+//! has to pick up; [`tail_journal`] mirrors it and the open heartbeat to a small
+//! file in the Engine data dir, and the first tick of the next run replays it
+//! before it observes anything new. Replay re-sends ranges, and the store
+//! merges what it already has, so the same range twice is still one span. The
+//! queue is capped instead of unbounded, and it says so in the log when it has
+//! to let a range go, because a silent four-fragment cap is what this replaced.
+//!
+//! A restart credits nothing between the last observation and the new one: the
+//! journal carries ranges, never "resume from here", and the fresh cursor starts
+//! at the restart clock. A wall clock that moved backwards drops the records that
+//! are now in the future rather than stretching an interval to reach them.
+
+mod cursor;
+mod journal;
+mod tail_journal;
 
 #[cfg(windows)]
 use {
@@ -23,12 +41,14 @@ use {
     serde_json::json,
     std::sync::Arc,
 };
+use {cursor::UsageSpanCursor, tail_journal::TailJournal};
 
 /// A state that keeps being in the foreground persists its new time this often.
 const USAGE_SPAN_HEARTBEAT_SECS: i64 = 60;
-/// Fragments a failed write owes the store. An ARK outage must not grow tracker
-/// memory; past this the oldest range is dropped.
-const MAX_OWED_FRAGMENTS: usize = 4;
+/// Ranges a failed write may owe the store. An ARK outage must not grow tracker
+/// memory, and the journal must not grow the data dir, but the bound is high
+/// enough that a real outage keeps every state change instead of four.
+const MAX_OWED_FRAGMENTS: usize = 64;
 
 /// What distinguishes one usage span from another. Idle and private belong to
 /// the identity: the dashboard shows idle on its own, and a private span keeps
@@ -61,64 +81,10 @@ impl UsageTimelineKey {
 /// One wall-clock range of one state. Adjacent ranges with the same key are the
 /// same span once the store merges them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct UsageSpanFragment {
-    key: UsageTimelineKey,
-    started_at_unix: i64,
-    ended_at_unix: i64,
-}
-
-/// Where the active state stands between two ticks.
-#[derive(Debug, Clone)]
-struct UsageSpanCursor {
-    max_gap_secs: i64,
-    key: UsageTimelineKey,
-    /// Wall clock the next fragment starts at: the end of the last persisted
-    /// fragment, or the resume point after a skipped suspend.
-    pending_since_unix: i64,
-    /// Wall clock of the previous tick — the window this tick may attribute.
-    observed_at_unix: i64,
-}
-
-impl UsageSpanCursor {
-    /// Attribute this tick's window and return the fragment that is now due.
-    fn advance(&mut self, now_unix: i64) -> Option<UsageSpanFragment> {
-        let started_at_unix = self.pending_since_unix;
-        let ended_at_unix = self.attributable_end(now_unix);
-        let stalled = now_unix.saturating_sub(self.observed_at_unix) > self.max_gap_secs;
-        self.observed_at_unix = self.observed_at_unix.max(now_unix);
-        if stalled {
-            // Nothing between the last observation and the wake is attributed:
-            // the next fragment starts at the wake clock.
-            self.pending_since_unix = self.pending_since_unix.max(now_unix);
-        }
-        let pending = ended_at_unix.saturating_sub(started_at_unix);
-        let due = stalled || pending >= USAGE_SPAN_HEARTBEAT_SECS;
-        (due && pending > 0).then(|| UsageSpanFragment {
-            key: self.key.clone(),
-            started_at_unix,
-            ended_at_unix,
-        })
-    }
-
-    /// Everything observed up to this tick, never past it.
-    fn close(&self, now_unix: i64) -> Option<UsageSpanFragment> {
-        let ended_at_unix = self.attributable_end(now_unix);
-        (ended_at_unix > self.pending_since_unix).then(|| UsageSpanFragment {
-            key: self.key.clone(),
-            started_at_unix: self.pending_since_unix,
-            ended_at_unix,
-        })
-    }
-
-    /// Wall-clock end this tick may credit: a stalled or suspended tracker must
-    /// not stretch the span across the gap.
-    fn attributable_end(&self, now_unix: i64) -> i64 {
-        if now_unix.saturating_sub(self.observed_at_unix) > self.max_gap_secs {
-            self.observed_at_unix
-        } else {
-            now_unix
-        }
-    }
+pub(super) struct UsageSpanFragment {
+    pub(super) key: UsageTimelineKey,
+    pub(super) started_at_unix: i64,
+    pub(super) ended_at_unix: i64,
 }
 
 /// The foreground timeline: turns per-tick observations into the smallest
@@ -129,21 +95,35 @@ pub(super) struct UsageTimeline {
     active: Option<UsageSpanCursor>,
     /// Fragments a write still owes the store, oldest first.
     owed: Vec<UsageSpanFragment>,
+    journal: TailJournal,
 }
 
 impl UsageTimeline {
     pub(super) fn new(poll_interval: std::time::Duration) -> Self {
+        Self::with_journal(poll_interval, TailJournal::in_engine_data_dir())
+    }
+
+    fn with_journal(poll_interval: std::time::Duration, journal: TailJournal) -> Self {
         let gap = super::maximum_tick_gap(poll_interval);
         Self {
             max_gap_secs: i64::try_from(gap.as_secs()).unwrap_or(i64::MAX),
             active: None,
             owed: Vec::new(),
+            journal,
         }
+    }
+
+    #[cfg(test)]
+    fn with_journal_dir(poll_interval: std::time::Duration, dir: std::path::PathBuf) -> Self {
+        Self::with_journal(poll_interval, TailJournal::in_dir(dir))
     }
 
     /// One tracker tick: apply the foreground state and this tick's window, then
     /// persist what the store is missing. A failed write stays queued and is
     /// retried by the next tick, so the caller only logs the error.
+    ///
+    /// The tick may arrive on a heartbeat, on a foreground change, or on the
+    /// fallback poll, so it can land several times in one second.
     #[cfg(windows)]
     pub(super) async fn record_tick(
         &mut self,
@@ -153,12 +133,56 @@ impl UsageTimeline {
         now_unix: i64,
         updated_at: &str,
     ) -> Result<(), String> {
+        self.attach_journal(&identity.device_id, now_unix);
         self.observe(current, now_unix);
+        // The queue is the part a crash would lose, so it reaches the disk
+        // before the first write the store is allowed to refuse.
+        self.flush_journal(now_unix, false);
+        let mut committed = false;
         while let Some(fragment) = self.owed.first().cloned() {
             persist_compact_usage_span(ark, identity, &fragment, updated_at).await?;
             self.commit();
+            committed = true;
+        }
+        if committed {
+            // A stale file would replay a range the store just took.
+            self.flush_journal(now_unix, true);
         }
         Ok(())
+    }
+
+    /// Pick up the previous run's tail. Once, on the first tick, before this
+    /// tick observes anything: replayed ranges keep their order.
+    fn attach_journal(&mut self, device_id: &str, now_unix: i64) {
+        if !self.journal.attach(device_id) {
+            return;
+        }
+        let recovered = self.journal.load(now_unix);
+        if recovered.is_empty() {
+            return;
+        }
+        eprintln!(
+            "[usage-tracker] usage timeline: replaying {} fragment(s) left by the previous run",
+            recovered.len()
+        );
+        // A full journal can also carry one open tail. Apply the same
+        // coalescing and logged eviction policy as during a live outage.
+        let pending = std::mem::take(&mut self.owed);
+        for fragment in recovered.into_iter().chain(pending) {
+            self.queue(fragment);
+        }
+    }
+
+    fn flush_journal(&mut self, now_unix: i64, force: bool) {
+        let tail = self
+            .active
+            .as_ref()
+            .and_then(UsageSpanCursor::unflushed_tail);
+        // The tail and the last owed fragment describe the same range until the
+        // store answers; writing it twice would replay it twice.
+        let tail = tail.filter(|tail| self.owed.last() != Some(tail));
+        self.journal
+            .flush(&self.owed, tail.as_ref(), now_unix, force);
     }
 
     fn observe(&mut self, current: Option<UsageTimelineKey>, now_unix: i64) {
@@ -188,18 +212,49 @@ impl UsageTimeline {
     }
 
     /// Queue a fragment the store has not accepted yet. A retried range keeps
-    /// one slot and grows in place; distinct states queue behind each other.
+    /// one slot and grows in place, a range that continues the last one joins
+    /// it, and distinct states queue behind each other.
     fn queue(&mut self, fragment: UsageSpanFragment) {
         if let Some(waiting) = self.owed.last_mut() {
             if waiting.key == fragment.key && waiting.started_at_unix == fragment.started_at_unix {
                 *waiting = fragment;
                 return;
             }
+            if waiting.key == fragment.key && waiting.ended_at_unix == fragment.started_at_unix {
+                waiting.ended_at_unix = fragment.ended_at_unix;
+                return;
+            }
         }
-        if self.owed.len() >= MAX_OWED_FRAGMENTS {
-            self.owed.remove(0);
-        }
+        self.make_room();
         self.owed.push(fragment);
+    }
+
+    /// Keep the queue bounded. Adjacent ranges of one state still collapse at
+    /// this point; only an outage that interleaves this many states has to give
+    /// a range up, and that is never quiet.
+    fn make_room(&mut self) {
+        while self.owed.len() >= MAX_OWED_FRAGMENTS {
+            if self.merge_adjacent_owed() {
+                continue;
+            }
+            let dropped = self.owed.remove(0);
+            eprintln!(
+                "[usage-tracker] queue full: dropping [{}, {}) for {}",
+                dropped.started_at_unix, dropped.ended_at_unix, dropped.key.tracked_app_id
+            );
+        }
+    }
+
+    fn merge_adjacent_owed(&mut self) -> bool {
+        let mergeable = self.owed.len() > 1
+            && self.owed[0].key == self.owed[1].key
+            && self.owed[0].ended_at_unix == self.owed[1].started_at_unix;
+        if !mergeable {
+            return false;
+        }
+        let next = self.owed.remove(1);
+        self.owed[0].ended_at_unix = next.ended_at_unix;
+        true
     }
 
     /// The store accepted the oldest queued fragment.
