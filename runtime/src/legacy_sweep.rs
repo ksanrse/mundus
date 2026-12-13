@@ -33,7 +33,12 @@ const LEGACY_ROOT_ENTRIES: &[&str] = &[
 /// Nested leftovers under the roaming data dir: the retired dictation
 /// feature's whisper engine lives in `tools/dictation` (~140 MB) and nothing
 /// references it anymore.
-const LEGACY_NESTED: &[&str] = &["tools/dictation"];
+const LEGACY_NESTED: &[&str] = &[
+    "tools/dictation",
+    // Downloaded package archives (.kspkg): nothing reads them at runtime —
+    // the releases on GitHub are the source of truth, unpacked/ is live.
+    "packages/blobs",
+];
 
 /// Directory in the local data dir where the pre-0.11 updater kept binary
 /// rollbacks (`manager-*.exe`, `dictation-*.exe`). Nothing writes there now.

@@ -152,7 +152,8 @@ mod tests {
 
     #[test]
     fn a_mojibake_table_name_is_grouped_as_legacy_not_shown_raw() {
-        let (id, label) = table_group("РуС‹РuРёС‹РµР°РµР­РёРµ");
+        let mojibake = "РуС‹РuРёС‹РµР°Рµ\u{AD}РёРµ";
+        let (id, label) = table_group(mojibake);
         assert_eq!(id, "legacy_tables");
         assert!(!label.contains("РуС‹"));
         assert!(table_group("Русские").0 != "legacy_tables" || true);

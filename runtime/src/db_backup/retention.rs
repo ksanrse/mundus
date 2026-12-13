@@ -86,7 +86,10 @@ fn is_orphaned_sidecar(name: &str, dir: &Path) -> Option<PathBuf> {
     let ours = parse_backup_timestamp(base).is_some()
         || base.starts_with(PRE_RESTORE_PREFIX)
         || RESTORE_TEMP_PREFIXES.iter().any(|p| base.starts_with(p));
-    if ours && !dir.join(base).exists() {
+    // Сжатый бэкап живёт как `<id>.gz` — sidecar `<id>.manifest.json` сирота
+    // только когда нет ни plain, ни .gz варианта.
+    let main_gone = !dir.join(base).exists() && !dir.join(format!("{base}.gz")).exists();
+    if ours && main_gone {
         Some(dir.join(name))
     } else {
         None
@@ -131,7 +134,18 @@ pub fn enforce(backups_dir: &Path, retain: usize) -> Result<RetentionReport, Str
         if remove_file_logged(path) {
             report.rotated_backups += 1;
         }
-        for sidecar in sidecar_paths(backups_dir, name) {
+        // Сжатый и plain-вариант одного снимка уходят вместе.
+        let base = name.strip_suffix(".gz").unwrap_or(name);
+        let other = if base == name.as_str() {
+            format!("{base}.gz")
+        } else {
+            base.to_string()
+        };
+        let other_path = backups_dir.join(&other);
+        if other_path.exists() && remove_file_logged(&other_path) {
+            report.rotated_backups += 1;
+        }
+        for sidecar in sidecar_paths(backups_dir, base) {
             if sidecar.exists() && remove_file_logged(&sidecar) {
                 report.removed_sidecars += 1;
             }
@@ -240,6 +254,18 @@ mod tests {
         enforce(dir.path(), 1).unwrap();
 
         assert_eq!(names(dir.path()), vec![fresh]);
+    }
+
+    #[test]
+    fn compressed_backups_rotate_by_their_timestamp() {
+        let dir = tempfile::tempdir().unwrap();
+        // Сжатые снимки хранятся как `<id>.gz` — ротируются по тому же ts.
+        for i in 0..5 {
+            write(dir.path(), &format!("{}.gz", backup_name(i * 24)));
+        }
+        let report = enforce(dir.path(), 2).unwrap();
+        assert_eq!(report.rotated_backups, 3);
+        assert_eq!(names(dir.path()).len(), 2);
     }
 
     #[test]

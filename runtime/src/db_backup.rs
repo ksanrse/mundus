@@ -22,6 +22,7 @@ use serde_json::json;
 
 use crate::ark_host::ArkHost;
 
+mod compress;
 mod retention;
 
 const SYNC_KV_LAST_BACKUP: &str = "mundus.last_backup_ts";
@@ -57,6 +58,8 @@ fn parse_backup_timestamp(name: &str) -> Option<DateTime<Utc>> {
     let stripped = name
         .strip_prefix(BACKUP_FILE_PREFIX)
         .or_else(|| name.strip_prefix(LEGACY_BACKUP_FILE_PREFIX))?;
+    // Сжатые бэкапы хранятся как `<id>.gz` — суффикс не ломает timestamp.
+    let stripped = stripped.strip_suffix(".gz").unwrap_or(stripped);
     let parsed = chrono::NaiveDateTime::parse_from_str(stripped, "%Y-%m-%d-%H%M%S").ok()?;
     Some(parsed.and_utc())
 }
@@ -283,6 +286,13 @@ pub async fn run_backup_now(ark: &ArkHost, data_dir: &Path) -> Result<PathBuf, S
     BACKUP_ACTIVE.store(false, Ordering::SeqCst);
     wait_result?;
 
+    // Сжимаем снимок: база ~150 МБ текстовая, gzip сокращает её в разы.
+    // Ошибка сжатия не роняет бэкап — останется plain-файл.
+    match compress::compress_backup_file(&dest).await {
+        Ok(gz) => eprintln!("[db-backup] compressed → {gz:?}"),
+        Err(e) => eprintln!("[db-backup] compression skipped, plain backup kept: {e}"),
+    }
+
     write_last_backup_ts(ark, now).await?;
 
     enforce_retention(data_dir, &backups_dir);
@@ -340,10 +350,16 @@ async fn list_snapshots(ark: &ArkHost) -> Result<serde_json::Value, String> {
 
 async fn validate_snapshot(
     ark: &ArkHost,
+    data_dir: &Path,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let id = snapshot_id(params)?;
-    core_snapshot_request(ark, "backup.check", json!({ "backup_id": id })).await
+    let (core_id, prepared) = compress::prepare_plain_for_core(data_dir, id).await?;
+    let result = core_snapshot_request(ark, "backup.check", json!({ "backup_id": core_id })).await;
+    if let Some(plain) = prepared {
+        let _ = std::fs::remove_file(plain);
+    }
+    result
 }
 
 /// Атомарный restore через Core. После успеха публикует `db_restored` всем
@@ -351,10 +367,18 @@ async fn validate_snapshot(
 /// они обязаны перечитать ARK.
 async fn restore_snapshot(
     ark: &ArkHost,
+    data_dir: &Path,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let id = snapshot_id(params)?;
-    let report = core_snapshot_request(ark, "backup.restore", json!({ "backup_id": id })).await?;
+    let (core_id, prepared) = compress::prepare_plain_for_core(data_dir, id).await?;
+    let report =
+        core_snapshot_request(ark, "backup.restore", json!({ "backup_id": core_id })).await;
+    // Распакованный plain-файл — временный: Core закончил, .gz остаётся.
+    if let Some(plain) = prepared {
+        let _ = std::fs::remove_file(plain);
+    }
+    let report = report?;
     let mut event = serde_json::Map::new();
     event.insert("event".to_string(), json!("db_restored"));
     if let Some(fields) = report.as_object() {
@@ -377,8 +401,8 @@ pub async fn handle_manager_op(
         "db_backups.create" => run_backup_now(ark, data_dir)
             .await
             .map(|path| json!({ "path": path })),
-        "db_backups.validate" => validate_snapshot(ark, params).await,
-        "db_backups.restore" => restore_snapshot(ark, params).await,
+        "db_backups.validate" => validate_snapshot(ark, data_dir, params).await,
+        "db_backups.restore" => restore_snapshot(ark, data_dir, params).await,
         _ => Err(format!("manager.{op}: unknown-operation")),
     }
 }

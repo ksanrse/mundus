@@ -84,3 +84,45 @@ fn diagnostics_exposes_db_backup_background_worker() {
     assert!(snapshot.pages_per_step > 0);
     assert!(snapshot.background_mode);
 }
+
+#[tokio::test]
+async fn backup_compression_roundtrips_and_removes_plain() {
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("ark.db.backup-v1-2026-12-13-120000");
+    // Текстовая «база» сжимается хорошо.
+    std::fs::write(&dest, vec![b'a'; 100_000]).unwrap();
+    let gz = compress::compress_backup_file(&dest).await.unwrap();
+    assert!(gz.to_string_lossy().ends_with(".gz"));
+    assert!(!dest.exists());
+    let mut decoder = flate2::read::GzDecoder::new(std::fs::File::open(&gz).unwrap());
+    let mut restored = Vec::new();
+    std::io::Read::read_to_end(&mut decoder, &mut restored).unwrap();
+    assert_eq!(restored.len(), 100_000);
+}
+
+#[tokio::test]
+async fn prepare_plain_for_core_gunzips_next_to_the_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("roaming");
+    let backups = data.join("backups");
+    std::fs::create_dir_all(&backups).unwrap();
+    let id = "ark.db.backup-v1-2026-12-13-120000.gz";
+    let plain_id = "ark.db.backup-v1-2026-12-13-120000";
+    let mut encoder = flate2::write::GzEncoder::new(
+        std::fs::File::create(backups.join(id)).unwrap(),
+        flate2::Compression::new(6),
+    );
+    std::io::Write::write_all(&mut encoder, b"db-bytes").unwrap();
+    encoder.finish().unwrap();
+
+    // validated_backups_dir ждёт канонический data dir; подаём как есть.
+    let (core_id, prepared) = compress::prepare_plain_for_core(&data, id).await.unwrap();
+    assert_eq!(core_id, plain_id);
+    let plain = prepared.unwrap();
+    assert_eq!(std::fs::read(&plain).unwrap(), b"db-bytes");
+
+    // Повторный вызов не перезаписывает существующий plain.
+    let (core_id2, prepared2) = compress::prepare_plain_for_core(&data, id).await.unwrap();
+    assert_eq!(core_id2, plain_id);
+    assert!(prepared2.is_none());
+}

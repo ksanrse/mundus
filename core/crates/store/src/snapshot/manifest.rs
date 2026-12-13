@@ -132,7 +132,18 @@ pub(super) fn is_manifest_file(id: &str) -> bool {
 }
 
 pub(super) fn is_uncommitted_backup(dir: &Path, id: &str) -> bool {
-    id.starts_with(BACKUP_PREFIX) && !manifest_path(dir, id).exists()
+    if !id.starts_with(BACKUP_PREFIX) {
+        return false;
+    }
+    if manifest_path(dir, id).exists() {
+        return false;
+    }
+    // Compressed backups are stored as `<id>.gz`; their manifest lives next
+    // to the plain `<id>` — such an entry is committed, not in-flight.
+    if let Some(base) = id.strip_suffix(".gz") {
+        return !manifest_path(dir, base).exists();
+    }
+    true
 }
 
 fn digest_bytes(bytes: &[u8]) -> String {
