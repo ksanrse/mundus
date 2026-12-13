@@ -439,11 +439,12 @@ jobs:
         env:
           MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          just build-native
-          # --skip-preflight: the checkout is a detached plan.sha and the
-          # publishable-version check needs the network; manifest.json and the
-          # receipt are still emitted for the publish handoff.
-          node desktop/scripts/build-desktop.mjs --platform mac --skip-preflight
+          # build-mac is the product path: the Swift tray helper the bundle
+          # copies (package-macos-dmg.mjs), then the Engine and Manager, then
+          # the DMG with --skip-preflight (the checkout is a detached plan.sha
+          # and the publishable-version check needs the network; manifest.json
+          # and the receipt are still emitted for the publish handoff).
+          just build-mac
 
       # Everything the mac publish step reads lives under desktop/release
       # (DMG, manifest.json, the receipt); publish-mac on
