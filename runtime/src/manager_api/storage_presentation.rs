@@ -25,6 +25,32 @@ fn expand_details(category: &mut Value, id: &str) {
     *details = expanded;
 }
 
+/// Leftovers of retired features and of the old plugin/extension system: the
+/// Storage page names them so a row says what it is, and the startup legacy
+/// sweep (`crate::legacy_sweep`) removes them without a button.
+fn legacy_purpose(name: &str) -> Option<&'static str> {
+    match name {
+        "dictation" | "dictation-config.json" | "dictation-config.json.bak"
+        | "dictation-gpui-panic.log" | "dictation-gpui-diagnostics.log"
+        | "dictation-stats.json" => Some(
+            "Устаревшие данные отключённой диктовки — удаляются автоматически при запуске.",
+        ),
+        "benchmarks" => {
+            Some("Старые результаты ручных бенчмарков — удаляются автоматически при запуске.")
+        }
+        "manual-backups" => Some(
+            "Старый каталог ручных копий до появления ротации — удаляется автоматически при запуске.",
+        ),
+        "plugins-autostart.json" | "plugins-releases.json" => Some(
+            "Остатки старой системы плагинов — удаляются автоматически при запуске.",
+        ),
+        "extensions" | "extensions-data" | "extensions-backups" | "extensions-tmp" => Some(
+            "Остатки старой системы расширений — удаляются автоматически при запуске.",
+        ),
+        _ => None,
+    }
+}
+
 fn purpose(id: &str) -> &'static str {
     match id {
         "database" => "Задачи, проекты и другие объекты ARK, история изменений и журнал SQLite.",
@@ -113,10 +139,15 @@ pub(super) fn describe(value: &mut Value) {
             for detail in details {
                 if let Some(path) = detail["path"].as_str().map(std::path::PathBuf::from) {
                     detail["label"] = json!(file_label(&path, &id));
-                    detail["description"] = json!(purpose(&id));
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                    detail["description"] = json!(name
+                        .as_deref()
+                        .and_then(legacy_purpose)
+                        .unwrap_or_else(|| purpose(&id)));
                 } else if detail.get("description").is_none() {
+                    let detail_id = detail["id"].as_str().unwrap_or_default();
                     detail["description"] =
-                        json!(purpose(detail["id"].as_str().unwrap_or_default()));
+                        json!(legacy_purpose(detail_id).unwrap_or_else(|| purpose(detail_id)));
                 }
             }
         }

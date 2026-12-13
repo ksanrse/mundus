@@ -22,6 +22,12 @@ const LEGACY_ROOT_ENTRIES: &[&str] = &[
     "dictation-stats.json",
     "benchmarks",
     "manual-backups",
+    "plugins-autostart.json",
+    "plugins-releases.json",
+    "extensions",
+    "extensions-data",
+    "extensions-backups",
+    "extensions-tmp",
 ];
 
 /// Directory in the local data dir where the pre-0.11 updater kept binary

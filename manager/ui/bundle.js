@@ -2929,16 +2929,26 @@ function StoragePage(props) {
 												}));
 												insert(__nsh_hv12, () => part.label);
 												append(__nsh_hv11, __nsh_hv12);
-												const __nsh_hv13 = element("text");
-												prop(__nsh_hv13, "class", "font-mono");
-												bindProp(__nsh_hv13, "style", () => ({
+												insert(__nsh_hv11, () => part.description ? (() => {
+													const __nsh_hv13 = element("text");
+													bindProp(__nsh_hv13, "style", () => ({
+														fontSize: 11.5,
+														lineHeight: 15,
+														color: props.colors.muted
+													}));
+													insert(__nsh_hv13, () => part.description);
+													return __nsh_hv13;
+												})() : null);
+												const __nsh_hv14 = element("text");
+												prop(__nsh_hv14, "class", "font-mono");
+												bindProp(__nsh_hv14, "style", () => ({
 													fontSize: 12.5,
 													color: props.colors.muted
 												}));
-												insert(__nsh_hv13, () => sizeText(part.bytes));
+												insert(__nsh_hv14, () => sizeText(part.bytes));
 												append(__nsh_hv9, __nsh_hv10);
 												append(__nsh_hv9, __nsh_hv11);
-												append(__nsh_hv9, __nsh_hv13);
+												append(__nsh_hv9, __nsh_hv14);
 												insert(__nsh_hv9, () => part.cleanable ? component(PillButton, {
 													get colors() {
 														return props.colors;
@@ -2949,45 +2959,45 @@ function StoragePage(props) {
 												}) : null);
 												append(__nsh_hv8, __nsh_hv9);
 												insert(__nsh_hv8, () => open(part.id) && part.detail?.length ? (() => {
-													const __nsh_hv14 = element("view");
-													prop(__nsh_hv14, "style", {
+													const __nsh_hv15 = element("view");
+													prop(__nsh_hv15, "style", {
 														paddingLeft: 32,
 														paddingBottom: 8
 													});
-													insert(__nsh_hv14, () => part.detail.map((item, index) => (() => {
-														const __nsh_hv15 = element("view");
-														bindProp(__nsh_hv15, "key", () => `${part.id}-${item.id}-${index}`);
-														prop(__nsh_hv15, "class", "flex-row items-center");
-														prop(__nsh_hv15, "style", {
+													insert(__nsh_hv15, () => part.detail.map((item, index) => (() => {
+														const __nsh_hv16 = element("view");
+														bindProp(__nsh_hv16, "key", () => `${part.id}-${item.id}-${index}`);
+														prop(__nsh_hv16, "class", "flex-row items-center");
+														prop(__nsh_hv16, "style", {
 															gap: 10,
 															paddingVertical: 4
 														});
-														const __nsh_hv16 = element("view");
-														prop(__nsh_hv16, "style", {
+														const __nsh_hv17 = element("view");
+														prop(__nsh_hv17, "style", {
 															flexGrow: 1,
 															flexShrink: 1,
 															minWidth: 0
 														});
-														const __nsh_hv17 = element("text");
-														bindProp(__nsh_hv17, "style", () => ({
+														const __nsh_hv18 = element("text");
+														bindProp(__nsh_hv18, "style", () => ({
 															fontSize: 12,
 															lineHeight: 16,
 															color: props.colors.muted
 														}));
-														insert(__nsh_hv17, () => item.label || item.id);
-														append(__nsh_hv16, __nsh_hv17);
-														const __nsh_hv18 = element("text");
-														prop(__nsh_hv18, "class", "font-mono");
-														bindProp(__nsh_hv18, "style", () => ({
+														insert(__nsh_hv18, () => item.label || item.id);
+														append(__nsh_hv17, __nsh_hv18);
+														const __nsh_hv19 = element("text");
+														prop(__nsh_hv19, "class", "font-mono");
+														bindProp(__nsh_hv19, "style", () => ({
 															fontSize: 12,
 															color: props.colors.muted
 														}));
-														insert(__nsh_hv18, () => sizeText(item.bytes));
-														append(__nsh_hv15, __nsh_hv16);
-														append(__nsh_hv15, __nsh_hv18);
-														return __nsh_hv15;
+														insert(__nsh_hv19, () => sizeText(item.bytes));
+														append(__nsh_hv16, __nsh_hv17);
+														append(__nsh_hv16, __nsh_hv19);
+														return __nsh_hv16;
 													})()));
-													return __nsh_hv14;
+													return __nsh_hv15;
 												})() : null);
 												return __nsh_hv8;
 											})()));
@@ -2997,8 +3007,8 @@ function StoragePage(props) {
 								}
 							}),
 							(() => {
-								const __nsh_hv19 = element("view");
-								insert(__nsh_hv19, [component(SectionLabel, {
+								const __nsh_hv20 = element("view");
+								insert(__nsh_hv20, [component(SectionLabel, {
 									get colors() {
 										return props.colors;
 									},
@@ -3011,37 +3021,37 @@ function StoragePage(props) {
 									},
 									get children() {
 										return (() => {
-											const __nsh_hv20 = element("view");
-											prop(__nsh_hv20, "style", {
+											const __nsh_hv21 = element("view");
+											prop(__nsh_hv21, "style", {
 												paddingVertical: 10,
 												gap: 2
 											});
-											const __nsh_hv21 = element("text");
-											bindProp(__nsh_hv21, "style", () => ({
+											const __nsh_hv22 = element("text");
+											bindProp(__nsh_hv22, "style", () => ({
 												fontSize: 13,
 												lineHeight: 18,
 												color: props.colors.foreground
 											}));
-											const __nsh_hv22 = text("Папка данных");
-											append(__nsh_hv21, __nsh_hv22);
-											const __nsh_hv23 = element("text");
-											bindProp(__nsh_hv23, "style", () => ({
+											const __nsh_hv23 = text("Папка данных");
+											append(__nsh_hv22, __nsh_hv23);
+											const __nsh_hv24 = element("text");
+											bindProp(__nsh_hv24, "style", () => ({
 												fontSize: 11.5,
 												lineHeight: 16,
 												color: props.colors.muted
 											}));
-											insert(__nsh_hv23, () => state().storage.dataDir);
-											append(__nsh_hv20, __nsh_hv21);
-											append(__nsh_hv20, __nsh_hv23);
-											return __nsh_hv20;
+											insert(__nsh_hv24, () => state().storage.dataDir);
+											append(__nsh_hv21, __nsh_hv22);
+											append(__nsh_hv21, __nsh_hv24);
+											return __nsh_hv21;
 										})();
 									}
 								})]);
-								return __nsh_hv19;
+								return __nsh_hv20;
 							})(),
 							(() => {
-								const __nsh_hv24 = element("view");
-								insert(__nsh_hv24, [component(SectionLabel, {
+								const __nsh_hv25 = element("view");
+								insert(__nsh_hv25, [component(SectionLabel, {
 									get colors() {
 										return props.colors;
 									},
@@ -3115,39 +3125,39 @@ function StoragePage(props) {
 												last: true,
 												get right() {
 													return (() => {
-														const __nsh_hv25 = element("view");
-														prop(__nsh_hv25, "class", "flex-row items-center");
-														prop(__nsh_hv25, "style", { gap: 6 });
-														const __nsh_hv26 = element("text");
-														prop(__nsh_hv26, "class", "font-mono");
-														bindProp(__nsh_hv26, "style", () => ({
+														const __nsh_hv26 = element("view");
+														prop(__nsh_hv26, "class", "flex-row items-center");
+														prop(__nsh_hv26, "style", { gap: 6 });
+														const __nsh_hv27 = element("text");
+														prop(__nsh_hv27, "class", "font-mono");
+														bindProp(__nsh_hv27, "style", () => ({
 															fontSize: 13,
 															color: props.colors.foreground
 														}));
-														insert(__nsh_hv26, () => String(state().settings.backupRetentionCount));
-														append(__nsh_hv25, __nsh_hv26);
-														insert(__nsh_hv25, component(PillButton, {
+														insert(__nsh_hv27, () => String(state().settings.backupRetentionCount));
+														append(__nsh_hv26, __nsh_hv27);
+														insert(__nsh_hv26, component(PillButton, {
 															get colors() {
 																return props.colors;
 															},
 															label: "−",
 															onPress: () => props.onCommand("settings.backupRetention", { value: Math.max(1, state().settings.backupRetentionCount - 1) })
-														}), __nsh_hv26);
-														insert(__nsh_hv25, component(PillButton, {
+														}), __nsh_hv27);
+														insert(__nsh_hv26, component(PillButton, {
 															get colors() {
 																return props.colors;
 															},
 															label: "+",
 															onPress: () => props.onCommand("settings.backupRetention", { value: Math.min(100, state().settings.backupRetentionCount + 1) })
 														}));
-														return __nsh_hv25;
+														return __nsh_hv26;
 													})();
 												}
 											})
 										];
 									}
 								})]);
-								return __nsh_hv24;
+								return __nsh_hv25;
 							})()
 						];
 					}
