@@ -985,36 +985,52 @@ function UpdateButton(props) {
 		}), __nsh_hv8);
 		return __nsh_hv7;
 	})();
-	if (updates.percent > 0 && updates.percent < 100) return (() => {
-		const __nsh_hv11 = element("view");
-		prop(__nsh_hv11, "class", "flex-row items-center rounded-[10px]");
-		bindProp(__nsh_hv11, "style", () => ({
-			marginTop: GAP.searchGap,
-			gap: GAP.tileLabel,
-			paddingLeft: GAP.rowPadX,
-			paddingRight: GAP.rowPadX,
-			paddingTop: 8,
-			paddingBottom: 8,
-			backgroundColor: plateColor(colors)
-		}));
-		const __nsh_hv12 = element("text");
-		bindProp(__nsh_hv12, "style", () => ({
-			fontSize: 13,
-			lineHeight: 16,
-			color: colors.muted
-		}));
-		insert(__nsh_hv12, () => `Загружается · ${Math.round(updates.percent)}%`);
-		append(__nsh_hv11, __nsh_hv12);
-		insert(__nsh_hv11, component(Icon, {
-			name: "refresh",
-			size: 16,
-			get color() {
-				return colors.accent;
-			}
-		}), __nsh_hv12);
-		return __nsh_hv11;
-	})();
-	if (updates.canInstall) return button(colors.success, colors.background, "Установить и перезапустить", updates.newVersion ? `Версия ${updates.newVersion}` : null, () => props.onCommand("updates.install"));
+	if (updates.state === "downloading" || updates.percent > 0 && updates.percent < 100) {
+		const percent = Math.round(updates.percent);
+		return (() => {
+			const __nsh_hv11 = element("view");
+			prop(__nsh_hv11, "class", "flex-row items-center rounded-[10px]");
+			bindProp(__nsh_hv11, "style", () => ({
+				marginTop: GAP.searchGap,
+				gap: GAP.tileLabel,
+				paddingLeft: GAP.rowPadX,
+				paddingRight: GAP.rowPadX,
+				paddingTop: 8,
+				paddingBottom: 8,
+				backgroundColor: plateColor(colors)
+			}));
+			const __nsh_hv12 = element("text");
+			bindProp(__nsh_hv12, "style", () => ({
+				fontSize: 13,
+				lineHeight: 16,
+				color: colors.muted
+			}));
+			const __nsh_hv13 = text("Загружается");
+			append(__nsh_hv12, __nsh_hv13);
+			const __nsh_hv14 = element("view");
+			prop(__nsh_hv14, "class", "flex-1");
+			const __nsh_hv15 = element("text");
+			bindProp(__nsh_hv15, "style", () => ({
+				fontSize: 13,
+				fontWeight: "600",
+				lineHeight: 16,
+				color: colors.accent
+			}));
+			insert(__nsh_hv15, percent > 0 ? `${percent}%` : "…");
+			append(__nsh_hv11, __nsh_hv12);
+			append(__nsh_hv11, __nsh_hv14);
+			append(__nsh_hv11, __nsh_hv15);
+			insert(__nsh_hv11, component(Icon, {
+				name: "refresh",
+				size: 16,
+				get color() {
+					return colors.accent;
+				}
+			}), __nsh_hv12);
+			return __nsh_hv11;
+		})();
+	}
+	if (updates.canInstall || updates.state === "downloaded") return button(colors.success, colors.background, "Установить и перезапустить", updates.newVersion ? `Версия ${updates.newVersion}` : null, () => props.onCommand("updates.install"));
 	if (updates.state === "available" && updates.newVersion && !updates.deferred) return button(colors.accent, colors.accentText, "Обновление", `Версия ${updates.newVersion}`, () => props.onCommand("updates.download"));
 	return null;
 }
@@ -1026,9 +1042,9 @@ function UpdateButton(props) {
 function Sidebar(props) {
 	const query = props.search.trim().toLowerCase();
 	return (() => {
-		const __nsh_hv13 = element("view");
-		prop(__nsh_hv13, "class", "h-full shrink-0 flex-col");
-		bindProp(__nsh_hv13, "style", () => ({
+		const __nsh_hv16 = element("view");
+		prop(__nsh_hv16, "class", "h-full shrink-0 flex-col");
+		bindProp(__nsh_hv16, "style", () => ({
 			width: settingsMetrics.sidebarWidth,
 			backgroundColor: props.colors.shell,
 			paddingTop: props.topInset,
@@ -1036,25 +1052,25 @@ function Sidebar(props) {
 			paddingLeft: GAP.padX,
 			paddingRight: GAP.padX
 		}));
-		const __nsh_hv14 = element("view");
-		prop(__nsh_hv14, "class", "min-h-0 flex-1 flex-col");
-		bindProp(__nsh_hv14, "style", () => ({ gap: GAP.searchGap }));
-		const __nsh_hv15 = element("scroll");
-		prop(__nsh_hv15, "scrollbar", false);
-		prop(__nsh_hv15, "class", "min-h-0 flex-1");
-		const __nsh_hv16 = element("view");
-		bindProp(__nsh_hv16, "style", () => ({ gap: GAP.groupGap }));
-		insert(__nsh_hv16, () => props.groups.map((group, index) => {
+		const __nsh_hv17 = element("view");
+		prop(__nsh_hv17, "class", "min-h-0 flex-1 flex-col");
+		bindProp(__nsh_hv17, "style", () => ({ gap: GAP.searchGap }));
+		const __nsh_hv18 = element("scroll");
+		prop(__nsh_hv18, "scrollbar", false);
+		prop(__nsh_hv18, "class", "min-h-0 flex-1");
+		const __nsh_hv19 = element("view");
+		bindProp(__nsh_hv19, "style", () => ({ gap: GAP.groupGap }));
+		insert(__nsh_hv19, () => props.groups.map((group, index) => {
 			const entries = group.entries.filter((entry) => !query || entry.label.toLowerCase().includes(query));
 			if (!entries.length) return null;
 			return (() => {
-				const __nsh_hv17 = element("view");
-				bindProp(__nsh_hv17, "key", () => group.id);
-				bindProp(__nsh_hv17, "style", () => ({
+				const __nsh_hv20 = element("view");
+				bindProp(__nsh_hv20, "key", () => group.id);
+				bindProp(__nsh_hv20, "style", () => ({
 					gap: GAP.entryGap,
 					marginBottom: index === 0 ? 0 : 0
 				}));
-				insert(__nsh_hv17, () => entries.map((entry) => component(SidebarRow, {
+				insert(__nsh_hv20, () => entries.map((entry) => component(SidebarRow, {
 					get key() {
 						return entry.route;
 					},
@@ -1078,12 +1094,12 @@ function Sidebar(props) {
 					},
 					onPress: () => props.onNavigate(entry.route)
 				})));
-				return __nsh_hv17;
+				return __nsh_hv20;
 			})();
 		}));
-		append(__nsh_hv15, __nsh_hv16);
-		append(__nsh_hv14, __nsh_hv15);
-		insert(__nsh_hv14, component(SearchField, {
+		append(__nsh_hv18, __nsh_hv19);
+		append(__nsh_hv17, __nsh_hv18);
+		insert(__nsh_hv17, component(SearchField, {
 			get value() {
 				return props.search;
 			},
@@ -1094,9 +1110,9 @@ function Sidebar(props) {
 			get onChange() {
 				return props.onSearch;
 			}
-		}), __nsh_hv15);
-		append(__nsh_hv13, __nsh_hv14);
-		insert(__nsh_hv13, component(UpdateButton, {
+		}), __nsh_hv18);
+		append(__nsh_hv16, __nsh_hv17);
+		insert(__nsh_hv16, component(UpdateButton, {
 			get colors() {
 				return props.colors;
 			},
@@ -1107,7 +1123,7 @@ function Sidebar(props) {
 				return props.onCommand;
 			}
 		}));
-		return __nsh_hv13;
+		return __nsh_hv16;
 	})();
 }
 

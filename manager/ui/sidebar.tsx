@@ -192,7 +192,11 @@ function UpdateButton(props: {
       </View>
     </View>
   );
-  if (updates.percent > 0 && updates.percent < 100) {
+  // While the package downloads the row stays put and shows progress: the
+  // Engine reports `state: "downloading"`, and `percent` may still be 0 on
+  // the first ticks — the row must not vanish or flip back to blue then.
+  if (updates.state === "downloading" || (updates.percent > 0 && updates.percent < 100)) {
+    const percent = Math.round(updates.percent);
     return (
       <View
         class="flex-row items-center rounded-[10px]"
@@ -207,13 +211,15 @@ function UpdateButton(props: {
         }}
       >
         <Icon name="refresh" size={16} color={colors.accent} />
-        <Text style={{ fontSize: 13, lineHeight: 16, color: colors.muted }}>
-          {`Загружается · ${Math.round(updates.percent)}%`}
+        <Text style={{ fontSize: 13, lineHeight: 16, color: colors.muted }}>Загружается</Text>
+        <View class="flex-1" />
+        <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: colors.accent }}>
+          {percent > 0 ? `${percent}%` : "…"}
         </Text>
       </View>
     );
   }
-  if (updates.canInstall) {
+  if (updates.canInstall || updates.state === "downloaded") {
     return button(
       colors.success,
       colors.background,
