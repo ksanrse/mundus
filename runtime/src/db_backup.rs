@@ -434,6 +434,11 @@ pub async fn maybe_backup_on_startup(ark: Arc<ArkHost>, data_dir: PathBuf) {
                 .lock()
                 .await;
             enforce_retention(&data_dir, &backups_dir);
+            // Снимки, сделанные до появления сжатия, дожимаем один раз на старте.
+            let compressed = compress::compress_existing_backups(&data_dir).await;
+            if compressed > 0 {
+                eprintln!("[db-backup] compressed {compressed} existing plain backup(s)");
+            }
         }
         Ok(None) => {}
         Err(e) => eprintln!("[db-backup] startup retention skipped: {e}"),

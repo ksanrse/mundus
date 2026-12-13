@@ -50,6 +50,7 @@ pub(super) fn snapshot() -> Value {
             "telemetry": false,
             "autoCrashReport": true,
             "updateChannel": "stable",
+            "backupRetentionCount": 7,
         },
     })
 }

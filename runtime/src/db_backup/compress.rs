@@ -25,6 +25,38 @@ pub(super) async fn compress_backup_file(dest: &Path) -> Result<PathBuf, String>
     Ok(gz_path)
 }
 
+/// Сжать все существующие plain-бэкапы (без `.gz`-пары) — ретроактивно для
+/// снимков, сделанных до появления сжатия. Вызывается один раз на старте.
+pub(super) async fn compress_existing_backups(data_dir: &Path) -> usize {
+    let dir = match super::validated_backups_dir(data_dir, false) {
+        Ok(Some(dir)) => dir,
+        _ => return 0,
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return 0;
+    };
+    let mut done = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
+            continue;
+        };
+        if !super::parse_backup_timestamp(&name).is_some() || name.ends_with(".gz") {
+            continue;
+        }
+        if dir.join(format!("{name}.gz")).exists() {
+            // Снимок уже сжат, plain — мусор после падения посреди сжатия.
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        match compress_backup_file(&path).await {
+            Ok(_) => done += 1,
+            Err(e) => eprintln!("[db-backup] compress existing {name} skipped: {e}"),
+        }
+    }
+    done
+}
+
 /// Если запрошен `<id>.gz`, распаковать его в `<id>` рядом для Core.
 /// Возвращает id для Core и путь временного plain-файла, если он был создан.
 pub(super) async fn prepare_plain_for_core(
