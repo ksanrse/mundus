@@ -88,6 +88,22 @@ fn purpose(id: &str) -> &'static str {
     }
 }
 
+/// A human name for a leftover of a retired feature: the raw file name is
+/// meaningless to the user («Файл «dictation»»), what it IS is not.
+fn legacy_label(name: &str) -> Option<&'static str> {
+    match name {
+        "dictation" => Some("Отключённая диктовка"),
+        n if n.starts_with("dictation-") => Some("Отключённая диктовка"),
+        "benchmarks" => Some("Старые бенчмарки"),
+        "manual-backups" => Some("Старые ручные копии"),
+        "plugins-autostart.json" | "plugins-releases.json" => Some("Остатки системы плагинов"),
+        "extensions" | "extensions-data" | "extensions-backups" | "extensions-tmp" => {
+            Some("Остатки системы расширений")
+        }
+        _ => None,
+    }
+}
+
 fn file_label(path: &Path, category: &str) -> String {
     if let Some(label) = provenance::sqlite_label(path) {
         return label;
@@ -130,8 +146,12 @@ fn file_label(path: &Path, category: &str) -> String {
         _ if name.contains("supervisor.lock") => "Координация фонового процесса Engine",
         _ if name.starts_with("file-index.db") => "Поисковый индекс файлов",
         _ if name.starts_with("app-index.db") => "Поисковый индекс приложений",
-        _ => return format!("Файл «{name}»"),
+        "tools" => "Внешние инструменты",
+        _ => "Прочие данные",
     };
+    if let Some(human) = legacy_label(&name) {
+        return human.to_owned();
+    }
     label.into()
 }
 
