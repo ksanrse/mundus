@@ -13,7 +13,6 @@ import { activityDetail, demoState } from "./state";
 import type { ActivityDetail, ManagerState } from "./state";
 import type { CommandArgs } from "./commands";
 import { Cancel, Confirm, Modal, note } from "./modal";
-import { UpdateBanner } from "./pages/updates";
 import { openReport, ReportDialog } from "./report";
 import { ServerPage } from "./pages/server";
 import { PreferencesPage } from "./pages/system";
@@ -241,8 +240,6 @@ function App() {
         onActivity={(event: ActivityDetail) => activityDetail.set(event)}
       />
 
-      {UpdateBanner({ colors: colors(), state: () => state(), onCommand: command })}
-
       <View class="min-h-0 flex-1 flex-row">
         {/* The sidebar is the window's other titlebar: its search field sits in
             the band, and an empty stretch of it drags — the drag is a
@@ -262,9 +259,11 @@ function App() {
             groups={sidebarGroups()}
             current={route()}
             search={search()}
+            updates={state().updates}
             topInset={sidebarTopInset(settingsMetrics.searchHeight)}
             onSearch={(value) => search.set(value)}
             onNavigate={(next) => go(next)}
+            onCommand={command}
           />
         </View>
         {/* The band the window's title row lives in, then the sheet: Atlas rounds

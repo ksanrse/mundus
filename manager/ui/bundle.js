@@ -928,6 +928,97 @@ function SidebarRow(props) {
 	})();
 }
 /**
+* The update control at the bottom of the sidebar — not a banner over the
+* page. An available version glows blue («Обновление», press to download); a
+* downloaded package glows green («Установить и перезапустить»). Nothing is
+* downloaded or installed without a press here. Up to date: no row at all.
+*
+* A plain function, not a component: the host patches one state object in
+* place, and a component boundary would keep the first state's button on
+* screen after the Engine moved the update along.
+*/
+function UpdateButton(props) {
+	const { colors, updates } = props;
+	const button = (background, ink, label, caption, onPress) => (() => {
+		const __nsh_hv7 = element("view");
+		prop(__nsh_hv7, "onPress", onPress);
+		prop(__nsh_hv7, "role", "button");
+		prop(__nsh_hv7, "accessibilityLabel", label);
+		prop(__nsh_hv7, "class", "flex-row items-center rounded-[10px]");
+		prop(__nsh_hv7, "hoverStyle", { opacity: .9 });
+		bindProp(__nsh_hv7, "style", () => ({
+			marginTop: GAP.searchGap,
+			gap: GAP.tileLabel,
+			paddingLeft: GAP.rowPadX,
+			paddingRight: GAP.rowPadX,
+			paddingTop: 8,
+			paddingBottom: 8,
+			backgroundColor: background
+		}));
+		const __nsh_hv8 = element("view");
+		prop(__nsh_hv8, "class", "flex-1");
+		prop(__nsh_hv8, "style", { gap: 1 });
+		const __nsh_hv9 = element("text");
+		prop(__nsh_hv9, "style", {
+			fontSize: 13,
+			fontWeight: "600",
+			lineHeight: 16,
+			color: ink
+		});
+		insert(__nsh_hv9, label);
+		append(__nsh_hv8, __nsh_hv9);
+		insert(__nsh_hv8, () => caption ? (() => {
+			const __nsh_hv10 = element("text");
+			prop(__nsh_hv10, "style", {
+				fontSize: 11,
+				lineHeight: 14,
+				color: ink
+			});
+			insert(__nsh_hv10, caption);
+			return __nsh_hv10;
+		})() : null);
+		append(__nsh_hv7, __nsh_hv8);
+		insert(__nsh_hv7, component(Icon, {
+			name: "refresh",
+			size: 16,
+			color: ink
+		}), __nsh_hv8);
+		return __nsh_hv7;
+	})();
+	if (updates.percent > 0 && updates.percent < 100) return (() => {
+		const __nsh_hv11 = element("view");
+		prop(__nsh_hv11, "class", "flex-row items-center rounded-[10px]");
+		bindProp(__nsh_hv11, "style", () => ({
+			marginTop: GAP.searchGap,
+			gap: GAP.tileLabel,
+			paddingLeft: GAP.rowPadX,
+			paddingRight: GAP.rowPadX,
+			paddingTop: 8,
+			paddingBottom: 8,
+			backgroundColor: plateColor(colors)
+		}));
+		const __nsh_hv12 = element("text");
+		bindProp(__nsh_hv12, "style", () => ({
+			fontSize: 13,
+			lineHeight: 16,
+			color: colors.muted
+		}));
+		insert(__nsh_hv12, () => `Загружается · ${Math.round(updates.percent)}%`);
+		append(__nsh_hv11, __nsh_hv12);
+		insert(__nsh_hv11, component(Icon, {
+			name: "refresh",
+			size: 16,
+			get color() {
+				return colors.accent;
+			}
+		}), __nsh_hv12);
+		return __nsh_hv11;
+	})();
+	if (updates.canInstall) return button(colors.success, colors.background, "Установить и перезапустить", updates.newVersion ? `Версия ${updates.newVersion}` : null, () => props.onCommand("updates.install"));
+	if (updates.state === "available" && updates.newVersion && !updates.deferred) return button(colors.accent, colors.accentText, "Обновление", `Версия ${updates.newVersion}`, () => props.onCommand("updates.download"));
+	return null;
+}
+/**
 * The sidebar. Its own column, so the window can keep the search field clear of
 * the traffic lights: macOS puts them over the top-left corner, and a field
 * starting at the very top sits under them.
@@ -935,9 +1026,9 @@ function SidebarRow(props) {
 function Sidebar(props) {
 	const query = props.search.trim().toLowerCase();
 	return (() => {
-		const __nsh_hv7 = element("view");
-		prop(__nsh_hv7, "class", "h-full shrink-0 flex-col");
-		bindProp(__nsh_hv7, "style", () => ({
+		const __nsh_hv13 = element("view");
+		prop(__nsh_hv13, "class", "h-full shrink-0 flex-col");
+		bindProp(__nsh_hv13, "style", () => ({
 			width: settingsMetrics.sidebarWidth,
 			backgroundColor: props.colors.shell,
 			paddingTop: props.topInset,
@@ -945,25 +1036,25 @@ function Sidebar(props) {
 			paddingLeft: GAP.padX,
 			paddingRight: GAP.padX
 		}));
-		const __nsh_hv8 = element("view");
-		prop(__nsh_hv8, "class", "min-h-0 flex-1 flex-col");
-		bindProp(__nsh_hv8, "style", () => ({ gap: GAP.searchGap }));
-		const __nsh_hv9 = element("scroll");
-		prop(__nsh_hv9, "scrollbar", false);
-		prop(__nsh_hv9, "class", "min-h-0 flex-1");
-		const __nsh_hv10 = element("view");
-		bindProp(__nsh_hv10, "style", () => ({ gap: GAP.groupGap }));
-		insert(__nsh_hv10, () => props.groups.map((group, index) => {
+		const __nsh_hv14 = element("view");
+		prop(__nsh_hv14, "class", "min-h-0 flex-1 flex-col");
+		bindProp(__nsh_hv14, "style", () => ({ gap: GAP.searchGap }));
+		const __nsh_hv15 = element("scroll");
+		prop(__nsh_hv15, "scrollbar", false);
+		prop(__nsh_hv15, "class", "min-h-0 flex-1");
+		const __nsh_hv16 = element("view");
+		bindProp(__nsh_hv16, "style", () => ({ gap: GAP.groupGap }));
+		insert(__nsh_hv16, () => props.groups.map((group, index) => {
 			const entries = group.entries.filter((entry) => !query || entry.label.toLowerCase().includes(query));
 			if (!entries.length) return null;
 			return (() => {
-				const __nsh_hv11 = element("view");
-				bindProp(__nsh_hv11, "key", () => group.id);
-				bindProp(__nsh_hv11, "style", () => ({
+				const __nsh_hv17 = element("view");
+				bindProp(__nsh_hv17, "key", () => group.id);
+				bindProp(__nsh_hv17, "style", () => ({
 					gap: GAP.entryGap,
 					marginBottom: index === 0 ? 0 : 0
 				}));
-				insert(__nsh_hv11, () => entries.map((entry) => component(SidebarRow, {
+				insert(__nsh_hv17, () => entries.map((entry) => component(SidebarRow, {
 					get key() {
 						return entry.route;
 					},
@@ -987,12 +1078,12 @@ function Sidebar(props) {
 					},
 					onPress: () => props.onNavigate(entry.route)
 				})));
-				return __nsh_hv11;
+				return __nsh_hv17;
 			})();
 		}));
-		append(__nsh_hv9, __nsh_hv10);
-		append(__nsh_hv8, __nsh_hv9);
-		insert(__nsh_hv8, component(SearchField, {
+		append(__nsh_hv15, __nsh_hv16);
+		append(__nsh_hv14, __nsh_hv15);
+		insert(__nsh_hv14, component(SearchField, {
 			get value() {
 				return props.search;
 			},
@@ -1003,9 +1094,20 @@ function Sidebar(props) {
 			get onChange() {
 				return props.onSearch;
 			}
-		}), __nsh_hv9);
-		append(__nsh_hv7, __nsh_hv8);
-		return __nsh_hv7;
+		}), __nsh_hv15);
+		append(__nsh_hv13, __nsh_hv14);
+		insert(__nsh_hv13, component(UpdateButton, {
+			get colors() {
+				return props.colors;
+			},
+			get updates() {
+				return props.updates;
+			},
+			get onCommand() {
+				return props.onCommand;
+			}
+		}));
+		return __nsh_hv13;
 	})();
 }
 
@@ -1606,152 +1708,6 @@ function Confirm(props) {
 }
 
 //#endregion
-//#region pages/updates.tsx
-/** Версия, чьё сообщение о запуске человек закрыл на этот сеанс: сам вопрос
-* Engine не изменился, ответ — «позже». */
-const updatePromptClosed = signal("");
-/**
-* «Доступна версия X» — сообщение о запуске: строка под заголовком окна, потому
-* что она нужна на любой странице, а не только на «Сервере». Два ответа и ни
-* одного третьего: «Обновить сейчас» скачивает и ставит одним нажатием,
-* «Пропустить» оставляет установку Engine на выход. Само не ставится ничего.
-*
-* Обычная функция, не компонент: хост сравнивает props ребёнка по идентичности,
-* а Engine правит один объект состояния на месте — граница компонента оставила
-* бы на экране прошлый ответ (так же, как в `updateAction`).
-*/
-function UpdateBanner(props) {
-	const updates = props.state().updates;
-	if (updates.state !== "available" || !updates.newVersion) return null;
-	if (updates.deferred || updatePromptClosed() === updates.newVersion) return null;
-	const version = updates.newVersion;
-	const close = () => updatePromptClosed.set(version);
-	return (() => {
-		const __nsh_hv0 = element("view");
-		prop(__nsh_hv0, "class", "w-full flex-row items-center border-b px-4 py-2");
-		bindProp(__nsh_hv0, "style", () => ({
-			gap: 12,
-			borderColor: props.colors.border,
-			backgroundColor: props.colors.card
-		}));
-		const __nsh_hv1 = element("view");
-		prop(__nsh_hv1, "class", "flex-1 flex-col");
-		prop(__nsh_hv1, "style", { gap: 1 });
-		const __nsh_hv2 = element("text");
-		bindProp(__nsh_hv2, "style", () => ({
-			fontSize: 13,
-			fontWeight: "500",
-			color: props.colors.foreground
-		}));
-		insert(__nsh_hv2, `Доступна версия ${version}`);
-		const __nsh_hv3 = element("text");
-		bindProp(__nsh_hv3, "style", () => ({
-			fontSize: 12,
-			color: props.colors.muted
-		}));
-		const __nsh_hv4 = text("«Пропустить» поставит её, когда Mundus закроется");
-		append(__nsh_hv3, __nsh_hv4);
-		append(__nsh_hv1, __nsh_hv2);
-		append(__nsh_hv1, __nsh_hv3);
-		const __nsh_hv5 = element("view");
-		prop(__nsh_hv5, "onPress", close);
-		prop(__nsh_hv5, "role", "button");
-		prop(__nsh_hv5, "accessibilityLabel", "Скрыть сообщение об обновлении");
-		prop(__nsh_hv5, "class", "h-6 w-6 items-center justify-center rounded-md");
-		bindProp(__nsh_hv5, "hoverStyle", () => ({ backgroundColor: props.colors.background }));
-		const __nsh_hv6 = element("text");
-		bindProp(__nsh_hv6, "style", () => ({
-			fontSize: 13,
-			color: props.colors.muted
-		}));
-		const __nsh_hv7 = text("✕");
-		append(__nsh_hv6, __nsh_hv7);
-		append(__nsh_hv5, __nsh_hv6);
-		append(__nsh_hv0, __nsh_hv1);
-		append(__nsh_hv0, __nsh_hv5);
-		insert(__nsh_hv0, [component(Cancel, {
-			get colors() {
-				return props.colors;
-			},
-			label: "Пропустить",
-			onPress: () => {
-				close();
-				props.onCommand("updates.skip");
-			}
-		}), component(Confirm, {
-			get colors() {
-				return props.colors;
-			},
-			label: "Обновить сейчас",
-			onPress: () => {
-				close();
-				props.onCommand("updates.installNow");
-			}
-		})], __nsh_hv5);
-		return __nsh_hv0;
-	})();
-}
-/** The update card's one button: check, download, or install. Nothing is
-* downloaded without this press.
-*
-* A plain function, not a component: the host compares a child component's props
-* by identity, and the Engine patches one state object in place — a component
-* boundary here would keep the first button on screen after the state moved. */
-function updateAction(props) {
-	const { updates } = props;
-	if (updates.percent > 0 && updates.percent < 100) return (() => {
-		const __nsh_hv8 = element("text");
-		bindProp(__nsh_hv8, "style", () => ({
-			fontSize: 12.5,
-			color: props.colors.muted
-		}));
-		insert(__nsh_hv8, () => `${Math.round(updates.percent)}%`);
-		return __nsh_hv8;
-	})();
-	if (updates.canInstall) return (() => {
-		const __nsh_hv9 = element("view");
-		prop(__nsh_hv9, "onPress", () => props.onCommand("updates.install"));
-		prop(__nsh_hv9, "role", "button");
-		prop(__nsh_hv9, "accessibilityLabel", "Установить");
-		prop(__nsh_hv9, "hoverStyle", { opacity: .9 });
-		prop(__nsh_hv9, "class", "items-center justify-center rounded-full");
-		bindProp(__nsh_hv9, "style", () => ({
-			paddingLeft: 8,
-			paddingRight: 8,
-			paddingTop: 4,
-			paddingBottom: 4,
-			backgroundColor: props.colors.success
-		}));
-		const __nsh_hv10 = element("text");
-		bindProp(__nsh_hv10, "style", () => ({
-			fontSize: 13,
-			lineHeight: 15,
-			fontWeight: "500",
-			color: props.colors.background
-		}));
-		const __nsh_hv11 = text("Установить");
-		append(__nsh_hv10, __nsh_hv11);
-		append(__nsh_hv9, __nsh_hv10);
-		return __nsh_hv9;
-	})();
-	if (updates.newVersion) return component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		tone: "accent",
-		label: "Скачать",
-		onPress: () => props.onCommand("updates.download")
-	});
-	return component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		label: "Проверить",
-		onPress: () => props.onCommand("updates.check")
-	});
-}
-
-//#endregion
 //#region report.tsx
 /** How much log the report carries. The Engine reads the window itself, so the
 * page only names one of these. */
@@ -1918,6 +1874,68 @@ function ReportDialog(props) {
 				() => note(props.colors, "Движок приложит логи за это время, версию и систему. Ни имени, ни путей в отчёте нет.")
 			];
 		}
+	});
+}
+
+//#endregion
+//#region pages/updates.tsx
+/** The update card's one button: check, download, or install. Nothing is
+* downloaded without this press.
+*
+* A plain function, not a component: the host compares a child component's props
+* by identity, and the Engine patches one state object in place — a component
+* boundary here would keep the first button on screen after the state moved. */
+function updateAction(props) {
+	const { updates } = props;
+	if (updates.percent > 0 && updates.percent < 100) return (() => {
+		const __nsh_hv0 = element("text");
+		bindProp(__nsh_hv0, "style", () => ({
+			fontSize: 12.5,
+			color: props.colors.muted
+		}));
+		insert(__nsh_hv0, () => `${Math.round(updates.percent)}%`);
+		return __nsh_hv0;
+	})();
+	if (updates.canInstall) return (() => {
+		const __nsh_hv1 = element("view");
+		prop(__nsh_hv1, "onPress", () => props.onCommand("updates.install"));
+		prop(__nsh_hv1, "role", "button");
+		prop(__nsh_hv1, "accessibilityLabel", "Установить");
+		prop(__nsh_hv1, "hoverStyle", { opacity: .9 });
+		prop(__nsh_hv1, "class", "items-center justify-center rounded-full");
+		bindProp(__nsh_hv1, "style", () => ({
+			paddingLeft: 8,
+			paddingRight: 8,
+			paddingTop: 4,
+			paddingBottom: 4,
+			backgroundColor: props.colors.success
+		}));
+		const __nsh_hv2 = element("text");
+		bindProp(__nsh_hv2, "style", () => ({
+			fontSize: 13,
+			lineHeight: 15,
+			fontWeight: "500",
+			color: props.colors.background
+		}));
+		const __nsh_hv3 = text("Установить");
+		append(__nsh_hv2, __nsh_hv3);
+		append(__nsh_hv1, __nsh_hv2);
+		return __nsh_hv1;
+	})();
+	if (updates.newVersion) return component(PillButton, {
+		get colors() {
+			return props.colors;
+		},
+		tone: "accent",
+		label: "Скачать",
+		onPress: () => props.onCommand("updates.download")
+	});
+	return component(PillButton, {
+		get colors() {
+			return props.colors;
+		},
+		label: "Проверить",
+		onPress: () => props.onCommand("updates.check")
 	});
 }
 
@@ -3608,11 +3626,15 @@ function App() {
 			get search() {
 				return search();
 			},
+			get updates() {
+				return state().updates;
+			},
 			get topInset() {
 				return sidebarTopInset(settingsMetrics.searchHeight);
 			},
 			onSearch: (value) => search.set(value),
-			onNavigate: (next) => go(next)
+			onNavigate: (next) => go(next),
+			onCommand: command
 		}));
 		const __nsh_hv5 = element("view");
 		prop(__nsh_hv5, "class", "relative min-h-0 min-w-0 flex-1");
@@ -3627,7 +3649,7 @@ function App() {
 		append(__nsh_hv2, __nsh_hv3);
 		append(__nsh_hv2, __nsh_hv5);
 		append(__nsh_hv1, __nsh_hv2);
-		insert(__nsh_hv1, [component(Bridge, {
+		insert(__nsh_hv1, component(Bridge, {
 			ref: (node) => {
 				session = { command: (name, args) => node.command(name, args) };
 				connectHost((name) => node.command(name, {}));
@@ -3642,11 +3664,7 @@ function App() {
 			},
 			onNavigate: (event) => go(event.route),
 			onActivity: (event) => activityDetail.set(event)
-		}), () => UpdateBanner({
-			colors: colors(),
-			state: () => state(),
-			onCommand: command
-		})], __nsh_hv2);
+		}), __nsh_hv2);
 		insert(__nsh_hv1, [
 			component(PairingModal, { get colors() {
 				return colors();
