@@ -284,32 +284,6 @@ export function StoragePage(props: PageProps) {
         </Card>
 
         <View>
-          <SectionLabel colors={props.colors}>Данные</SectionLabel>
-          <Card colors={props.colors}>
-            <View style={{ paddingVertical: 10, gap: 2 }}>
-              <Text
-                style={{
-                  fontSize: 13,
-                  lineHeight: 18,
-                  color: props.colors.foreground,
-                }}
-              >
-                Папка данных
-              </Text>
-              <Text
-                style={{
-                  fontSize: 11.5,
-                  lineHeight: 16,
-                  color: props.colors.muted,
-                }}
-              >
-                {state().storage.dataDir}
-              </Text>
-            </View>
-          </Card>
-        </View>
-
-        <View>
           <SectionLabel colors={props.colors}>Резервные копии</SectionLabel>
           <Card colors={props.colors}>
             {state().backups.length ? (

@@ -17,7 +17,6 @@ use crate::engine::{self, Engine};
 
 #[path = "bridge_snapshot.rs"]
 mod snapshot;
-pub use snapshot::data_directory;
 use snapshot::snapshot;
 
 /// Which page the sidebar is on. The pages ask for it and mirror what we say.
