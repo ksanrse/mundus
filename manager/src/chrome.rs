@@ -301,11 +301,18 @@ mod native {
         if message == WM_GETMINMAXINFO && lparam != 0 {
             let info = &mut *(lparam as *mut MinMaxInfo);
             let (width, height) = *MIN_SIZE.lock().unwrap_or_else(|e| e.into_inner());
-            info.min_track_size = Point { x: width, y: height };
+            info.min_track_size = Point {
+                x: width,
+                y: height,
+            };
         }
         let original = ORIGINAL_WNDPROC.load(Ordering::Relaxed);
         let original: Option<unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize> =
-            if original == 0 { None } else { Some(std::mem::transmute(original)) };
+            if original == 0 {
+                None
+            } else {
+                Some(std::mem::transmute(original))
+            };
         CallWindowProcW(original, hwnd, message, wparam, lparam)
     }
 
@@ -314,7 +321,10 @@ mod native {
     pub(super) fn enforce_min_size(window: &Window, width: f32, height: f32) {
         let Some(hwnd) = hwnd(window) else { return };
         let scale = window.scale_factor();
-        let floor = ((width * scale).round() as i32, (height * scale).round() as i32);
+        let floor = (
+            (width * scale).round() as i32,
+            (height * scale).round() as i32,
+        );
         unsafe {
             let original = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
             if original != 0
