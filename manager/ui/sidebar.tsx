@@ -58,7 +58,11 @@ export function plateColor(colors: ApplicationTheme): string {
   return shade(colors.background, 0.22);
 }
 
-/** The Mundus mark in a pill of its own — the running server's avatar. */
+/**
+ * The Mundus mark in a pill of its own — the running server's avatar. Graphite
+ * under a white glyph, like everything else in the scheme: the brand keeps its
+ * shape, not its cobalt.
+ */
 function MarkTile(props: { size?: number }) {
   const size = props.size ?? M.logoTileSize;
   return (
@@ -68,12 +72,12 @@ function MarkTile(props: { size?: number }) {
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundImage: "linear-gradient(135deg, #93aeea 0%, #5b83d6 34%, #359ecb 100%)",
+        backgroundImage: "linear-gradient(160deg, #3d4145 0%, #24272a 100%)",
         borderWidth: 1,
         borderColor: "rgba(255,255,255,0.22)",
       }}
     >
-      <Icon name="mundus" size={Math.round(size * 0.56)} color="#ffffff" />
+      <Icon name="mundus" size={Math.round(size * 0.56)} color="#eceeef" />
     </View>
   );
 }

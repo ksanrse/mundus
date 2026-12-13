@@ -104,47 +104,48 @@ function Icon(props) {
 //#endregion
 //#region nsh-ui/palettes.ts
 /**
-* Yorha: the Manager's signature scheme, NieR: Automata's quiet greys — warm
-* charcoal under sand-coloured ink, one cream accent, and no hue anywhere else.
-* The game's menus are the reference: near-black ground, ivory text, a muted
-* sand highlight, everything else a neutral step away from the ground.
+* Yorha: the Manager's signature scheme, NieR: Automata's menus read as
+* greyscale — a neutral graphite ground, near-white ink, and one near-white
+* accent doing the work a colour would. Nothing here carries a hue worth the
+* name: the steps differ in lightness, not in saturation, which is what keeps
+* the window quiet next to a game running behind it.
 *
 * The identifiers (`cobaltFoundry`, `cobalt-foundry`) predate the scheme and
 * stay: the Engine stores the key, so renaming it would invalidate a saved
 * appearance choice. Only the colours and the display name changed.
 */
 const cobaltFoundry = {
-	background: "#1b1a17",
-	shell: "#161512",
-	card: "#24231f",
-	raised: "#2e2c27",
-	input: "#35332d",
-	border: "#3a3831",
-	foreground: "#d8d3c4",
-	muted: "#96907f",
-	faint: "#6f6a5d",
-	accent: "#b3a483",
-	accentText: "#1b1a17",
-	danger: "#bf7e6f",
-	dangerFill: "#35241f",
-	success: "#8d9a76"
+	background: "#17181a",
+	shell: "#121315",
+	card: "#1f2124",
+	raised: "#282a2e",
+	input: "#2f3236",
+	border: "#34383c",
+	foreground: "#e6e7e8",
+	muted: "#9a9d9f",
+	faint: "#6c6f72",
+	accent: "#d7d9da",
+	accentText: "#17181a",
+	danger: "#c07a72",
+	dangerFill: "#332625",
+	success: "#93a08e"
 };
-/** The same scheme for a light room: linen and khaki, ink the colour of bark. */
+/** The same scheme in a light room: paper whites, ink a neutral graphite. */
 const cobaltFoundryLight = {
-	background: "#e9e5d9",
-	shell: "#ded9cb",
-	card: "#f3f0e6",
-	raised: "#e4e0d2",
-	input: "#dad5c6",
-	border: "#cbc5b3",
-	foreground: "#26241e",
-	muted: "#6c665a",
-	faint: "#8f8878",
-	accent: "#6d6450",
-	accentText: "#f3f0e6",
-	danger: "#9c5347",
-	dangerFill: "#efe0da",
-	success: "#5f6f52"
+	background: "#ececeb",
+	shell: "#e2e3e2",
+	card: "#f7f7f6",
+	raised: "#e6e7e6",
+	input: "#dcdedd",
+	border: "#cbcecd",
+	foreground: "#1c1d1e",
+	muted: "#65686a",
+	faint: "#8b8e90",
+	accent: "#43464a",
+	accentText: "#f7f7f6",
+	danger: "#a25b52",
+	dangerFill: "#f0e3e0",
+	success: "#5e6f5b"
 };
 function palette(key, name, colors) {
 	return {
@@ -821,7 +822,11 @@ function hoverWash(colors) {
 function plateColor(colors) {
 	return shade(colors.background, .22);
 }
-/** The Mundus mark in a pill of its own — the running server's avatar. */
+/**
+* The Mundus mark in a pill of its own — the running server's avatar. Graphite
+* under a white glyph, like everything else in the scheme: the brand keeps its
+* shape, not its cobalt.
+*/
 function MarkTile(props) {
 	const size = props.size ?? settingsMetrics.logoTileSize;
 	return (() => {
@@ -831,7 +836,7 @@ function MarkTile(props) {
 			width: size,
 			height: size,
 			borderRadius: size / 2,
-			backgroundImage: "linear-gradient(135deg, #93aeea 0%, #5b83d6 34%, #359ecb 100%)",
+			backgroundImage: "linear-gradient(160deg, #3d4145 0%, #24272a 100%)",
 			borderWidth: 1,
 			borderColor: "rgba(255,255,255,0.22)"
 		});
@@ -840,7 +845,7 @@ function MarkTile(props) {
 			get size() {
 				return Math.round(size * .56);
 			},
-			color: "#ffffff"
+			color: "#eceeef"
 		}));
 		return __nsh_hv0;
 	})();
@@ -2653,37 +2658,37 @@ function ActivityPage(props) {
 * index — the same colour marks a segment and its row.
 */
 /**
-* One colour per part, stable by id so a part keeps its colour when the sizes
-* move. The hues are the old Manager's, drained to the scheme's chroma: a bar
-* still separates its segments by tone, but nothing on the page shouts over the
-* greys it sits in.
+* One tone per part, stable by id so a part keeps its colour when the sizes
+* move. The bar is greyscale like the rest of the scheme: segments differ in
+* lightness, so the bar still reads part by part without adding a hue to a
+* window that has none.
 */
 function partColor(id) {
 	switch (id) {
 		case "database":
-		case "objects": return "#b08a5e";
+		case "objects": return "#c2c3c1";
 		case "backups":
 		case "sqlite_reserved":
-		case "free_pages": return "#a99a6a";
-		case "types": return "#9c93a8";
+		case "free_pages": return "#adaeac";
+		case "types": return "#9a9c9b";
 		case "packages":
-		case "sync": return "#7f8f9a";
-		case "updates": return "#8a9a72";
+		case "sync": return "#8b8d8c";
+		case "updates": return "#a3a5a2";
 		case "file_index":
-		case "search_index": return "#7a9a92";
+		case "search_index": return "#828485";
 		case "app_index":
-		case "migrations": return "#a08f78";
+		case "migrations": return "#96989a";
 		case "installations":
-		case "links": return "#ab8590";
+		case "links": return "#b4b5b3";
 		case "cache":
-		case "local_state": return "#7d8f9b";
-		case "logs": return "#8f8c84";
+		case "local_state": return "#77797b";
+		case "logs": return "#6d6f70";
 		case "settings":
-		case "integrations": return "#9a94a0";
+		case "integrations": return "#a0a2a4";
 		case "runtime_state":
-		case "schema": return "#8b937c";
-		case "usage_tracker": return "#b08468";
-		default: return id.startsWith("database_file") ? "#7d8f9b" : "#86837b";
+		case "schema": return "#737572";
+		case "usage_tracker": return "#b9bab8";
+		default: return id.startsWith("database_file") ? "#77797b" : "#7f8182";
 	}
 }
 /** When a backup was taken, as a list row reads it. */

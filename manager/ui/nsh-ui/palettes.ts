@@ -1,48 +1,49 @@
 import type { ApplicationTheme, ThemeColors } from "./types";
 
 /**
- * Yorha: the Manager's signature scheme, NieR: Automata's quiet greys — warm
- * charcoal under sand-coloured ink, one cream accent, and no hue anywhere else.
- * The game's menus are the reference: near-black ground, ivory text, a muted
- * sand highlight, everything else a neutral step away from the ground.
+ * Yorha: the Manager's signature scheme, NieR: Automata's menus read as
+ * greyscale — a neutral graphite ground, near-white ink, and one near-white
+ * accent doing the work a colour would. Nothing here carries a hue worth the
+ * name: the steps differ in lightness, not in saturation, which is what keeps
+ * the window quiet next to a game running behind it.
  *
  * The identifiers (`cobaltFoundry`, `cobalt-foundry`) predate the scheme and
  * stay: the Engine stores the key, so renaming it would invalidate a saved
  * appearance choice. Only the colours and the display name changed.
  */
 export const cobaltFoundry: ApplicationTheme = {
-  background: "#1b1a17",
-  shell: "#161512",
-  card: "#24231f",
-  raised: "#2e2c27",
-  input: "#35332d",
-  border: "#3a3831",
-  foreground: "#d8d3c4",
-  muted: "#96907f",
-  faint: "#6f6a5d",
-  accent: "#b3a483",
-  accentText: "#1b1a17",
-  danger: "#bf7e6f",
-  dangerFill: "#35241f",
-  success: "#8d9a76",
+  background: "#17181a",
+  shell: "#121315",
+  card: "#1f2124",
+  raised: "#282a2e",
+  input: "#2f3236",
+  border: "#34383c",
+  foreground: "#e6e7e8",
+  muted: "#9a9d9f",
+  faint: "#6c6f72",
+  accent: "#d7d9da",
+  accentText: "#17181a",
+  danger: "#c07a72",
+  dangerFill: "#332625",
+  success: "#93a08e",
 };
 
-/** The same scheme for a light room: linen and khaki, ink the colour of bark. */
+/** The same scheme in a light room: paper whites, ink a neutral graphite. */
 export const cobaltFoundryLight: ApplicationTheme = {
-  background: "#e9e5d9",
-  shell: "#ded9cb",
-  card: "#f3f0e6",
-  raised: "#e4e0d2",
-  input: "#dad5c6",
-  border: "#cbc5b3",
-  foreground: "#26241e",
-  muted: "#6c665a",
-  faint: "#8f8878",
-  accent: "#6d6450",
-  accentText: "#f3f0e6",
-  danger: "#9c5347",
-  dangerFill: "#efe0da",
-  success: "#5f6f52",
+  background: "#ececeb",
+  shell: "#e2e3e2",
+  card: "#f7f7f6",
+  raised: "#e6e7e6",
+  input: "#dcdedd",
+  border: "#cbcecd",
+  foreground: "#1c1d1e",
+  muted: "#65686a",
+  faint: "#8b8e90",
+  accent: "#43464a",
+  accentText: "#f7f7f6",
+  danger: "#a25b52",
+  dangerFill: "#f0e3e0",
+  success: "#5e6f5b",
 };
 
 /** Older surfaces take the six-token shape; the missing tokens fall back. */
