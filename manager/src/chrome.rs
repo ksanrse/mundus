@@ -307,12 +307,12 @@ mod native {
             };
         }
         let original = ORIGINAL_WNDPROC.load(Ordering::Relaxed);
-        let original: Option<unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize> =
-            if original == 0 {
-                None
-            } else {
-                Some(std::mem::transmute(original))
-            };
+        type WndProcFn = unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize;
+        let original: Option<WndProcFn> = if original == 0 {
+            None
+        } else {
+            Some(std::mem::transmute::<isize, WndProcFn>(original))
+        };
         CallWindowProcW(original, hwnd, message, wparam, lparam)
     }
 
