@@ -65,17 +65,16 @@ export function headerHeight(): number {
 }
 
 /**
- * The space above the sidebar's search field.
+ * The space above the sidebar's first row.
  *
- * macOS draws the traffic lights over the field's own corner, so the field
- * starts below the band they sit in. Windows draws its caption buttons at the
- * far right, and the sidebar's first row (search) shares that band — centred in
- * it, which is what puts the field level with the window controls instead of
- * 2 pt under the top edge.
+ * macOS draws the traffic lights over that corner, so the first row starts
+ * below the band they sit in. Windows draws its caption buttons along the title
+ * row, and the sidebar keeps that row's height clear: the strip above the rows
+ * stays a drag target, and the first row does not sit against the window edge.
  */
-export function sidebarTopInset(searchHeight: number): number {
+export function sidebarTopInset(): number {
   const host = platform();
   if (host === "darwin" || host === "macos") return MAC_LIGHTS_INSET;
-  if (host === "win32" || host === "windows") return (TITLEBAR_HEIGHT - searchHeight) / 2;
+  if (host === "win32" || host === "windows") return TITLEBAR_HEIGHT;
   return 16;
 }

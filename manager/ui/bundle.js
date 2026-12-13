@@ -323,35 +323,6 @@ function LogoTile(props) {
 		return __nsh_hv1;
 	})();
 }
-function SearchField(props) {
-	return (() => {
-		const __nsh_hv7 = element("view");
-		prop(__nsh_hv7, "class", "w-full flex-row items-center gap-2 rounded-[10px] px-2.5");
-		bindProp(__nsh_hv7, "style", () => ({
-			height: settingsMetrics.searchHeight,
-			backgroundColor: props.colors.input ?? props.colors.raised
-		}));
-		const __nsh_hv8 = element("input");
-		bindProp(__nsh_hv8, "value", () => props.value);
-		prop(__nsh_hv8, "onChange", (event) => props.onChange(event.value));
-		bindProp(__nsh_hv8, "placeholder", () => props.placeholder);
-		bindProp(__nsh_hv8, "accessibilityLabel", () => props.placeholder);
-		prop(__nsh_hv8, "class", "flex-1 text-[13px]");
-		bindProp(__nsh_hv8, "style", () => ({
-			backgroundColor: "transparent",
-			color: props.colors.foreground
-		}));
-		append(__nsh_hv7, __nsh_hv8);
-		insert(__nsh_hv7, component(Icon, {
-			name: "search",
-			size: 16,
-			get color() {
-				return props.colors.faint;
-			}
-		}), __nsh_hv8);
-		return __nsh_hv7;
-	})();
-}
 function Card$1(props) {
 	return (() => {
 		const __nsh_hv22 = element("view");
@@ -752,18 +723,17 @@ function headerHeight() {
 	return 48;
 }
 /**
-* The space above the sidebar's search field.
+* The space above the sidebar's first row.
 *
-* macOS draws the traffic lights over the field's own corner, so the field
-* starts below the band they sit in. Windows draws its caption buttons at the
-* far right, and the sidebar's first row (search) shares that band — centred in
-* it, which is what puts the field level with the window controls instead of
-* 2 pt under the top edge.
+* macOS draws the traffic lights over that corner, so the first row starts
+* below the band they sit in. Windows draws its caption buttons along the title
+* row, and the sidebar keeps that row's height clear: the strip above the rows
+* stays a drag target, and the first row does not sit against the window edge.
 */
-function sidebarTopInset(searchHeight) {
+function sidebarTopInset() {
 	const host = platform();
 	if (host === "darwin" || host === "macos") return MAC_LIGHTS_INSET;
-	if (host === "win32" || host === "windows") return (48 - searchHeight) / 2;
+	if (host === "win32" || host === "windows") return 48;
 	return 16;
 }
 
@@ -812,7 +782,7 @@ const GAP = {
 	rowPadX: 12,
 	rowHeight: 36,
 	logoRowHeight: 48,
-	searchGap: 10,
+	blockGap: 10,
 	groupGap: 14,
 	entryGap: 2,
 	tileLabel: 10
@@ -959,7 +929,7 @@ function UpdateButton(props) {
 		prop(__nsh_hv6, "class", "flex-row items-center rounded-[10px]");
 		prop(__nsh_hv6, "hoverStyle", { opacity: .9 });
 		bindProp(__nsh_hv6, "style", () => ({
-			marginTop: GAP.searchGap,
+			marginTop: GAP.blockGap,
 			gap: GAP.tileLabel,
 			paddingLeft: GAP.rowPadX,
 			paddingRight: GAP.rowPadX,
@@ -1004,7 +974,7 @@ function UpdateButton(props) {
 			const __nsh_hv10 = element("view");
 			prop(__nsh_hv10, "class", "relative flex-row items-center overflow-hidden rounded-[10px]");
 			bindProp(__nsh_hv10, "style", () => ({
-				marginTop: GAP.searchGap,
+				marginTop: GAP.blockGap,
 				backgroundColor: plateColor(colors)
 			}));
 			const __nsh_hv11 = element("view");
@@ -1076,12 +1046,11 @@ function UpdateButton(props) {
 	return null;
 }
 /**
-* The sidebar. Its own column, so the window can keep the search field clear of
-* the traffic lights: macOS puts them over the top-left corner, and a field
+* The sidebar. Its own column, so its first row clears the window's own
+* controls: macOS puts the traffic lights over the top-left corner, and a row
 * starting at the very top sits under them.
 */
 function Sidebar(props) {
-	const query = props.search.trim().toLowerCase();
 	return (() => {
 		const __nsh_hv18 = element("view");
 		prop(__nsh_hv18, "class", "h-full shrink-0 flex-col");
@@ -1093,65 +1062,45 @@ function Sidebar(props) {
 			paddingLeft: GAP.padX,
 			paddingRight: GAP.padX
 		}));
-		const __nsh_hv19 = element("view");
-		prop(__nsh_hv19, "class", "min-h-0 flex-1 flex-col");
-		bindProp(__nsh_hv19, "style", () => ({ gap: GAP.searchGap }));
-		const __nsh_hv20 = element("scroll");
-		prop(__nsh_hv20, "scrollbar", false);
-		prop(__nsh_hv20, "class", "min-h-0 flex-1");
-		const __nsh_hv21 = element("view");
-		bindProp(__nsh_hv21, "style", () => ({ gap: GAP.groupGap }));
-		insert(__nsh_hv21, () => props.groups.map((group, index) => {
-			const entries = group.entries.filter((entry) => !query || entry.label.toLowerCase().includes(query));
-			if (!entries.length) return null;
-			return (() => {
-				const __nsh_hv22 = element("view");
-				bindProp(__nsh_hv22, "key", () => group.id);
-				bindProp(__nsh_hv22, "style", () => ({
-					gap: GAP.entryGap,
-					marginBottom: index === 0 ? 0 : 0
-				}));
-				insert(__nsh_hv22, () => entries.map((entry) => component(SidebarRow, {
-					get key() {
-						return entry.route;
-					},
-					get label() {
-						return entry.label;
-					},
-					get icon() {
-						return entry.icon;
-					},
-					get caption() {
-						return entry.caption;
-					},
-					get logo() {
-						return entry.route === "server";
-					},
-					get selected() {
-						return props.current === entry.route;
-					},
-					get colors() {
-						return props.colors;
-					},
-					onPress: () => props.onNavigate(entry.route)
-				})));
-				return __nsh_hv22;
-			})();
-		}));
-		append(__nsh_hv20, __nsh_hv21);
+		const __nsh_hv19 = element("scroll");
+		prop(__nsh_hv19, "scrollbar", false);
+		prop(__nsh_hv19, "class", "min-h-0 flex-1");
+		const __nsh_hv20 = element("view");
+		bindProp(__nsh_hv20, "style", () => ({ gap: GAP.groupGap }));
+		insert(__nsh_hv20, () => props.groups.map((group, index) => (() => {
+			const __nsh_hv21 = element("view");
+			bindProp(__nsh_hv21, "key", () => group.id);
+			bindProp(__nsh_hv21, "style", () => ({
+				gap: GAP.entryGap,
+				marginBottom: index === 0 ? 0 : 0
+			}));
+			insert(__nsh_hv21, () => group.entries.map((entry) => component(SidebarRow, {
+				get key() {
+					return entry.route;
+				},
+				get label() {
+					return entry.label;
+				},
+				get icon() {
+					return entry.icon;
+				},
+				get caption() {
+					return entry.caption;
+				},
+				get logo() {
+					return entry.route === "server";
+				},
+				get selected() {
+					return props.current === entry.route;
+				},
+				get colors() {
+					return props.colors;
+				},
+				onPress: () => props.onNavigate(entry.route)
+			})));
+			return __nsh_hv21;
+		})()));
 		append(__nsh_hv19, __nsh_hv20);
-		insert(__nsh_hv19, component(SearchField, {
-			get value() {
-				return props.search;
-			},
-			placeholder: "Поиск настроек",
-			get colors() {
-				return props.colors;
-			},
-			get onChange() {
-				return props.onSearch;
-			}
-		}), __nsh_hv20);
 		append(__nsh_hv18, __nsh_hv19);
 		insert(__nsh_hv18, () => UpdateButton({
 			colors: props.colors,
@@ -3470,7 +3419,6 @@ function SourcesPage(props) {
 //#endregion
 //#region App.tsx
 const state = signal(globalThis.__MUNDUS_MANAGER_INITIAL__ ?? demoState);
-const search = signal("");
 const confirmStop = signal(false);
 const confirmInstall = signal(false);
 const restoreId = signal("");
@@ -3685,16 +3633,12 @@ function App() {
 			get current() {
 				return currentRoute();
 			},
-			get search() {
-				return search();
-			},
 			get updates() {
 				return state().updates;
 			},
 			get topInset() {
-				return sidebarTopInset(settingsMetrics.searchHeight);
+				return sidebarTopInset();
 			},
-			onSearch: (value) => search.set(value),
 			onNavigate: (next) => go(next),
 			onCommand: command
 		}));

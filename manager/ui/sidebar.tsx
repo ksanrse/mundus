@@ -1,5 +1,5 @@
 import { Scroll, Text, View } from "nsh";
-import { Icon, SearchField, settingsMetrics as M } from "./nsh-ui";
+import { Icon, settingsMetrics as M } from "./nsh-ui";
 import type { ApplicationTheme, IconName, NavGroup } from "./nsh-ui";
 import type { ManagerState } from "./state";
 
@@ -31,7 +31,7 @@ const GAP = {
   rowPadX: 12,
   rowHeight: 36,
   logoRowHeight: 48,
-  searchGap: 10,
+  blockGap: 10,
   groupGap: 14,
   entryGap: 2,
   tileLabel: 10,
@@ -177,7 +177,7 @@ function UpdateButton(props: {
       class="flex-row items-center rounded-[10px]"
       hoverStyle={{ opacity: 0.9 }}
       style={{
-        marginTop: GAP.searchGap,
+        marginTop: GAP.blockGap,
         gap: GAP.tileLabel,
         paddingLeft: GAP.rowPadX,
         paddingRight: GAP.rowPadX,
@@ -206,7 +206,7 @@ function UpdateButton(props: {
       <View
         class="relative flex-row items-center overflow-hidden rounded-[10px]"
         style={{
-          marginTop: GAP.searchGap,
+          marginTop: GAP.blockGap,
           backgroundColor: plateColor(colors),
         }}
       >
@@ -273,23 +273,20 @@ function UpdateButton(props: {
 }
 
 /**
- * The sidebar. Its own column, so the window can keep the search field clear of
- * the traffic lights: macOS puts them over the top-left corner, and a field
+ * The sidebar. Its own column, so its first row clears the window's own
+ * controls: macOS puts the traffic lights over the top-left corner, and a row
  * starting at the very top sits under them.
  */
 export function Sidebar(props: {
   colors: ApplicationTheme;
   groups: NavGroup[];
   current: string;
-  search: string;
   updates: ManagerState["updates"];
   /** Points the window's own controls need above the first row. */
   topInset: number;
-  onSearch: (value: string) => void;
   onNavigate: (route: string) => void;
   onCommand: (name: string) => void;
 }) {
-  const query = props.search.trim().toLowerCase();
   return (
     <View
       class="h-full shrink-0 flex-col"
@@ -302,46 +299,32 @@ export function Sidebar(props: {
         paddingRight: GAP.padX,
       }}
     >
-      <View class="min-h-0 flex-1 flex-col" style={{ gap: GAP.searchGap }}>
-        <SearchField
-          value={props.search}
-          placeholder="Поиск настроек"
-          colors={props.colors}
-          onChange={props.onSearch}
-        />
-        <Scroll scrollbar={false} class="min-h-0 flex-1">
-          <View style={{ gap: GAP.groupGap }}>
-            {props.groups.map((group, index) => {
-              const entries = group.entries.filter(
-                (entry) => !query || entry.label.toLowerCase().includes(query),
-              );
-              if (!entries.length) return null;
-              return (
-                <View
-                  key={group.id}
-                  style={{
-                    gap: GAP.entryGap,
-                    marginBottom: index === 0 ? 0 : 0,
-                  }}
-                >
-                  {entries.map((entry) => (
-                    <SidebarRow
-                      key={entry.route}
-                      label={entry.label}
-                      icon={entry.icon}
-                      caption={entry.caption}
-                      logo={entry.route === "server"}
-                      selected={props.current === entry.route}
-                      colors={props.colors}
-                      onPress={() => props.onNavigate(entry.route)}
-                    />
-                  ))}
-                </View>
-              );
-            })}
-          </View>
-        </Scroll>
-      </View>
+      <Scroll scrollbar={false} class="min-h-0 flex-1">
+        <View style={{ gap: GAP.groupGap }}>
+          {props.groups.map((group, index) => (
+            <View
+              key={group.id}
+              style={{
+                gap: GAP.entryGap,
+                marginBottom: index === 0 ? 0 : 0,
+              }}
+            >
+              {group.entries.map((entry) => (
+                <SidebarRow
+                  key={entry.route}
+                  label={entry.label}
+                  icon={entry.icon}
+                  caption={entry.caption}
+                  logo={entry.route === "server"}
+                  selected={props.current === entry.route}
+                  colors={props.colors}
+                  onPress={() => props.onNavigate(entry.route)}
+                />
+              ))}
+            </View>
+          ))}
+        </View>
+      </Scroll>
       {/* A plain call, not a component: the host memoizes a child component's
           props, and the download progress would freeze on its first value. */}
       {UpdateButton({ colors: props.colors, updates: props.updates, onCommand: props.onCommand })}
