@@ -1,76 +1,78 @@
 import { Text, View, signal } from "nsh";
 import { CardRow, PillButton } from "../nsh-ui";
+import { DitherDonut, DitherSwatch, pointOf, sliceAt } from "../dither";
+import type { Frame } from "../dither";
 import { Card, SectionLabel } from "../page";
 import { Cancel, Confirm, Modal, note } from "../modal";
 import type { PageProps } from "../commands";
 import type { StoragePart } from "../state";
 import { isRead } from "../state";
 import { Page, Pending } from "../page";
+import { BackupRow, stamp } from "./storageBackups";
 
 /**
- * The storage overview of the old Manager: one bar, one row per part, and a
- * press that opens a part to show what is inside it. The bar is the page's
- * index — the same colour marks a segment and its row.
+ * One hue per part, stable by id so a part keeps its colour when the sizes
+ * move. The hues are monocode's series colours on a dark surface
+ * (`crates/monocode-gpui/src/visuals.rs`'s `color`, branch
+ * `mc/migrate-monocode-to-gpui`): the accent blue for the database, then the
+ * series greens, purples, ambers and pinks; a part monocode does not name takes
+ * the first spare hue its id hashes to. On a light surface the darker variants
+ * of the same hues are used, as monocode's `color` does.
  */
+const SERIES: Array<[string, string]> = [
+  ["#4da3f5", "#4da3f5"],
+  ["#4fd57f", "#0a924b"],
+  ["#b77df8", "#863ad2"],
+  ["#fea247", "#d96700"],
+  ["#fa78b2", "#d12c80"],
+  ["#3faff3", "#0077d7"],
+  ["#2dd4bf", "#0d7f73"],
+  ["#e2c541", "#8a6d00"],
+  ["#fc5855", "#d01d21"],
+];
 
-/**
- * One tone per part, stable by id so a part keeps its colour when the sizes
- * move. The bar is greyscale like the rest of the scheme: segments differ in
- * lightness, so the bar still reads part by part without adding a hue to a
- * window that has none.
- */
-function partColor(id: string): string {
+function partColor(id: string, light: boolean): string {
+  const pick = (dark: string, lightVariant: string) => (light ? lightVariant : dark);
   switch (id) {
     case "database":
     case "objects":
-      return "#c2c3c1";
-    case "backups":
-    case "sqlite_reserved":
-    case "free_pages":
-      return "#adaeac";
-    case "types":
-      return "#9a9c9b";
+      return pick("#4da3f5", "#4da3f5");
     case "packages":
-    case "sync":
-      return "#8b8d8c";
-    case "updates":
-      return "#a3a5a2";
+      return pick("#b77df8", "#863ad2");
     case "file_index":
     case "search_index":
-      return "#828485";
-    case "app_index":
-    case "migrations":
-      return "#96989a";
+    case "free_pages":
+      return pick("#2dd4bf", "#0d7f73");
+    case "usage_tracker":
+      return pick("#fea247", "#d96700");
     case "installations":
     case "links":
-      return "#b4b5b3";
-    case "cache":
-    case "local_state":
-      return "#77797b";
+      return pick("#fa78b2", "#d12c80");
     case "logs":
-      return "#6d6f70";
-    case "settings":
-    case "integrations":
-      return "#a0a2a4";
-    case "runtime_state":
-    case "schema":
-      return "#737572";
-    case "usage_tracker":
-      return "#b9bab8";
-    default:
-      return id.startsWith("database_file") ? "#77797b" : "#7f8182";
+      return pick("#fc5855", "#d01d21");
+    case "updates":
+      return pick("#e2c541", "#8a6d00");
+    case "types":
+      return pick("#4fd57f", "#0a924b");
+    case "sync":
+      return pick("#3faff3", "#0077d7");
+    case "sqlite_reserved":
+    case "backups":
+      return pick("#e2c541", "#8a6d00");
+    default: {
+      let hash = 0;
+      for (const letter of id) hash = (hash * 31 + letter.charCodeAt(0)) | 0;
+      const [dark, lightVariant] = SERIES[Math.abs(hash) % SERIES.length];
+      return pick(dark, lightVariant);
+    }
   }
 }
 
-/** When a backup was taken, as a list row reads it. */
-function stamp(milliseconds: number): string {
-  if (!milliseconds) return "";
-  const date = new Date(milliseconds);
-  const day = String(date.getDate()).padStart(2, "0");
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const hours = String(date.getHours()).padStart(2, "0");
-  const rest = String(date.getMinutes()).padStart(2, "0");
-  return `${day}.${month}.${date.getFullYear()} · ${hours}:${rest}`;
+/** Whether the surface is light, as monocode's `color` reads the ink's lightness. */
+function lightSurface(background: string): boolean {
+  if (!/^#[0-9a-f]{6}$/i.test(background)) return false;
+  const channel = (at: number) => parseInt(background.slice(at, at + 2), 16);
+  return (0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)) / 255 > 0.5;
 }
 
 /** Bytes as a row reads them: a decimal unit and one significance step. */
@@ -118,6 +120,18 @@ function segments(parts: StoragePart[], databaseOnly: boolean): StoragePart[] {
 
 const databaseOnly = signal(false);
 const openIds = signal<string[]>([]);
+/** The part whose row is open: its slice stays bright while the others dim, and
+ * the ring's hole names it. Null while none is open. */
+function activePart(parts: StoragePart[]): string | null {
+  return openIds().find((id) => parts.some((part) => part.id === id)) ?? null;
+}
+
+/** The part under the pointer, whose slice the ring holds bright while it is
+ * there. nsh 0.9.0 has no `onMouseEnter` — the pointer move is what reaches JS —
+ * so the ring's own frame decides whether a move is still over it. */
+const hoveredPart = signal<string | null>(null);
+/** The backup a pointer is over, whose row trades its size for the restore button. */
+const hoveredBackup = signal<string | null>(null);
 /** The row a clean is waiting on confirmation for, if any. */
 const pendingClean = signal<string | null>(null);
 
@@ -130,6 +144,20 @@ export function StoragePage(props: PageProps) {
   const state = () => props.state();
   const parts = () => segments(state().storage.parts, databaseOnly());
   const total = () => parts().reduce((sum, part) => sum + part.bytes, 0);
+  const inks = () =>
+    parts().map((part) => partColor(part.id, lightSurface(props.colors.background)));
+  /** The ring's frame in the header, captured once laid out; the pointer moves are
+   * read against it to say whether they are still over the ring. */
+  let ringFrame: Frame | null = null;
+  /** What a pointer move over the header says: the slice it is on, or none. */
+  const pointedAt = (position: { x: number; y: number }): string | null => {
+    const frame = ringFrame;
+    if (!frame) return null;
+    const x = position.x - frame.origin.x;
+    const y = position.y - frame.origin.y;
+    if (x < 0 || y < 0 || x > frame.size.width || y > frame.size.height) return null;
+    return sliceAt(parts(), { x, y });
+  };
   const open = (id: string) => openIds().includes(id);
   /** The sizes are a walk of the data directory, so they take a moment on the
    * first read of a session: skeleton until then, the real numbers after —
@@ -137,64 +165,96 @@ export function StoragePage(props: PageProps) {
   const cold = () => !isRead(props.state(), "storage") || !isRead(props.state(), "backups");
   return (
     <Page colors={props.colors} title="Хранилище" hint="Сколько занимают данные и как их сохранить">
-      <View class="flex-row" style={{ gap: 8 }}>
-        <PillButton
-          colors={props.colors}
-          tone={databaseOnly() ? undefined : "accent"}
-          label="Все"
-          onPress={() => databaseOnly.set(false)}
-        />
-        <PillButton
-          colors={props.colors}
-          tone={databaseOnly() ? "accent" : undefined}
-          label="База данных"
-          onPress={() => databaseOnly.set(true)}
-        />
-      </View>
-
       <Pending cold={cold()} colors={props.colors} rows={4}>
         <Card colors={props.colors} padded>
-          <View style={{ gap: 4, marginBottom: 12 }}>
-            <Text
+          <View class="flex-row" style={{ justifyContent: "flex-end" }}>
+            <View
+              class="flex-row"
               style={{
-                fontSize: 28,
-                lineHeight: 34,
-                fontWeight: 600,
-                color: props.colors.foreground,
+                position: "relative",
+                width: 196,
+                height: 27,
+                padding: 2,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: props.colors.border,
+                backgroundColor: props.colors.raised,
               }}
             >
-              {sizeText(total())}
-            </Text>
+              <View
+                style={{
+                  position: "absolute",
+                  top: 2,
+                  width: 96,
+                  height: 23,
+                  borderRadius: 999,
+                  backgroundColor: props.colors.accent,
+                  left: databaseOnly() ? 98 : 2,
+                  transitionProperty: "all",
+                  transitionDuration: 100,
+                  transitionTimingFunction: "ease-in-out",
+                }}
+              />
+              {[
+                { label: "Все", database: false },
+                { label: "База данных", database: true },
+              ].map((scope) => (
+                <View
+                  onPress={() => {
+                    if (databaseOnly() === scope.database) return;
+                    databaseOnly.set(scope.database);
+                  }}
+                  testID={scope.database ? "scope-db" : "scope-all"}
+                  role="button"
+                  accessibilityLabel={scope.label}
+                  class="items-center justify-center"
+                  style={{ width: 96, height: 23 }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      lineHeight: 15,
+                      fontWeight: "500",
+                      color:
+                        databaseOnly() === scope.database
+                          ? props.colors.accentText
+                          : props.colors.muted,
+                    }}
+                  >
+                    {scope.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+          <View
+            class="items-center"
+            style={{ gap: 14, marginTop: 10, marginBottom: 20 }}
+            onMouseMove={(event) => {
+              const id = pointedAt(pointOf(event));
+              if (id !== hoveredPart()) hoveredPart.set(id);
+            }}
+          >
+            <DitherDonut
+              parts={parts()}
+              inks={inks()}
+              active={hoveredPart() ?? activePart(parts())}
+              onFrame={(frame) => {
+                ringFrame = frame;
+              }}
+              figure={sizeText(total())}
+              ink={props.colors.foreground}
+              muted={props.colors.muted}
+              testID="storage-ring"
+              onPress={(id) => {
+                if (parts().find((part) => part.id === id)?.detail?.length) toggle(id);
+              }}
+            />
             <Text style={{ fontSize: 12, lineHeight: 16, color: props.colors.muted }}>
               {databaseOnly()
                 ? "Содержимое рабочей базы ARK и журнал SQLite"
                 : "Установки, данные и локальные ИИ-модели Mundus"}
             </Text>
-          </View>
-
-          <View class="flex-row" style={{ height: 27, gap: 2, marginBottom: 14 }}>
-            {parts().map((part) => (
-              <View
-                key={part.id}
-                style={{
-                  flexGrow: total() > 0 ? (part.bytes / total()) * 100 : 1,
-                  minWidth: 4,
-                  height: 27,
-                  borderRadius: 5,
-                  backgroundColor: partColor(part.id),
-                }}
-                hoverStyle={{ opacity: 0.72 }}
-                tooltip={
-                  <Text style={{ fontSize: 12, color: "#ffffff" }}>
-                    {`${part.label}: ${sizeText(part.bytes)}`}
-                  </Text>
-                }
-                onPress={() => {
-                  const id = part.id;
-                  if (!open(id) && part.detail?.length) toggle(id);
-                }}
-              />
-            ))}
           </View>
 
           <View>
@@ -204,23 +264,19 @@ export function StoragePage(props: PageProps) {
                   class="flex-row items-center"
                   style={{
                     gap: 10,
-                    paddingVertical: 9,
+                    paddingVertical: 4,
                     borderRadius: 8,
                     paddingHorizontal: 6,
                   }}
                   hoverStyle={{ backgroundColor: "rgba(255,255,255,0.05)" }}
+                  onMouseMove={() => {
+                    if (hoveredPart() !== part.id) hoveredPart.set(part.id);
+                  }}
                   onPress={() => {
                     if (part.detail?.length) toggle(part.id);
                   }}
                 >
-                  <View
-                    style={{
-                      width: 16,
-                      height: 16,
-                      borderRadius: 8,
-                      backgroundColor: partColor(part.id),
-                    }}
-                  />
+                  <DitherSwatch color={partColor(part.id, lightSurface(props.colors.background))} />
                   <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
                     <Text
                       style={{
@@ -232,17 +288,28 @@ export function StoragePage(props: PageProps) {
                       {part.label}
                     </Text>
                   </View>
-                  <Text class="font-mono" style={{ fontSize: 12.5, color: props.colors.muted }}>
-                    {sizeText(part.bytes)}
-                  </Text>
-                  {part.cleanable ? (
-                    <PillButton
-                      colors={props.colors}
-                      tone="danger"
-                      label="Очистить"
-                      onPress={() => pendingClean.set(part.id)}
-                    />
-                  ) : null}
+                  <View
+                    style={{
+                      width: 116,
+                      height: 28,
+                      flexShrink: 0,
+                      alignItems: "flex-end",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {part.cleanable && hoveredPart() === part.id ? (
+                      <PillButton
+                        colors={props.colors}
+                        tone="danger"
+                        label="Очистить"
+                        onPress={() => pendingClean.set(part.id)}
+                      />
+                    ) : (
+                      <Text class="font-mono" style={{ fontSize: 12.5, color: props.colors.muted }}>
+                        {sizeText(part.bytes)}
+                      </Text>
+                    )}
+                  </View>
                 </View>
                 {open(part.id) && part.detail?.length ? (
                   <View style={{ paddingLeft: 32, paddingBottom: 8 }}>
@@ -291,23 +358,18 @@ export function StoragePage(props: PageProps) {
           <SectionLabel colors={props.colors}>Резервные копии</SectionLabel>
           <Card colors={props.colors}>
             {state().backups.length ? (
-              state().backups.map((backup, index, list) => (
-                <CardRow
-                  key={backup.id}
-                  colors={props.colors}
-                  title={backup.id}
-                  subtitle={[stamp(backup.modified), backup.size].filter(Boolean).join(" · ")}
-                  last={index === list.length - 1}
-                  right={
-                    <PillButton
-                      colors={props.colors}
-                      tone="danger"
-                      label="Восстановить"
-                      onPress={() => props.onCommand("backups.restore", { id: backup.id })}
-                    />
-                  }
-                />
-              ))
+              state().backups.map((backup, index, list) =>
+                BackupRow({
+                  colors: props.colors,
+                  backup,
+                  last: index === list.length - 1,
+                  hovered: hoveredBackup() === backup.id,
+                  onHover: () => {
+                    if (hoveredBackup() !== backup.id) hoveredBackup.set(backup.id);
+                  },
+                  onRestore: () => props.onCommand("backups.restore", { id: backup.id }),
+                }),
+              )
             ) : (
               <CardRow
                 colors={props.colors}

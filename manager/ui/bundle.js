@@ -2651,55 +2651,384 @@ function ActivityPage(props) {
 }
 
 //#endregion
-//#region pages/storage.tsx
+//#region dither.tsx
+/** Cell side in points, as `dither.rs`'s `CELL`. */
+const CELL = 3;
+/** The box the ring fills: 240 points, 80 whole cells of it. */
+const SIZE = 240;
+const COLS = Math.floor(SIZE / CELL);
+const HALF = 120;
+/** The rim, two cells in from the box; the ring is 17% of the box thick. */
+const OUTER = 114;
+const INNER = OUTER - Math.round(SIZE * .17 / CELL) * CELL;
+/** The harest tone a ring reaches, at its inner edge. */
+const FLOOR = 3 / 16;
+const TURN = Math.PI * 2;
+/** Ordered 4×4 Bayer thresholds, as `dither.rs`'s `BAYER4`. */
+const BAYER = [
+	0,
+	8,
+	2,
+	10,
+	12,
+	4,
+	14,
+	6,
+	3,
+	11,
+	1,
+	9,
+	15,
+	7,
+	13,
+	5
+];
 /**
-* The storage overview of the old Manager: one bar, one row per part, and a
-* press that opens a part to show what is inside it. The bar is the page's
-* index — the same colour marks a segment and its row.
+* Whether the cell is inked at `tone` (`dither.rs`'s `inked`): thresholds sit
+* halfway between steps, so a tone of 0.25 inks exactly a quarter of the matrix.
 */
-/**
-* One tone per part, stable by id so a part keeps its colour when the sizes
-* move. The bar is greyscale like the rest of the scheme: segments differ in
-* lightness, so the bar still reads part by part without adding a hue to a
-* window that has none.
-*/
-function partColor(id) {
-	switch (id) {
-		case "database":
-		case "objects": return "#c2c3c1";
-		case "backups":
-		case "sqlite_reserved":
-		case "free_pages": return "#adaeac";
-		case "types": return "#9a9c9b";
-		case "packages":
-		case "sync": return "#8b8d8c";
-		case "updates": return "#a3a5a2";
-		case "file_index":
-		case "search_index": return "#828485";
-		case "app_index":
-		case "migrations": return "#96989a";
-		case "installations":
-		case "links": return "#b4b5b3";
-		case "cache":
-		case "local_state": return "#77797b";
-		case "logs": return "#6d6f70";
-		case "settings":
-		case "integrations": return "#a0a2a4";
-		case "runtime_state":
-		case "schema": return "#737572";
-		case "usage_tracker": return "#b9bab8";
-		default: return id.startsWith("database_file") ? "#77797b" : "#7f8182";
-	}
+function inked(col, row, tone) {
+	return tone > (BAYER[(row & 3) * 4 + (col & 3)] + .5) / 16;
 }
-/** When a backup was taken, as a list row reads it. */
+/** Where each slice starts, in radians from twelve o'clock, clockwise. */
+function edgesOf(parts) {
+	const total = parts.reduce((sum, part) => sum + Math.max(part.bytes, 0), 0);
+	let running = 0;
+	return parts.map((part) => {
+		const edge = total > 0 ? running / total * TURN : 0;
+		running += Math.max(part.bytes, 0);
+		return edge;
+	});
+}
+/** The same colour at a share of its alpha, as CSS takes it. */
+function faint(color, alpha) {
+	return `${color}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
+}
+/**
+* The ring as an SVG data URI, cells merged into runs of one colour the way
+* `dither.rs`'s `Grid::paint` merges them into quads.
+*/
+function ringSvg(parts, inks, hovered) {
+	const edges = edgesOf(parts);
+	const shown = parts.filter((part) => part.bytes > 0).length;
+	const colors = parts.map((part, rank) => {
+		const ink = inks[Math.min(rank, inks.length - 1)] ?? inks[0] ?? "#ffffff";
+		return hovered === null || hovered === part.id ? ink : faint(ink, .25);
+	});
+	const colorOf = (col, row) => {
+		const dx = (col + .5) * CELL - HALF;
+		const dy = (row + .5) * CELL - HALF;
+		const radius = Math.hypot(dx, dy);
+		if (radius < INNER || radius > OUTER) return null;
+		const angle = (() => {
+			const sweep = Math.atan2(dx, -dy);
+			return sweep < 0 ? sweep + TURN : sweep;
+		})();
+		let slice = -1;
+		for (let index = edges.length - 1; index >= 0; index -= 1) if (angle >= edges[index]) {
+			slice = index;
+			break;
+		}
+		if (slice < 0) return null;
+		let outline = radius > 111 || radius < 75;
+		if (shown > 1) {
+			let near = Infinity;
+			for (let index = 0; index < edges.length; index += 1) {
+				if (parts[index].bytes <= 0) continue;
+				const apart = Math.abs(angle - edges[index]);
+				const short = Math.min(apart, TURN - apart);
+				if (short <= Math.PI / 2) near = Math.min(near, radius * Math.sin(short) / CELL);
+			}
+			if (near < .75) return null;
+			outline = outline || near < 1.75;
+		}
+		const depth = (OUTER - radius) / 42;
+		const tone = FLOOR + .8125 * Math.pow(1 - depth, 1.4);
+		return outline || inked(col, row, tone) ? colors[slice] : null;
+	};
+	const rects = [];
+	for (let row = 0; row < COLS; row += 1) {
+		let start = -1;
+		let color = null;
+		for (let col = 0; col <= COLS; col += 1) {
+			const next = col < COLS ? colorOf(col, row) : null;
+			if (next === color) continue;
+			if (color !== null) rects.push(`<rect x="${start}" y="${row}" width="${col - start}" height="1" fill="${color}"/>`);
+			start = col;
+			color = next;
+		}
+	}
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${COLS} ${COLS}" width="240" height="240" shape-rendering="crispEdges">` + rects.join("") + "</svg>";
+	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+/** The legend's mark: a 10 point square with a solid bar along its top, as monocode's `swatch`. */
+function DitherSwatch(props) {
+	return (() => {
+		const __nsh_hv0 = element("view");
+		bindProp(__nsh_hv0, "style", () => ({
+			width: 10,
+			height: 10,
+			backgroundColor: faint(props.color, .4),
+			flexShrink: 0
+		}));
+		const __nsh_hv1 = element("view");
+		bindProp(__nsh_hv1, "style", () => ({
+			height: 2,
+			width: "100%",
+			backgroundColor: props.color
+		}));
+		append(__nsh_hv0, __nsh_hv1);
+		return __nsh_hv0;
+	})();
+}
+/**
+* The pointer's position in the view, as a mouse event reports it. The types
+* wrap it in `position`; the runtime hands the point itself.
+*/
+function pointOf(event) {
+	const raw = event;
+	return raw.position ?? {
+		x: raw.x ?? 0,
+		y: raw.y ?? 0
+	};
+}
+/**
+* The slice a press lands on, in the ring's own coordinates: nothing in the hole,
+* past the rim or between two slices, as monocode's pointer finds no row there.
+*/
+function sliceAt(parts, point) {
+	const dx = point.x - HALF;
+	const dy = point.y - HALF;
+	const radius = Math.hypot(dx, dy);
+	if (radius < INNER || radius > OUTER) return null;
+	const sweep = Math.atan2(dx, -dy);
+	const angle = sweep < 0 ? sweep + TURN : sweep;
+	const edges = edgesOf(parts);
+	for (let index = edges.length - 1; index >= 0; index -= 1) if (angle >= edges[index]) return parts[index].bytes > 0 ? parts[index].id : null;
+	return null;
+}
+/** The figure's size in the hole: as wide as the hole allows, cut off at 26 points. */
+function holeFit(figure) {
+	return Math.min(Math.floor(128 / (Math.max(figure.length, 1) * .62)), 26);
+}
+/** What the hole says: the figure, or the slice that is open — its label, its size and its share. */
+function holeOf(props) {
+	const part = props.parts.find((entry) => entry.id === props.active) ?? null;
+	const total = props.parts.reduce((sum, entry) => sum + Math.max(entry.bytes, 0), 0);
+	const share = part && total > 0 ? Math.round(part.bytes / total * 100) : null;
+	return {
+		caption: part ? part.label.toUpperCase().slice(0, 18) : "",
+		figure: part ? part.size : props.figure,
+		share: share === null ? "" : `${share}%`
+	};
+}
+/**
+* The ring with the figure in its hole. The slice whose row is open stays bright,
+* the others dim, and the hole names it the way monocode's does — its label, its
+* size and its share. A press on a slice opens its row.
+*
+* nsh tracks what the JSX reads, not what the body computes: every value here is
+* derived inside the JSX it feeds, or a new `active` would leave the hole saying
+* what it said on the first frame.
+*/
+function DitherDonut(props) {
+	const size = 240;
+	return (() => {
+		const __nsh_hv2 = element("view");
+		prop(__nsh_hv2, "class", "relative");
+		prop(__nsh_hv2, "style", {
+			width: size,
+			height: size
+		});
+		prop(__nsh_hv2, "onLayout", (event) => {
+			if (!props.onFrame) return;
+			const bounds = event.bounds ?? event;
+			props.onFrame(bounds);
+		});
+		const __nsh_hv3 = element("view");
+		bindProp(__nsh_hv3, "testID", () => props.testID);
+		prop(__nsh_hv3, "style", {
+			width: size,
+			height: size
+		});
+		prop(__nsh_hv3, "onPress", (event) => {
+			const id = sliceAt(props.parts, pointOf(event));
+			if (id && props.onPress) props.onPress(id);
+		});
+		const __nsh_hv4 = element("image");
+		bindProp(__nsh_hv4, "src", () => ringSvg(props.parts, props.inks, props.active));
+		prop(__nsh_hv4, "style", {
+			width: size,
+			height: size
+		});
+		append(__nsh_hv3, __nsh_hv4);
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "class", "absolute items-center justify-center");
+		prop(__nsh_hv5, "style", {
+			left: 0,
+			top: 0,
+			width: size,
+			height: size
+		});
+		const __nsh_hv6 = element("text");
+		bindProp(__nsh_hv6, "style", () => ({
+			fontSize: 10.5,
+			lineHeight: 14,
+			color: props.muted
+		}));
+		insert(__nsh_hv6, () => holeOf(props).caption);
+		const __nsh_hv7 = element("text");
+		bindProp(__nsh_hv7, "style", () => ({
+			fontSize: holeFit(holeOf(props).figure),
+			lineHeight: holeFit(holeOf(props).figure) + 4,
+			fontWeight: "600",
+			color: props.ink
+		}));
+		insert(__nsh_hv7, () => holeOf(props).figure);
+		const __nsh_hv8 = element("text");
+		bindProp(__nsh_hv8, "style", () => ({
+			fontSize: 10.5,
+			lineHeight: 14,
+			color: props.muted
+		}));
+		insert(__nsh_hv8, () => holeOf(props).share);
+		append(__nsh_hv5, __nsh_hv6);
+		append(__nsh_hv5, __nsh_hv7);
+		append(__nsh_hv5, __nsh_hv8);
+		append(__nsh_hv2, __nsh_hv3);
+		append(__nsh_hv2, __nsh_hv5);
+		return __nsh_hv2;
+	})();
+}
+
+//#endregion
+//#region pages/storageBackups.tsx
+/** When a backup was taken, as its row reads it: `07/11/2026 \ 23:17`. */
 function stamp(milliseconds) {
 	if (!milliseconds) return "";
 	const date = new Date(milliseconds);
-	const day = String(date.getDate()).padStart(2, "0");
-	const month = String(date.getMonth() + 1).padStart(2, "0");
-	const hours = String(date.getHours()).padStart(2, "0");
-	const rest = String(date.getMinutes()).padStart(2, "0");
-	return `${day}.${month}.${date.getFullYear()} · ${hours}:${rest}`;
+	const pad = (value) => String(value).padStart(2, "0");
+	const slash = String.fromCharCode(92);
+	return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${slash} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+/**
+* One backup's row, called inline from the page so its hover reads stay in the
+* page's JSX: the date in mono on the left, and on the right either the size or,
+* under the pointer, the restore button — in a fixed slot, so nothing shifts.
+*/
+function BackupRow(props) {
+	return (() => {
+		const __nsh_hv0 = element("view");
+		bindProp(__nsh_hv0, "onMouseMove", () => props.onHover);
+		prop(__nsh_hv0, "class", "flex-row items-center");
+		bindProp(__nsh_hv0, "style", () => ({
+			gap: 10,
+			minHeight: 50,
+			paddingLeft: 10,
+			paddingRight: 10,
+			paddingTop: 6,
+			paddingBottom: 6,
+			borderBottomWidth: props.last ? 0 : 1,
+			borderColor: props.colors.border
+		}));
+		const __nsh_hv1 = element("text");
+		prop(__nsh_hv1, "class", "font-mono");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: 13,
+			lineHeight: 18,
+			fontWeight: 600,
+			color: props.colors.foreground
+		}));
+		insert(__nsh_hv1, () => stamp(props.backup.modified).toUpperCase());
+		const __nsh_hv2 = element("view");
+		prop(__nsh_hv2, "style", { flexGrow: 1 });
+		const __nsh_hv3 = element("view");
+		prop(__nsh_hv3, "style", {
+			width: 116,
+			height: 28,
+			flexShrink: 0,
+			alignItems: "flex-end",
+			justifyContent: "center"
+		});
+		insert(__nsh_hv3, () => props.hovered ? component(PillButton, {
+			get colors() {
+				return props.colors;
+			},
+			tone: "danger",
+			label: "Восстановить",
+			get onPress() {
+				return props.onRestore;
+			}
+		}) : (() => {
+			const __nsh_hv4 = element("text");
+			prop(__nsh_hv4, "class", "font-mono");
+			bindProp(__nsh_hv4, "style", () => ({
+				fontSize: 12.5,
+				color: props.colors.muted
+			}));
+			insert(__nsh_hv4, () => props.backup.size);
+			return __nsh_hv4;
+		})());
+		append(__nsh_hv0, __nsh_hv1);
+		append(__nsh_hv0, __nsh_hv2);
+		append(__nsh_hv0, __nsh_hv3);
+		return __nsh_hv0;
+	})();
+}
+
+//#endregion
+//#region pages/storage.tsx
+/**
+* One hue per part, stable by id so a part keeps its colour when the sizes
+* move. The hues are monocode's series colours on a dark surface
+* (`crates/monocode-gpui/src/visuals.rs`'s `color`, branch
+* `mc/migrate-monocode-to-gpui`): the accent blue for the database, then the
+* series greens, purples, ambers and pinks; a part monocode does not name takes
+* the first spare hue its id hashes to. On a light surface the darker variants
+* of the same hues are used, as monocode's `color` does.
+*/
+const SERIES = [
+	["#4da3f5", "#4da3f5"],
+	["#4fd57f", "#0a924b"],
+	["#b77df8", "#863ad2"],
+	["#fea247", "#d96700"],
+	["#fa78b2", "#d12c80"],
+	["#3faff3", "#0077d7"],
+	["#2dd4bf", "#0d7f73"],
+	["#e2c541", "#8a6d00"],
+	["#fc5855", "#d01d21"]
+];
+function partColor(id, light) {
+	const pick = (dark, lightVariant) => light ? lightVariant : dark;
+	switch (id) {
+		case "database":
+		case "objects": return pick("#4da3f5", "#4da3f5");
+		case "packages": return pick("#b77df8", "#863ad2");
+		case "file_index":
+		case "search_index":
+		case "free_pages": return pick("#2dd4bf", "#0d7f73");
+		case "usage_tracker": return pick("#fea247", "#d96700");
+		case "installations":
+		case "links": return pick("#fa78b2", "#d12c80");
+		case "logs": return pick("#fc5855", "#d01d21");
+		case "updates": return pick("#e2c541", "#8a6d00");
+		case "types": return pick("#4fd57f", "#0a924b");
+		case "sync": return pick("#3faff3", "#0077d7");
+		case "sqlite_reserved":
+		case "backups": return pick("#e2c541", "#8a6d00");
+		default: {
+			let hash = 0;
+			for (const letter of id) hash = hash * 31 + letter.charCodeAt(0) | 0;
+			const [dark, lightVariant] = SERIES[Math.abs(hash) % SERIES.length];
+			return pick(dark, lightVariant);
+		}
+	}
+}
+/** Whether the surface is light, as monocode's `color` reads the ink's lightness. */
+function lightSurface(background) {
+	if (!/^#[0-9a-f]{6}$/i.test(background)) return false;
+	const channel = (at) => parseInt(background.slice(at, at + 2), 16);
+	return (.2126 * channel(1) + .7152 * channel(3) + .0722 * channel(5)) / 255 > .5;
 }
 /** Bytes as a row reads them: a decimal unit and one significance step. */
 function sizeText(bytes) {
@@ -2747,6 +3076,17 @@ function segments(parts, databaseOnly) {
 }
 const databaseOnly = signal(false);
 const openIds = signal([]);
+/** The part whose row is open: its slice stays bright while the others dim, and
+* the ring's hole names it. Null while none is open. */
+function activePart(parts) {
+	return openIds().find((id) => parts.some((part) => part.id === id)) ?? null;
+}
+/** The part under the pointer, whose slice the ring holds bright while it is
+* there. nsh 0.9.0 has no `onMouseEnter` — the pointer move is what reaches JS —
+* so the ring's own frame decides whether a move is still over it. */
+const hoveredPart = signal(null);
+/** The backup a pointer is over, whose row trades its size for the restore button. */
+const hoveredBackup = signal(null);
 /** The row a clean is waiting on confirmation for, if any. */
 const pendingClean = signal(null);
 function toggle(id) {
@@ -2757,6 +3097,22 @@ function StoragePage(props) {
 	const state = () => props.state();
 	const parts = () => segments(state().storage.parts, databaseOnly());
 	const total = () => parts().reduce((sum, part) => sum + part.bytes, 0);
+	const inks = () => parts().map((part) => partColor(part.id, lightSurface(props.colors.background)));
+	/** The ring's frame in the header, captured once laid out; the pointer moves are
+	* read against it to say whether they are still over the ring. */
+	let ringFrame = null;
+	/** What a pointer move over the header says: the slice it is on, or none. */
+	const pointedAt = (position) => {
+		const frame = ringFrame;
+		if (!frame) return null;
+		const x = position.x - frame.origin.x;
+		const y = position.y - frame.origin.y;
+		if (x < 0 || y < 0 || x > frame.size.width || y > frame.size.height) return null;
+		return sliceAt(parts(), {
+			x,
+			y
+		});
+	};
 	const open = (id) => openIds().includes(id);
 	/** The sizes are a walk of the data directory, so they take a moment on the
 	* first read of a session: skeleton until then, the real numbers after —
@@ -2769,147 +3125,185 @@ function StoragePage(props) {
 		title: "Хранилище",
 		hint: "Сколько занимают данные и как их сохранить",
 		get children() {
-			return [
-				(() => {
-					const __nsh_hv0 = element("view");
-					prop(__nsh_hv0, "class", "flex-row");
-					prop(__nsh_hv0, "style", { gap: 8 });
-					insert(__nsh_hv0, [component(PillButton, {
+			return [component(Pending, {
+				get cold() {
+					return cold();
+				},
+				get colors() {
+					return props.colors;
+				},
+				rows: 4,
+				get children() {
+					return [component(Card, {
 						get colors() {
 							return props.colors;
 						},
-						get tone() {
-							return databaseOnly() ? void 0 : "accent";
-						},
-						label: "Все",
-						onPress: () => databaseOnly.set(false)
-					}), component(PillButton, {
-						get colors() {
-							return props.colors;
-						},
-						get tone() {
-							return databaseOnly() ? "accent" : void 0;
-						},
-						label: "База данных",
-						onPress: () => databaseOnly.set(true)
-					})]);
-					return __nsh_hv0;
-				})(),
-				component(Pending, {
-					get cold() {
-						return cold();
-					},
-					get colors() {
-						return props.colors;
-					},
-					rows: 4,
-					get children() {
-						return [component(Card, {
-							get colors() {
-								return props.colors;
-							},
-							padded: true,
-							get children() {
-								return [
-									(() => {
-										const __nsh_hv1 = element("view");
-										prop(__nsh_hv1, "style", {
-											gap: 4,
-											marginBottom: 12
+						padded: true,
+						get children() {
+							return [
+								(() => {
+									const __nsh_hv0 = element("view");
+									prop(__nsh_hv0, "class", "flex-row");
+									prop(__nsh_hv0, "style", { justifyContent: "flex-end" });
+									const __nsh_hv1 = element("view");
+									prop(__nsh_hv1, "class", "flex-row");
+									bindProp(__nsh_hv1, "style", () => ({
+										position: "relative",
+										width: 196,
+										height: 27,
+										padding: 2,
+										borderRadius: 999,
+										borderWidth: 1,
+										borderColor: props.colors.border,
+										backgroundColor: props.colors.raised
+									}));
+									const __nsh_hv2 = element("view");
+									bindProp(__nsh_hv2, "style", () => ({
+										position: "absolute",
+										top: 2,
+										width: 96,
+										height: 23,
+										borderRadius: 999,
+										backgroundColor: props.colors.accent,
+										left: databaseOnly() ? 98 : 2,
+										transitionProperty: "all",
+										transitionDuration: 100,
+										transitionTimingFunction: "ease-in-out"
+									}));
+									append(__nsh_hv1, __nsh_hv2);
+									insert(__nsh_hv1, () => [{
+										label: "Все",
+										database: false
+									}, {
+										label: "База данных",
+										database: true
+									}].map((scope) => (() => {
+										const __nsh_hv3 = element("view");
+										prop(__nsh_hv3, "onPress", () => {
+											if (databaseOnly() === scope.database) return;
+											databaseOnly.set(scope.database);
 										});
-										const __nsh_hv2 = element("text");
-										bindProp(__nsh_hv2, "style", () => ({
-											fontSize: 28,
-											lineHeight: 34,
-											fontWeight: 600,
+										bindProp(__nsh_hv3, "testID", () => scope.database ? "scope-db" : "scope-all");
+										prop(__nsh_hv3, "role", "button");
+										bindProp(__nsh_hv3, "accessibilityLabel", () => scope.label);
+										prop(__nsh_hv3, "class", "items-center justify-center");
+										prop(__nsh_hv3, "style", {
+											width: 96,
+											height: 23
+										});
+										const __nsh_hv4 = element("text");
+										bindProp(__nsh_hv4, "style", () => ({
+											fontSize: 13,
+											lineHeight: 15,
+											fontWeight: "500",
+											color: databaseOnly() === scope.database ? props.colors.accentText : props.colors.muted
+										}));
+										insert(__nsh_hv4, () => scope.label);
+										append(__nsh_hv3, __nsh_hv4);
+										return __nsh_hv3;
+									})()));
+									append(__nsh_hv0, __nsh_hv1);
+									return __nsh_hv0;
+								})(),
+								(() => {
+									const __nsh_hv5 = element("view");
+									prop(__nsh_hv5, "class", "items-center");
+									prop(__nsh_hv5, "style", {
+										gap: 14,
+										marginTop: 10,
+										marginBottom: 20
+									});
+									prop(__nsh_hv5, "onMouseMove", (event) => {
+										const id = pointedAt(pointOf(event));
+										if (id !== hoveredPart()) hoveredPart.set(id);
+									});
+									const __nsh_hv6 = element("text");
+									bindProp(__nsh_hv6, "style", () => ({
+										fontSize: 12,
+										lineHeight: 16,
+										color: props.colors.muted
+									}));
+									insert(__nsh_hv6, () => databaseOnly() ? "Содержимое рабочей базы ARK и журнал SQLite" : "Установки, данные и локальные ИИ-модели Mundus");
+									append(__nsh_hv5, __nsh_hv6);
+									insert(__nsh_hv5, component(DitherDonut, {
+										get parts() {
+											return parts();
+										},
+										get inks() {
+											return inks();
+										},
+										get active() {
+											return hoveredPart() ?? activePart(parts());
+										},
+										onFrame: (frame) => {
+											ringFrame = frame;
+										},
+										get figure() {
+											return sizeText(total());
+										},
+										get ink() {
+											return props.colors.foreground;
+										},
+										get muted() {
+											return props.colors.muted;
+										},
+										testID: "storage-ring",
+										onPress: (id) => {
+											if (parts().find((part) => part.id === id)?.detail?.length) toggle(id);
+										}
+									}), __nsh_hv6);
+									return __nsh_hv5;
+								})(),
+								(() => {
+									const __nsh_hv7 = element("view");
+									insert(__nsh_hv7, () => parts().map((part) => (() => {
+										const __nsh_hv8 = element("view");
+										bindProp(__nsh_hv8, "key", () => part.id);
+										const __nsh_hv9 = element("view");
+										prop(__nsh_hv9, "class", "flex-row items-center");
+										prop(__nsh_hv9, "style", {
+											gap: 10,
+											paddingVertical: 4,
+											borderRadius: 8,
+											paddingHorizontal: 6
+										});
+										prop(__nsh_hv9, "hoverStyle", { backgroundColor: "rgba(255,255,255,0.05)" });
+										prop(__nsh_hv9, "onMouseMove", () => {
+											if (hoveredPart() !== part.id) hoveredPart.set(part.id);
+										});
+										prop(__nsh_hv9, "onPress", () => {
+											if (part.detail?.length) toggle(part.id);
+										});
+										const __nsh_hv10 = element("view");
+										prop(__nsh_hv10, "style", {
+											flexGrow: 1,
+											flexShrink: 1,
+											minWidth: 0
+										});
+										const __nsh_hv11 = element("text");
+										bindProp(__nsh_hv11, "style", () => ({
+											fontSize: 13,
+											lineHeight: 18,
 											color: props.colors.foreground
 										}));
-										insert(__nsh_hv2, () => sizeText(total()));
-										const __nsh_hv3 = element("text");
-										bindProp(__nsh_hv3, "style", () => ({
-											fontSize: 12,
-											lineHeight: 16,
-											color: props.colors.muted
-										}));
-										insert(__nsh_hv3, () => databaseOnly() ? "Содержимое рабочей базы ARK и журнал SQLite" : "Установки, данные и локальные ИИ-модели Mundus");
-										append(__nsh_hv1, __nsh_hv2);
-										append(__nsh_hv1, __nsh_hv3);
-										return __nsh_hv1;
-									})(),
-									(() => {
-										const __nsh_hv4 = element("view");
-										prop(__nsh_hv4, "class", "flex-row");
-										prop(__nsh_hv4, "style", {
-											height: 27,
-											gap: 2,
-											marginBottom: 14
+										insert(__nsh_hv11, () => part.label);
+										append(__nsh_hv10, __nsh_hv11);
+										const __nsh_hv12 = element("view");
+										prop(__nsh_hv12, "style", {
+											width: 116,
+											height: 28,
+											flexShrink: 0,
+											alignItems: "flex-end",
+											justifyContent: "center"
 										});
-										insert(__nsh_hv4, () => parts().map((part) => (() => {
-											const __nsh_hv5 = element("view");
-											bindProp(__nsh_hv5, "key", () => part.id);
-											bindProp(__nsh_hv5, "style", () => ({
-												flexGrow: total() > 0 ? part.bytes / total() * 100 : 1,
-												minWidth: 4,
-												height: 27,
-												borderRadius: 5,
-												backgroundColor: partColor(part.id)
-											}));
-											prop(__nsh_hv5, "hoverStyle", { opacity: .72 });
-											bindProp(__nsh_hv5, "tooltip", () => (() => {
-												const __nsh_hv6 = element("text");
-												prop(__nsh_hv6, "style", {
-													fontSize: 12,
-													color: "#ffffff"
-												});
-												insert(__nsh_hv6, () => `${part.label}: ${sizeText(part.bytes)}`);
-												return __nsh_hv6;
-											})());
-											prop(__nsh_hv5, "onPress", () => {
-												const id = part.id;
-												if (!open(id) && part.detail?.length) toggle(id);
-											});
-											return __nsh_hv5;
-										})()));
-										return __nsh_hv4;
-									})(),
-									(() => {
-										const __nsh_hv7 = element("view");
-										insert(__nsh_hv7, () => parts().map((part) => (() => {
-											const __nsh_hv8 = element("view");
-											bindProp(__nsh_hv8, "key", () => part.id);
-											const __nsh_hv9 = element("view");
-											prop(__nsh_hv9, "class", "flex-row items-center");
-											prop(__nsh_hv9, "style", {
-												gap: 10,
-												paddingVertical: 9,
-												borderRadius: 8,
-												paddingHorizontal: 6
-											});
-											prop(__nsh_hv9, "hoverStyle", { backgroundColor: "rgba(255,255,255,0.05)" });
-											prop(__nsh_hv9, "onPress", () => {
-												if (part.detail?.length) toggle(part.id);
-											});
-											const __nsh_hv10 = element("view");
-											bindProp(__nsh_hv10, "style", () => ({
-												width: 16,
-												height: 16,
-												borderRadius: 8,
-												backgroundColor: partColor(part.id)
-											}));
-											const __nsh_hv11 = element("view");
-											prop(__nsh_hv11, "style", {
-												flexGrow: 1,
-												flexShrink: 1,
-												minWidth: 0
-											});
-											const __nsh_hv12 = element("text");
-											bindProp(__nsh_hv12, "style", () => ({
-												fontSize: 13,
-												lineHeight: 18,
-												color: props.colors.foreground
-											}));
-											insert(__nsh_hv12, () => part.label);
-											append(__nsh_hv11, __nsh_hv12);
+										insert(__nsh_hv12, () => part.cleanable && hoveredPart() === part.id ? component(PillButton, {
+											get colors() {
+												return props.colors;
+											},
+											tone: "danger",
+											label: "Очистить",
+											onPress: () => pendingClean.set(part.id)
+										}) : (() => {
 											const __nsh_hv13 = element("text");
 											prop(__nsh_hv13, "class", "font-mono");
 											bindProp(__nsh_hv13, "style", () => ({
@@ -2917,219 +3311,196 @@ function StoragePage(props) {
 												color: props.colors.muted
 											}));
 											insert(__nsh_hv13, () => sizeText(part.bytes));
-											append(__nsh_hv9, __nsh_hv10);
-											append(__nsh_hv9, __nsh_hv11);
-											append(__nsh_hv9, __nsh_hv13);
-											insert(__nsh_hv9, () => part.cleanable ? component(PillButton, {
+											return __nsh_hv13;
+										})());
+										append(__nsh_hv9, __nsh_hv10);
+										append(__nsh_hv9, __nsh_hv12);
+										insert(__nsh_hv9, component(DitherSwatch, { get color() {
+											return partColor(part.id, lightSurface(props.colors.background));
+										} }), __nsh_hv10);
+										append(__nsh_hv8, __nsh_hv9);
+										insert(__nsh_hv8, () => open(part.id) && part.detail?.length ? (() => {
+											const __nsh_hv14 = element("view");
+											prop(__nsh_hv14, "style", {
+												paddingLeft: 32,
+												paddingBottom: 8
+											});
+											insert(__nsh_hv14, () => part.detail.map((item, index) => (() => {
+												const __nsh_hv15 = element("view");
+												bindProp(__nsh_hv15, "key", () => `${part.id}-${item.id}-${index}`);
+												prop(__nsh_hv15, "class", "flex-row items-center");
+												prop(__nsh_hv15, "style", {
+													gap: 10,
+													paddingVertical: 4
+												});
+												const __nsh_hv16 = element("view");
+												prop(__nsh_hv16, "style", {
+													flexGrow: 1,
+													flexShrink: 1,
+													minWidth: 0
+												});
+												const __nsh_hv17 = element("text");
+												bindProp(__nsh_hv17, "style", () => ({
+													fontSize: 12,
+													lineHeight: 16,
+													color: props.colors.muted
+												}));
+												insert(__nsh_hv17, () => item.label || item.id);
+												append(__nsh_hv16, __nsh_hv17);
+												insert(__nsh_hv16, () => item.description ? (() => {
+													const __nsh_hv18 = element("text");
+													bindProp(__nsh_hv18, "style", () => ({
+														fontSize: 11,
+														lineHeight: 14,
+														color: props.colors.muted,
+														opacity: .8
+													}));
+													insert(__nsh_hv18, () => item.description);
+													return __nsh_hv18;
+												})() : null);
+												const __nsh_hv19 = element("text");
+												prop(__nsh_hv19, "class", "font-mono");
+												bindProp(__nsh_hv19, "style", () => ({
+													fontSize: 12,
+													color: props.colors.muted
+												}));
+												insert(__nsh_hv19, () => sizeText(item.bytes));
+												append(__nsh_hv15, __nsh_hv16);
+												append(__nsh_hv15, __nsh_hv19);
+												return __nsh_hv15;
+											})()));
+											return __nsh_hv14;
+										})() : null);
+										return __nsh_hv8;
+									})()));
+									return __nsh_hv7;
+								})()
+							];
+						}
+					}), (() => {
+						const __nsh_hv20 = element("view");
+						insert(__nsh_hv20, [component(SectionLabel, {
+							get colors() {
+								return props.colors;
+							},
+							get children() {
+								return "Резервные копии";
+							}
+						}), component(Card, {
+							get colors() {
+								return props.colors;
+							},
+							get children() {
+								return [
+									() => state().backups.length ? state().backups.map((backup, index, list) => BackupRow({
+										colors: props.colors,
+										backup,
+										last: index === list.length - 1,
+										hovered: hoveredBackup() === backup.id,
+										onHover: () => {
+											if (hoveredBackup() !== backup.id) hoveredBackup.set(backup.id);
+										},
+										onRestore: () => props.onCommand("backups.restore", { id: backup.id })
+									})) : component(CardRow, {
+										get colors() {
+											return props.colors;
+										},
+										title: "Копий нет",
+										subtitle: "Engine ещё не сделал ни одной",
+										last: true
+									}),
+									component(CardRow, {
+										get colors() {
+											return props.colors;
+										},
+										title: "Сделать копию сейчас",
+										subtitle: "Снимок базы рядом с данными Engine",
+										last: false,
+										get right() {
+											return component(PillButton, {
 												get colors() {
 													return props.colors;
 												},
-												tone: "danger",
-												label: "Очистить",
-												onPress: () => pendingClean.set(part.id)
-											}) : null);
-											append(__nsh_hv8, __nsh_hv9);
-											insert(__nsh_hv8, () => open(part.id) && part.detail?.length ? (() => {
-												const __nsh_hv14 = element("view");
-												prop(__nsh_hv14, "style", {
-													paddingLeft: 32,
-													paddingBottom: 8
-												});
-												insert(__nsh_hv14, () => part.detail.map((item, index) => (() => {
-													const __nsh_hv15 = element("view");
-													bindProp(__nsh_hv15, "key", () => `${part.id}-${item.id}-${index}`);
-													prop(__nsh_hv15, "class", "flex-row items-center");
-													prop(__nsh_hv15, "style", {
-														gap: 10,
-														paddingVertical: 4
-													});
-													const __nsh_hv16 = element("view");
-													prop(__nsh_hv16, "style", {
-														flexGrow: 1,
-														flexShrink: 1,
-														minWidth: 0
-													});
-													const __nsh_hv17 = element("text");
-													bindProp(__nsh_hv17, "style", () => ({
-														fontSize: 12,
-														lineHeight: 16,
-														color: props.colors.muted
-													}));
-													insert(__nsh_hv17, () => item.label || item.id);
-													append(__nsh_hv16, __nsh_hv17);
-													insert(__nsh_hv16, () => item.description ? (() => {
-														const __nsh_hv18 = element("text");
-														bindProp(__nsh_hv18, "style", () => ({
-															fontSize: 11,
-															lineHeight: 14,
-															color: props.colors.muted,
-															opacity: .8
-														}));
-														insert(__nsh_hv18, () => item.description);
-														return __nsh_hv18;
-													})() : null);
-													const __nsh_hv19 = element("text");
-													prop(__nsh_hv19, "class", "font-mono");
-													bindProp(__nsh_hv19, "style", () => ({
-														fontSize: 12,
-														color: props.colors.muted
-													}));
-													insert(__nsh_hv19, () => sizeText(item.bytes));
-													append(__nsh_hv15, __nsh_hv16);
-													append(__nsh_hv15, __nsh_hv19);
-													return __nsh_hv15;
-												})()));
-												return __nsh_hv14;
-											})() : null);
-											return __nsh_hv8;
-										})()));
-										return __nsh_hv7;
-									})()
+												tone: "accent",
+												label: "Создать",
+												onPress: () => props.onCommand("backups.create")
+											});
+										}
+									}),
+									component(CardRow, {
+										get colors() {
+											return props.colors;
+										},
+										title: "Хранить копий",
+										subtitle: "Старые снимки удаляются автоматически после каждого нового",
+										last: true,
+										get right() {
+											return (() => {
+												const __nsh_hv21 = element("view");
+												prop(__nsh_hv21, "class", "flex-row items-center");
+												prop(__nsh_hv21, "style", { gap: 6 });
+												const __nsh_hv22 = element("text");
+												prop(__nsh_hv22, "class", "font-mono");
+												bindProp(__nsh_hv22, "style", () => ({
+													fontSize: 13,
+													color: props.colors.foreground
+												}));
+												insert(__nsh_hv22, () => String(state().settings.backupRetentionCount));
+												append(__nsh_hv21, __nsh_hv22);
+												insert(__nsh_hv21, component(PillButton, {
+													get colors() {
+														return props.colors;
+													},
+													label: "−",
+													onPress: () => props.onCommand("settings.backupRetention", { value: Math.max(1, state().settings.backupRetentionCount - 1) })
+												}), __nsh_hv22);
+												insert(__nsh_hv21, component(PillButton, {
+													get colors() {
+														return props.colors;
+													},
+													label: "+",
+													onPress: () => props.onCommand("settings.backupRetention", { value: Math.min(100, state().settings.backupRetentionCount + 1) })
+												}));
+												return __nsh_hv21;
+											})();
+										}
+									})
 								];
 							}
-						}), (() => {
-							const __nsh_hv20 = element("view");
-							insert(__nsh_hv20, [component(SectionLabel, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return "Резервные копии";
-								}
-							}), component(Card, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return [
-										() => state().backups.length ? state().backups.map((backup, index, list) => component(CardRow, {
-											get key() {
-												return backup.id;
-											},
-											get colors() {
-												return props.colors;
-											},
-											get title() {
-												return backup.id;
-											},
-											get subtitle() {
-												return [stamp(backup.modified), backup.size].filter(Boolean).join(" · ");
-											},
-											get last() {
-												return index === list.length - 1;
-											},
-											get right() {
-												return component(PillButton, {
-													get colors() {
-														return props.colors;
-													},
-													tone: "danger",
-													label: "Восстановить",
-													onPress: () => props.onCommand("backups.restore", { id: backup.id })
-												});
-											}
-										})) : component(CardRow, {
-											get colors() {
-												return props.colors;
-											},
-											title: "Копий нет",
-											subtitle: "Engine ещё не сделал ни одной",
-											last: true
-										}),
-										component(CardRow, {
-											get colors() {
-												return props.colors;
-											},
-											title: "Сделать копию сейчас",
-											subtitle: "Снимок базы рядом с данными Engine",
-											last: false,
-											get right() {
-												return component(PillButton, {
-													get colors() {
-														return props.colors;
-													},
-													tone: "accent",
-													label: "Создать",
-													onPress: () => props.onCommand("backups.create")
-												});
-											}
-										}),
-										component(CardRow, {
-											get colors() {
-												return props.colors;
-											},
-											title: "Хранить копий",
-											subtitle: "Старые снимки удаляются автоматически после каждого нового",
-											last: true,
-											get right() {
-												return (() => {
-													const __nsh_hv21 = element("view");
-													prop(__nsh_hv21, "class", "flex-row items-center");
-													prop(__nsh_hv21, "style", { gap: 6 });
-													const __nsh_hv22 = element("text");
-													prop(__nsh_hv22, "class", "font-mono");
-													bindProp(__nsh_hv22, "style", () => ({
-														fontSize: 13,
-														color: props.colors.foreground
-													}));
-													insert(__nsh_hv22, () => String(state().settings.backupRetentionCount));
-													append(__nsh_hv21, __nsh_hv22);
-													insert(__nsh_hv21, component(PillButton, {
-														get colors() {
-															return props.colors;
-														},
-														label: "−",
-														onPress: () => props.onCommand("settings.backupRetention", { value: Math.max(1, state().settings.backupRetentionCount - 1) })
-													}), __nsh_hv22);
-													insert(__nsh_hv21, component(PillButton, {
-														get colors() {
-															return props.colors;
-														},
-														label: "+",
-														onPress: () => props.onCommand("settings.backupRetention", { value: Math.min(100, state().settings.backupRetentionCount + 1) })
-													}));
-													return __nsh_hv21;
-												})();
-											}
-										})
-									];
-								}
-							})]);
-							return __nsh_hv20;
-						})()];
-					}
-				}),
-				() => pendingClean() ? component(Modal, {
-					get title() {
-						return `Очистить «${parts().find((part) => part.id === pendingClean())?.label ?? pendingClean()}»?`;
-					},
-					get colors() {
-						return props.colors;
-					},
-					onDismiss: () => pendingClean.set(null),
-					get footer() {
-						return [component(Cancel, {
-							get colors() {
-								return props.colors;
-							},
-							onPress: () => pendingClean.set(null)
-						}), component(Confirm, {
-							get colors() {
-								return props.colors;
-							},
-							label: "Очистить",
-							onPress: () => {
-								const id = pendingClean();
-								pendingClean.set(null);
-								if (id) props.onCommand("storage.clean", { id });
-							}
-						})];
-					},
-					get children() {
-						return note(props.colors, `Будет удалено: ${sizeText(parts().find((part) => part.id === pendingClean())?.bytes ?? 0)}. Действие необратимо — данные категории исчезнут, восстановить их будет нельзя.`);
-					}
-				}) : null
-			];
+						})]);
+						return __nsh_hv20;
+					})()];
+				}
+			}), () => pendingClean() ? component(Modal, {
+				get title() {
+					return `Очистить «${parts().find((part) => part.id === pendingClean())?.label ?? pendingClean()}»?`;
+				},
+				get colors() {
+					return props.colors;
+				},
+				onDismiss: () => pendingClean.set(null),
+				get footer() {
+					return [component(Cancel, {
+						get colors() {
+							return props.colors;
+						},
+						onPress: () => pendingClean.set(null)
+					}), component(Confirm, {
+						get colors() {
+							return props.colors;
+						},
+						label: "Очистить",
+						onPress: () => {
+							const id = pendingClean();
+							pendingClean.set(null);
+							if (id) props.onCommand("storage.clean", { id });
+						}
+					})];
+				},
+				get children() {
+					return note(props.colors, `Будет удалено: ${sizeText(parts().find((part) => part.id === pendingClean())?.bytes ?? 0)}. Действие необратимо — данные категории исчезнут, восстановить их будет нельзя.`);
+				}
+			}) : null];
 		}
 	});
 }
