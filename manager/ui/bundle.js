@@ -702,6 +702,7 @@ function go(route) {
 //#region chrome.ts
 /** The draggable band above the page content. */
 const TITLEBAR_HEIGHT = 48;
+const PAGE_TOP = 40;
 function reservesCaptions() {
 	const host = platform();
 	return host === "win32" || host === "windows";
@@ -726,14 +727,15 @@ function headerHeight() {
 * The space above the sidebar's first row.
 *
 * macOS draws the traffic lights over that corner, so the first row starts
-* below the band they sit in. Windows draws its caption buttons along the title
-* row, and the sidebar keeps that row's height clear: the strip above the rows
-* stays a drag target, and the first row does not sit against the window edge.
+* below the band they sit in. Windows has nothing there but the caption buttons
+* at the far right, so the first row starts where the page's content starts —
+* `PAGE_TOP`, the air above a page's heading — and the two read as one line.
+* The sheet's own margin is the page's, not the sidebar's.
 */
 function sidebarTopInset() {
 	const host = platform();
 	if (host === "darwin" || host === "macos") return MAC_LIGHTS_INSET;
-	if (host === "win32" || host === "windows") return 48;
+	if (host === "win32" || host === "windows") return 40;
 	return 16;
 }
 
