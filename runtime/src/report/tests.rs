@@ -355,6 +355,27 @@ fn pending_crashes_are_the_unmarked_ones() {
     assert_eq!(pending, vec![fresh]);
 }
 
+/// Файл, начатый не этой сборкой, оставлен прежней установкой: падения этого
+/// движка в нём нет, и тикета о нём не будет, а свежее падение рядом уходит
+/// (MNDS-39, MNDS-40).
+#[test]
+fn foreign_crash_files_are_not_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let crashes = dir.path().join("crashes");
+    panic_file(
+        &crashes,
+        "panic-2026-09-10T01-41-11.772Z.log",
+        "other-engine v0.1.0 crashed\nlocation: /rustc/std/src/io/stdio.rs:1165:9\n",
+    );
+    let fresh = panic_file(
+        &crashes,
+        "panic-2026-12-11T09-00-00.000Z.log",
+        "mundus-engine v0.11.0 crashed\nlocation: src/main.rs:1:1\n",
+    );
+
+    assert_eq!(auto_crash::pending(dir.path()), vec![fresh]);
+}
+
 /// Отчёт уходит один раз: после успешной отправки рядом лежит флаг, и
 /// следующий старт Engine молчит.
 #[tokio::test]

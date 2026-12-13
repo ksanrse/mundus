@@ -28,6 +28,11 @@ const MAX_PENDING: usize = 5;
 const CRASH_DESCRIPTION: &str = "Автоматический отчёт о сбое при запуске";
 /// Заголовок тикета, когда panic-файл пуст: лучше такой, чем ни одного отчёта.
 const FALLBACK_TITLE: &str = "Движок упал при запуске";
+/// Начало первой строки panic-файла, которую пишет `crash_reporter` этой
+/// сборки. Файл, начатый иначе, оставила другая установка или другое поколение
+/// движка: папка `crashes/` переживает обновление, и такой файл никогда не
+/// станет падением этой сборки (MNDS-39, MNDS-40).
+const CRASH_HEADER: &str = "mundus-engine v";
 
 /// Запускает разбор прошлых падений в фоне: старт Engine ждать сеть не должен.
 pub fn spawn(data_dir: PathBuf) {
@@ -67,8 +72,9 @@ where
     }
 }
 
-/// Непомеченные падения, от старых к новым. Имена начинаются с отметки
-/// времени, поэтому текстовая сортировка и есть хронология; берём свежие.
+/// Непомеченные падения этой сборки, от старых к новым. Имена начинаются с
+/// отметки времени, поэтому текстовая сортировка и есть хронология; берём
+/// свежие.
 pub(super) fn pending(data_dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(data_dir.join("crashes")) else {
         return Vec::new();
@@ -77,6 +83,7 @@ pub(super) fn pending(data_dir: &Path) -> Vec<PathBuf> {
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| is_panic_log(path) && !handled(path).exists())
+        .filter(|path| written_by_this_engine(path))
         .collect();
     files.sort();
     let keep = files.len().saturating_sub(MAX_PENDING);
@@ -87,6 +94,16 @@ fn is_panic_log(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.starts_with("panic-") && name.ends_with(".log"))
+}
+
+/// Первая строка файла — версия движка, который упал. Чужой заголовок значит,
+/// что падение оставила не эта сборка: отчёт о нём — тикет о сбое, которого не
+/// было, с чужим именем и логами сегодняшнего запуска.
+fn written_by_this_engine(path: &Path) -> bool {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|body| body.lines().next().map(str::trim).map(str::to_owned))
+        .is_some_and(|line| line.starts_with(CRASH_HEADER))
 }
 
 /// `<panic-….log>.handled`.
