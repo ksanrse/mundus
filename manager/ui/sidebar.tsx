@@ -310,7 +310,9 @@ export function Sidebar(props: {
           </View>
         </Scroll>
       </View>
-      <UpdateButton colors={props.colors} updates={props.updates} onCommand={props.onCommand} />
+      {/* A plain call, not a component: the host memoizes a child component's
+          props, and the download progress would freeze on its first value. */}
+      {UpdateButton({ colors: props.colors, updates: props.updates, onCommand: props.onCommand })}
     </View>
   );
 }

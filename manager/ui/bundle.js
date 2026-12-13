@@ -1112,16 +1112,10 @@ function Sidebar(props) {
 			}
 		}), __nsh_hv18);
 		append(__nsh_hv16, __nsh_hv17);
-		insert(__nsh_hv16, component(UpdateButton, {
-			get colors() {
-				return props.colors;
-			},
-			get updates() {
-				return props.updates;
-			},
-			get onCommand() {
-				return props.onCommand;
-			}
+		insert(__nsh_hv16, () => UpdateButton({
+			colors: props.colors,
+			updates: props.updates,
+			onCommand: props.onCommand
 		}));
 		return __nsh_hv16;
 	})();
