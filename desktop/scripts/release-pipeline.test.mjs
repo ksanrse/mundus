@@ -247,6 +247,22 @@ test("nightly mac job does not gate the Windows release job (KOS-349)", async ()
   assert.doesNotMatch(winBlock, /release-mac/);
 });
 
+// package-macos-dmg.mjs copies desktop/.tmp/native/macos/engine-menu-bar with
+// no guard, so the job that stages the bundle must have compiled the Swift
+// helper first. The 12 December nightly died at staging (FATAL: ENOENT
+// engine-menu-bar) because the step ran `just build-native`, which builds only
+// the Engine and Manager; `just build-mac` is the recipe that also runs
+// build-macos-native.mjs.
+test("nightly mac job builds the Swift tray helper its bundle requires", async () => {
+  const workflow = await readFile(
+    path.join(scripts, "..", "..", ".github", "workflows", "nightly-release.yml"),
+    "utf8",
+  );
+  const buildStep = workflow.split("release-mac:")[1].split("publish-mac:")[0];
+  assert.match(buildStep, /just build-mac\b/);
+  assert.doesNotMatch(buildStep, /just build-native\b/);
+});
+
 // The mac build/publish split: the macOS runner only builds the DMG and
 // uploads desktop/release/*; a Linux publish-mac job starts after `release`
 // (needs replaces the old in-job manifest.json poll, KOS-349/KOS-350) and
