@@ -290,6 +290,14 @@ impl NativeComponent for ManagerBridge {
                 json!({ "backup_id": Self::id(args) }),
                 "storage",
             ),
+            // «Очистить» в «Хранилище»: страница спросила подтверждение,
+            // здесь — только вызов и перезагрузка состояния.
+            "storage.clean" => loader.then_reload(
+                "storage",
+                "manager.data.clean",
+                json!({ "id": Self::id(args) }),
+                "storage",
+            ),
 
             // Updates: status is read, the download and the install need a
             // click each — nothing downloads behind the user's back.

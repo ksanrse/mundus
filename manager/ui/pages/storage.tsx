@@ -1,6 +1,7 @@
 import { Text, View, signal } from "nsh";
 import { CardRow, PillButton } from "../nsh-ui";
 import { Card, SectionLabel } from "../page";
+import { Cancel, Confirm, Modal, note } from "../modal";
 import type { PageProps } from "../commands";
 import type { StoragePart } from "../state";
 import { isRead } from "../state";
@@ -113,6 +114,8 @@ function segments(parts: StoragePart[], databaseOnly: boolean): StoragePart[] {
 
 const databaseOnly = signal(false);
 const openIds = signal<string[]>([]);
+/** The row a clean is waiting on confirmation for, if any. */
+const pendingClean = signal<string | null>(null);
 
 function toggle(id: string) {
   const open = openIds();
@@ -228,6 +231,14 @@ export function StoragePage(props: PageProps) {
                   <Text class="font-mono" style={{ fontSize: 12.5, color: props.colors.muted }}>
                     {sizeText(part.bytes)}
                   </Text>
+                  {part.cleanable ? (
+                    <PillButton
+                      colors={props.colors}
+                      tone="danger"
+                      label="Очистить"
+                      onPress={() => pendingClean.set(part.id)}
+                    />
+                  ) : null}
                 </View>
                 {open(part.id) && part.detail?.length ? (
                   <View style={{ paddingLeft: 32, paddingBottom: 8 }}>
@@ -332,6 +343,33 @@ export function StoragePage(props: PageProps) {
           </Card>
         </View>
       </Pending>
+
+      {pendingClean() ? (
+        <Modal
+          title={`Очистить «${parts().find((part) => part.id === pendingClean())?.label ?? pendingClean()}»?`}
+          colors={props.colors}
+          onDismiss={() => pendingClean.set(null)}
+          footer={
+            <>
+              <Cancel colors={props.colors} onPress={() => pendingClean.set(null)} />
+              <Confirm
+                colors={props.colors}
+                label="Очистить"
+                onPress={() => {
+                  const id = pendingClean();
+                  pendingClean.set(null);
+                  if (id) props.onCommand("storage.clean", { id });
+                }}
+              />
+            </>
+          }
+        >
+          {note(
+            props.colors,
+            `Будет удалено: ${sizeText(parts().find((part) => part.id === pendingClean())?.bytes ?? 0)}. Действие необратимо — данные категории исчезнут, восстановить их будет нельзя.`,
+          )}
+        </Modal>
+      ) : null}
     </Page>
   );
 }

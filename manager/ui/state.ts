@@ -21,13 +21,15 @@ export type DeviceRow = {
 /** A device that Hello'd us and waits for «Принять / Отклонить» (KOS-369). */
 export type PairingRequest = { id: string; name: string; platform: string; appVersion: string };
 
-/** One piece of the data folder. `detail` is the Engine's own split of it. */
+/** One piece of the data folder. `detail` is the Engine's own split of it.
+ * `cleanable` is the Engine's verdict: only rows it allows may be deleted. */
 export type StoragePart = {
   id: string;
   label: string;
   description: string;
   size: string;
   bytes: number;
+  cleanable?: boolean;
   detail?: StoragePart[];
 };
 

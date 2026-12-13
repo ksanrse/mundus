@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Fixed category ids — the Manager renders them in this order.
 #[derive(Clone, Copy)]
-enum Category {
+pub(super) enum Category {
     Database,
     Backups,
     Packages,
@@ -87,7 +87,7 @@ const ALL_CATEGORIES: &[Category] = &[
 /// Classify one top-level entry of the data dir by its file name.
 /// `is_package_root` covers the case where the store does not sit at
 /// `<data_dir>/packages`.
-fn classify(name: &str, is_package_root: bool) -> Category {
+pub(super) fn classify(name: &str, is_package_root: bool) -> Category {
     match name {
         "ark.db" | "ark.db-wal" | "ark.db-shm" | "ark.db-journal" => Category::Database,
         "backups" => Category::Backups,
@@ -148,7 +148,7 @@ fn add_path(acc: &mut BTreeMap<usize, u64>, category: Category, bytes: u64) {
     *acc.entry(category as usize).or_default() += bytes;
 }
 
-fn storage_breakdown(data_dir: &Path, package_root: &Path) -> Value {
+pub(super) fn storage_breakdown(data_dir: &Path, package_root: &Path) -> Value {
     let package_root = std::fs::canonicalize(package_root).ok();
     let mut acc: BTreeMap<usize, u64> = BTreeMap::new();
     let mut details: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
@@ -231,14 +231,19 @@ impl ManagerState {
 }
 
 async fn installed_storage(data_dir: PathBuf, package_root: PathBuf) -> Result<Value, String> {
-    tokio::task::spawn_blocking(move || {
-        let mut value = storage_breakdown(&data_dir, &package_root);
-        external::add_external_storage(&mut value, &data_dir, &package_root);
-        presentation::describe(&mut value);
-        value
-    })
-    .await
-    .map_err(|e| e.to_string())
+    tokio::task::spawn_blocking(move || full_breakdown(&data_dir, &package_root))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The whole storage picture the Manager renders — inventory, external roots,
+/// labels. `storage_clean` resolves a row's id through the same pipeline, so
+/// the id the page shows always maps back to the paths it measured.
+pub(super) fn full_breakdown(data_dir: &Path, package_root: &Path) -> Value {
+    let mut value = storage_breakdown(data_dir, package_root);
+    external::add_external_storage(&mut value, data_dir, package_root);
+    presentation::describe(&mut value);
+    value
 }
 
 #[cfg(test)]

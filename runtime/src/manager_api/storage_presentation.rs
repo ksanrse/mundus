@@ -105,6 +105,9 @@ pub(super) fn describe(value: &mut Value) {
     for category in categories.iter_mut() {
         let id = category["id"].as_str().unwrap_or_default().to_owned();
         category["description"] = json!(purpose(&id));
+        // Какие строки «Хранилища» можно удалить кнопкой «Очистить» — решает
+        // allowlist очистки, а не страница.
+        category["cleanable"] = json!(crate::manager_api::storage_clean::is_cleanable(&id));
         expand_details(category, &id);
         if let Some(details) = category["detail"].as_array_mut() {
             for detail in details {

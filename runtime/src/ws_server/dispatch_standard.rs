@@ -127,6 +127,10 @@ pub(super) async fn dispatch_standard(
                 .clear_legacy_quarantine()
                 .await
                 .map(LocalResponse::ok),
+            "data.clean" => manager_state
+                .data_clean(params.get("id").and_then(Value::as_str).unwrap_or_default())
+                .await
+                .map(LocalResponse::ok),
             "data.types" => manager_state
                 .data_types(&ark_host)
                 .await

@@ -2707,6 +2707,8 @@ function segments(parts, databaseOnly) {
 }
 const databaseOnly = signal(false);
 const openIds = signal([]);
+/** The row a clean is waiting on confirmation for, if any. */
+const pendingClean = signal(null);
 function toggle(id) {
 	const open = openIds();
 	openIds.set(open.includes(id) ? open.filter((entry) => entry !== id) : [...open, id]);
@@ -2727,320 +2729,361 @@ function StoragePage(props) {
 		title: "Хранилище",
 		hint: "Сколько занимают данные и как их сохранить",
 		get children() {
-			return [(() => {
-				const __nsh_hv0 = element("view");
-				prop(__nsh_hv0, "class", "flex-row");
-				prop(__nsh_hv0, "style", { gap: 8 });
-				insert(__nsh_hv0, [component(PillButton, {
+			return [
+				(() => {
+					const __nsh_hv0 = element("view");
+					prop(__nsh_hv0, "class", "flex-row");
+					prop(__nsh_hv0, "style", { gap: 8 });
+					insert(__nsh_hv0, [component(PillButton, {
+						get colors() {
+							return props.colors;
+						},
+						get tone() {
+							return databaseOnly() ? void 0 : "accent";
+						},
+						label: "Все",
+						onPress: () => databaseOnly.set(false)
+					}), component(PillButton, {
+						get colors() {
+							return props.colors;
+						},
+						get tone() {
+							return databaseOnly() ? "accent" : void 0;
+						},
+						label: "База данных",
+						onPress: () => databaseOnly.set(true)
+					})]);
+					return __nsh_hv0;
+				})(),
+				component(Pending, {
+					get cold() {
+						return cold();
+					},
 					get colors() {
 						return props.colors;
 					},
-					get tone() {
-						return databaseOnly() ? void 0 : "accent";
-					},
-					label: "Все",
-					onPress: () => databaseOnly.set(false)
-				}), component(PillButton, {
-					get colors() {
-						return props.colors;
-					},
-					get tone() {
-						return databaseOnly() ? "accent" : void 0;
-					},
-					label: "База данных",
-					onPress: () => databaseOnly.set(true)
-				})]);
-				return __nsh_hv0;
-			})(), component(Pending, {
-				get cold() {
-					return cold();
-				},
-				get colors() {
-					return props.colors;
-				},
-				rows: 4,
-				get children() {
-					return [
-						component(Card, {
-							get colors() {
-								return props.colors;
-							},
-							padded: true,
-							get children() {
-								return [
-									(() => {
-										const __nsh_hv1 = element("view");
-										prop(__nsh_hv1, "style", {
-											gap: 4,
-											marginBottom: 12
-										});
-										const __nsh_hv2 = element("text");
-										bindProp(__nsh_hv2, "style", () => ({
-											fontSize: 28,
-											lineHeight: 34,
-											fontWeight: 600,
-											color: props.colors.foreground
-										}));
-										insert(__nsh_hv2, () => sizeText(total()));
-										const __nsh_hv3 = element("text");
-										bindProp(__nsh_hv3, "style", () => ({
-											fontSize: 12,
-											lineHeight: 16,
-											color: props.colors.muted
-										}));
-										insert(__nsh_hv3, () => databaseOnly() ? "Содержимое рабочей базы ARK и журнал SQLite" : "Установки, данные и локальные ИИ-модели Mundus");
-										append(__nsh_hv1, __nsh_hv2);
-										append(__nsh_hv1, __nsh_hv3);
-										return __nsh_hv1;
-									})(),
-									(() => {
-										const __nsh_hv4 = element("view");
-										prop(__nsh_hv4, "class", "flex-row");
-										prop(__nsh_hv4, "style", {
-											height: 27,
-											gap: 2,
-											marginBottom: 14
-										});
-										insert(__nsh_hv4, () => parts().map((part) => (() => {
-											const __nsh_hv5 = element("view");
-											bindProp(__nsh_hv5, "key", () => part.id);
-											bindProp(__nsh_hv5, "style", () => ({
-												flexGrow: total() > 0 ? part.bytes / total() * 100 : 1,
-												minWidth: 4,
+					rows: 4,
+					get children() {
+						return [
+							component(Card, {
+								get colors() {
+									return props.colors;
+								},
+								padded: true,
+								get children() {
+									return [
+										(() => {
+											const __nsh_hv1 = element("view");
+											prop(__nsh_hv1, "style", {
+												gap: 4,
+												marginBottom: 12
+											});
+											const __nsh_hv2 = element("text");
+											bindProp(__nsh_hv2, "style", () => ({
+												fontSize: 28,
+												lineHeight: 34,
+												fontWeight: 600,
+												color: props.colors.foreground
+											}));
+											insert(__nsh_hv2, () => sizeText(total()));
+											const __nsh_hv3 = element("text");
+											bindProp(__nsh_hv3, "style", () => ({
+												fontSize: 12,
+												lineHeight: 16,
+												color: props.colors.muted
+											}));
+											insert(__nsh_hv3, () => databaseOnly() ? "Содержимое рабочей базы ARK и журнал SQLite" : "Установки, данные и локальные ИИ-модели Mundus");
+											append(__nsh_hv1, __nsh_hv2);
+											append(__nsh_hv1, __nsh_hv3);
+											return __nsh_hv1;
+										})(),
+										(() => {
+											const __nsh_hv4 = element("view");
+											prop(__nsh_hv4, "class", "flex-row");
+											prop(__nsh_hv4, "style", {
 												height: 27,
-												borderRadius: 5,
-												backgroundColor: partColor(part.id)
-											}));
-											prop(__nsh_hv5, "hoverStyle", { opacity: .72 });
-											bindProp(__nsh_hv5, "tooltip", () => (() => {
-												const __nsh_hv6 = element("text");
-												prop(__nsh_hv6, "style", {
-													fontSize: 12,
-													color: "#ffffff"
+												gap: 2,
+												marginBottom: 14
+											});
+											insert(__nsh_hv4, () => parts().map((part) => (() => {
+												const __nsh_hv5 = element("view");
+												bindProp(__nsh_hv5, "key", () => part.id);
+												bindProp(__nsh_hv5, "style", () => ({
+													flexGrow: total() > 0 ? part.bytes / total() * 100 : 1,
+													minWidth: 4,
+													height: 27,
+													borderRadius: 5,
+													backgroundColor: partColor(part.id)
+												}));
+												prop(__nsh_hv5, "hoverStyle", { opacity: .72 });
+												bindProp(__nsh_hv5, "tooltip", () => (() => {
+													const __nsh_hv6 = element("text");
+													prop(__nsh_hv6, "style", {
+														fontSize: 12,
+														color: "#ffffff"
+													});
+													insert(__nsh_hv6, () => `${part.label}: ${sizeText(part.bytes)}`);
+													return __nsh_hv6;
+												})());
+												prop(__nsh_hv5, "onPress", () => {
+													const id = part.id;
+													if (!open(id) && part.detail?.length) toggle(id);
 												});
-												insert(__nsh_hv6, () => `${part.label}: ${sizeText(part.bytes)}`);
-												return __nsh_hv6;
-											})());
-											prop(__nsh_hv5, "onPress", () => {
-												const id = part.id;
-												if (!open(id) && part.detail?.length) toggle(id);
+												return __nsh_hv5;
+											})()));
+											return __nsh_hv4;
+										})(),
+										(() => {
+											const __nsh_hv7 = element("view");
+											insert(__nsh_hv7, () => parts().map((part) => (() => {
+												const __nsh_hv8 = element("view");
+												bindProp(__nsh_hv8, "key", () => part.id);
+												const __nsh_hv9 = element("view");
+												prop(__nsh_hv9, "class", "flex-row items-center");
+												prop(__nsh_hv9, "style", {
+													gap: 10,
+													paddingVertical: 9,
+													borderRadius: 8,
+													paddingHorizontal: 6
+												});
+												prop(__nsh_hv9, "hoverStyle", { backgroundColor: "rgba(255,255,255,0.05)" });
+												prop(__nsh_hv9, "onPress", () => {
+													if (part.detail?.length) toggle(part.id);
+												});
+												const __nsh_hv10 = element("view");
+												bindProp(__nsh_hv10, "style", () => ({
+													width: 16,
+													height: 16,
+													borderRadius: 8,
+													backgroundColor: partColor(part.id)
+												}));
+												const __nsh_hv11 = element("view");
+												prop(__nsh_hv11, "style", {
+													flexGrow: 1,
+													flexShrink: 1,
+													minWidth: 0
+												});
+												const __nsh_hv12 = element("text");
+												bindProp(__nsh_hv12, "style", () => ({
+													fontSize: 13,
+													lineHeight: 18,
+													color: props.colors.foreground
+												}));
+												insert(__nsh_hv12, () => part.label);
+												append(__nsh_hv11, __nsh_hv12);
+												const __nsh_hv13 = element("text");
+												prop(__nsh_hv13, "class", "font-mono");
+												bindProp(__nsh_hv13, "style", () => ({
+													fontSize: 12.5,
+													color: props.colors.muted
+												}));
+												insert(__nsh_hv13, () => sizeText(part.bytes));
+												append(__nsh_hv9, __nsh_hv10);
+												append(__nsh_hv9, __nsh_hv11);
+												append(__nsh_hv9, __nsh_hv13);
+												insert(__nsh_hv9, () => part.cleanable ? component(PillButton, {
+													get colors() {
+														return props.colors;
+													},
+													tone: "danger",
+													label: "Очистить",
+													onPress: () => pendingClean.set(part.id)
+												}) : null);
+												append(__nsh_hv8, __nsh_hv9);
+												insert(__nsh_hv8, () => open(part.id) && part.detail?.length ? (() => {
+													const __nsh_hv14 = element("view");
+													prop(__nsh_hv14, "style", {
+														paddingLeft: 32,
+														paddingBottom: 8
+													});
+													insert(__nsh_hv14, () => part.detail.map((item, index) => (() => {
+														const __nsh_hv15 = element("view");
+														bindProp(__nsh_hv15, "key", () => `${part.id}-${item.id}-${index}`);
+														prop(__nsh_hv15, "class", "flex-row items-center");
+														prop(__nsh_hv15, "style", {
+															gap: 10,
+															paddingVertical: 4
+														});
+														const __nsh_hv16 = element("view");
+														prop(__nsh_hv16, "style", {
+															flexGrow: 1,
+															flexShrink: 1,
+															minWidth: 0
+														});
+														const __nsh_hv17 = element("text");
+														bindProp(__nsh_hv17, "style", () => ({
+															fontSize: 12,
+															lineHeight: 16,
+															color: props.colors.muted
+														}));
+														insert(__nsh_hv17, () => item.label || item.id);
+														append(__nsh_hv16, __nsh_hv17);
+														const __nsh_hv18 = element("text");
+														prop(__nsh_hv18, "class", "font-mono");
+														bindProp(__nsh_hv18, "style", () => ({
+															fontSize: 12,
+															color: props.colors.muted
+														}));
+														insert(__nsh_hv18, () => sizeText(item.bytes));
+														append(__nsh_hv15, __nsh_hv16);
+														append(__nsh_hv15, __nsh_hv18);
+														return __nsh_hv15;
+													})()));
+													return __nsh_hv14;
+												})() : null);
+												return __nsh_hv8;
+											})()));
+											return __nsh_hv7;
+										})()
+									];
+								}
+							}),
+							(() => {
+								const __nsh_hv19 = element("view");
+								insert(__nsh_hv19, [component(SectionLabel, {
+									get colors() {
+										return props.colors;
+									},
+									get children() {
+										return "Данные";
+									}
+								}), component(Card, {
+									get colors() {
+										return props.colors;
+									},
+									get children() {
+										return (() => {
+											const __nsh_hv20 = element("view");
+											prop(__nsh_hv20, "style", {
+												paddingVertical: 10,
+												gap: 2
 											});
-											return __nsh_hv5;
-										})()));
-										return __nsh_hv4;
-									})(),
-									(() => {
-										const __nsh_hv7 = element("view");
-										insert(__nsh_hv7, () => parts().map((part) => (() => {
-											const __nsh_hv8 = element("view");
-											bindProp(__nsh_hv8, "key", () => part.id);
-											const __nsh_hv9 = element("view");
-											prop(__nsh_hv9, "class", "flex-row items-center");
-											prop(__nsh_hv9, "style", {
-												gap: 10,
-												paddingVertical: 9,
-												borderRadius: 8,
-												paddingHorizontal: 6
-											});
-											prop(__nsh_hv9, "hoverStyle", { backgroundColor: "rgba(255,255,255,0.05)" });
-											prop(__nsh_hv9, "onPress", () => {
-												if (part.detail?.length) toggle(part.id);
-											});
-											const __nsh_hv10 = element("view");
-											bindProp(__nsh_hv10, "style", () => ({
-												width: 16,
-												height: 16,
-												borderRadius: 8,
-												backgroundColor: partColor(part.id)
-											}));
-											const __nsh_hv11 = element("view");
-											prop(__nsh_hv11, "style", {
-												flexGrow: 1,
-												flexShrink: 1,
-												minWidth: 0
-											});
-											const __nsh_hv12 = element("text");
-											bindProp(__nsh_hv12, "style", () => ({
+											const __nsh_hv21 = element("text");
+											bindProp(__nsh_hv21, "style", () => ({
 												fontSize: 13,
 												lineHeight: 18,
 												color: props.colors.foreground
 											}));
-											insert(__nsh_hv12, () => part.label);
-											append(__nsh_hv11, __nsh_hv12);
-											const __nsh_hv13 = element("text");
-											prop(__nsh_hv13, "class", "font-mono");
-											bindProp(__nsh_hv13, "style", () => ({
-												fontSize: 12.5,
+											const __nsh_hv22 = text("Папка данных");
+											append(__nsh_hv21, __nsh_hv22);
+											const __nsh_hv23 = element("text");
+											bindProp(__nsh_hv23, "style", () => ({
+												fontSize: 11.5,
+												lineHeight: 16,
 												color: props.colors.muted
 											}));
-											insert(__nsh_hv13, () => sizeText(part.bytes));
-											append(__nsh_hv9, __nsh_hv10);
-											append(__nsh_hv9, __nsh_hv11);
-											append(__nsh_hv9, __nsh_hv13);
-											append(__nsh_hv8, __nsh_hv9);
-											insert(__nsh_hv8, () => open(part.id) && part.detail?.length ? (() => {
-												const __nsh_hv14 = element("view");
-												prop(__nsh_hv14, "style", {
-													paddingLeft: 32,
-													paddingBottom: 8
+											insert(__nsh_hv23, () => state().storage.dataDir);
+											append(__nsh_hv20, __nsh_hv21);
+											append(__nsh_hv20, __nsh_hv23);
+											return __nsh_hv20;
+										})();
+									}
+								})]);
+								return __nsh_hv19;
+							})(),
+							(() => {
+								const __nsh_hv24 = element("view");
+								insert(__nsh_hv24, [component(SectionLabel, {
+									get colors() {
+										return props.colors;
+									},
+									get children() {
+										return "Резервные копии";
+									}
+								}), component(Card, {
+									get colors() {
+										return props.colors;
+									},
+									get children() {
+										return [() => state().backups.length ? state().backups.map((backup, index, list) => component(CardRow, {
+											get key() {
+												return backup.id;
+											},
+											get colors() {
+												return props.colors;
+											},
+											get title() {
+												return backup.id;
+											},
+											get subtitle() {
+												return [stamp(backup.modified), backup.size].filter(Boolean).join(" · ");
+											},
+											get last() {
+												return index === list.length - 1;
+											},
+											get right() {
+												return component(PillButton, {
+													get colors() {
+														return props.colors;
+													},
+													tone: "danger",
+													label: "Восстановить",
+													onPress: () => props.onCommand("backups.restore", { id: backup.id })
 												});
-												insert(__nsh_hv14, () => part.detail.map((item, index) => (() => {
-													const __nsh_hv15 = element("view");
-													bindProp(__nsh_hv15, "key", () => `${part.id}-${item.id}-${index}`);
-													prop(__nsh_hv15, "class", "flex-row items-center");
-													prop(__nsh_hv15, "style", {
-														gap: 10,
-														paddingVertical: 4
-													});
-													const __nsh_hv16 = element("view");
-													prop(__nsh_hv16, "style", {
-														flexGrow: 1,
-														flexShrink: 1,
-														minWidth: 0
-													});
-													const __nsh_hv17 = element("text");
-													bindProp(__nsh_hv17, "style", () => ({
-														fontSize: 12,
-														lineHeight: 16,
-														color: props.colors.muted
-													}));
-													insert(__nsh_hv17, () => item.label || item.id);
-													append(__nsh_hv16, __nsh_hv17);
-													const __nsh_hv18 = element("text");
-													prop(__nsh_hv18, "class", "font-mono");
-													bindProp(__nsh_hv18, "style", () => ({
-														fontSize: 12,
-														color: props.colors.muted
-													}));
-													insert(__nsh_hv18, () => sizeText(item.bytes));
-													append(__nsh_hv15, __nsh_hv16);
-													append(__nsh_hv15, __nsh_hv18);
-													return __nsh_hv15;
-												})()));
-												return __nsh_hv14;
-											})() : null);
-											return __nsh_hv8;
-										})()));
-										return __nsh_hv7;
-									})()
-								];
+											}
+										})) : component(CardRow, {
+											get colors() {
+												return props.colors;
+											},
+											title: "Копий нет",
+											subtitle: "Engine ещё не сделал ни одной",
+											last: true
+										}), component(CardRow, {
+											get colors() {
+												return props.colors;
+											},
+											title: "Сделать копию сейчас",
+											subtitle: "Снимок базы рядом с данными Engine",
+											last: true,
+											get right() {
+												return component(PillButton, {
+													get colors() {
+														return props.colors;
+													},
+													tone: "accent",
+													label: "Создать",
+													onPress: () => props.onCommand("backups.create")
+												});
+											}
+										})];
+									}
+								})]);
+								return __nsh_hv24;
+							})()
+						];
+					}
+				}),
+				() => pendingClean() ? component(Modal, {
+					get title() {
+						return `Очистить «${parts().find((part) => part.id === pendingClean())?.label ?? pendingClean()}»?`;
+					},
+					get colors() {
+						return props.colors;
+					},
+					onDismiss: () => pendingClean.set(null),
+					get footer() {
+						return [component(Cancel, {
+							get colors() {
+								return props.colors;
+							},
+							onPress: () => pendingClean.set(null)
+						}), component(Confirm, {
+							get colors() {
+								return props.colors;
+							},
+							label: "Очистить",
+							onPress: () => {
+								const id = pendingClean();
+								pendingClean.set(null);
+								if (id) props.onCommand("storage.clean", { id });
 							}
-						}),
-						(() => {
-							const __nsh_hv19 = element("view");
-							insert(__nsh_hv19, [component(SectionLabel, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return "Данные";
-								}
-							}), component(Card, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return (() => {
-										const __nsh_hv20 = element("view");
-										prop(__nsh_hv20, "style", {
-											paddingVertical: 10,
-											gap: 2
-										});
-										const __nsh_hv21 = element("text");
-										bindProp(__nsh_hv21, "style", () => ({
-											fontSize: 13,
-											lineHeight: 18,
-											color: props.colors.foreground
-										}));
-										const __nsh_hv22 = text("Папка данных");
-										append(__nsh_hv21, __nsh_hv22);
-										const __nsh_hv23 = element("text");
-										bindProp(__nsh_hv23, "style", () => ({
-											fontSize: 11.5,
-											lineHeight: 16,
-											color: props.colors.muted
-										}));
-										insert(__nsh_hv23, () => state().storage.dataDir);
-										append(__nsh_hv20, __nsh_hv21);
-										append(__nsh_hv20, __nsh_hv23);
-										return __nsh_hv20;
-									})();
-								}
-							})]);
-							return __nsh_hv19;
-						})(),
-						(() => {
-							const __nsh_hv24 = element("view");
-							insert(__nsh_hv24, [component(SectionLabel, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return "Резервные копии";
-								}
-							}), component(Card, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return [() => state().backups.length ? state().backups.map((backup, index, list) => component(CardRow, {
-										get key() {
-											return backup.id;
-										},
-										get colors() {
-											return props.colors;
-										},
-										get title() {
-											return backup.id;
-										},
-										get subtitle() {
-											return [stamp(backup.modified), backup.size].filter(Boolean).join(" · ");
-										},
-										get last() {
-											return index === list.length - 1;
-										},
-										get right() {
-											return component(PillButton, {
-												get colors() {
-													return props.colors;
-												},
-												tone: "danger",
-												label: "Восстановить",
-												onPress: () => props.onCommand("backups.restore", { id: backup.id })
-											});
-										}
-									})) : component(CardRow, {
-										get colors() {
-											return props.colors;
-										},
-										title: "Копий нет",
-										subtitle: "Engine ещё не сделал ни одной",
-										last: true
-									}), component(CardRow, {
-										get colors() {
-											return props.colors;
-										},
-										title: "Сделать копию сейчас",
-										subtitle: "Снимок базы рядом с данными Engine",
-										last: true,
-										get right() {
-											return component(PillButton, {
-												get colors() {
-													return props.colors;
-												},
-												tone: "accent",
-												label: "Создать",
-												onPress: () => props.onCommand("backups.create")
-											});
-										}
-									})];
-								}
-							})]);
-							return __nsh_hv24;
-						})()
-					];
-				}
-			})];
+						})];
+					},
+					get children() {
+						return note(props.colors, `Будет удалено: ${sizeText(parts().find((part) => part.id === pendingClean())?.bytes ?? 0)}. Действие необратимо — данные категории исчезнут, восстановить их будет нельзя.`);
+					}
+				}) : null
+			];
 		}
 	});
 }
