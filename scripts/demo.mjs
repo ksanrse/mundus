@@ -221,20 +221,29 @@ async function seed(client, nowMs) {
   }
   const spans = demoSpans(nowMs);
   const today = new Date(nowMs).toDateString();
-  let todaySpans = 0;
-  for (const { owner, startSecond, endSecond } of spans) {
-    if (new Date(startSecond * 1000).toDateString() === today) todaySpans += 1;
-    await client.call("usage.spans.upsert", {
-      usage_span: {
-        deviceId: DEMO_DEVICE,
-        startedAtUnix: startSecond,
-        endedAtUnix: endSecond,
-        trackedAppId: owner[0],
-        windowTitle: owner[1],
-        flags: 0,
-        updatedAt: new Date(startSecond * 1000).toISOString(),
-      },
-    });
+  const todaySpans = spans.filter(
+    ({ startSecond }) => new Date(startSecond * 1000).toDateString() === today,
+  ).length;
+  // One HTTP call per span, but batched: a year of demo days is a few thousand
+  // spans, and sequentially that would hold the window back for a minute.
+  console.error(`demo: seeding ${spans.length} usage spans…`);
+  const BATCH = 25;
+  for (let at = 0; at < spans.length; at += BATCH) {
+    await Promise.all(
+      spans.slice(at, at + BATCH).map(({ owner, startSecond, endSecond }) =>
+        client.call("usage.spans.upsert", {
+          usage_span: {
+            deviceId: DEMO_DEVICE,
+            startedAtUnix: startSecond,
+            endedAtUnix: endSecond,
+            trackedAppId: owner[0],
+            windowTitle: owner[1],
+            flags: 0,
+            updatedAt: new Date(startSecond * 1000).toISOString(),
+          },
+        }),
+      ),
+    );
   }
   return { apps: APPS.length, spans: spans.length, today: todaySpans };
 }

@@ -323,7 +323,7 @@ mod native {
                     .is_ok()
             {
                 *MIN_SIZE.lock().unwrap_or_else(|e| e.into_inner()) = floor;
-                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, wndproc as isize);
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, wndproc as *const () as isize);
             }
         }
     }
