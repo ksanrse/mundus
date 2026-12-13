@@ -119,6 +119,8 @@ export type ManagerState = {
     /// Канал обновлений: `stable` — только стабильные выпуски, `nightly` — ещё
     /// и ночные сборки.
     updateChannel: string;
+    /// Сколько снимков базы держит Engine в `backups/` (ротация по количеству).
+    backupRetentionCount: number;
   };
 };
 
@@ -180,6 +182,7 @@ export const demoState: ManagerState = {
     telemetry: false,
     autoCrashReport: true,
     updateChannel: "stable",
+    backupRetentionCount: 7,
   },
 };
 

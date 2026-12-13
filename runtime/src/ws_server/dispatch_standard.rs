@@ -91,6 +91,10 @@ pub(super) async fn dispatch_standard(
                         }),
                     params.get("auto_crash_report").and_then(Value::as_bool),
                     params.get("update_channel").and_then(Value::as_str),
+                    params
+                        .get("backup_retention_count")
+                        .and_then(Value::as_u64)
+                        .and_then(|value| usize::try_from(value).ok()),
                 )
                 .map(LocalResponse::ok)
                 .unwrap_or_else(LocalResponse::err),

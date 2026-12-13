@@ -177,17 +177,23 @@ impl ManagerState {
         usage_tracker_enabled: Option<bool>,
         auto_crash_report: Option<bool>,
         update_channel: Option<&str>,
+        backup_retention_count: Option<usize>,
     ) -> Result<Value, String> {
         let settings = engine_settings::update_settings(
             &self.data_dir,
             usage_tracker_enabled,
             auto_crash_report,
             update_channel,
+            backup_retention_count,
         )?;
         // Канал — это лента обновлений: движок читает другую с этого момента,
         // а не со следующего запуска.
         if let Some(channel) = update_channel {
             self.updater.set_channel(channel);
+        }
+        // Новый потолок копий применяем сразу, не дожидаясь следующего backup.
+        if backup_retention_count.is_some() {
+            crate::db_backup::enforce_retention_now(&self.data_dir);
         }
         Ok(settings)
     }
@@ -297,7 +303,8 @@ mod tests {
         let s = ManagerState::new(dir.path().to_path_buf());
         assert_eq!(s.settings().unwrap()["usage_tracker"]["enabled"], true);
         assert_eq!(
-            s.set_settings_patch(Some(false), None, None).unwrap()["usage_tracker"]["enabled"],
+            s.set_settings_patch(Some(false), None, None, None).unwrap()["usage_tracker"]
+                ["enabled"],
             false
         );
         assert_eq!(s.settings().unwrap()["usage_tracker"]["enabled"], false);

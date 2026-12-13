@@ -1297,7 +1297,8 @@ const demoState = {
 		autostart: true,
 		telemetry: false,
 		autoCrashReport: true,
-		updateChannel: "stable"
+		updateChannel: "stable",
+		backupRetentionCount: 7
 	}
 };
 /**
@@ -2995,57 +2996,98 @@ function StoragePage(props) {
 										return props.colors;
 									},
 									get children() {
-										return [() => state().backups.length ? state().backups.map((backup, index, list) => component(CardRow, {
-											get key() {
-												return backup.id;
-											},
-											get colors() {
-												return props.colors;
-											},
-											get title() {
-												return backup.id;
-											},
-											get subtitle() {
-												return [stamp(backup.modified), backup.size].filter(Boolean).join(" · ");
-											},
-											get last() {
-												return index === list.length - 1;
-											},
-											get right() {
-												return component(PillButton, {
-													get colors() {
-														return props.colors;
-													},
-													tone: "danger",
-													label: "Восстановить",
-													onPress: () => props.onCommand("backups.restore", { id: backup.id })
-												});
-											}
-										})) : component(CardRow, {
-											get colors() {
-												return props.colors;
-											},
-											title: "Копий нет",
-											subtitle: "Engine ещё не сделал ни одной",
-											last: true
-										}), component(CardRow, {
-											get colors() {
-												return props.colors;
-											},
-											title: "Сделать копию сейчас",
-											subtitle: "Снимок базы рядом с данными Engine",
-											last: true,
-											get right() {
-												return component(PillButton, {
-													get colors() {
-														return props.colors;
-													},
-													tone: "accent",
-													label: "Создать",
-													onPress: () => props.onCommand("backups.create")
-												});
-											}
-										})];
+										return [
+											() => state().backups.length ? state().backups.map((backup, index, list) => component(CardRow, {
+												get key() {
+													return backup.id;
+												},
+												get colors() {
+													return props.colors;
+												},
+												get title() {
+													return backup.id;
+												},
+												get subtitle() {
+													return [stamp(backup.modified), backup.size].filter(Boolean).join(" · ");
+												},
+												get last() {
+													return index === list.length - 1;
+												},
+												get right() {
+													return component(PillButton, {
+														get colors() {
+															return props.colors;
+														},
+														tone: "danger",
+														label: "Восстановить",
+														onPress: () => props.onCommand("backups.restore", { id: backup.id })
+													});
+												}
+											})) : component(CardRow, {
+												get colors() {
+													return props.colors;
+												},
+												title: "Копий нет",
+												subtitle: "Engine ещё не сделал ни одной",
+												last: true
+											}),
+											component(CardRow, {
+												get colors() {
+													return props.colors;
+												},
+												title: "Сделать копию сейчас",
+												subtitle: "Снимок базы рядом с данными Engine",
+												last: false,
+												get right() {
+													return component(PillButton, {
+														get colors() {
+															return props.colors;
+														},
+														tone: "accent",
+														label: "Создать",
+														onPress: () => props.onCommand("backups.create")
+													});
+												}
+											}),
+											component(CardRow, {
+												get colors() {
+													return props.colors;
+												},
+												title: "Хранить копий",
+												subtitle: "Старые снимки удаляются автоматически после каждого нового",
+												last: true,
+												get right() {
+													return (() => {
+														const __nsh_hv25 = element("view");
+														prop(__nsh_hv25, "class", "flex-row items-center");
+														prop(__nsh_hv25, "style", { gap: 6 });
+														const __nsh_hv26 = element("text");
+														prop(__nsh_hv26, "class", "font-mono");
+														bindProp(__nsh_hv26, "style", () => ({
+															fontSize: 13,
+															color: props.colors.foreground
+														}));
+														insert(__nsh_hv26, () => String(state().settings.backupRetentionCount));
+														append(__nsh_hv25, __nsh_hv26);
+														insert(__nsh_hv25, component(PillButton, {
+															get colors() {
+																return props.colors;
+															},
+															label: "−",
+															onPress: () => props.onCommand("settings.backupRetention", { value: Math.max(1, state().settings.backupRetentionCount - 1) })
+														}), __nsh_hv26);
+														insert(__nsh_hv25, component(PillButton, {
+															get colors() {
+																return props.colors;
+															},
+															label: "+",
+															onPress: () => props.onCommand("settings.backupRetention", { value: Math.min(100, state().settings.backupRetentionCount + 1) })
+														}));
+														return __nsh_hv25;
+													})();
+												}
+											})
+										];
 									}
 								})]);
 								return __nsh_hv24;

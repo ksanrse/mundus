@@ -330,7 +330,7 @@ export function StoragePage(props: PageProps) {
               colors={props.colors}
               title="Сделать копию сейчас"
               subtitle="Снимок базы рядом с данными Engine"
-              last
+              last={false}
               right={
                 <PillButton
                   colors={props.colors}
@@ -338,6 +338,37 @@ export function StoragePage(props: PageProps) {
                   label="Создать"
                   onPress={() => props.onCommand("backups.create")}
                 />
+              }
+            />
+            <CardRow
+              colors={props.colors}
+              title="Хранить копий"
+              subtitle="Старые снимки удаляются автоматически после каждого нового"
+              last
+              right={
+                <View class="flex-row items-center" style={{ gap: 6 }}>
+                  <PillButton
+                    colors={props.colors}
+                    label="−"
+                    onPress={() =>
+                      props.onCommand("settings.backupRetention", {
+                        value: Math.max(1, state().settings.backupRetentionCount - 1),
+                      })
+                    }
+                  />
+                  <Text class="font-mono" style={{ fontSize: 13, color: props.colors.foreground }}>
+                    {String(state().settings.backupRetentionCount)}
+                  </Text>
+                  <PillButton
+                    colors={props.colors}
+                    label="+"
+                    onPress={() =>
+                      props.onCommand("settings.backupRetention", {
+                        value: Math.min(100, state().settings.backupRetentionCount + 1),
+                      })
+                    }
+                  />
+                </View>
               }
             />
           </Card>

@@ -16,8 +16,8 @@ declare global {
 export type CommandArgs = {
   /** The row a command acts on: a device, a backup, an application. */
   id?: string;
-  /** A switch's new position, or the text a field holds. */
-  value?: string | boolean;
+  /** A switch's new position, a counter's new value, or the text a field holds. */
+  value?: string | boolean | number;
   /** A route to open. */
   route?: string;
   /** Which of the two theme slots a pick belongs to. */

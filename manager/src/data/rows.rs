@@ -117,6 +117,11 @@ pub(crate) fn settings(data: &Value) -> Value {
         // Канал обновлений: `nightly` включает ночные сборки, `stable` — только
         // стабильные выпуски.
         "updateChannel": text(data, &["/update_channel"]).unwrap_or_else(|| "stable".into()),
+        // Сколько снимков базы держит Engine (ротация по количеству, см. db_backup).
+        "backupRetentionCount": data
+            .get("backup_retention_count")
+            .and_then(Value::as_u64)
+            .unwrap_or(7),
     })
 }
 
@@ -152,6 +157,9 @@ pub(crate) fn storage(data: &Value) -> Value {
                 "description": text(part, &["/description", "/detail_text"]).unwrap_or_default(),
                 "bytes": bytes,
                 "size": size(bytes),
+                // The Engine's verdict on whether the row may be deleted —
+                // without it the page cannot offer «Очистить».
+                "cleanable": part.get("cleanable").and_then(Value::as_bool).unwrap_or(false),
                 "detail": detail,
             }))
         })

@@ -39,11 +39,14 @@ fn interval_hours() -> u64 {
         .unwrap_or(24)
 }
 
-fn retain_count() -> usize {
+/// Сколько снимков держать: env override для тестов, иначе настройка Engine,
+/// иначе default 7.
+fn retain_count(data_dir: &Path) -> usize {
     std::env::var("MUNDUS_BACKUP_RETAIN_COUNT")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(7)
+        .filter(|v| (1..=100).contains(v))
+        .unwrap_or_else(|| crate::engine_settings::backup_retention_count(data_dir))
 }
 
 fn backup_filename(now: DateTime<Utc>) -> String {
@@ -226,8 +229,8 @@ fn ensure_backups_dir(data_dir: &Path) -> Result<PathBuf, String> {
 
 /// Применить retention к `<data_dir>/backups/` (см. retention.rs: ротация +
 /// orphan sidecar'ы + stale restore temps). Failure не фатален — логируем.
-fn enforce_retention(backups_dir: &Path) {
-    match retention::enforce(backups_dir, retain_count()) {
+fn enforce_retention(data_dir: &Path, backups_dir: &Path) {
+    match retention::enforce(backups_dir, retain_count(data_dir)) {
         Ok(report) if report.total_removed() > 0 => eprintln!(
             "[db-backup] retention: {} rotated, {} sidecars, {} pre-restore, {} restore temps \
                  removed",
@@ -282,7 +285,7 @@ pub async fn run_backup_now(ark: &ArkHost, data_dir: &Path) -> Result<PathBuf, S
 
     write_last_backup_ts(ark, now).await?;
 
-    enforce_retention(&backups_dir);
+    enforce_retention(data_dir, &backups_dir);
 
     eprintln!(
         "[db-backup] success → {dest:?} ({} ms, background-priority chunked copy)",
@@ -384,6 +387,16 @@ pub async fn handle_manager_op(
 /// сделать backup. Вызывается на старте backend (не как periodic timer —
 /// backend каждый restart дёргает; для long-running daemon процессов
 /// можно добавить отдельный tick'нутый scheduler позже).
+/// Применить retention прямо сейчас — после смены настройки «сколько копий
+/// держать» старые снимки должны уйти сразу, не дожидаясь следующего backup.
+pub fn enforce_retention_now(data_dir: &Path) {
+    match validated_backups_dir(data_dir, false) {
+        Ok(Some(backups_dir)) => enforce_retention(data_dir, &backups_dir),
+        Ok(None) => {}
+        Err(e) => eprintln!("[db-backup] retention after settings change skipped: {e}"),
+    }
+}
+
 pub async fn maybe_backup_on_startup(ark: Arc<ArkHost>, data_dir: PathBuf) {
     // Retention применяем на каждом старте, а не только когда backup due:
     // между интервалами orphan sidecar'ы и stale restore temps копились бы
@@ -396,7 +409,7 @@ pub async fn maybe_backup_on_startup(ark: Arc<ArkHost>, data_dir: PathBuf) {
                 .get_or_init(|| tokio::sync::Mutex::new(()))
                 .lock()
                 .await;
-            enforce_retention(&backups_dir);
+            enforce_retention(&data_dir, &backups_dir);
         }
         Ok(None) => {}
         Err(e) => eprintln!("[db-backup] startup retention skipped: {e}"),
