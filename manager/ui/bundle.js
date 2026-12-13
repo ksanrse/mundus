@@ -702,7 +702,12 @@ function go(route) {
 //#region chrome.ts
 /** The draggable band above the page content. */
 const TITLEBAR_HEIGHT = 48;
-const PAGE_TOP = 40;
+/**
+* The sheet the page lies on: a gap to the window's edges, a radius of its own,
+* a hairline border — the shell's tone shows in the gap around it. Atlas's own
+* numbers, carried here so the Manager's window reads as the same app.
+*/
+const CARD_GAP = 8;
 function reservesCaptions() {
 	const host = platform();
 	return host === "win32" || host === "windows";
@@ -727,15 +732,15 @@ function headerHeight() {
 * The space above the sidebar's first row.
 *
 * macOS draws the traffic lights over that corner, so the first row starts
-* below the band they sit in. Windows has nothing there but the caption buttons
-* at the far right, so the first row starts where the page's content starts —
-* `PAGE_TOP`, the air above a page's heading — and the two read as one line.
-* The sheet's own margin is the page's, not the sidebar's.
+* below the band they sit in. On Windows the corner holds nothing but the
+* caption buttons at the far right, so the sidebar begins where the page's
+* sheet begins — `CARD_GAP`, the same margin the sheet takes from the window's
+* edge — and the first row and the panel start on one line.
 */
 function sidebarTopInset() {
 	const host = platform();
 	if (host === "darwin" || host === "macos") return MAC_LIGHTS_INSET;
-	if (host === "win32" || host === "windows") return 40;
+	if (host === "win32" || host === "windows") return 8;
 	return 16;
 }
 

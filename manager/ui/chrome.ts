@@ -68,14 +68,14 @@ export function headerHeight(): number {
  * The space above the sidebar's first row.
  *
  * macOS draws the traffic lights over that corner, so the first row starts
- * below the band they sit in. Windows has nothing there but the caption buttons
- * at the far right, so the first row starts where the page's content starts —
- * `PAGE_TOP`, the air above a page's heading — and the two read as one line.
- * The sheet's own margin is the page's, not the sidebar's.
+ * below the band they sit in. On Windows the corner holds nothing but the
+ * caption buttons at the far right, so the sidebar begins where the page's
+ * sheet begins — `CARD_GAP`, the same margin the sheet takes from the window's
+ * edge — and the first row and the panel start on one line.
  */
 export function sidebarTopInset(): number {
   const host = platform();
   if (host === "darwin" || host === "macos") return MAC_LIGHTS_INSET;
-  if (host === "win32" || host === "windows") return PAGE_TOP;
+  if (host === "win32" || host === "windows") return CARD_GAP;
   return 16;
 }
