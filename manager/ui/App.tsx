@@ -9,8 +9,9 @@ import { TITLEBAR_HEIGHT, sidebarTopInset } from "./chrome";
 import { Sidebar } from "./sidebar";
 import { PageBar, Sheet } from "./page";
 import { connectHost, dragBinding } from "./host";
-import { activityDetail, demoState } from "./state";
-import type { ActivityDetail, ManagerState } from "./state";
+import { activityByPeriod, activityDetail, demoState } from "./state";
+import type { ActivityDetail, ActivityPeriod, ManagerState } from "./state";
+import { rangeFor } from "./pages/activity";
 import type { CommandArgs } from "./commands";
 import { Cancel, Confirm, Modal, note } from "./modal";
 import { openReport, ReportDialog } from "./report";
@@ -23,7 +24,6 @@ import { DevicesPage, SourcesPage } from "./pages/network";
 const state = signal<ManagerState>(globalThis.__MUNDUS_MANAGER_INITIAL__ ?? demoState);
 // The history owns the route: the sidebar and the Engine's `navigate` push
 // onto it, and the header's anchors walk it (`history.ts`).
-const search = signal("");
 
 /// The two questions the Manager asks before doing something irreversible:
 /// stopping the Engine, and restoring a backup over the live database.
@@ -217,6 +217,14 @@ function PairingModal(props: { colors: ApplicationTheme }) {
 
 function App() {
   useHiddenChrome();
+  // All four activity periods are read as the window opens, so switching the
+  // period later shows its cached answer while a fresh one loads behind it.
+  // No signal is read here: the prefetch fires once, at mount.
+  effect(() => {
+    for (const period of ["week", "month", "year", "all"] as ActivityPeriod[]) {
+      dispatch("activity.load", { period, ...rangeFor(period) });
+    }
+  });
   return (
     <View class="h-full w-full" style={{ backgroundColor: colors().shell }}>
       <Bridge
@@ -232,6 +240,7 @@ function App() {
           // again.
           const before = state().engine.status;
           state.set(next);
+          activityByPeriod.set({ ...activityByPeriod(), [next.activity.period]: next.activity });
           if (before !== "running" && next.engine.status === "running") {
             dispatch("route.reload");
           }
@@ -241,10 +250,10 @@ function App() {
       />
 
       <View class="min-h-0 flex-1 flex-row">
-        {/* The sidebar is the window's other titlebar: its search field sits in
-            the band, and an empty stretch of it drags — the drag is a
-            background of its own under the rows, because a handler on their
-            parent would fire for the rows' presses too. */}
+        {/* The sidebar is the window's other titlebar: the band above its rows
+            drags, and the drag is a background of its own under the rows,
+            because a handler on their parent would fire for the rows' presses
+            too. */}
         <View
           class="h-full relative overflow-hidden"
           style={{
@@ -258,10 +267,8 @@ function App() {
             colors={colors()}
             groups={sidebarGroups()}
             current={route()}
-            search={search()}
             updates={state().updates}
-            topInset={sidebarTopInset(settingsMetrics.searchHeight)}
-            onSearch={(value) => search.set(value)}
+            topInset={sidebarTopInset()}
             onNavigate={(next) => go(next)}
             onCommand={command}
           />

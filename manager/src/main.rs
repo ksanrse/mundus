@@ -11,6 +11,7 @@ mod bridge;
 mod chrome;
 mod data;
 mod engine;
+mod icon;
 mod identity;
 mod lifecycle;
 mod log;
@@ -23,7 +24,6 @@ use gpui::{px, size, App, AppContext, Bounds, WindowBounds, WindowOptions};
 use gpui_fast_backend as _;
 use manager_nsh::{AppOptions, AppView, Bundle, NshApp};
 
-const WINDOW_TITLE: &str = identity::PRODUCT_NAME;
 // A control panel, not a workspace: a small window is enough, and the person
 // resizes it when a page wants more room.
 const WINDOW_WIDTH: f32 = 800.;
@@ -171,6 +171,10 @@ fn main() {
         };
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            // The pages are drawn for 800×600 (the sidebar plus a page); a
+            // smaller window would crush them, so the window never shrinks
+            // below its opening size.
+            window_min_size: Some(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT))),
             // Same as Atlas (KOS-368): a title at creation reaches AppKit's
             // `changeWindowsItem:` before the window is tracked, which leaves a
             // phantom Dock entry and turns the real window's close, minimize
@@ -192,16 +196,17 @@ fn main() {
             ..Default::default()
         };
         // A second launch (the tray's «Открыть интерфейс») belongs to the
-        // process already showing the window: reveal it and leave.
-        // `MUNDUS_TRACE_TITLE` only exists so a soak run can open its own window
-        // next to the running one instead of revealing it.
-        let title =
-            std::env::var("MUNDUS_TRACE_TITLE").unwrap_or_else(|_| WINDOW_TITLE.to_string());
+        // process already showing the window: reveal it and leave. A run that
+        // names its own title — a demo instance, a soak run — is a window of
+        // its own and neither reveals nor is revealed by that one.
+        let title = identity::window_title();
         if lifecycle::reveal_existing(&title) {
             std::process::exit(0);
         }
         let opening = cx.open_window(options, move |window, cx| {
             window.set_window_title(title.as_str());
+            // The window never shrinks below its opening size.
+            chrome::enforce_min_size(window, WINDOW_WIDTH, WINDOW_HEIGHT);
             boot_trace(&boot, "window object");
             let view = cx.new(|cx| {
                 // The pages are the content of *this* window. Without
@@ -257,6 +262,9 @@ fn main() {
                 // own, so the window is never what keeps it alive.
                 let _ = opened.update(cx, |_, window, cx| {
                     lifecycle::remember(window);
+                    // A run that brought its own icon wears it, so a demo window
+                    // is not mistaken for the installed app in the taskbar.
+                    icon::apply(window);
                     lifecycle::guard_close(window, cx);
                 });
                 boot_trace(&boot, "guard close");

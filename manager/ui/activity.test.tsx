@@ -14,29 +14,35 @@ import { duration } from "./state";
 const DAY_MS = 86_400_000;
 
 test("a period starts at local midnight and reaches back the days it names", async () => {
-  const today = rangeFor("today");
-  const start = new Date(today.fromMs);
+  const week = rangeFor("week");
+  const start = new Date(week.fromMs);
   if (
     start.getHours() !== 0 ||
     start.getMinutes() !== 0 ||
     start.getSeconds() !== 0 ||
     start.getMilliseconds() !== 0
   ) {
-    throw new Error(`«сегодня» does not start at local midnight: ${start.toString()}`);
+    throw new Error(`«неделя» does not start at local midnight: ${start.toString()}`);
   }
-  if (today.toMs < today.fromMs) {
-    throw new Error("«сегодня» ends before it starts");
+  if (week.toMs < week.fromMs) {
+    throw new Error("«неделя» ends before it starts");
   }
-  // Six days back, and DST inside the range is why this is a round and not an
-  // equality: the local calendar has a 23- or 25-hour day in it twice a year.
-  const week = Math.round((today.fromMs - rangeFor("week").fromMs) / DAY_MS);
-  if (week !== 6) {
-    throw new Error(`«7 дней» reaches back ${week} days, not 6`);
-  }
-  const month = Math.round((today.fromMs - rangeFor("month").fromMs) / DAY_MS);
-  if (month !== 29) {
-    throw new Error(`«30 дней» reaches back ${month} days, not 29`);
-  }
+  // Days back from local midnight, and DST inside the range is why this is a
+  // round and not an equality: the local calendar has a 23- or 25-hour day in
+  // it twice a year.
+  const now = new Date(week.toMs);
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const back = (period: "week" | "month" | "year" | "all", days: number) => {
+    const reached = Math.round((midnight - rangeFor(period).fromMs) / DAY_MS);
+    if (reached !== days) {
+      throw new Error(`«${period}» reaches back ${reached} days, not ${days}`);
+    }
+  };
+  back("week", 6);
+  back("month", 29);
+  back("year", 364);
+  // «Всё время» is the longest range the Manager reads: 1100 days, capped at 1099.
+  back("all", 1099);
 });
 
 test("a duration reads in hours and minutes, and in seconds when there is nothing more", () => {
@@ -51,10 +57,10 @@ test("the activity page draws its periods and the apps inside them", async () =>
   const app = await open("./App.tsx");
   await app.setViewport(1024, 700);
   await app.press("Активность");
-  await app.waitFor("За период");
-  await app.waitFor("Сегодня");
-  await app.waitFor("7 дней");
-  await app.waitFor("30 дней");
+  await app.waitFor("Неделя");
+  await app.waitFor("Месяц");
+  await app.waitFor("Год");
+  await app.waitFor("Всё");
   await app.waitFor("Visual Studio Code");
   await app.waitFor("Приложения");
 });
@@ -65,8 +71,8 @@ test("switching the period keeps the page on its numbers", async () => {
   const app = await open("./App.tsx");
   await app.setViewport(1024, 700);
   await app.press("Активность");
-  await app.waitFor("7 дней");
-  await app.press("7 дней");
+  await app.waitFor("Неделя");
+  await app.press("Неделя");
   await app.waitFor("Visual Studio Code");
   if (app.shows("Активность не прочитана")) {
     throw new Error("a period press turned the page into an error");

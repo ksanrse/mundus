@@ -57,6 +57,11 @@ check-manager:
 dev:
     node scripts/dev.mjs
 
+# A throwaway Manager on a demo database, apart from this machine's profile.
+[positional-arguments]
+demo *args:
+    node scripts/demo.mjs "$@"
+
 # Install the git hooks (`hk`). Run once per clone.
 hooks:
     hk install
