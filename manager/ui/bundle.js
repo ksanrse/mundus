@@ -986,47 +986,76 @@ function UpdateButton(props) {
 		return __nsh_hv7;
 	})();
 	if (updates.state === "downloading" || updates.percent > 0 && updates.percent < 100) {
-		const percent = Math.round(updates.percent);
+		const percent = Math.max(0, Math.min(100, Math.round(updates.percent)));
+		const fillWidth = percent / 100 * (settingsMetrics.sidebarWidth - GAP.padX * 2);
 		return (() => {
 			const __nsh_hv11 = element("view");
-			prop(__nsh_hv11, "class", "flex-row items-center rounded-[10px]");
+			prop(__nsh_hv11, "class", "relative flex-row items-center overflow-hidden rounded-[10px]");
 			bindProp(__nsh_hv11, "style", () => ({
 				marginTop: GAP.searchGap,
+				backgroundColor: plateColor(colors)
+			}));
+			const __nsh_hv12 = element("view");
+			prop(__nsh_hv12, "class", "absolute");
+			bindProp(__nsh_hv12, "style", () => ({
+				left: 0,
+				top: 0,
+				bottom: 0,
+				width: fillWidth,
+				borderRadius: 10,
+				backgroundColor: colors.accent
+			}));
+			const __nsh_hv13 = element("view");
+			prop(__nsh_hv13, "class", "flex-1 flex-row items-center");
+			bindProp(__nsh_hv13, "style", () => ({
 				gap: GAP.tileLabel,
 				paddingLeft: GAP.rowPadX,
 				paddingRight: GAP.rowPadX,
 				paddingTop: 8,
-				paddingBottom: 8,
-				backgroundColor: plateColor(colors)
+				paddingBottom: 8
 			}));
-			const __nsh_hv12 = element("text");
-			bindProp(__nsh_hv12, "style", () => ({
-				fontSize: 13,
-				lineHeight: 16,
-				color: colors.muted
-			}));
-			const __nsh_hv13 = text("Загружается");
-			append(__nsh_hv12, __nsh_hv13);
 			const __nsh_hv14 = element("view");
 			prop(__nsh_hv14, "class", "flex-1");
+			prop(__nsh_hv14, "style", { gap: 1 });
 			const __nsh_hv15 = element("text");
 			bindProp(__nsh_hv15, "style", () => ({
 				fontSize: 13,
 				fontWeight: "600",
 				lineHeight: 16,
+				color: colors.foreground
+			}));
+			const __nsh_hv16 = text("Загружается");
+			append(__nsh_hv15, __nsh_hv16);
+			append(__nsh_hv14, __nsh_hv15);
+			insert(__nsh_hv14, () => updates.newVersion ? (() => {
+				const __nsh_hv17 = element("text");
+				bindProp(__nsh_hv17, "style", () => ({
+					fontSize: 11,
+					lineHeight: 14,
+					color: colors.muted
+				}));
+				insert(__nsh_hv17, () => `Версия ${updates.newVersion}`);
+				return __nsh_hv17;
+			})() : null);
+			const __nsh_hv18 = element("text");
+			bindProp(__nsh_hv18, "style", () => ({
+				fontSize: 13,
+				fontWeight: "600",
+				lineHeight: 16,
 				color: colors.accent
 			}));
-			insert(__nsh_hv15, percent > 0 ? `${percent}%` : "…");
-			append(__nsh_hv11, __nsh_hv12);
-			append(__nsh_hv11, __nsh_hv14);
-			append(__nsh_hv11, __nsh_hv15);
-			insert(__nsh_hv11, component(Icon, {
+			insert(__nsh_hv18, percent > 0 ? `${percent}%` : "…");
+			append(__nsh_hv13, __nsh_hv14);
+			append(__nsh_hv13, __nsh_hv18);
+			insert(__nsh_hv13, component(Icon, {
 				name: "refresh",
 				size: 16,
 				get color() {
 					return colors.accent;
 				}
-			}), __nsh_hv12);
+			}), __nsh_hv14);
+			append(__nsh_hv11, __nsh_hv12);
+			append(__nsh_hv11, __nsh_hv13);
 			return __nsh_hv11;
 		})();
 	}
@@ -1042,9 +1071,9 @@ function UpdateButton(props) {
 function Sidebar(props) {
 	const query = props.search.trim().toLowerCase();
 	return (() => {
-		const __nsh_hv16 = element("view");
-		prop(__nsh_hv16, "class", "h-full shrink-0 flex-col");
-		bindProp(__nsh_hv16, "style", () => ({
+		const __nsh_hv19 = element("view");
+		prop(__nsh_hv19, "class", "h-full shrink-0 flex-col");
+		bindProp(__nsh_hv19, "style", () => ({
 			width: settingsMetrics.sidebarWidth,
 			backgroundColor: props.colors.shell,
 			paddingTop: props.topInset,
@@ -1052,25 +1081,25 @@ function Sidebar(props) {
 			paddingLeft: GAP.padX,
 			paddingRight: GAP.padX
 		}));
-		const __nsh_hv17 = element("view");
-		prop(__nsh_hv17, "class", "min-h-0 flex-1 flex-col");
-		bindProp(__nsh_hv17, "style", () => ({ gap: GAP.searchGap }));
-		const __nsh_hv18 = element("scroll");
-		prop(__nsh_hv18, "scrollbar", false);
-		prop(__nsh_hv18, "class", "min-h-0 flex-1");
-		const __nsh_hv19 = element("view");
-		bindProp(__nsh_hv19, "style", () => ({ gap: GAP.groupGap }));
-		insert(__nsh_hv19, () => props.groups.map((group, index) => {
+		const __nsh_hv20 = element("view");
+		prop(__nsh_hv20, "class", "min-h-0 flex-1 flex-col");
+		bindProp(__nsh_hv20, "style", () => ({ gap: GAP.searchGap }));
+		const __nsh_hv21 = element("scroll");
+		prop(__nsh_hv21, "scrollbar", false);
+		prop(__nsh_hv21, "class", "min-h-0 flex-1");
+		const __nsh_hv22 = element("view");
+		bindProp(__nsh_hv22, "style", () => ({ gap: GAP.groupGap }));
+		insert(__nsh_hv22, () => props.groups.map((group, index) => {
 			const entries = group.entries.filter((entry) => !query || entry.label.toLowerCase().includes(query));
 			if (!entries.length) return null;
 			return (() => {
-				const __nsh_hv20 = element("view");
-				bindProp(__nsh_hv20, "key", () => group.id);
-				bindProp(__nsh_hv20, "style", () => ({
+				const __nsh_hv23 = element("view");
+				bindProp(__nsh_hv23, "key", () => group.id);
+				bindProp(__nsh_hv23, "style", () => ({
 					gap: GAP.entryGap,
 					marginBottom: index === 0 ? 0 : 0
 				}));
-				insert(__nsh_hv20, () => entries.map((entry) => component(SidebarRow, {
+				insert(__nsh_hv23, () => entries.map((entry) => component(SidebarRow, {
 					get key() {
 						return entry.route;
 					},
@@ -1094,12 +1123,12 @@ function Sidebar(props) {
 					},
 					onPress: () => props.onNavigate(entry.route)
 				})));
-				return __nsh_hv20;
+				return __nsh_hv23;
 			})();
 		}));
-		append(__nsh_hv18, __nsh_hv19);
-		append(__nsh_hv17, __nsh_hv18);
-		insert(__nsh_hv17, component(SearchField, {
+		append(__nsh_hv21, __nsh_hv22);
+		append(__nsh_hv20, __nsh_hv21);
+		insert(__nsh_hv20, component(SearchField, {
 			get value() {
 				return props.search;
 			},
@@ -1110,14 +1139,14 @@ function Sidebar(props) {
 			get onChange() {
 				return props.onSearch;
 			}
-		}), __nsh_hv18);
-		append(__nsh_hv16, __nsh_hv17);
-		insert(__nsh_hv16, () => UpdateButton({
+		}), __nsh_hv21);
+		append(__nsh_hv19, __nsh_hv20);
+		insert(__nsh_hv19, () => UpdateButton({
 			colors: props.colors,
 			updates: props.updates,
 			onCommand: props.onCommand
 		}));
-		return __nsh_hv16;
+		return __nsh_hv19;
 	})();
 }
 

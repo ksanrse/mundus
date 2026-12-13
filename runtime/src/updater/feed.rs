@@ -46,15 +46,24 @@ pub(crate) fn host_platform() -> &'static str {
 }
 
 pub(crate) fn build_client() -> Result<reqwest::Client, UpdaterError> {
+    // No total request timeout on the shared client: the installer download
+    // runs minutes on a slow link, and a 30 s cap killed it mid-body with
+    // «error decoding response body» at ~70%. Feed reads bound themselves
+    // per request (FEED_TIMEOUT), the download bounds only its connect.
     engine_base::http::client_builder()
-        .timeout(std::time::Duration::from_secs(30))
+        .connect_timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|error| UpdaterError::Network(error.to_string()))
 }
 
+/// Feed documents are small: a slow one is a dead one, so its whole request
+/// is capped. The download path does not use this.
+const FEED_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, UpdaterError> {
     let response = client
         .get(url)
+        .timeout(FEED_TIMEOUT)
         .header(reqwest::header::USER_AGENT, USER_AGENT)
         .send()
         .await

@@ -192,30 +192,57 @@ function UpdateButton(props: {
       </View>
     </View>
   );
-  // While the package downloads the row stays put and shows progress: the
-  // Engine reports `state: "downloading"`, and `percent` may still be 0 on
-  // the first ticks — the row must not vanish or flip back to blue then.
+  // While the package downloads the plate keeps the button's exact size and
+  // simply fills up: the Engine reports `state: "downloading"`, and `percent`
+  // may still be 0 on the first ticks — the row must not vanish or shrink
+  // then, only the fill grows.
   if (updates.state === "downloading" || (updates.percent > 0 && updates.percent < 100)) {
-    const percent = Math.round(updates.percent);
+    const percent = Math.max(0, Math.min(100, Math.round(updates.percent)));
+    const fillWidth = (percent / 100) * (M.sidebarWidth - GAP.padX * 2);
     return (
       <View
-        class="flex-row items-center rounded-[10px]"
+        class="relative flex-row items-center overflow-hidden rounded-[10px]"
         style={{
           marginTop: GAP.searchGap,
-          gap: GAP.tileLabel,
-          paddingLeft: GAP.rowPadX,
-          paddingRight: GAP.rowPadX,
-          paddingTop: 8,
-          paddingBottom: 8,
           backgroundColor: plateColor(colors),
         }}
       >
-        <Icon name="refresh" size={16} color={colors.accent} />
-        <Text style={{ fontSize: 13, lineHeight: 16, color: colors.muted }}>Загружается</Text>
-        <View class="flex-1" />
-        <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: colors.accent }}>
-          {percent > 0 ? `${percent}%` : "…"}
-        </Text>
+        <View
+          class="absolute"
+          style={{
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: fillWidth,
+            borderRadius: 10,
+            backgroundColor: colors.accent,
+          }}
+        />
+        <View
+          class="flex-1 flex-row items-center"
+          style={{
+            gap: GAP.tileLabel,
+            paddingLeft: GAP.rowPadX,
+            paddingRight: GAP.rowPadX,
+            paddingTop: 8,
+            paddingBottom: 8,
+          }}
+        >
+          <Icon name="refresh" size={16} color={colors.accent} />
+          <View class="flex-1" style={{ gap: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: colors.foreground }}>
+              Загружается
+            </Text>
+            {updates.newVersion ? (
+              <Text style={{ fontSize: 11, lineHeight: 14, color: colors.muted }}>
+                {`Версия ${updates.newVersion}`}
+              </Text>
+            ) : null}
+          </View>
+          <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: colors.accent }}>
+            {percent > 0 ? `${percent}%` : "…"}
+          </Text>
+        </View>
       </View>
     );
   }
