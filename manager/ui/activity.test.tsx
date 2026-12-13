@@ -57,7 +57,6 @@ test("the activity page draws its periods and the apps inside them", async () =>
   const app = await open("./App.tsx");
   await app.setViewport(1024, 700);
   await app.press("Активность");
-  await app.waitFor("За период");
   await app.waitFor("Неделя");
   await app.waitFor("Месяц");
   await app.waitFor("Год");
@@ -73,8 +72,8 @@ test("switching the period keeps the page on its numbers", async () => {
   const app = await open("./App.tsx");
   await app.setViewport(1024, 700);
   await app.press("Активность");
-  await app.waitFor("7 дней");
-  await app.press("7 дней");
+  await app.waitFor("Неделя");
+  await app.press("Неделя");
   await app.waitFor("Visual Studio Code");
   if (app.shows("Активность не прочитана")) {
     throw new Error("a period press turned the page into an error");

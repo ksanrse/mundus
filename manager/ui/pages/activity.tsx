@@ -1,7 +1,8 @@
 import { effect, signal, Text, View } from "nsh";
 import { CardRow, PillButton } from "../nsh-ui";
 import { Card, Page, Pending, SectionLabel } from "../page";
-import { ActivityChart } from "../ditherChart";
+import { ActivityChart, chartLeft } from "../ditherChart";
+import { pointOf } from "../dither";
 import type { PageProps } from "../commands";
 import type { ActivityApp, ActivityInterval, ActivityPeriod } from "../state";
 import { activityDetail, duration, isRead } from "../state";
@@ -231,7 +232,6 @@ export function ActivityPage(props: PageProps) {
 
   return (
     <Page colors={props.colors} title="Активность">
-      <PeriodSwitch colors={props.colors} pick={pick} />
       {activity().error ? (
         <Card colors={props.colors} padded>
           <View style={{ gap: 8 }}>
@@ -253,45 +253,43 @@ export function ActivityPage(props: PageProps) {
         </Card>
       ) : (
         <Pending cold={cold()} colors={props.colors} rows={3}>
-          <View>
-            <SectionLabel colors={props.colors}>
-              {chosen() === "year" || chosen() === "all" ? "По месяцам" : "По дням"}
-            </SectionLabel>
-            <Card colors={props.colors} padded>
-              <View style={{ paddingVertical: 6 }}>
-                {ActivityChart({
-                  period: chosen(),
-                  buckets: activity().buckets ?? [],
-                  ink: props.colors.accent,
-                  testID: "activity-chart",
-                })}
-              </View>
-            </Card>
-          </View>
-
-          <View>
-            <SectionLabel colors={props.colors}>За период</SectionLabel>
-            <Card colors={props.colors} padded>
-              <View style={{ gap: 4 }}>
-                <Text
-                  style={{
-                    fontSize: 28,
-                    lineHeight: 34,
-                    fontWeight: "600",
-                    color: props.colors.foreground,
-                  }}
-                >
-                  {duration(activity().activeMs)}
-                </Text>
-                <Text style={{ fontSize: 12, lineHeight: 16, color: props.colors.muted }}>
-                  {`активно · простой ${duration(activity().idleMs)}`}
-                </Text>
-                <Text style={{ fontSize: 11.5, lineHeight: 16, color: props.colors.muted }}>
-                  {rangeLabel(chosen(), activity().fromMs, activity().toMs)}
-                </Text>
-              </View>
-            </Card>
-          </View>
+          <Card colors={props.colors} padded>
+            <View class="flex-row items-center">
+              <Text style={{ flex: 1, fontSize: 12, color: props.colors.muted }}>
+                {chosen() === "year" || chosen() === "all" ? "По месяцам" : "По дням"}
+              </Text>
+              <PeriodSwitch colors={props.colors} pick={pick} />
+              <View style={{ flex: 1 }} />
+            </View>
+            <View
+              style={{ marginTop: 14, marginBottom: 6 }}
+              onMouseMove={(event) => {
+                chartLeft(pointOf(event));
+              }}
+            >
+              {ActivityChart({
+                period: chosen(),
+                buckets: activity().buckets ?? [],
+                ink: props.colors.accent,
+                testID: "activity-chart",
+              })}
+            </View>
+            <View class="flex-row items-end" style={{ gap: 10 }}>
+              <Text
+                style={{
+                  fontSize: 28,
+                  lineHeight: 34,
+                  fontWeight: "600",
+                  color: props.colors.foreground,
+                }}
+              >
+                {duration(activity().activeMs)}
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: props.colors.muted }}>
+                {`активно · простой ${duration(activity().idleMs)} · ${rangeLabel(chosen(), activity().fromMs, activity().toMs)}`}
+              </Text>
+            </View>
+          </Card>
 
           <View>
             <SectionLabel

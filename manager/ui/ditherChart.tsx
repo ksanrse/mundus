@@ -7,11 +7,14 @@
 // cumulative area under a ridge.
 //
 // Bars are two series side by side in one band, as `bar_marks` groups them:
-// active time in the ink, idle as a fainter bar beside it. The area is
-// «всё время»: the running total of the period's columns, drawn as a mountain
-// with `trend`'s stepped tones below its ridge.
-import { Image, View } from "nsh";
-import { CELL, faint, inked } from "./dither";
+// active time in the ink, idle as a fainter bar beside it. The column under
+// the pointer is the drilldown: it turns into one stack of the apps that held
+// it, each in its own ink, and the other columns dim, as monocode dims what is
+// not hovered. The area is «всё время»: the running total of the period's
+// columns, drawn as a mountain with `trend`'s stepped tones below its ridge.
+import { Image, signal, View } from "nsh";
+import { CELL, faint, inked, pointOf } from "./dither";
+import type { Frame } from "./dither";
 import type { ActivityBucket, ActivityPeriod } from "./state";
 
 /** `charts.rs`'s bar shading: solid-ish at the top, fading to the floor. */
@@ -22,6 +25,31 @@ const MAX_BAR = 36;
 /** `trend`'s area: four tones stepping lighter with the depth under the curve. */
 const LEVELS = [10 / 16, 6 / 16, 3 / 16, 1 / 16];
 const AREA_DEPTH = 7;
+/** How many apps a hovered column stacks before the rest fold away. */
+const STACK_APPS = 6;
+
+/** monocode's accent hues (`visuals.rs`'s `color`), one per app by a stable
+ * hash of its id — the app's own colour the way monocode takes a token per
+ * app, which a scheme without hues does not have. */
+const APP_INKS = [
+  "#4da3f5",
+  "#4fd57f",
+  "#b77df8",
+  "#fea247",
+  "#fa78b2",
+  "#3faff3",
+  "#2dd4bf",
+  "#e2c541",
+  "#fc5855",
+];
+
+/** The ink one app wears in the chart: stable per id, so a bar's stack and the
+ * app's row below the chart are the same colour. */
+export function appInk(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i += 1) hash = (hash * 31 + id.charCodeAt(i)) | 0;
+  return APP_INKS[Math.abs(hash) % APP_INKS.length];
+}
 
 /** `Scale::nice` with zero pinned at the bottom, as a bar chart wants: a round
  * step that covers every value, so a quiet week still has a scale. */
@@ -51,8 +79,18 @@ export function columnsFor(period: ActivityPeriod, buckets: ActivityBucket[]): A
     if (column) {
       column.activeMs += bucket.activeMs;
       column.idleMs += bucket.idleMs;
+      for (const app of bucket.apps ?? []) {
+        const mine = (column.apps ??= []).find((entry) => entry.id === app.id);
+        if (mine) mine.activeMs += app.activeMs;
+        else column.apps!.push({ id: app.id, activeMs: app.activeMs });
+      }
     } else {
-      months.set(key, { startMs: monthStart, activeMs: bucket.activeMs, idleMs: bucket.idleMs });
+      months.set(key, {
+        startMs: monthStart,
+        activeMs: bucket.activeMs,
+        idleMs: bucket.idleMs,
+        apps: (bucket.apps ?? []).map((app) => ({ ...app })),
+      });
     }
   }
   return [...months.values()].sort((a, b) => a.startMs - b.startMs);
@@ -90,21 +128,27 @@ function raster(
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+/** The grid width for a bar chart: about twenty cells per column, clamped to a
+ * card's width, so a week still fills a good share of it. */
+export function barsWidth(count: number): number {
+  return Math.max(56, Math.min(200, Math.round(count * 20))) * CELL;
+}
+
 /**
  * Dithered columns, as `bar_marks` draws them: one band per bucket, active and
  * idle as two bars in it, each bar shaded from `BAR_LEVEL` at its top to
- * `BAR_FLOOR` over the lower 70% of the plot, top row always inked.
+ * `BAR_FLOOR` over the lower 70% of the plot, top row always inked. The
+ * `hovered` column, when it names apps, is redrawn as one stack of them —
+ * biggest at the bottom, idle as a faint cap — and the rest dim.
  */
 export function barsSvg(
   columns: ActivityBucket[],
-  ink: string,
-  idleInk: string,
-  height = 120,
+  opts: { ink: string; idleInk: string; hovered: number; colorOf: (id: string) => string },
+  height = 200,
 ): string {
   const count = columns.length;
   if (!count) return raster(1, 1, () => null);
-  // A band of about twelve cells per column, clamped to a card's width.
-  const cols = Math.max(56, Math.min(200, Math.round(count * 12)));
+  const cols = barsWidth(count) / CELL;
   const rows = Math.max(8, Math.round(height / CELL));
   const plotW = cols * CELL;
   const plotH = rows * CELL;
@@ -114,37 +158,90 @@ export function barsSvg(
   const zero = Math.min(Math.max(rowOf(0), 0), rows);
   const band = plotW / count;
   const series = [columns.map((c) => c.activeMs), columns.map((c) => c.idleMs)];
-  const colors = [ink, idleInk];
+  const colors = [opts.ink, opts.idleInk];
   const n = series.length;
   const widthPx = Math.min((band * 0.7 - CELL * (n - 1)) / n, MAX_BAR);
   const wide = Math.max(1, Math.round(widthPx / CELL));
   const group = wide * n + (n - 1);
   const fade = Math.max(1, rows * BAR_FADE);
-  // Each grid column's bar, if any: (top row, bottom row, series, bucket).
-  const bars: ({ top: number; bottom: number; series: number } | null)[] = new Array(cols).fill(
-    null,
-  );
+  const dim = opts.hovered >= 0;
+  // Each grid column's bar, if any: (top row, bottom row, color, stack?).
+  type Cell = {
+    top: number;
+    bottom: number;
+    color: string;
+    stack?: { top: number; color: string }[];
+  };
+  const bars: (Cell | null)[] = new Array(cols).fill(null);
   for (let i = 0; i < count; i += 1) {
+    const value = series[0][i] + series[1][i];
+    const end = zero + (rowOf(value) - zero);
+    const top = Math.min(end, zero);
+    const bottom = Math.max(end, zero);
     const start = Math.round((band * (i + 0.5)) / CELL - group / 2);
+    const apps = columns[i].apps ?? [];
+    if (i === opts.hovered && apps.length) {
+      // The drilldown: one bar the group's full width, stacked by app from the
+      // bottom, biggest first, idle as a faint cap on top.
+      const total = Math.max(value, 1);
+      const stack: { top: number; color: string }[] = [];
+      let running = 0;
+      const named = [...apps].sort((a, b) => b.activeMs - a.activeMs).slice(0, STACK_APPS);
+      for (const app of named) {
+        const next = running + Math.min(app.activeMs, total - running);
+        if (next <= running) continue;
+        stack.push({
+          top: Math.min(zero + (rowOf(next) - zero), zero),
+          color: opts.colorOf(app.id),
+        });
+        running = next;
+      }
+      if (columns[i].idleMs > 0 && running < total) {
+        stack.push({ top: Math.min(zero + (rowOf(total) - zero), zero), color: opts.idleInk });
+      }
+      for (let col = start; col < start + group && col < cols; col += 1) {
+        if (col >= 0) bars[col] = { top, bottom, color: opts.ink, stack };
+      }
+      continue;
+    }
     for (let j = 0; j < n; j += 1) {
-      const value = series[j][i];
-      const end = zero + (rowOf(value) - zero);
-      const top = Math.min(end, zero);
-      const bottom = Math.max(end, zero);
+      const v = series[j][i];
+      const e = zero + (rowOf(v) - zero);
+      const t = Math.min(e, zero);
+      const b = Math.max(e, zero);
       const first = start + j * (wide + 1);
+      let color = colors[j];
+      if (dim) color = faint(color, 0.3);
       for (let col = first; col < first + wide && col < cols; col += 1) {
-        if (col >= 0) bars[col] = { top, bottom, series: j };
+        if (col >= 0) bars[col] = { top: t, bottom: b, color };
       }
     }
   }
   return raster(cols, rows, (col, row) => {
     const bar = bars[col];
     if (!bar || row < bar.top || row >= bar.bottom) return null;
+    if (bar.stack) {
+      // The segment whose top edge is above this row owns it; the top row of
+      // the whole bar and of each segment is inked whatever the tone.
+      let color = bar.color;
+      for (const segment of bar.stack) {
+        if (row >= segment.top) {
+          color = segment.color;
+          break;
+        }
+      }
+      const segment = bar.stack.find((s) => row >= s.top);
+      const tone =
+        row === bar.top || (segment && row === segment.top)
+          ? 1
+          : BAR_LEVEL - (BAR_LEVEL - BAR_FLOOR) * Math.min((row - bar.top) / fade, 1);
+      return inked(col, row, tone) ? color : null;
+    }
     const tone =
       row === bar.top
         ? 1
         : BAR_LEVEL - (BAR_LEVEL - BAR_FLOOR) * Math.min((row - bar.top) / fade, 1);
-    return inked(col, row, tone) ? colors[bar.series] : null;
+    return inked(col, row, tone) ? bar.color : null;
   });
 }
 
@@ -153,7 +250,7 @@ export function barsSvg(
  * total of the columns, a ridge along its top, and `LEVELS` stepping lighter
  * with the depth below it.
  */
-export function areaSvg(columns: ActivityBucket[], ink: string, height = 140): string {
+export function areaSvg(columns: ActivityBucket[], ink: string, height = 220): string {
   const count = columns.length;
   const cols = 200;
   const rows = Math.max(8, Math.round(height / CELL));
@@ -189,11 +286,18 @@ export function areaSvg(columns: ActivityBucket[], ink: string, height = 140): s
   });
 }
 
+/** The column under the pointer, module-level: the chart is a plain function
+ * called inline, so its hover state lives beside it, not in a component. */
+const hovered = signal(-1);
+/** The chart's frame in the page, as its `onLayout` reports it — for a pointer
+ * move outside the chart to clear the hover. */
+const chartFrame = signal<Frame | null>(null);
+
 /**
  * The chart for one period, as a plain function the page calls inline — nsh
  * tracks what the JSX reads, and a component's props are read once, so the
  * chart must be built where the signals are read. Bars for a week, a month and
- * a year; the mountain for all time.
+ * a year; the mountain for all time. Hovering a bar stacks it by app.
  */
 export function ActivityChart(props: {
   period: ActivityPeriod;
@@ -202,18 +306,54 @@ export function ActivityChart(props: {
   testID?: string;
 }) {
   const columns = columnsFor(props.period, props.buckets);
-  const height = props.period === "all" ? 140 : 120;
-  const src =
-    props.period === "all"
-      ? areaSvg(columns, props.ink, height)
-      : barsSvg(columns, props.ink, faint(props.ink, 0.35), height);
-  const width =
-    props.period === "all"
-      ? 200 * CELL
-      : Math.max(56, Math.min(200, Math.round(columns.length * 12))) * CELL;
+  const all = props.period === "all";
+  const height = all ? 220 : 200;
+  const width = all ? 200 * CELL : barsWidth(columns.length);
+  const src = all
+    ? areaSvg(columns, props.ink, height)
+    : barsSvg(
+        columns,
+        { ink: props.ink, idleInk: faint(props.ink, 0.35), hovered: hovered(), colorOf: appInk },
+        height,
+      );
+  const pointAt = (event: unknown) => {
+    if (all || !columns.length) return;
+    const point = pointOf(event);
+    const index = Math.min(
+      columns.length - 1,
+      Math.max(0, Math.floor((point.x / width) * columns.length)),
+    );
+    if (index !== hovered()) hovered.set(index);
+  };
   return (
-    <View testID={props.testID} style={{ width, height, alignSelf: "center" }}>
+    <View
+      testID={props.testID}
+      style={{ width, height, alignSelf: "center" }}
+      onLayout={(event) => {
+        const bounds =
+          (event as unknown as { bounds?: Frame }).bounds ?? (event as unknown as Frame);
+        chartFrame.set(bounds);
+      }}
+      onMouseMove={pointAt}
+    >
       <Image src={src} style={{ width, height }} />
     </View>
   );
+}
+
+/** Clears the hover when the pointer is outside the chart's frame — the card
+ * around the chart reports moves the chart itself never sees. */
+export function chartLeft(point: { x: number; y: number }): boolean {
+  const frame = chartFrame();
+  if (!frame || hovered() < 0) return false;
+  const inside =
+    point.x >= frame.origin.x &&
+    point.x <= frame.origin.x + frame.size.width &&
+    point.y >= frame.origin.y &&
+    point.y <= frame.origin.y + frame.size.height;
+  if (!inside) {
+    hovered.set(-1);
+    return true;
+  }
+  return false;
 }

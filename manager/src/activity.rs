@@ -39,9 +39,9 @@ const MAX_PAGES_PER_DAY: usize = 200;
 mod buckets;
 mod labels;
 
-use buckets::{Bucket, buckets};
 #[cfg(test)]
 pub(crate) use buckets::days_from_civil;
+use buckets::{buckets, Bucket};
 /// Runs one app's drilldown may carry. A month of minute-long spans is tens of
 /// thousands of them; the blocks below merge them, and this bounds an app that
 /// alternates idle and active faster than that.
@@ -268,6 +268,7 @@ fn read(engine: &Engine, range: &Range) -> Result<Report, String> {
     validate(range)?;
     let mut times: HashMap<String, AppTime> = HashMap::new();
     let mut day_totals: HashMap<i64, (i64, i64)> = HashMap::new();
+    let mut day_apps: HashMap<(i64, String), i64> = HashMap::new();
     let days = utc_days(range);
     collect(
         range,
@@ -275,8 +276,9 @@ fn read(engine: &Engine, range: &Range) -> Result<Report, String> {
         &mut |day, offset| page(engine, day, offset),
         &mut times,
         &mut day_totals,
+        &mut day_apps,
     )?;
-    let columns = buckets(range, &days, &day_totals);
+    let columns = buckets(range, &days, &day_totals, &day_apps);
     let mut warning = None;
     let names = match labels::resolve(engine, &mut times) {
         Ok(names) => names,
@@ -320,6 +322,7 @@ fn collect(
     fetch: Fetch<'_>,
     times: &mut HashMap<String, AppTime>,
     day_totals: &mut HashMap<i64, (i64, i64)>,
+    day_apps: &mut HashMap<(i64, String), i64>,
 ) -> Result<(), String> {
     for (day, day_start_ms) in days {
         let mut offset = 0;
@@ -340,6 +343,9 @@ fn collect(
                     day_idle += span.end_ms - span.start_ms;
                 } else {
                     day_active += span.end_ms - span.start_ms;
+                    *day_apps
+                        .entry((*day_start_ms, app_id.to_owned()))
+                        .or_default() += span.end_ms - span.start_ms;
                 }
                 times.entry(app_id.to_owned()).or_default().push(span);
             }

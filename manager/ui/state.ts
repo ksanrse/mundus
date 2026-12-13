@@ -49,8 +49,14 @@ export type ActivityApp = { id: string; name: string; activeMs: number; idleMs: 
 export type ActivityInterval = { startMs: number; endMs: number; idle: boolean };
 
 /** One column of the page's chart: the time one day (or one month, for a long
- * period) holds, starting at that day's or month's first instant. */
-export type ActivityBucket = { startMs: number; activeMs: number; idleMs: number };
+ * period) holds, starting at that day's or month's first instant. `apps` is the
+ * column's breakdown — the hover stacks the column by app. */
+export type ActivityBucket = {
+  startMs: number;
+  activeMs: number;
+  idleMs: number;
+  apps?: { id: string; activeMs: number }[];
+};
 
 /** One app's stretches, sliced from the read the page already made. */
 export type ActivityDetail = { id: string; intervals: ActivityInterval[] };
@@ -133,17 +139,35 @@ export type ManagerState = {
 
 /** Demo columns for the chart, so `nsh dev` has a week, a month and a year to
  * draw: a deterministic wave over the 400 days back from local midnight, one
- * bucket per day the way a short period answers. */
+ * bucket per day the way a short period answers, each split across the demo
+ * apps the way the hover stack shows them. */
 function demoBuckets(): ActivityBucket[] {
   const dayMs = 86_400_000;
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  // The demo apps and their usual share of a day, with a per-app wave so the
+  // stacked hover reads as different apps on different days.
+  const shares: [string, number, number][] = [
+    ["app-vscode", 0.45, 2.3],
+    ["app-browser", 0.25, 5.1],
+    ["app-ghostty", 0.15, 1.2],
+    ["app-figma", 0.15, 8.4],
+  ];
   const buckets: ActivityBucket[] = [];
   for (let back = 399; back >= 0; back -= 1) {
     const weekend = back % 7 === 5 || back % 7 === 6;
     const wave = 0.5 + 0.5 * Math.sin(back / 3.1) * Math.cos(back / 7.7);
     const activeMs = Math.round((2 + 9 * wave) * (weekend ? 0.3 : 1) * 3_600_000);
-    buckets.push({ startMs: today - back * dayMs, activeMs, idleMs: Math.round(activeMs * 0.2) });
+    const apps = shares.map(([id, share, phase]) => ({
+      id,
+      activeMs: Math.round(activeMs * share * (0.6 + 0.4 * Math.sin(back / phase + phase))),
+    }));
+    buckets.push({
+      startMs: today - back * dayMs,
+      activeMs,
+      idleMs: Math.round(activeMs * 0.2),
+      apps,
+    });
   }
   return buckets;
 }

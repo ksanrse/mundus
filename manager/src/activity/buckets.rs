@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{json, Value};
 
-use super::{Range, MS_PER_DAY, MAX_DAY_BUCKETS};
+use super::{Range, MAX_DAY_BUCKETS, MS_PER_DAY};
 
 /// One column of the page's chart: the time a day (or a month, for a long
 /// range) holds. Days with nothing recorded are still columns — a week is
@@ -16,11 +16,32 @@ pub(crate) struct Bucket {
     pub start_ms: i64,
     pub active_ms: i64,
     pub idle_ms: i64,
+    /// Which apps held the column, longest first, capped: the page's hover
+    /// stacks the column by app, and a dozen rows cover a day.
+    pub apps: Vec<BucketApp>,
 }
+
+/// One app's share of a column.
+pub(crate) struct BucketApp {
+    pub id: String,
+    pub active_ms: i64,
+}
+
+/// The most apps a column names: a busy day is still a short stack.
+const MAX_BUCKET_APPS: usize = 12;
 
 impl Bucket {
     pub fn to_json(&self) -> Value {
-        json!({ "startMs": self.start_ms, "activeMs": self.active_ms, "idleMs": self.idle_ms })
+        json!({
+            "startMs": self.start_ms,
+            "activeMs": self.active_ms,
+            "idleMs": self.idle_ms,
+            "apps": self
+                .apps
+                .iter()
+                .map(|app| json!({ "id": app.id, "activeMs": app.active_ms }))
+                .collect::<Vec<_>>(),
+        })
     }
 }
 
@@ -31,16 +52,17 @@ pub(crate) fn buckets(
     range: &Range,
     days: &[(String, i64)],
     day_totals: &HashMap<i64, (i64, i64)>,
+    day_apps: &HashMap<(i64, String), i64>,
 ) -> Vec<Bucket> {
     let per_day = (range.to_ms - range.from_ms) <= MAX_DAY_BUCKETS * MS_PER_DAY;
     if per_day {
         return days
             .iter()
             .map(|(_, day_start_ms)| {
-                let (active_ms, idle_ms) =
-                    day_totals.get(day_start_ms).copied().unwrap_or((0, 0));
+                let (active_ms, idle_ms) = day_totals.get(day_start_ms).copied().unwrap_or((0, 0));
                 Bucket {
                     start_ms: *day_start_ms,
+                    apps: apps_of(day_apps, *day_start_ms),
                     active_ms,
                     idle_ms,
                 }
@@ -59,14 +81,53 @@ pub(crate) fn buckets(
             .and_modify(|bucket| {
                 bucket.active_ms += active_ms;
                 bucket.idle_ms += idle_ms;
+                merge_apps(&mut bucket.apps, day_apps, *day_start_ms);
             })
             .or_insert_with(|| Bucket {
                 start_ms: days_from_civil(year, month, 1) * MS_PER_DAY,
+                apps: apps_of(day_apps, *day_start_ms),
                 active_ms,
                 idle_ms,
             });
     }
     months.into_values().collect()
+}
+
+/// The apps of one day, longest first, capped at `MAX_BUCKET_APPS`.
+fn apps_of(day_apps: &HashMap<(i64, String), i64>, day_start_ms: i64) -> Vec<BucketApp> {
+    let mut apps: Vec<BucketApp> = day_apps
+        .iter()
+        .filter(|((day, _), _)| *day == day_start_ms)
+        .map(|((_, id), ms)| BucketApp {
+            id: id.clone(),
+            active_ms: *ms,
+        })
+        .collect();
+    apps.sort_by(|a, b| b.active_ms.cmp(&a.active_ms).then(a.id.cmp(&b.id)));
+    apps.truncate(MAX_BUCKET_APPS);
+    apps
+}
+
+/// Folds one day's apps into a month column's list, keeping it sorted and capped.
+fn merge_apps(
+    apps: &mut Vec<BucketApp>,
+    day_apps: &HashMap<(i64, String), i64>,
+    day_start_ms: i64,
+) {
+    for ((day, id), ms) in day_apps {
+        if *day != day_start_ms {
+            continue;
+        }
+        match apps.iter_mut().find(|app| app.id == *id) {
+            Some(app) => app.active_ms += *ms,
+            None => apps.push(BucketApp {
+                id: id.clone(),
+                active_ms: *ms,
+            }),
+        }
+    }
+    apps.sort_by(|a, b| b.active_ms.cmp(&a.active_ms).then(a.id.cmp(&b.id)));
+    apps.truncate(MAX_BUCKET_APPS);
 }
 
 /// `(year, month, day)` of a count of days since the epoch — the parts of

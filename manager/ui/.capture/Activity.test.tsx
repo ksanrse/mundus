@@ -9,6 +9,11 @@ test("activity page: week bars", async () => {
   await app.waitFor("Неделя");
   await app.waitFor("По дням");
   await app.screenshot("activity-week.png");
+  // The pointer over a bar stacks it by app and dims the rest.
+  await app.drag("id:activity-chart", { x: -60, y: 0 });
+  await app.screenshot("activity-week-hover.png");
+  await app.drag("id:activity-chart", { x: 80, y: 0 });
+  await app.screenshot("activity-week-hover2.png");
 });
 
 test("activity page: month bars", async () => {

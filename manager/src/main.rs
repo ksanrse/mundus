@@ -171,6 +171,10 @@ fn main() {
         };
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            // The pages are drawn for 800×600 (the sidebar plus a page); a
+            // smaller window would crush them, so the window never shrinks
+            // below its opening size.
+            window_min_size: Some(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT))),
             // Same as Atlas (KOS-368): a title at creation reaches AppKit's
             // `changeWindowsItem:` before the window is tracked, which leaves a
             // phantom Dock entry and turns the real window's close, minimize

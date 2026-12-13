@@ -61,7 +61,9 @@ fn a_span_is_clipped_to_the_range_it_crosses() {
         &range,
         &utc_days(&range),
         &mut one_page(vec![span_at(0, 7_200, false)]),
-        &mut times, &mut HashMap::new(),
+        &mut times,
+        &mut HashMap::new(),
+        &mut HashMap::new(),
     )
     .expect("one page reads");
 
@@ -87,7 +89,9 @@ fn a_span_outside_the_range_is_not_counted() {
         &range,
         &utc_days(&range),
         &mut one_page(vec![span_at(0, 3_600, false), span_at(7_200, 600, false)]),
-        &mut times, &mut HashMap::new(),
+        &mut times,
+        &mut HashMap::new(),
+        &mut HashMap::new(),
     )
     .expect("one page reads");
     assert!(times.is_empty(), "neither span is inside the hour");
@@ -102,7 +106,9 @@ fn idle_time_is_counted_apart_from_active_time() {
         &range,
         &utc_days(&range),
         &mut one_page(vec![span_at(600, 300, false), span_at(900, 120, true)]),
-        &mut times, &mut HashMap::new(),
+        &mut times,
+        &mut HashMap::new(),
+        &mut HashMap::new(),
     )
     .expect("one page reads");
 
@@ -127,8 +133,15 @@ fn paging_walks_every_page_of_a_day() {
             other => panic!("asked for an offset the answer never named: {other}"),
         }
     };
-    collect(&range, &utc_days(&range), &mut fetch, &mut times, &mut HashMap::new())
-        .expect("two pages read");
+    collect(
+        &range,
+        &utc_days(&range),
+        &mut fetch,
+        &mut times,
+        &mut HashMap::new(),
+        &mut HashMap::new(),
+    )
+    .expect("two pages read");
 
     assert_eq!(asked, vec![0, 2]);
     let time = &times["app-vscode"];
@@ -143,8 +156,15 @@ fn a_failed_page_names_the_day_and_stops_the_read() {
     let range = Range::new(DAY, DAY + MS_PER_DAY);
     let mut times = HashMap::new();
     let mut fetch = |_day: &str, _offset: i64| Err("no reply from the Engine".to_owned());
-    let error = collect(&range, &utc_days(&range), &mut fetch, &mut times, &mut HashMap::new())
-        .expect_err("a failed page is a failed read");
+    let error = collect(
+        &range,
+        &utc_days(&range),
+        &mut fetch,
+        &mut times,
+        &mut HashMap::new(),
+        &mut HashMap::new(),
+    )
+    .expect_err("a failed page is a failed read");
     assert!(error.starts_with("2026-05-04: "), "got: {error}");
     assert!(error.contains("no reply"), "got: {error}");
 }
@@ -166,7 +186,9 @@ fn runs_merge_where_they_touch_and_split_where_idle_changes() {
             // A gap: another app held the foreground for a minute.
             span_at(300, 60, false),
         ]),
-        &mut times, &mut HashMap::new(),
+        &mut times,
+        &mut HashMap::new(),
+        &mut HashMap::new(),
     )
     .expect("one page reads");
 
@@ -229,7 +251,9 @@ fn rows_lead_with_the_app_that_was_in_front_longest() {
                 None,
             ))
         },
-        &mut times, &mut HashMap::new(),
+        &mut times,
+        &mut HashMap::new(),
+        &mut HashMap::new(),
     )
     .expect("one page reads");
 
@@ -260,20 +284,30 @@ fn buckets_are_per_day_for_a_short_range_and_per_month_for_a_long_one() {
     let mut day_totals = HashMap::new();
     day_totals.insert(DAY, (3_600_000, 600_000));
     day_totals.insert(DAY + 2 * MS_PER_DAY, (1_800_000, 0));
-    let cols = buckets(&range, &days, &day_totals);
+    let mut day_apps = HashMap::new();
+    day_apps.insert((DAY, "app-vscode".to_owned()), 2_400_000);
+    day_apps.insert((DAY, "app-browser".to_owned()), 1_200_000);
+    let cols = buckets(&range, &days, &day_totals, &day_apps);
     assert_eq!(cols.len(), 3);
     assert_eq!(cols[0].start_ms, DAY);
     assert_eq!(cols[0].active_ms, 3_600_000);
     assert_eq!(cols[0].idle_ms, 600_000);
     assert_eq!(cols[1].active_ms, 0, "a quiet day is still a column");
     assert_eq!(cols[2].start_ms, DAY + 2 * MS_PER_DAY);
+    // The column names its apps, longest first.
+    assert_eq!(cols[0].apps.len(), 2);
+    assert_eq!(cols[0].apps[0].id, "app-vscode");
+    assert_eq!(cols[0].apps[0].active_ms, 2_400_000);
+    assert!(cols[1].apps.is_empty());
 
     // 2026-05-04 plus 400 days spans 2026-05 through 2027-06: fourteen months.
     let long = Range::new(DAY, DAY + 400 * MS_PER_DAY);
-    let cols = buckets(&long, &utc_days(&long), &HashMap::new());
+    let cols = buckets(&long, &utc_days(&long), &HashMap::new(), &day_apps);
     assert_eq!(cols.len(), 14);
     assert_eq!(cols[0].start_ms, days_from_civil(2026, 5, 1) * MS_PER_DAY);
-    assert!(cols.windows(2).all(|pair| pair[0].start_ms < pair[1].start_ms));
+    assert!(cols
+        .windows(2)
+        .all(|pair| pair[0].start_ms < pair[1].start_ms));
 }
 
 /// The drilldown is a slice of the last read: no Engine call, and an app
@@ -286,7 +320,9 @@ fn a_drilldown_slices_the_last_read() {
         &range,
         &utc_days(&range),
         &mut one_page(vec![span_at(0, 60, false), span_at(60, 60, true)]),
-        &mut times, &mut HashMap::new(),
+        &mut times,
+        &mut HashMap::new(),
+        &mut HashMap::new(),
     )
     .expect("one page reads");
     let mut cache = Cache {
@@ -318,7 +354,9 @@ fn the_docs_example_reads_as_two_runs() {
             span_at(32_100, 900, false),
             span_at(33_000, 300, true),
         ]),
-        &mut times, &mut HashMap::new(),
+        &mut times,
+        &mut HashMap::new(),
+        &mut HashMap::new(),
     )
     .expect("one page reads");
 
