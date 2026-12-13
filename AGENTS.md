@@ -46,6 +46,19 @@ node scripts/dev.mjs --engine-only    # только Engine
 node scripts/dev.mjs --data-dir DIR   # общий MUNDUS_DATA_DIR (по умолчанию <tmp>/mundus-dev)
 ```
 
+Для правок интерфейса запускай `just demo`: Manager и демо-Engine на своей папке
+данных (`%TEMP%\mundus-demo\<n>`), профиль установленного приложения
+(`%APPDATA%\Mundus`, `%LOCALAPPDATA%\Mundus`) не открывается, а несколько копий
+живут рядом — `node scripts/demo.mjs --instance 2`, `--reset`, `--no-seed`,
+`--help`. `just dev` нужен, только когда требуется настоящий Engine на настоящих
+данных.
+
+Проверяя интерфейс, не трогай рабочий стол: окна не поднимай, фокус не отбирай,
+курсор не двигай — человек может быть в игре или в чужой работе. Смотреть
+страницу — оффскрин-харнессом `nsh test` или `PrintWindow` с содержимого окна;
+снимать экран (`CopyFromScreen`) и брать фокус нельзя. Запускать `just demo` /
+`just dev` (они открывают окно) — только когда человек за машиной не занят.
+
 Manager запускает Engine сам, но уже живой Engine в той же папке данных
 переиспользуется как есть, поэтому после правок в `runtime/` останови старый
 (его `pid` лежит в `<data-dir>/engine.lock.json`). Watch-цикл без Manager:

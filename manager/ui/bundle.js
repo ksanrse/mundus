@@ -819,6 +819,21 @@ const GAP = {
 };
 /** The glyph's column: a bare icon at the size Atlas draws in its sidebar. */
 const GLYPH = 16;
+/**
+* The film a sidebar button takes under the pointer — Atlas' own wash, not a
+* second colour invented here: a light film on a dark shell, a dark one on a
+* light shell. Eleven percent is enough for the row to answer the pointer
+* without a border or a shadow, which a flat list cannot afford.
+*/
+function hoverWash(colors) {
+	const hex = colors.shell.replace("#", "");
+	const [r, g, b] = [
+		0,
+		2,
+		4
+	].map((index) => parseInt(hex.slice(index, index + 2), 16));
+	return (.299 * r + .587 * g + .114 * b) / 255 < .5 ? "rgba(235,235,235,0.11)" : "rgba(26,26,26,0.06)";
+}
 /** The update row's fill: the page colour, a shade deeper. */
 function plateColor(colors) {
 	return shade(colors.background, .22);
@@ -879,13 +894,15 @@ function SidebarRow(props) {
 		prop(__nsh_hv2, "role", "button");
 		bindProp(__nsh_hv2, "accessibilityLabel", () => props.label);
 		bindProp(__nsh_hv2, "accessibilityState", () => ({ selected: props.selected }));
+		bindProp(__nsh_hv2, "hoverStyle", () => ({ backgroundColor: hoverWash(props.colors) }));
 		prop(__nsh_hv2, "class", "flex-row items-center rounded-[10px]");
 		bindProp(__nsh_hv2, "style", () => ({
 			height: props.caption ? GAP.logoRowHeight : GAP.rowHeight,
 			gap: GAP.tileLabel,
 			paddingLeft: GAP.rowPadX,
 			paddingRight: GAP.rowPadX,
-			backgroundColor: props.selected ? props.colors.raised : "transparent"
+			backgroundColor: props.selected ? props.colors.raised : "transparent",
+			cursor: "pointer"
 		}));
 		const __nsh_hv3 = element("view");
 		prop(__nsh_hv3, "class", "flex-1");

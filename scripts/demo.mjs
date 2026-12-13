@@ -1,0 +1,300 @@
+#!/usr/bin/env node
+// A throwaway Mundus on a demo database: `just demo`.
+//
+// `just dev` runs the Manager against the real Engine. This one is for UI work:
+// the same two debug binaries on a directory of their own under
+// <tmp>/mundus-demo/<n>, so %APPDATA%\Mundus and %LOCALAPPDATA%\Mundus are never
+// opened. Several instances run side by side.
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { createEngineClient, readEngineLock } from "./hevy/rpc.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const EXE = process.platform === "win32" ? ".exe" : "";
+const INSTANCES = 8;
+const ICON = path.join(ROOT, "desktop", "build", "app-icons", "mundus-demo.ico");
+/// A demo Engine keeps its database in a directory of its own; the profile of
+/// the installed app is the one place this script must never point at.
+const DEMO_ROOT = path.join(tmpdir(), "mundus-demo");
+const START_ATTEMPTS = 180;
+const POLL_MS = 500;
+const DEMO_DEVICE = "demo-device";
+const DAYS = 7;
+
+const HELP = `Usage: node scripts/demo.mjs [--instance N] [--reset] [--no-seed]
+
+A Mundus of its own: the debug Engine and Manager of this checkout on the directory
+${DEMO_ROOT}/<n> — never %APPDATA%\\Mundus, never %LOCALAPPDATA%\\Mundus.
+
+  --instance N  instance N (1..${INSTANCES}); default: the first whose engine.lock.json names no
+                live pid, which is what lets several demos run side by side.
+  --reset       delete that directory first: a new, empty database.
+  --no-seed     no demo content (6 apps, 7 days of usage); the Activity page is then empty.
+
+The window is titled mundus-demo-<n> and wears the grey icon, so the taskbar tells it apart
+from the installed app. The Engine runs in test mode, so it records nothing of what really
+runs on this machine and can never repoint the installed app's autostart.
+Two side effects: it runs \`cargo build\` for both binaries (output in
+target/ and manager/target/), and the Engine outlives the Manager — its pid is in
+<data-dir>/engine.lock.json. Stop it with PowerShell Stop-Process when you are done with it.
+`;
+
+/// The demo apps as [id, window label, process]. Ids are fixed, so a re-run
+/// updates these rows instead of adding new ones; the label is what the Activity
+/// page prints.
+const APPS = [
+  ["demo-code", "Visual Studio Code", "Code.exe"],
+  ["demo-terminal", "Windows Terminal", "WindowsTerminal.exe"],
+  ["demo-browser", "Google Chrome", "chrome.exe"],
+  ["demo-chat", "Slack", "slack.exe"],
+  ["demo-design", "Figma", "Figma.exe"],
+  ["demo-music", "Spotify", "Spotify.exe"],
+];
+/// One working day, stretch by stretch: which app was in front, and for how many
+/// minutes. Fixed starts keep every span's start second the same on a re-run, and
+/// the store keys a titled span on (start second, app) — so the write replaces
+/// rather than appends.
+const DAY_APPS = [1, 0, 2, 0, 3, 0, 5, 4, 0, 2];
+const DAY_MINUTES = [25, 85, 20, 70, 15, 60, 30, 45, 50, 25];
+const WORK_START_HOUR = 9;
+
+/// The tracked-app row of a demo app on the wire, first seen and last seen at
+/// `seenAt`: the Engine has no other way to learn a window label.
+const trackedApp = ([id, displayName, processName], seenAt, exePath) =>
+  Object.assign(
+    { id, platform: "windows", exePath, normalizedExePath: exePath.toLowerCase(), processName },
+    { displayName, publisher: null, iconRef: null, firstSeenAt: seenAt, lastSeenAt: seenAt },
+  );
+const exePathOf = ([, , processName]) => `C:\\Demo\\${processName}`;
+
+function fail(message) {
+  console.error(`demo: ${message}`);
+  process.exit(1);
+}
+
+/// A live pid answers signal 0: ESRCH is nobody, EPERM is somebody else's user.
+function isAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+const lockPid = (directory) =>
+  readFile(path.join(directory, "engine.lock.json"), "utf8")
+    .then((raw) => Number(JSON.parse(raw).pid))
+    .catch(() => 0);
+
+/// The instance to run: the pinned one, or the first whose Engine is not up.
+async function pickInstance(pinned) {
+  if (pinned !== undefined) {
+    const instance = Number(pinned);
+    if (!Number.isInteger(instance) || instance < 1 || instance > INSTANCES) {
+      fail(`--instance takes a number from 1 to ${INSTANCES}; got ${pinned}`);
+    }
+    return instance;
+  }
+  for (let instance = 1; instance <= INSTANCES; instance += 1) {
+    if (!isAlive(await lockPid(path.join(DEMO_ROOT, String(instance))))) return instance;
+  }
+  fail(`all ${INSTANCES} demo instances are running; close one or pass --instance`);
+}
+
+function run(command, args) {
+  const result = spawnSync(command, args, { stdio: "inherit", cwd: ROOT });
+  if (result.error) fail(`${command}: ${result.error.message}`);
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+function targetDirectory(manifestArgs) {
+  const result = spawnSync(
+    "cargo",
+    ["metadata", "--no-deps", "--format-version", "1", ...manifestArgs],
+    { encoding: "utf8", cwd: ROOT },
+  );
+  if (result.status !== 0) fail(`cargo metadata failed: ${result.stderr ?? ""}`);
+  return JSON.parse(result.stdout).target_directory;
+}
+
+/// The Engine's own log, for a start that failed where nobody can read it.
+async function logTail(directory) {
+  const dir = path.join(directory, "logs");
+  const newest = (await readdir(dir).catch(() => [])).sort().at(-1);
+  const text = newest ? await readFile(path.join(dir, newest), "utf8").catch(() => "") : "";
+  return text.slice(-1200).trim() || "no log";
+}
+
+/// Starts the Engine and waits until this directory's lock answers a read.
+async function startEngine({ dataDir, engineExe }) {
+  const child = spawn(engineExe, ["--start"], {
+    // Its own process group: closing the Manager must not take the Engine down,
+    // and Ctrl+C in this console belongs to the Manager alone.
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      MUNDUS_DATA_DIR: dataDir,
+      MUNDUS_SKIP_SYNC: "1",
+      MUNDUS_FILE_INDEX: "0",
+      MUNDUS_APP_INDEX_INITIAL_DELAY_MS: "0",
+      MUNDUS_BACKUP_INTERVAL_HOURS: "24",
+      MUNDUS_BACKUP_RETAIN_COUNT: "1",
+      // Test mode is what makes the two lines below take effect: the demo holds
+      // the seeded week, no real activity, and cannot touch autostart.
+      MUNDUS_TEST_MODE: "1",
+      MUNDUS_USAGE_TRACKER: "0",
+    },
+  });
+  child.unref();
+  const lockPath = path.join(dataDir, "engine.lock.json");
+  for (let attempt = 0; attempt < START_ATTEMPTS; attempt += 1) {
+    if (child.exitCode !== null) {
+      fail(`the Engine exited while starting; it logged:\n${await logTail(dataDir)}`);
+    }
+    try {
+      const lock = await readEngineLock(lockPath);
+      const client = createEngineClient({ lock });
+      // Any read proves the port answers and the lock's token works.
+      await client.call("time.running", {});
+      return { client, pid: lock.pid };
+    } catch {
+      await new Promise((done) => setTimeout(done, POLL_MS));
+    }
+  }
+  const waited = (START_ATTEMPTS * POLL_MS) / 1000;
+  fail(`no Engine answered in ${waited}s (${lockPath}); it logged:\n${await logTail(dataDir)}`);
+}
+
+/// The spans of the last seven days: one working day each, today only as far as
+/// it has happened, so nothing is written into the future.
+function demoSpans(nowMs) {
+  const now = new Date(nowMs);
+  const spans = [];
+  for (let back = DAYS - 1; back >= 0; back -= 1) {
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+    let cursor = midnight.getTime() + WORK_START_HOUR * 3_600_000;
+    for (const [index, minutes] of DAY_MINUTES.entries()) {
+      const startSecond = Math.floor(cursor / 1000);
+      cursor += minutes * 60_000;
+      // A minute of slack: a span ending "now" may still be open.
+      if (cursor > nowMs - 60_000) continue;
+      const owner = APPS[DAY_APPS[index]];
+      spans.push({ owner, startSecond, endSecond: Math.floor(cursor / 1000) });
+    }
+  }
+  return spans;
+}
+
+/// The demo week, through the Engine API only (`docs/write-boundary.md`: no
+/// process but the Engine opens ark.db).
+async function seed(client, nowMs) {
+  const seenAt = new Date(nowMs).toISOString();
+  for (const demo of APPS) {
+    await client.call("usage.apps.upsert", {
+      tracked_app: trackedApp(demo, seenAt, exePathOf(demo)),
+      device_id: DEMO_DEVICE,
+    });
+  }
+  const spans = demoSpans(nowMs);
+  const today = new Date(nowMs).toDateString();
+  let todaySpans = 0;
+  for (const { owner, startSecond, endSecond } of spans) {
+    if (new Date(startSecond * 1000).toDateString() === today) todaySpans += 1;
+    await client.call("usage.spans.upsert", {
+      usage_span: {
+        deviceId: DEMO_DEVICE,
+        startedAtUnix: startSecond,
+        endedAtUnix: endSecond,
+        trackedAppId: owner[0],
+        windowTitle: owner[1],
+        flags: 0,
+        updatedAt: new Date(startSecond * 1000).toISOString(),
+      },
+    });
+  }
+  return { apps: APPS.length, spans: spans.length, today: todaySpans };
+}
+
+async function main() {
+  let values;
+  try {
+    values = parseArgs({
+      args: process.argv.slice(2),
+      options: {
+        instance: { type: "string" },
+        reset: { type: "boolean" },
+        "no-seed": { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+    }).values;
+  } catch (error) {
+    console.error(`${error.message}\n\n${HELP}`);
+    process.exit(2);
+  }
+  if (values.help) {
+    console.log(HELP);
+    return;
+  }
+
+  const instance = await pickInstance(values.instance);
+  const dataDir = path.resolve(DEMO_ROOT, String(instance));
+  // The profile the installed app uses is the one directory a demo never takes.
+  const appData = (process.env.APPDATA ?? "").trim();
+  if (appData !== "" && dataDir === path.resolve(appData, "Mundus")) {
+    fail(`${dataDir} is the installed app's data directory; a demo never starts there`);
+  }
+  if (isAlive(await lockPid(dataDir))) {
+    fail(`instance ${instance} already has an Engine running (${dataDir}); stop it first`);
+  }
+  if (values.reset) await rm(dataDir, { recursive: true, force: true });
+  await mkdir(dataDir, { recursive: true });
+
+  console.error(`demo: instance ${instance} -> ${dataDir}`);
+  const engineExe = path.join(targetDirectory([]), "debug", `mundus-engine${EXE}`);
+  const managerManifest = path.join("manager", "Cargo.toml");
+  const managerTarget = targetDirectory(["--manifest-path", managerManifest]);
+  run("cargo", ["build", "-p", "engine", "--bin", "mundus-engine"]);
+  run("cargo", ["build", "--manifest-path", managerManifest]);
+
+  const { client, pid } = await startEngine({ dataDir, engineExe });
+  console.error(`demo: engine ${pid} on ${dataDir}`);
+  if (!values["no-seed"]) {
+    const seeded = await seed(client, Date.now());
+    console.log(
+      `seeded ${seeded.apps} apps and ${seeded.spans} usage spans over ${DAYS} days` +
+        ` (${seeded.today} today) as "${DEMO_DEVICE}"`,
+    );
+  }
+
+  const env = { ...process.env, MUNDUS_DATA_DIR: dataDir, MUNDUS_ENGINE_PATH: engineExe };
+  env.MUNDUS_WINDOW_TITLE = `mundus-demo-${instance}`;
+  if (existsSync(ICON)) {
+    env.MUNDUS_WINDOW_ICON = ICON;
+  } else {
+    console.error(`demo: no ${ICON}; the window wears the installed app's icon`);
+  }
+  // No MUNDUS_SKIP_ENGINE_BOOT: the Engine above is already answering, and the
+  // Manager reuses a healthy one instead of spawning a second.
+  const manager = spawn(path.join(managerTarget, "debug", `manager${EXE}`), [], {
+    stdio: "inherit",
+    cwd: ROOT,
+    env,
+  });
+  const code = await new Promise((done) =>
+    manager.on("exit", (exitCode, signal) => done(exitCode ?? (signal ? 1 : 0))),
+  );
+  process.exit(code ?? 0);
+}
+
+await main();

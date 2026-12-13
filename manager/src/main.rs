@@ -11,6 +11,7 @@ mod bridge;
 mod chrome;
 mod data;
 mod engine;
+mod icon;
 mod identity;
 mod lifecycle;
 mod log;
@@ -23,7 +24,6 @@ use gpui::{px, size, App, AppContext, Bounds, WindowBounds, WindowOptions};
 use gpui_fast_backend as _;
 use manager_nsh::{AppOptions, AppView, Bundle, NshApp};
 
-const WINDOW_TITLE: &str = identity::PRODUCT_NAME;
 // A control panel, not a workspace: a small window is enough, and the person
 // resizes it when a page wants more room.
 const WINDOW_WIDTH: f32 = 800.;
@@ -192,11 +192,10 @@ fn main() {
             ..Default::default()
         };
         // A second launch (the tray's «Открыть интерфейс») belongs to the
-        // process already showing the window: reveal it and leave.
-        // `MUNDUS_TRACE_TITLE` only exists so a soak run can open its own window
-        // next to the running one instead of revealing it.
-        let title =
-            std::env::var("MUNDUS_TRACE_TITLE").unwrap_or_else(|_| WINDOW_TITLE.to_string());
+        // process already showing the window: reveal it and leave. A run that
+        // names its own title — a demo instance, a soak run — is a window of
+        // its own and neither reveals nor is revealed by that one.
+        let title = identity::window_title();
         if lifecycle::reveal_existing(&title) {
             std::process::exit(0);
         }
@@ -257,6 +256,9 @@ fn main() {
                 // own, so the window is never what keeps it alive.
                 let _ = opened.update(cx, |_, window, cx| {
                     lifecycle::remember(window);
+                    // A run that brought its own icon wears it, so a demo window
+                    // is not mistaken for the installed app in the taskbar.
+                    icon::apply(window);
                     lifecycle::guard_close(window, cx);
                 });
                 boot_trace(&boot, "guard close");

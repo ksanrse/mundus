@@ -40,6 +40,19 @@ const GAP = {
 /** The glyph's column: a bare icon at the size Atlas draws in its sidebar. */
 const GLYPH = 16;
 
+/**
+ * The film a sidebar button takes under the pointer — Atlas' own wash, not a
+ * second colour invented here: a light film on a dark shell, a dark one on a
+ * light shell. Eleven percent is enough for the row to answer the pointer
+ * without a border or a shadow, which a flat list cannot afford.
+ */
+function hoverWash(colors: ApplicationTheme): string {
+  const hex = colors.shell.replace("#", "");
+  const [r, g, b] = [0, 2, 4].map((index) => parseInt(hex.slice(index, index + 2), 16));
+  const dark = (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5;
+  return dark ? "rgba(235,235,235,0.11)" : "rgba(26,26,26,0.06)";
+}
+
 /** The update row's fill: the page colour, a shade deeper. */
 export function plateColor(colors: ApplicationTheme): string {
   return shade(colors.background, 0.22);
@@ -94,6 +107,7 @@ function SidebarRow(props: {
       role="button"
       accessibilityLabel={props.label}
       accessibilityState={{ selected: props.selected }}
+      hoverStyle={{ backgroundColor: hoverWash(props.colors) }}
       class="flex-row items-center rounded-[10px]"
       style={{
         height: props.caption ? GAP.logoRowHeight : GAP.rowHeight,
@@ -101,6 +115,7 @@ function SidebarRow(props: {
         paddingLeft: GAP.rowPadX,
         paddingRight: GAP.rowPadX,
         backgroundColor: props.selected ? props.colors.raised : "transparent",
+        cursor: "pointer",
       }}
     >
       {props.logo ? <MarkTile /> : <SidebarGlyph icon={props.icon} colors={props.colors} />}

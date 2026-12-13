@@ -8,6 +8,26 @@
 /// Window title, About heading and the packaged binary's description.
 pub const PRODUCT_NAME: &str = "Mundus";
 
+/// The window's title: the product's name, unless the run names its own.
+///
+/// A demo instance and a soak run both set `MUNDUS_WINDOW_TITLE`. The
+/// single-instance check in `lifecycle` keys on this exact string, so two
+/// instances with different titles are two windows and neither reveals the
+/// other — which is what lets `mundus-demo-1` and `mundus-demo-2` run side by
+/// side. `MUNDUS_TRACE_TITLE` is the older name of the same override, kept so
+/// the soak scripts keep working.
+pub fn window_title() -> String {
+    for name in ["MUNDUS_WINDOW_TITLE", "MUNDUS_TRACE_TITLE"] {
+        if let Ok(title) = std::env::var(name) {
+            let title = title.trim();
+            if !title.is_empty() {
+                return title.to_owned();
+            }
+        }
+    }
+    PRODUCT_NAME.to_owned()
+}
+
 /// Identity the pages and the platform use (nsh.json carries the same id).
 pub const BUNDLE_ID: &str = "computer.mundus.app";
 
