@@ -269,6 +269,18 @@ export function StoragePage(props: PageProps) {
                           >
                             {item.label || item.id}
                           </Text>
+                          {item.description ? (
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                lineHeight: 14,
+                                color: props.colors.muted,
+                                opacity: 0.8,
+                              }}
+                            >
+                              {item.description}
+                            </Text>
+                          ) : null}
                         </View>
                         <Text class="font-mono" style={{ fontSize: 12, color: props.colors.muted }}>
                           {sizeText(item.bytes)}

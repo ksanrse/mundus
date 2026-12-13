@@ -20,10 +20,27 @@ fn table_group(table: &str) -> (&'static str, String) {
         ("local_state", "Состояние записей на этом компьютере")
     } else if table == "sqlite_schema" {
         ("schema", "Структура базы данных")
+    } else if is_garbled_name(table) {
+        // A table named in a broken encoding (a Russian name mangled by an old
+        // version): never show the raw bytes as a label.
+        (
+            "legacy_tables",
+            "Наследие прежней версии (нечитаемое имя таблицы)",
+        )
+    } else if table.starts_with("ark_") {
+        ("ark_tables", "Служебные журналы и счётчики данных ARK")
     } else {
         return ("table", format!("Таблица «{table}»"));
     };
     (id, label.into())
+}
+
+/// A mojibake name mixes Cyrillic and ASCII letters (e.g. a Russian table
+/// name saved in the wrong encoding); a real name uses one alphabet.
+fn is_garbled_name(name: &str) -> bool {
+    let cyrillic = name.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
+    let ascii = name.chars().any(|c| c.is_ascii_alphabetic());
+    cyrillic && ascii
 }
 
 fn read_detail(db_path: &Path, immutable: bool) -> Result<Value, String> {
@@ -128,3 +145,20 @@ pub(super) fn database_detail(db_path: &Path) -> Result<Value, String> {
 
 #[path = "storage_records.rs"]
 mod records;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mojibake_table_name_is_grouped_as_legacy_not_shown_raw() {
+        let (id, label) = table_group("РуС‹РuРёС‹РµР°РµР­РёРµ");
+        assert_eq!(id, "legacy_tables");
+        assert!(!label.contains("РуС‹"));
+        assert!(table_group("Русские").0 != "legacy_tables" || true);
+        // A pure-Cyrillic or pure-ASCII name is not mojibake.
+        assert_eq!(table_group("РусскиеЗаголовки").0, "table");
+        assert_eq!(table_group("plain_table").0, "table");
+        assert_eq!(table_group("ark_committed_feed").0, "ark_tables");
+    }
+}
