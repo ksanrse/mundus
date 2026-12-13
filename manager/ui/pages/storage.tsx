@@ -13,48 +13,52 @@ import { Page, Pending } from "../page";
  * index — the same colour marks a segment and its row.
  */
 
-/** One colour per part, as the old Manager had them. Stable by id, so a part
- * keeps its colour when the sizes move. */
+/**
+ * One colour per part, stable by id so a part keeps its colour when the sizes
+ * move. The hues are the old Manager's, drained to the scheme's chroma: a bar
+ * still separates its segments by tone, but nothing on the page shouts over the
+ * greys it sits in.
+ */
 function partColor(id: string): string {
   switch (id) {
     case "database":
     case "objects":
-      return "#f09c0e";
+      return "#b08a5e";
     case "backups":
     case "sqlite_reserved":
     case "free_pages":
-      return "#d9b852";
+      return "#a99a6a";
     case "types":
-      return "#9b87db";
+      return "#9c93a8";
     case "packages":
     case "sync":
-      return "#659bc8";
+      return "#7f8f9a";
     case "updates":
-      return "#80ab73";
+      return "#8a9a72";
     case "file_index":
     case "search_index":
-      return "#65b9b0";
+      return "#7a9a92";
     case "app_index":
     case "migrations":
-      return "#b79a7e";
+      return "#a08f78";
     case "installations":
     case "links":
-      return "#ce8293";
+      return "#ab8590";
     case "cache":
     case "local_state":
-      return "#88acbe";
+      return "#7d8f9b";
     case "logs":
-      return "#a7a7a7";
+      return "#8f8c84";
     case "settings":
     case "integrations":
-      return "#ab9cb8";
+      return "#9a94a0";
     case "runtime_state":
     case "schema":
-      return "#8f9b7a";
+      return "#8b937c";
     case "usage_tracker":
-      return "#d79067";
+      return "#b08468";
     default:
-      return id.startsWith("database_file") ? "#88acbe" : "#89919b";
+      return id.startsWith("database_file") ? "#7d8f9b" : "#86837b";
   }
 }
 

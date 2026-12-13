@@ -1,42 +1,48 @@
 import type { ApplicationTheme, ThemeColors } from "./types";
 
 /**
- * Cobalt Foundry: forged steel greys lit by a cobalt arc. The Manager wears it
- * as its signature scheme; every consumer may ship its own palettes next to
- * this one, and the shape is the same so a choice can travel between apps.
+ * Yorha: the Manager's signature scheme, NieR: Automata's quiet greys — warm
+ * charcoal under sand-coloured ink, one cream accent, and no hue anywhere else.
+ * The game's menus are the reference: near-black ground, ivory text, a muted
+ * sand highlight, everything else a neutral step away from the ground.
+ *
+ * The identifiers (`cobaltFoundry`, `cobalt-foundry`) predate the scheme and
+ * stay: the Engine stores the key, so renaming it would invalidate a saved
+ * appearance choice. Only the colours and the display name changed.
  */
 export const cobaltFoundry: ApplicationTheme = {
-  background: "#090c15",
-  shell: "#0d1019",
-  card: "#101318",
-  raised: "#181c25",
-  input: "#1e222b",
-  border: "#1e222b",
-  foreground: "#ffffff",
-  muted: "#717580",
-  faint: "#8f9498",
-  accent: "#1784fc",
-  accentText: "#101318",
-  danger: "#e67b71",
-  dangerFill: "#3e1f24",
-  success: "#3fbf7f",
+  background: "#1b1a17",
+  shell: "#161512",
+  card: "#24231f",
+  raised: "#2e2c27",
+  input: "#35332d",
+  border: "#3a3831",
+  foreground: "#d8d3c4",
+  muted: "#96907f",
+  faint: "#6f6a5d",
+  accent: "#b3a483",
+  accentText: "#1b1a17",
+  danger: "#bf7e6f",
+  dangerFill: "#35241f",
+  success: "#8d9a76",
 };
 
-/** The same cobalt palette for a light room: pale steel, same arc. */
+/** The same scheme for a light room: linen and khaki, ink the colour of bark. */
 export const cobaltFoundryLight: ApplicationTheme = {
-  background: "#f7f8fa",
-  shell: "#eff1f5",
-  card: "#ffffff",
-  raised: "#eef1f6",
-  border: "#dde2ea",
-  foreground: "#111820",
-  muted: "#5f6a7a",
-  faint: "#8c96a6",
-  accent: "#1f6df5",
-  accentText: "#ffffff",
-  danger: "#d5373c",
-  dangerFill: "#fdecec",
-  success: "#1f8a5b",
+  background: "#e9e5d9",
+  shell: "#ded9cb",
+  card: "#f3f0e6",
+  raised: "#e4e0d2",
+  input: "#dad5c6",
+  border: "#cbc5b3",
+  foreground: "#26241e",
+  muted: "#6c665a",
+  faint: "#8f8878",
+  accent: "#6d6450",
+  accentText: "#f3f0e6",
+  danger: "#9c5347",
+  dangerFill: "#efe0da",
+  success: "#5f6f52",
 };
 
 /** Older surfaces take the six-token shape; the missing tokens fall back. */
@@ -127,7 +133,7 @@ export const darkThemes: PaletteTheme[] = [
     danger: "#e5544b",
     dangerFill: "#2b1614",
   }),
-  palette("cobalt-foundry", "Cobalt Foundry", cobaltFoundry),
+  palette("cobalt-foundry", "Yorha Grey", cobaltFoundry),
   palette("ember-hollow", "Ember Hollow", {
     ...cobaltFoundry,
     background: "#0e0c09",
