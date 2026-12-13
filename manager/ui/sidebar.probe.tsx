@@ -14,10 +14,8 @@ function Probe() {
         colors={cobaltFoundry}
         groups={navigation}
         current="server"
-        search=""
         updates={state().updates}
         topInset={40}
-        onSearch={() => {}}
         onNavigate={() => {}}
         onCommand={() => {}}
       />

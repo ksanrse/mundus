@@ -23,7 +23,6 @@ import { DevicesPage, SourcesPage } from "./pages/network";
 const state = signal<ManagerState>(globalThis.__MUNDUS_MANAGER_INITIAL__ ?? demoState);
 // The history owns the route: the sidebar and the Engine's `navigate` push
 // onto it, and the header's anchors walk it (`history.ts`).
-const search = signal("");
 
 /// The two questions the Manager asks before doing something irreversible:
 /// stopping the Engine, and restoring a backup over the live database.
@@ -241,10 +240,10 @@ function App() {
       />
 
       <View class="min-h-0 flex-1 flex-row">
-        {/* The sidebar is the window's other titlebar: its search field sits in
-            the band, and an empty stretch of it drags — the drag is a
-            background of its own under the rows, because a handler on their
-            parent would fire for the rows' presses too. */}
+        {/* The sidebar is the window's other titlebar: the band above its rows
+            drags, and the drag is a background of its own under the rows,
+            because a handler on their parent would fire for the rows' presses
+            too. */}
         <View
           class="h-full relative overflow-hidden"
           style={{
@@ -258,10 +257,8 @@ function App() {
             colors={colors()}
             groups={sidebarGroups()}
             current={route()}
-            search={search()}
             updates={state().updates}
-            topInset={sidebarTopInset(settingsMetrics.searchHeight)}
-            onSearch={(value) => search.set(value)}
+            topInset={sidebarTopInset()}
             onNavigate={(next) => go(next)}
             onCommand={command}
           />

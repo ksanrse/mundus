@@ -177,8 +177,6 @@ pub(crate) fn storage(data: &Value) -> Value {
         .and_then(|v| v.as_u64())
         .or(Some(total).filter(|total| *total > 0));
     json!({
-        "dataDir": text(data, &["/data_dir", "/path", "/root"])
-            .unwrap_or_else(crate::bridge::data_directory),
         "size": match bytes {
             Some(bytes) => size(bytes),
             None => text(data, &["/size_label"]).unwrap_or_default(),

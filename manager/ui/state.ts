@@ -96,7 +96,7 @@ export type ManagerState = {
   /** What the Activity page last read, for the period it last asked for. */
   activity: ActivityState;
   /** `parts` is the Engine's own list of what the data folder holds. */
-  storage: { dataDir: string; size: string; parts: StoragePart[] };
+  storage: { size: string; parts: StoragePart[] };
   backups: BackupRow[];
   updates: {
     state: string;
@@ -158,7 +158,6 @@ export const demoState: ManagerState = {
     ],
   },
   storage: {
-    dataDir: "C:\\Users\\you\\AppData\\Roaming\\Mundus",
     size: "1.8 ГБ",
     parts: [],
   },

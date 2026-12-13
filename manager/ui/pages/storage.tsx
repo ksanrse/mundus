@@ -13,48 +13,52 @@ import { Page, Pending } from "../page";
  * index — the same colour marks a segment and its row.
  */
 
-/** One colour per part, as the old Manager had them. Stable by id, so a part
- * keeps its colour when the sizes move. */
+/**
+ * One tone per part, stable by id so a part keeps its colour when the sizes
+ * move. The bar is greyscale like the rest of the scheme: segments differ in
+ * lightness, so the bar still reads part by part without adding a hue to a
+ * window that has none.
+ */
 function partColor(id: string): string {
   switch (id) {
     case "database":
     case "objects":
-      return "#f09c0e";
+      return "#c2c3c1";
     case "backups":
     case "sqlite_reserved":
     case "free_pages":
-      return "#d9b852";
+      return "#adaeac";
     case "types":
-      return "#9b87db";
+      return "#9a9c9b";
     case "packages":
     case "sync":
-      return "#659bc8";
+      return "#8b8d8c";
     case "updates":
-      return "#80ab73";
+      return "#a3a5a2";
     case "file_index":
     case "search_index":
-      return "#65b9b0";
+      return "#828485";
     case "app_index":
     case "migrations":
-      return "#b79a7e";
+      return "#96989a";
     case "installations":
     case "links":
-      return "#ce8293";
+      return "#b4b5b3";
     case "cache":
     case "local_state":
-      return "#88acbe";
+      return "#77797b";
     case "logs":
-      return "#a7a7a7";
+      return "#6d6f70";
     case "settings":
     case "integrations":
-      return "#ab9cb8";
+      return "#a0a2a4";
     case "runtime_state":
     case "schema":
-      return "#8f9b7a";
+      return "#737572";
     case "usage_tracker":
-      return "#d79067";
+      return "#b9bab8";
     default:
-      return id.startsWith("database_file") ? "#88acbe" : "#89919b";
+      return id.startsWith("database_file") ? "#77797b" : "#7f8182";
   }
 }
 
@@ -282,32 +286,6 @@ export function StoragePage(props: PageProps) {
             ))}
           </View>
         </Card>
-
-        <View>
-          <SectionLabel colors={props.colors}>Данные</SectionLabel>
-          <Card colors={props.colors}>
-            <View style={{ paddingVertical: 10, gap: 2 }}>
-              <Text
-                style={{
-                  fontSize: 13,
-                  lineHeight: 18,
-                  color: props.colors.foreground,
-                }}
-              >
-                Папка данных
-              </Text>
-              <Text
-                style={{
-                  fontSize: 11.5,
-                  lineHeight: 16,
-                  color: props.colors.muted,
-                }}
-              >
-                {state().storage.dataDir}
-              </Text>
-            </View>
-          </Card>
-        </View>
 
         <View>
           <SectionLabel colors={props.colors}>Резервные копии</SectionLabel>

@@ -41,6 +41,12 @@ The caption buttons' glyphs are Zeron's own SVGs (`assets/icons/`, Solar Icons
 by 480 Design, CC BY 4.0), painted with `Window::paint_svg` so a maximized
 window draws the restore shape in the frame its state changes.
 
+The pages' icons are the Kubai icons set (`ui/assets/icons/`, MIT) — the same
+set and the same variant Atlas draws, so the two apps read alike. Add a line to
+`ui/icons.json`, then run `pwsh ui/fetch-icons.ps1` (downloads the pinned
+package) and `pwsh ui/prepare-assets.ps1` (writes `ui/nsh-ui/icons.ts`, the data
+URIs `Icon` paints); the generated file is never edited by hand.
+
 `ui/bundle.js` is committed on purpose: `src/main.rs` embeds it with
 `include_str!`, so a fresh clone — and the release build — must find it without
 an `nsh` toolchain. Rebuild it whenever a page changes; the screenshot tests

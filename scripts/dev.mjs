@@ -15,6 +15,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { refreshBundle } from "./ui-bundle.mjs";
+
 const { values } = parseArgs({
   options: { "engine-only": { type: "boolean" }, "data-dir": { type: "string" } },
 });
@@ -47,5 +49,8 @@ if (values["engine-only"]) {
   cargo(["run", "-p", "engine"], env);
 } else {
   cargo(["build", "-p", "engine", "--bin", "mundus-engine"]);
+  // The Manager embeds bundle.js at compile time: compile the pages first, or
+  // the window wears whatever bundle was committed last.
+  refreshBundle({ root: process.cwd() });
   cargo(["run", "--manifest-path", "manager/Cargo.toml"], env);
 }

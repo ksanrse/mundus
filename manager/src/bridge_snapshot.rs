@@ -33,7 +33,7 @@ pub(super) fn snapshot() -> Value {
             "warning": Value::Null,
             "error": Value::Null,
         },
-        "storage": { "dataDir": data_directory(), "size": "" },
+        "storage": { "size": "" },
         "backups": [],
         "updates": {
             "state": "idle",
@@ -59,12 +59,4 @@ fn hostname() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "Этот компьютер".into())
-}
-
-/// Where the Engine keeps its data, resolved the way the Engine resolves it, so
-/// the storage page names the same directory a running Engine writes to.
-pub fn data_directory() -> String {
-    crate::engine::data_home()
-        .map(|dir| dir.display().to_string())
-        .unwrap_or_default()
 }
