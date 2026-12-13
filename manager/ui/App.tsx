@@ -9,8 +9,9 @@ import { TITLEBAR_HEIGHT, sidebarTopInset } from "./chrome";
 import { Sidebar } from "./sidebar";
 import { PageBar, Sheet } from "./page";
 import { connectHost, dragBinding } from "./host";
-import { activityDetail, demoState } from "./state";
-import type { ActivityDetail, ManagerState } from "./state";
+import { activityByPeriod, activityDetail, demoState } from "./state";
+import type { ActivityDetail, ActivityPeriod, ManagerState } from "./state";
+import { rangeFor } from "./pages/activity";
 import type { CommandArgs } from "./commands";
 import { Cancel, Confirm, Modal, note } from "./modal";
 import { openReport, ReportDialog } from "./report";
@@ -216,6 +217,14 @@ function PairingModal(props: { colors: ApplicationTheme }) {
 
 function App() {
   useHiddenChrome();
+  // All four activity periods are read as the window opens, so switching the
+  // period later shows its cached answer while a fresh one loads behind it.
+  // No signal is read here: the prefetch fires once, at mount.
+  effect(() => {
+    for (const period of ["week", "month", "year", "all"] as ActivityPeriod[]) {
+      dispatch("activity.load", { period, ...rangeFor(period) });
+    }
+  });
   return (
     <View class="h-full w-full" style={{ backgroundColor: colors().shell }}>
       <Bridge
@@ -231,6 +240,7 @@ function App() {
           // again.
           const before = state().engine.status;
           state.set(next);
+          activityByPeriod.set({ ...activityByPeriod(), [next.activity.period]: next.activity });
           if (before !== "running" && next.engine.status === "running") {
             dispatch("route.reload");
           }

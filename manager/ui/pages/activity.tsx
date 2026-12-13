@@ -5,7 +5,7 @@ import { ActivityChart, chartLeft } from "../ditherChart";
 import { pointOf } from "../dither";
 import type { PageProps } from "../commands";
 import type { ActivityApp, ActivityInterval, ActivityPeriod } from "../state";
-import { activityDetail, duration, isRead } from "../state";
+import { activityByPeriod, activityDetail, duration, isRead } from "../state";
 
 /**
  * Время в приложениях. The Engine keeps usage as compact spans of one UTC day
@@ -191,7 +191,10 @@ function PeriodSwitch(props: {
 }
 
 export function ActivityPage(props: PageProps) {
-  const activity = () => props.state().activity;
+  /** The answer for the picked period, if one was already read: the window
+   * reads all four periods as it opens, so switching shows the cached read
+   * at once while a fresh one loads behind it. */
+  const activity = () => activityByPeriod()[chosen()] ?? props.state().activity;
   const apps = () => activity().apps;
   const total = () => activity().activeMs + activity().idleMs;
   /** The spans of a month are summed before the page shows a number, so the
@@ -254,12 +257,8 @@ export function ActivityPage(props: PageProps) {
       ) : (
         <Pending cold={cold()} colors={props.colors} rows={3}>
           <Card colors={props.colors} padded>
-            <View class="flex-row items-center">
-              <Text style={{ flex: 1, fontSize: 12, color: props.colors.muted }}>
-                {chosen() === "year" || chosen() === "all" ? "По месяцам" : "По дням"}
-              </Text>
+            <View class="items-center">
               <PeriodSwitch colors={props.colors} pick={pick} />
-              <View style={{ flex: 1 }} />
             </View>
             <View
               style={{ marginTop: 14, marginBottom: 6 }}

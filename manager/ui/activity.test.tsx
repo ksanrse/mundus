@@ -61,7 +61,6 @@ test("the activity page draws its periods and the apps inside them", async () =>
   await app.waitFor("Месяц");
   await app.waitFor("Год");
   await app.waitFor("Всё");
-  await app.waitFor("По дням");
   await app.waitFor("Visual Studio Code");
   await app.waitFor("Приложения");
 });

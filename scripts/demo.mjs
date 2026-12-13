@@ -27,7 +27,10 @@ const DEMO_ROOT = path.join(tmpdir(), "mundus-demo");
 const START_ATTEMPTS = 180;
 const POLL_MS = 500;
 const DEMO_DEVICE = "demo-device";
-const DAYS = 7;
+/// How far back the seeded usage reaches: a year and a few days, so the week,
+/// month, year and all-time charts of the Activity page all have something to
+/// draw on a fresh demo database.
+const DAYS = 370;
 /// `nsh dev`'s server-only port; the Manager attaches with
 /// MUNDUS_NSH_DEV_SERVER and reloads a page the moment it is saved.
 const HOT_PORT = 8790;
@@ -40,7 +43,7 @@ ${DEMO_ROOT}/<n> — never %APPDATA%\\Mundus, never %LOCALAPPDATA%\\Mundus.
   --instance N  instance N (1..${INSTANCES}); default: the first whose engine.lock.json names no
                 live pid, which is what lets several demos run side by side.
   --reset       delete that directory first: a new, empty database.
-  --no-seed     no demo content (6 apps, 7 days of usage); the Activity page is then empty.
+  --no-seed     no demo content (6 apps, a year of usage); the Activity page is then empty.
 
 The pages come from \`nsh dev\` on port ${HOT_PORT}, as the Atlas demo loop does: saving a TSX
 redraws the window, no restart. Without the toolchain the Manager wears the bundle compiled into
@@ -184,17 +187,19 @@ async function startEngine({ dataDir, engineExe }) {
   fail(`no Engine answered in ${waited}s (${lockPath}); it logged:\n${await logTail(dataDir)}`);
 }
 
-/// The spans of the last seven days: one working day each, today only as far as
-/// it has happened, so nothing is written into the future.
+/// The spans of the last `DAYS` days: one working day each, weekends shorter
+/// and later, today only as far as it has happened, so nothing is written into
+/// the future.
 function demoSpans(nowMs) {
   const now = new Date(nowMs);
   const spans = [];
   for (let back = DAYS - 1; back >= 0; back -= 1) {
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
-    let cursor = midnight.getTime() + WORK_START_HOUR * 3_600_000;
+    const weekend = midnight.getDay() === 0 || midnight.getDay() === 6;
+    let cursor = midnight.getTime() + (weekend ? 11 : WORK_START_HOUR) * 3_600_000;
     for (const [index, minutes] of DAY_MINUTES.entries()) {
       const startSecond = Math.floor(cursor / 1000);
-      cursor += minutes * 60_000;
+      cursor += Math.max(5, Math.round(minutes * (weekend ? 0.4 : 1))) * 60_000;
       // A minute of slack: a span ending "now" may still be open.
       if (cursor > nowMs - 60_000) continue;
       const owner = APPS[DAY_APPS[index]];

@@ -1508,6 +1508,1023 @@ function productVersion(state) {
 /** The drilldown the bridge last answered: one app's stretches, or nothing
 * while the page has not asked. */
 const activityDetail = signal(null);
+/** The last answer per activity period, kept as the window opens reads all
+* four: switching the period shows the cached read at once, while a fresh one
+* loads behind it. */
+const activityByPeriod = signal({});
+
+//#endregion
+//#region dither.tsx
+/** Cell side in points, as `dither.rs`'s `CELL`. */
+const CELL = 3;
+/** The box the ring fills: 240 points, 80 whole cells of it. */
+const SIZE = 240;
+const COLS = Math.floor(SIZE / 3);
+const HALF = 120;
+/** The rim, two cells in from the box; the ring is 17% of the box thick. */
+const OUTER = 114;
+const INNER = OUTER - Math.round(SIZE * .17 / 3) * 3;
+/** The harest tone a ring reaches, at its inner edge. */
+const FLOOR = 3 / 16;
+const TURN = Math.PI * 2;
+/** Ordered 4×4 Bayer thresholds, as `dither.rs`'s `BAYER4`. */
+const BAYER = [
+	0,
+	8,
+	2,
+	10,
+	12,
+	4,
+	14,
+	6,
+	3,
+	11,
+	1,
+	9,
+	15,
+	7,
+	13,
+	5
+];
+/**
+* Whether the cell is inked at `tone` (`dither.rs`'s `inked`): thresholds sit
+* halfway between steps, so a tone of 0.25 inks exactly a quarter of the matrix.
+*/
+function inked(col, row, tone) {
+	return tone > (BAYER[(row & 3) * 4 + (col & 3)] + .5) / 16;
+}
+/** Where each slice starts, in radians from twelve o'clock, clockwise. */
+function edgesOf(parts) {
+	const total = parts.reduce((sum, part) => sum + Math.max(part.bytes, 0), 0);
+	let running = 0;
+	return parts.map((part) => {
+		const edge = total > 0 ? running / total * TURN : 0;
+		running += Math.max(part.bytes, 0);
+		return edge;
+	});
+}
+/** The same colour at a share of its alpha, as CSS takes it. */
+function faint(color, alpha) {
+	return `${color}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
+}
+/**
+* The ring as an SVG data URI, cells merged into runs of one colour the way
+* `dither.rs`'s `Grid::paint` merges them into quads.
+*/
+function ringSvg(parts, inks, hovered) {
+	const edges = edgesOf(parts);
+	const shown = parts.filter((part) => part.bytes > 0).length;
+	const colors = parts.map((part, rank) => {
+		const ink = inks[Math.min(rank, inks.length - 1)] ?? inks[0] ?? "#ffffff";
+		return hovered === null || hovered === part.id ? ink : faint(ink, .25);
+	});
+	const colorOf = (col, row) => {
+		const dx = (col + .5) * 3 - HALF;
+		const dy = (row + .5) * 3 - HALF;
+		const radius = Math.hypot(dx, dy);
+		if (radius < INNER || radius > OUTER) return null;
+		const angle = (() => {
+			const sweep = Math.atan2(dx, -dy);
+			return sweep < 0 ? sweep + TURN : sweep;
+		})();
+		let slice = -1;
+		for (let index = edges.length - 1; index >= 0; index -= 1) if (angle >= edges[index]) {
+			slice = index;
+			break;
+		}
+		if (slice < 0) return null;
+		let outline = radius > 111 || radius < 75;
+		if (shown > 1) {
+			let near = Infinity;
+			for (let index = 0; index < edges.length; index += 1) {
+				if (parts[index].bytes <= 0) continue;
+				const apart = Math.abs(angle - edges[index]);
+				const short = Math.min(apart, TURN - apart);
+				if (short <= Math.PI / 2) near = Math.min(near, radius * Math.sin(short) / 3);
+			}
+			if (near < .75) return null;
+			outline = outline || near < 1.75;
+		}
+		const depth = (OUTER - radius) / 42;
+		const tone = FLOOR + .8125 * Math.pow(1 - depth, 1.4);
+		return outline || inked(col, row, tone) ? colors[slice] : null;
+	};
+	const rects = [];
+	for (let row = 0; row < COLS; row += 1) {
+		let start = -1;
+		let color = null;
+		for (let col = 0; col <= COLS; col += 1) {
+			const next = col < COLS ? colorOf(col, row) : null;
+			if (next === color) continue;
+			if (color !== null) rects.push(`<rect x="${start}" y="${row}" width="${col - start}" height="1" fill="${color}"/>`);
+			start = col;
+			color = next;
+		}
+	}
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${COLS} ${COLS}" width="240" height="240" shape-rendering="crispEdges">` + rects.join("") + "</svg>";
+	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+/** The legend's mark: a 10 point square with a solid bar along its top, as monocode's `swatch`. */
+function DitherSwatch(props) {
+	return (() => {
+		const __nsh_hv0 = element("view");
+		bindProp(__nsh_hv0, "style", () => ({
+			width: 10,
+			height: 10,
+			backgroundColor: faint(props.color, .4),
+			flexShrink: 0
+		}));
+		const __nsh_hv1 = element("view");
+		bindProp(__nsh_hv1, "style", () => ({
+			height: 2,
+			width: "100%",
+			backgroundColor: props.color
+		}));
+		append(__nsh_hv0, __nsh_hv1);
+		return __nsh_hv0;
+	})();
+}
+/**
+* The pointer's position in the view, as a mouse event reports it. The types
+* wrap it in `position`; the runtime hands the point itself.
+*/
+function pointOf(event) {
+	const raw = event;
+	return raw.position ?? {
+		x: raw.x ?? 0,
+		y: raw.y ?? 0
+	};
+}
+/**
+* The slice a press lands on, in the ring's own coordinates: nothing in the hole,
+* past the rim or between two slices, as monocode's pointer finds no row there.
+*/
+function sliceAt(parts, point) {
+	const dx = point.x - HALF;
+	const dy = point.y - HALF;
+	const radius = Math.hypot(dx, dy);
+	if (radius < INNER || radius > OUTER) return null;
+	const sweep = Math.atan2(dx, -dy);
+	const angle = sweep < 0 ? sweep + TURN : sweep;
+	const edges = edgesOf(parts);
+	for (let index = edges.length - 1; index >= 0; index -= 1) if (angle >= edges[index]) return parts[index].bytes > 0 ? parts[index].id : null;
+	return null;
+}
+/** The figure's size in the hole: as wide as the hole allows, cut off at 26 points. */
+function holeFit(figure) {
+	return Math.min(Math.floor(128 / (Math.max(figure.length, 1) * .62)), 26);
+}
+/** What the hole says: the figure, or the slice that is open — its label, its size and its share. */
+function holeOf(props) {
+	const part = props.parts.find((entry) => entry.id === props.active) ?? null;
+	const total = props.parts.reduce((sum, entry) => sum + Math.max(entry.bytes, 0), 0);
+	const share = part && total > 0 ? Math.round(part.bytes / total * 100) : null;
+	return {
+		caption: part ? part.label.toUpperCase().slice(0, 18) : "",
+		figure: part ? part.size : props.figure,
+		share: share === null ? "" : `${share}%`
+	};
+}
+/**
+* The ring with the figure in its hole. The slice whose row is open stays bright,
+* the others dim, and the hole names it the way monocode's does — its label, its
+* size and its share. A press on a slice opens its row.
+*
+* nsh tracks what the JSX reads, not what the body computes: every value here is
+* derived inside the JSX it feeds, or a new `active` would leave the hole saying
+* what it said on the first frame.
+*/
+function DitherDonut(props) {
+	const size = 240;
+	return (() => {
+		const __nsh_hv2 = element("view");
+		prop(__nsh_hv2, "class", "relative");
+		prop(__nsh_hv2, "style", {
+			width: size,
+			height: size
+		});
+		prop(__nsh_hv2, "onLayout", (event) => {
+			if (!props.onFrame) return;
+			const bounds = event.bounds ?? event;
+			props.onFrame(bounds);
+		});
+		const __nsh_hv3 = element("view");
+		bindProp(__nsh_hv3, "testID", () => props.testID);
+		prop(__nsh_hv3, "style", {
+			width: size,
+			height: size
+		});
+		prop(__nsh_hv3, "onPress", (event) => {
+			const id = sliceAt(props.parts, pointOf(event));
+			if (id && props.onPress) props.onPress(id);
+		});
+		const __nsh_hv4 = element("image");
+		bindProp(__nsh_hv4, "src", () => ringSvg(props.parts, props.inks, props.active));
+		prop(__nsh_hv4, "style", {
+			width: size,
+			height: size
+		});
+		append(__nsh_hv3, __nsh_hv4);
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "class", "absolute items-center justify-center");
+		prop(__nsh_hv5, "style", {
+			left: 0,
+			top: 0,
+			width: size,
+			height: size
+		});
+		const __nsh_hv6 = element("text");
+		bindProp(__nsh_hv6, "style", () => ({
+			fontSize: 10.5,
+			lineHeight: 14,
+			color: props.muted
+		}));
+		insert(__nsh_hv6, () => holeOf(props).caption);
+		const __nsh_hv7 = element("text");
+		bindProp(__nsh_hv7, "style", () => ({
+			fontSize: holeFit(holeOf(props).figure),
+			lineHeight: holeFit(holeOf(props).figure) + 4,
+			fontWeight: "600",
+			color: props.ink
+		}));
+		insert(__nsh_hv7, () => holeOf(props).figure);
+		const __nsh_hv8 = element("text");
+		bindProp(__nsh_hv8, "style", () => ({
+			fontSize: 10.5,
+			lineHeight: 14,
+			color: props.muted
+		}));
+		insert(__nsh_hv8, () => holeOf(props).share);
+		append(__nsh_hv5, __nsh_hv6);
+		append(__nsh_hv5, __nsh_hv7);
+		append(__nsh_hv5, __nsh_hv8);
+		append(__nsh_hv2, __nsh_hv3);
+		append(__nsh_hv2, __nsh_hv5);
+		return __nsh_hv2;
+	})();
+}
+
+//#endregion
+//#region ditherChart.tsx
+/** `charts.rs`'s bar shading: solid-ish at the top, fading to the floor. */
+const BAR_LEVEL = .75;
+const BAR_FADE = .7;
+const MAX_BAR = 36;
+/** `trend`'s area: four tones stepping lighter with the depth under the curve. */
+const LEVELS = [
+	10 / 16,
+	6 / 16,
+	3 / 16,
+	1 / 16
+];
+const AREA_DEPTH = 7;
+/** How many apps a hovered column stacks before the rest fold away. */
+const STACK_APPS = 6;
+/** monocode's accent hues (`visuals.rs`'s `color`), one per app by a stable
+* hash of its id — the app's own colour the way monocode takes a token per
+* app, which a scheme without hues does not have. */
+const APP_INKS = [
+	"#4da3f5",
+	"#4fd57f",
+	"#b77df8",
+	"#fea247",
+	"#fa78b2",
+	"#3faff3",
+	"#2dd4bf",
+	"#e2c541",
+	"#fc5855"
+];
+/** The ink one app wears in the chart: stable per id, so a bar's stack and the
+* app's row below the chart are the same colour. */
+function appInk(id) {
+	let hash = 0;
+	for (let i = 0; i < id.length; i += 1) hash = hash * 31 + id.charCodeAt(i) | 0;
+	return APP_INKS[Math.abs(hash) % APP_INKS.length];
+}
+/** `Scale::nice` with zero pinned at the bottom, as a bar chart wants: a round
+* step that covers every value, so a quiet week still has a scale. */
+function niceScale(values) {
+	let high = 0;
+	for (const value of values) if (value > high) high = value;
+	const raw = (high > 0 ? high : 1) / 4;
+	const magnitude = Math.pow(10, Math.floor(Math.log10(raw)));
+	const step = [
+		1,
+		2,
+		2.5,
+		5,
+		10
+	].find((c) => c * magnitude >= raw) * magnitude;
+	return {
+		min: 0,
+		max: Math.max(Math.ceil(high / step) * step, step)
+	};
+}
+/** The columns a period draws: a week is the last seven days, a month the
+* last thirty; a year and all time are folded into months here, so the demo's
+* day columns and the Engine's month columns draw the same twelve-ish bars. */
+function columnsFor(period, buckets) {
+	if (period === "week") return buckets.slice(-7);
+	if (period === "month") return buckets.slice(-30);
+	if (period !== "year" && period !== "all") return buckets;
+	const months = /* @__PURE__ */ new Map();
+	for (const bucket of buckets) {
+		const date = new Date(bucket.startMs);
+		const key = `${date.getFullYear()}-${date.getMonth()}`;
+		const monthStart = new Date(date.getFullYear(), date.getMonth(), 1).getTime();
+		const column = months.get(key);
+		if (column) {
+			column.activeMs += bucket.activeMs;
+			column.idleMs += bucket.idleMs;
+			for (const app of bucket.apps ?? []) {
+				const mine = (column.apps ??= []).find((entry) => entry.id === app.id);
+				if (mine) mine.activeMs += app.activeMs;
+				else column.apps.push({
+					id: app.id,
+					activeMs: app.activeMs
+				});
+			}
+		} else months.set(key, {
+			startMs: monthStart,
+			activeMs: bucket.activeMs,
+			idleMs: bucket.idleMs,
+			apps: (bucket.apps ?? []).map((app) => ({ ...app }))
+		});
+	}
+	return [...months.values()].sort((a, b) => a.startMs - b.startMs);
+}
+/** One raster of dithered cells, cells of one colour merged into runs the way
+* `dither.rs`'s `Grid::paint` merges them into quads. `paint(col, row)` says
+* the cell's colour, or null for empty. */
+function raster(cols, rows, paint) {
+	const rects = [];
+	for (let row = 0; row < rows; row += 1) {
+		let start = -1;
+		let color = null;
+		for (let col = 0; col <= cols; col += 1) {
+			const next = col < cols ? paint(col, row) : null;
+			if (next === color) continue;
+			if (color !== null) rects.push(`<rect x="${start}" y="${row}" width="${col - start}" height="1" fill="${color}"/>`);
+			start = col;
+			color = next;
+		}
+	}
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${cols} ${rows}" width="${cols * 3}" height="${rows * 3}" shape-rendering="crispEdges">` + rects.join("") + "</svg>";
+	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+/** The grid width for a bar chart: about twenty cells per column, clamped to a
+* card's width, so a week still fills a good share of it. */
+function barsWidth(count) {
+	return Math.max(56, Math.min(200, Math.round(count * 20))) * 3;
+}
+/**
+* Dithered columns, as `bar_marks` draws them: one band per bucket, active and
+* idle as two bars in it, each bar shaded from `BAR_LEVEL` at its top to
+* `BAR_FLOOR` over the lower 70% of the plot, top row always inked. The
+* `hovered` column, when it names apps, is redrawn as one stack of them —
+* biggest at the bottom, idle as a faint cap — and the rest dim.
+*/
+function barsSvg(columns, opts, height = 200) {
+	const count = columns.length;
+	if (!count) return raster(1, 1, () => null);
+	const cols = barsWidth(count) / 3;
+	const rows = Math.max(8, Math.round(height / 3));
+	const plotW = cols * 3;
+	const plotH = rows * 3;
+	const scale = niceScale(columns.map((c) => c.activeMs + c.idleMs));
+	const depth = (value) => (scale.max - value) / (scale.max - scale.min);
+	const rowOf = (value) => Math.round(depth(value) * plotH / 3);
+	const zero = Math.min(Math.max(rowOf(0), 0), rows);
+	const band = plotW / count;
+	const series = [columns.map((c) => c.activeMs), columns.map((c) => c.idleMs)];
+	const colors = [opts.ink, opts.idleInk];
+	const n = series.length;
+	const widthPx = Math.min((band * .7 - 3 * (n - 1)) / n, MAX_BAR);
+	const wide = Math.max(1, Math.round(widthPx / 3));
+	const group = wide * n + (n - 1);
+	const fade = Math.max(1, rows * BAR_FADE);
+	const dim = opts.hovered >= 0;
+	const bars = new Array(cols).fill(null);
+	for (let i = 0; i < count; i += 1) {
+		const value = series[0][i] + series[1][i];
+		const end = zero + (rowOf(value) - zero);
+		const top = Math.min(end, zero);
+		const bottom = Math.max(end, zero);
+		const start = Math.round(band * (i + .5) / 3 - group / 2);
+		const apps = columns[i].apps ?? [];
+		if (i === opts.hovered && apps.length) {
+			const total = Math.max(value, 1);
+			const stack = [];
+			let running = 0;
+			const named = [...apps].sort((a, b) => b.activeMs - a.activeMs).slice(0, STACK_APPS);
+			for (const app of named) {
+				const next = running + Math.min(app.activeMs, total - running);
+				if (next <= running) continue;
+				stack.push({
+					top: Math.min(zero + (rowOf(next) - zero), zero),
+					color: opts.colorOf(app.id)
+				});
+				running = next;
+			}
+			if (columns[i].idleMs > 0 && running < total) stack.push({
+				top: Math.min(zero + (rowOf(total) - zero), zero),
+				color: opts.idleInk
+			});
+			for (let col = start; col < start + group && col < cols; col += 1) if (col >= 0) bars[col] = {
+				top,
+				bottom,
+				color: opts.ink,
+				stack
+			};
+			continue;
+		}
+		for (let j = 0; j < n; j += 1) {
+			const v = series[j][i];
+			const e = zero + (rowOf(v) - zero);
+			const t = Math.min(e, zero);
+			const b = Math.max(e, zero);
+			const first = start + j * (wide + 1);
+			let color = colors[j];
+			if (dim) color = faint(color, .3);
+			for (let col = first; col < first + wide && col < cols; col += 1) if (col >= 0) bars[col] = {
+				top: t,
+				bottom: b,
+				color
+			};
+		}
+	}
+	return raster(cols, rows, (col, row) => {
+		const bar = bars[col];
+		if (!bar || row < bar.top || row >= bar.bottom) return null;
+		if (bar.stack) {
+			let color = bar.color;
+			for (const segment of bar.stack) if (row >= segment.top) {
+				color = segment.color;
+				break;
+			}
+			const segment = bar.stack.find((s) => row >= s.top);
+			const tone = row === bar.top || segment && row === segment.top ? 1 : BAR_LEVEL - .625 * Math.min((row - bar.top) / fade, 1);
+			return inked(col, row, tone) ? color : null;
+		}
+		const tone = row === bar.top ? 1 : BAR_LEVEL - .625 * Math.min((row - bar.top) / fade, 1);
+		return inked(col, row, tone) ? bar.color : null;
+	});
+}
+/**
+* The cumulative mountain of «всё время», as `trend` draws an area: the running
+* total of the columns, a ridge along its top, and `LEVELS` stepping lighter
+* with the depth below it.
+*/
+function areaSvg(columns, ink, height = 220) {
+	const count = columns.length;
+	const cols = 200;
+	const rows = Math.max(8, Math.round(height / 3));
+	if (count < 2) return raster(cols, rows, () => null);
+	const plotW = cols * 3;
+	const plotH = rows * 3;
+	const totals = [];
+	let running = 0;
+	for (const column of columns) {
+		running += column.activeMs + column.idleMs;
+		totals.push(running);
+	}
+	const low = totals[0];
+	const high = totals[count - 1];
+	const range = high > low ? high - low : 1;
+	const top = 6;
+	const floor = plotH * .3;
+	const yOf = (i) => top + (1 - (totals[i] - low) / range) * (plotH - top - floor);
+	const curveAt = (x) => {
+		const at = x / plotW * (count - 1);
+		const i = Math.min(count - 2, Math.floor(at));
+		const t = at - i;
+		return yOf(i) * (1 - t) + yOf(i + 1) * t;
+	};
+	return raster(cols, rows, (col, row) => {
+		const depth = (row + .5) * 3 - curveAt((col + .5) * 3);
+		if (depth < 0) return null;
+		const tone = depth < 3 ? 1 : LEVELS[Math.min(LEVELS.length - 1, Math.floor(depth / AREA_DEPTH))];
+		return inked(col, row, tone) ? ink : null;
+	});
+}
+/** The column under the pointer, module-level: the chart is a plain function
+* called inline, so its hover state lives beside it, not in a component. */
+const hovered = signal(-1);
+/** The chart's frame in the page, as its `onLayout` reports it — for a pointer
+* move outside the chart to clear the hover. */
+const chartFrame = signal(null);
+/**
+* The chart for one period, as a plain function the page calls inline — nsh
+* tracks what the JSX reads, and a component's props are read once, so the
+* chart must be built where the signals are read. Bars for a week, a month and
+* a year; the mountain for all time. Hovering a bar stacks it by app.
+*/
+function ActivityChart(props) {
+	const columns = columnsFor(props.period, props.buckets);
+	const all = props.period === "all";
+	const height = all ? 220 : 200;
+	const width = all ? 200 * 3 : barsWidth(columns.length);
+	const src = all ? areaSvg(columns, props.ink, height) : barsSvg(columns, {
+		ink: props.ink,
+		idleInk: faint(props.ink, .35),
+		hovered: hovered(),
+		colorOf: appInk
+	}, height);
+	const pointAt = (event) => {
+		if (all || !columns.length) return;
+		const point = pointOf(event);
+		const index = Math.min(columns.length - 1, Math.max(0, Math.floor(point.x / width * columns.length)));
+		if (index !== hovered()) hovered.set(index);
+	};
+	return (() => {
+		const __nsh_hv0 = element("view");
+		bindProp(__nsh_hv0, "testID", () => props.testID);
+		prop(__nsh_hv0, "style", {
+			width,
+			height,
+			alignSelf: "center"
+		});
+		prop(__nsh_hv0, "onLayout", (event) => {
+			const bounds = event.bounds ?? event;
+			chartFrame.set(bounds);
+		});
+		prop(__nsh_hv0, "onMouseMove", pointAt);
+		const __nsh_hv1 = element("image");
+		prop(__nsh_hv1, "src", src);
+		prop(__nsh_hv1, "style", {
+			width,
+			height
+		});
+		append(__nsh_hv0, __nsh_hv1);
+		return __nsh_hv0;
+	})();
+}
+/** Clears the hover when the pointer is outside the chart's frame — the card
+* around the chart reports moves the chart itself never sees. */
+function chartLeft(point) {
+	const frame = chartFrame();
+	if (!frame || hovered() < 0) return false;
+	if (!(point.x >= frame.origin.x && point.x <= frame.origin.x + frame.size.width && point.y >= frame.origin.y && point.y <= frame.origin.y + frame.size.height)) {
+		hovered.set(-1);
+		return true;
+	}
+	return false;
+}
+
+//#endregion
+//#region pages/activity.tsx
+/**
+* Время в приложениях. The Engine keeps usage as compact spans of one UTC day
+* and answers them paged (`usage.timeline`); this page asks for the local range
+* it wants, and the Manager clips that range exactly, so a span that started
+* before local midnight counts for the part inside it. Idle time is the Engine's
+* own flag, shown apart: a window left in front while the person is away is not
+* time in the app.
+*/
+const PERIODS = [
+	{
+		id: "week",
+		label: "Неделя"
+	},
+	{
+		id: "month",
+		label: "Месяц"
+	},
+	{
+		id: "year",
+		label: "Год"
+	},
+	{
+		id: "all",
+		label: "Всё"
+	}
+];
+/** The switch's geometry: four segments of 88 points in a 356-point pill. */
+const SEGMENT = 88;
+/** The period the person picked. Module-level, because the page is rebuilt
+* every time the sidebar comes back to it and the choice is not a page's state
+* it should lose. */
+const chosen = signal("week");
+/** The application whose stretches are open, if any. */
+const expanded = signal("");
+/** How many stretches one drilldown draws before it stops listing them. */
+const INTERVALS_SHOWN = 60;
+/**
+* The local range of one period: midnight of the first local day, to now. The
+* calendar question — which day is today, where midnight was — belongs to the
+* page's `Date`, and the Engine only knows UTC days.
+*/
+function rangeFor(period) {
+	const now = /* @__PURE__ */ new Date();
+	const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+	const back = period === "week" ? 6 : period === "month" ? 29 : period === "year" ? 364 : 1099;
+	start.setDate(start.getDate() - back);
+	return {
+		fromMs: start.getTime(),
+		toMs: now.getTime()
+	};
+}
+function clock(milliseconds) {
+	const date = new Date(milliseconds);
+	return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+function shortDate(milliseconds) {
+	const date = new Date(milliseconds);
+	return `${String(date.getDate()).padStart(2, "0")}.${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+/** The line under the total: what exactly was read. Without an answer yet the
+* page's own range stands in, so the line names the period being read instead
+* of saying nothing. */
+function rangeLabel(period, fromMs, toMs) {
+	if (period === "all") return "за всё время";
+	const range = fromMs && toMs ? {
+		fromMs,
+		toMs
+	} : rangeFor(period);
+	return `${shortDate(range.fromMs)} – ${shortDate(range.toMs)}`;
+}
+function share(app, total) {
+	if (!total) return "";
+	return `${Math.round(app.activeMs / total * 100)}%`;
+}
+function IntervalLine(props) {
+	const length = props.interval.endMs - props.interval.startMs;
+	const start = props.interval.startMs, end = props.interval.endMs;
+	const ending = shortDate(start) === shortDate(end) ? clock(end) : shortDate(end) + " " + clock(end);
+	const span = shortDate(start) + "  " + clock(start) + " – " + ending;
+	return (() => {
+		const __nsh_hv0 = element("view");
+		prop(__nsh_hv0, "class", "flex-row items-center");
+		prop(__nsh_hv0, "style", {
+			gap: 8,
+			paddingVertical: 2
+		});
+		const __nsh_hv1 = element("text");
+		prop(__nsh_hv1, "class", "font-mono");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: 12,
+			color: props.colors.foreground
+		}));
+		insert(__nsh_hv1, span);
+		const __nsh_hv2 = element("text");
+		bindProp(__nsh_hv2, "style", () => ({
+			fontSize: 12,
+			color: props.colors.muted
+		}));
+		insert(__nsh_hv2, () => props.interval.idle ? `простой · ${duration(length)}` : duration(length));
+		append(__nsh_hv0, __nsh_hv1);
+		append(__nsh_hv0, __nsh_hv2);
+		return __nsh_hv0;
+	})();
+}
+function Intervals(props) {
+	const detail = () => activityDetail();
+	const mine = () => detail()?.id === props.app.id ? detail().intervals : null;
+	return (() => {
+		const __nsh_hv3 = element("view");
+		prop(__nsh_hv3, "style", {
+			paddingLeft: 12,
+			paddingRight: 12,
+			paddingBottom: 10
+		});
+		insert(__nsh_hv3, [
+			() => !mine()?.length ? (() => {
+				const __nsh_hv4 = element("text");
+				bindProp(__nsh_hv4, "style", () => ({
+					fontSize: 12,
+					color: props.colors.muted
+				}));
+				insert(__nsh_hv4, () => mine() ? "Интервалов нет" : "Читаем интервалы…");
+				return __nsh_hv4;
+			})() : null,
+			() => mine()?.slice(0, INTERVALS_SHOWN).map((interval, index) => component(IntervalLine, {
+				get key() {
+					return `${interval.startMs}-${index}`;
+				},
+				interval,
+				get colors() {
+					return props.colors;
+				}
+			})),
+			() => (mine()?.length ?? 0) > INTERVALS_SHOWN ? (() => {
+				const __nsh_hv5 = element("text");
+				bindProp(__nsh_hv5, "style", () => ({
+					fontSize: 12,
+					color: props.colors.muted
+				}));
+				insert(__nsh_hv5, () => `…и ещё ${(mine()?.length ?? 0) - INTERVALS_SHOWN}`);
+				return __nsh_hv5;
+			})() : null
+		]);
+		return __nsh_hv3;
+	})();
+}
+/**
+* The period switch: one pill with a thumb that slides under the picked segment.
+* It stays inline in the page's JSX — nsh re-runs only the expressions that
+* read a signal where they stand, and a component's props are read once.
+*/
+function PeriodSwitch(props) {
+	const index = () => PERIODS.findIndex((period) => period.id === chosen());
+	return (() => {
+		const __nsh_hv6 = element("view");
+		prop(__nsh_hv6, "class", "items-center");
+		const __nsh_hv7 = element("view");
+		prop(__nsh_hv7, "class", "flex-row");
+		bindProp(__nsh_hv7, "style", () => ({
+			position: "relative",
+			width: PERIODS.length * SEGMENT + 4,
+			height: 27,
+			padding: 2,
+			borderRadius: 999,
+			borderWidth: 1,
+			borderColor: props.colors.border,
+			backgroundColor: props.colors.raised
+		}));
+		const __nsh_hv8 = element("view");
+		bindProp(__nsh_hv8, "style", () => ({
+			position: "absolute",
+			top: 2,
+			width: SEGMENT,
+			height: 23,
+			borderRadius: 999,
+			backgroundColor: props.colors.accent,
+			left: 2 + index() * SEGMENT,
+			transitionProperty: "all",
+			transitionDuration: 100,
+			transitionTimingFunction: "ease-in-out"
+		}));
+		append(__nsh_hv7, __nsh_hv8);
+		insert(__nsh_hv7, () => PERIODS.map((period) => (() => {
+			const __nsh_hv9 = element("view");
+			prop(__nsh_hv9, "onPress", () => props.pick(period.id));
+			bindProp(__nsh_hv9, "testID", () => `period-${period.id}`);
+			prop(__nsh_hv9, "role", "button");
+			bindProp(__nsh_hv9, "accessibilityLabel", () => period.label);
+			prop(__nsh_hv9, "class", "items-center justify-center");
+			prop(__nsh_hv9, "style", {
+				width: SEGMENT,
+				height: 23
+			});
+			const __nsh_hv10 = element("text");
+			bindProp(__nsh_hv10, "style", () => ({
+				fontSize: 13,
+				lineHeight: 15,
+				fontWeight: "500",
+				color: chosen() === period.id ? props.colors.accentText : props.colors.muted
+			}));
+			insert(__nsh_hv10, () => period.label);
+			append(__nsh_hv9, __nsh_hv10);
+			return __nsh_hv9;
+		})()));
+		append(__nsh_hv6, __nsh_hv7);
+		return __nsh_hv6;
+	})();
+}
+function ActivityPage(props) {
+	/** The answer for the picked period, if one was already read: the window
+	* reads all four periods as it opens, so switching shows the cached read
+	* at once while a fresh one loads behind it. */
+	const activity = () => activityByPeriod()[chosen()] ?? props.state().activity;
+	const apps = () => activity().apps;
+	const total = () => activity().activeMs + activity().idleMs;
+	/** The spans of a month are summed before the page shows a number, so the
+	* first read of a period takes a moment: a skeleton meanwhile, never
+	* «нечего показать». */
+	const cold = () => !isRead(props.state(), "activity");
+	const load = (period) => {
+		const range = rangeFor(period);
+		props.onCommand("activity.load", {
+			period,
+			fromMs: range.fromMs,
+			toMs: range.toMs
+		});
+	};
+	effect(() => {
+		const period = chosen();
+		const range = rangeFor(period);
+		props.onCommand("activity.load", {
+			period,
+			fromMs: range.fromMs,
+			toMs: range.toMs
+		});
+	});
+	const pick = (period) => {
+		if (period === chosen()) return;
+		expanded.set("");
+		activityDetail.set(null);
+		chosen.set(period);
+	};
+	const toggle = (app) => {
+		if (expanded() === app.id) {
+			expanded.set("");
+			return;
+		}
+		expanded.set(app.id);
+		props.onCommand("activity.app", { id: app.id });
+	};
+	return component(Page, {
+		get colors() {
+			return props.colors;
+		},
+		title: "Активность",
+		get children() {
+			return activity().error ? component(Card, {
+				get colors() {
+					return props.colors;
+				},
+				padded: true,
+				get children() {
+					return (() => {
+						const __nsh_hv11 = element("view");
+						prop(__nsh_hv11, "style", { gap: 8 });
+						const __nsh_hv12 = element("text");
+						bindProp(__nsh_hv12, "style", () => ({
+							fontSize: 13,
+							fontWeight: "600",
+							color: props.colors.foreground
+						}));
+						const __nsh_hv13 = text("Активность не прочитана");
+						append(__nsh_hv12, __nsh_hv13);
+						const __nsh_hv14 = element("text");
+						bindProp(__nsh_hv14, "style", () => ({
+							fontSize: 12,
+							lineHeight: 17,
+							color: props.colors.muted
+						}));
+						insert(__nsh_hv14, () => activity().error);
+						const __nsh_hv15 = element("view");
+						prop(__nsh_hv15, "class", "flex-row");
+						prop(__nsh_hv15, "style", { gap: 8 });
+						insert(__nsh_hv15, component(PillButton, {
+							get colors() {
+								return props.colors;
+							},
+							tone: "accent",
+							label: "Повторить",
+							onPress: () => load(chosen())
+						}));
+						append(__nsh_hv11, __nsh_hv12);
+						append(__nsh_hv11, __nsh_hv14);
+						append(__nsh_hv11, __nsh_hv15);
+						return __nsh_hv11;
+					})();
+				}
+			}) : component(Pending, {
+				get cold() {
+					return cold();
+				},
+				get colors() {
+					return props.colors;
+				},
+				rows: 3,
+				get children() {
+					return [component(Card, {
+						get colors() {
+							return props.colors;
+						},
+						padded: true,
+						get children() {
+							return [
+								(() => {
+									const __nsh_hv16 = element("view");
+									prop(__nsh_hv16, "class", "items-center");
+									insert(__nsh_hv16, component(PeriodSwitch, {
+										get colors() {
+											return props.colors;
+										},
+										pick
+									}));
+									return __nsh_hv16;
+								})(),
+								(() => {
+									const __nsh_hv17 = element("view");
+									prop(__nsh_hv17, "style", {
+										marginTop: 14,
+										marginBottom: 6
+									});
+									prop(__nsh_hv17, "onMouseMove", (event) => {
+										chartLeft(pointOf(event));
+									});
+									insert(__nsh_hv17, () => ActivityChart({
+										period: chosen(),
+										buckets: activity().buckets ?? [],
+										ink: props.colors.accent,
+										testID: "activity-chart"
+									}));
+									return __nsh_hv17;
+								})(),
+								(() => {
+									const __nsh_hv18 = element("view");
+									prop(__nsh_hv18, "class", "flex-row items-end");
+									prop(__nsh_hv18, "style", { gap: 10 });
+									const __nsh_hv19 = element("text");
+									bindProp(__nsh_hv19, "style", () => ({
+										fontSize: 28,
+										lineHeight: 34,
+										fontWeight: "600",
+										color: props.colors.foreground
+									}));
+									insert(__nsh_hv19, () => duration(activity().activeMs));
+									const __nsh_hv20 = element("text");
+									bindProp(__nsh_hv20, "style", () => ({
+										fontSize: 12,
+										lineHeight: 16,
+										color: props.colors.muted
+									}));
+									insert(__nsh_hv20, () => `активно · простой ${duration(activity().idleMs)} · ${rangeLabel(chosen(), activity().fromMs, activity().toMs)}`);
+									append(__nsh_hv18, __nsh_hv19);
+									append(__nsh_hv18, __nsh_hv20);
+									return __nsh_hv18;
+								})()
+							];
+						}
+					}), (() => {
+						const __nsh_hv21 = element("view");
+						insert(__nsh_hv21, [component(SectionLabel, {
+							get colors() {
+								return props.colors;
+							},
+							get right() {
+								return activity().warning ? (() => {
+									const __nsh_hv22 = element("text");
+									bindProp(__nsh_hv22, "style", () => ({
+										fontSize: 12,
+										color: props.colors.muted
+									}));
+									insert(__nsh_hv22, () => activity().warning);
+									return __nsh_hv22;
+								})() : null;
+							},
+							get children() {
+								return "Приложения";
+							}
+						}), component(Card, {
+							get colors() {
+								return props.colors;
+							},
+							get children() {
+								return apps().length ? apps().map((app, index) => (() => {
+									const __nsh_hv23 = element("view");
+									bindProp(__nsh_hv23, "key", () => app.id);
+									insert(__nsh_hv23, [component(CardRow, {
+										get colors() {
+											return props.colors;
+										},
+										get title() {
+											return app.name;
+										},
+										get subtitle() {
+											return `${duration(app.activeMs)} активно · простой ${duration(app.idleMs)}`;
+										},
+										onPress: () => toggle(app),
+										get last() {
+											return index === apps().length - 1 && expanded() !== app.id;
+										},
+										get right() {
+											return (() => {
+												const __nsh_hv24 = element("text");
+												bindProp(__nsh_hv24, "style", () => ({
+													fontSize: 12,
+													color: props.colors.muted
+												}));
+												insert(__nsh_hv24, () => share(app, activity().activeMs));
+												return __nsh_hv24;
+											})();
+										}
+									}), () => expanded() === app.id ? component(Intervals, {
+										app,
+										get colors() {
+											return props.colors;
+										}
+									}) : null]);
+									return __nsh_hv23;
+								})()) : component(CardRow, {
+									get colors() {
+										return props.colors;
+									},
+									icon: "pulse",
+									get iconFill() {
+										return props.colors.raised;
+									},
+									get accent() {
+										return props.colors.muted;
+									},
+									title: "Пока нечего показать",
+									get subtitle() {
+										return total() ? "Ни одно приложение не было в фокусе" : "Учёт активности выключен или пуст";
+									},
+									last: true
+								});
+							}
+						})]);
+						return __nsh_hv21;
+					})()];
+				}
+			});
+		}
+	});
+}
 
 //#endregion
 //#region kit.tsx
@@ -2286,1027 +3303,6 @@ function PreferencesPage(props) {
 					})];
 				}
 			})];
-		}
-	});
-}
-
-//#endregion
-//#region dither.tsx
-/** Cell side in points, as `dither.rs`'s `CELL`. */
-const CELL = 3;
-/** The box the ring fills: 240 points, 80 whole cells of it. */
-const SIZE = 240;
-const COLS = Math.floor(SIZE / 3);
-const HALF = 120;
-/** The rim, two cells in from the box; the ring is 17% of the box thick. */
-const OUTER = 114;
-const INNER = OUTER - Math.round(SIZE * .17 / 3) * 3;
-/** The harest tone a ring reaches, at its inner edge. */
-const FLOOR = 3 / 16;
-const TURN = Math.PI * 2;
-/** Ordered 4×4 Bayer thresholds, as `dither.rs`'s `BAYER4`. */
-const BAYER = [
-	0,
-	8,
-	2,
-	10,
-	12,
-	4,
-	14,
-	6,
-	3,
-	11,
-	1,
-	9,
-	15,
-	7,
-	13,
-	5
-];
-/**
-* Whether the cell is inked at `tone` (`dither.rs`'s `inked`): thresholds sit
-* halfway between steps, so a tone of 0.25 inks exactly a quarter of the matrix.
-*/
-function inked(col, row, tone) {
-	return tone > (BAYER[(row & 3) * 4 + (col & 3)] + .5) / 16;
-}
-/** Where each slice starts, in radians from twelve o'clock, clockwise. */
-function edgesOf(parts) {
-	const total = parts.reduce((sum, part) => sum + Math.max(part.bytes, 0), 0);
-	let running = 0;
-	return parts.map((part) => {
-		const edge = total > 0 ? running / total * TURN : 0;
-		running += Math.max(part.bytes, 0);
-		return edge;
-	});
-}
-/** The same colour at a share of its alpha, as CSS takes it. */
-function faint(color, alpha) {
-	return `${color}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
-}
-/**
-* The ring as an SVG data URI, cells merged into runs of one colour the way
-* `dither.rs`'s `Grid::paint` merges them into quads.
-*/
-function ringSvg(parts, inks, hovered) {
-	const edges = edgesOf(parts);
-	const shown = parts.filter((part) => part.bytes > 0).length;
-	const colors = parts.map((part, rank) => {
-		const ink = inks[Math.min(rank, inks.length - 1)] ?? inks[0] ?? "#ffffff";
-		return hovered === null || hovered === part.id ? ink : faint(ink, .25);
-	});
-	const colorOf = (col, row) => {
-		const dx = (col + .5) * 3 - HALF;
-		const dy = (row + .5) * 3 - HALF;
-		const radius = Math.hypot(dx, dy);
-		if (radius < INNER || radius > OUTER) return null;
-		const angle = (() => {
-			const sweep = Math.atan2(dx, -dy);
-			return sweep < 0 ? sweep + TURN : sweep;
-		})();
-		let slice = -1;
-		for (let index = edges.length - 1; index >= 0; index -= 1) if (angle >= edges[index]) {
-			slice = index;
-			break;
-		}
-		if (slice < 0) return null;
-		let outline = radius > 111 || radius < 75;
-		if (shown > 1) {
-			let near = Infinity;
-			for (let index = 0; index < edges.length; index += 1) {
-				if (parts[index].bytes <= 0) continue;
-				const apart = Math.abs(angle - edges[index]);
-				const short = Math.min(apart, TURN - apart);
-				if (short <= Math.PI / 2) near = Math.min(near, radius * Math.sin(short) / 3);
-			}
-			if (near < .75) return null;
-			outline = outline || near < 1.75;
-		}
-		const depth = (OUTER - radius) / 42;
-		const tone = FLOOR + .8125 * Math.pow(1 - depth, 1.4);
-		return outline || inked(col, row, tone) ? colors[slice] : null;
-	};
-	const rects = [];
-	for (let row = 0; row < COLS; row += 1) {
-		let start = -1;
-		let color = null;
-		for (let col = 0; col <= COLS; col += 1) {
-			const next = col < COLS ? colorOf(col, row) : null;
-			if (next === color) continue;
-			if (color !== null) rects.push(`<rect x="${start}" y="${row}" width="${col - start}" height="1" fill="${color}"/>`);
-			start = col;
-			color = next;
-		}
-	}
-	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${COLS} ${COLS}" width="240" height="240" shape-rendering="crispEdges">` + rects.join("") + "</svg>";
-	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-/** The legend's mark: a 10 point square with a solid bar along its top, as monocode's `swatch`. */
-function DitherSwatch(props) {
-	return (() => {
-		const __nsh_hv0 = element("view");
-		bindProp(__nsh_hv0, "style", () => ({
-			width: 10,
-			height: 10,
-			backgroundColor: faint(props.color, .4),
-			flexShrink: 0
-		}));
-		const __nsh_hv1 = element("view");
-		bindProp(__nsh_hv1, "style", () => ({
-			height: 2,
-			width: "100%",
-			backgroundColor: props.color
-		}));
-		append(__nsh_hv0, __nsh_hv1);
-		return __nsh_hv0;
-	})();
-}
-/**
-* The pointer's position in the view, as a mouse event reports it. The types
-* wrap it in `position`; the runtime hands the point itself.
-*/
-function pointOf(event) {
-	const raw = event;
-	return raw.position ?? {
-		x: raw.x ?? 0,
-		y: raw.y ?? 0
-	};
-}
-/**
-* The slice a press lands on, in the ring's own coordinates: nothing in the hole,
-* past the rim or between two slices, as monocode's pointer finds no row there.
-*/
-function sliceAt(parts, point) {
-	const dx = point.x - HALF;
-	const dy = point.y - HALF;
-	const radius = Math.hypot(dx, dy);
-	if (radius < INNER || radius > OUTER) return null;
-	const sweep = Math.atan2(dx, -dy);
-	const angle = sweep < 0 ? sweep + TURN : sweep;
-	const edges = edgesOf(parts);
-	for (let index = edges.length - 1; index >= 0; index -= 1) if (angle >= edges[index]) return parts[index].bytes > 0 ? parts[index].id : null;
-	return null;
-}
-/** The figure's size in the hole: as wide as the hole allows, cut off at 26 points. */
-function holeFit(figure) {
-	return Math.min(Math.floor(128 / (Math.max(figure.length, 1) * .62)), 26);
-}
-/** What the hole says: the figure, or the slice that is open — its label, its size and its share. */
-function holeOf(props) {
-	const part = props.parts.find((entry) => entry.id === props.active) ?? null;
-	const total = props.parts.reduce((sum, entry) => sum + Math.max(entry.bytes, 0), 0);
-	const share = part && total > 0 ? Math.round(part.bytes / total * 100) : null;
-	return {
-		caption: part ? part.label.toUpperCase().slice(0, 18) : "",
-		figure: part ? part.size : props.figure,
-		share: share === null ? "" : `${share}%`
-	};
-}
-/**
-* The ring with the figure in its hole. The slice whose row is open stays bright,
-* the others dim, and the hole names it the way monocode's does — its label, its
-* size and its share. A press on a slice opens its row.
-*
-* nsh tracks what the JSX reads, not what the body computes: every value here is
-* derived inside the JSX it feeds, or a new `active` would leave the hole saying
-* what it said on the first frame.
-*/
-function DitherDonut(props) {
-	const size = 240;
-	return (() => {
-		const __nsh_hv2 = element("view");
-		prop(__nsh_hv2, "class", "relative");
-		prop(__nsh_hv2, "style", {
-			width: size,
-			height: size
-		});
-		prop(__nsh_hv2, "onLayout", (event) => {
-			if (!props.onFrame) return;
-			const bounds = event.bounds ?? event;
-			props.onFrame(bounds);
-		});
-		const __nsh_hv3 = element("view");
-		bindProp(__nsh_hv3, "testID", () => props.testID);
-		prop(__nsh_hv3, "style", {
-			width: size,
-			height: size
-		});
-		prop(__nsh_hv3, "onPress", (event) => {
-			const id = sliceAt(props.parts, pointOf(event));
-			if (id && props.onPress) props.onPress(id);
-		});
-		const __nsh_hv4 = element("image");
-		bindProp(__nsh_hv4, "src", () => ringSvg(props.parts, props.inks, props.active));
-		prop(__nsh_hv4, "style", {
-			width: size,
-			height: size
-		});
-		append(__nsh_hv3, __nsh_hv4);
-		const __nsh_hv5 = element("view");
-		prop(__nsh_hv5, "class", "absolute items-center justify-center");
-		prop(__nsh_hv5, "style", {
-			left: 0,
-			top: 0,
-			width: size,
-			height: size
-		});
-		const __nsh_hv6 = element("text");
-		bindProp(__nsh_hv6, "style", () => ({
-			fontSize: 10.5,
-			lineHeight: 14,
-			color: props.muted
-		}));
-		insert(__nsh_hv6, () => holeOf(props).caption);
-		const __nsh_hv7 = element("text");
-		bindProp(__nsh_hv7, "style", () => ({
-			fontSize: holeFit(holeOf(props).figure),
-			lineHeight: holeFit(holeOf(props).figure) + 4,
-			fontWeight: "600",
-			color: props.ink
-		}));
-		insert(__nsh_hv7, () => holeOf(props).figure);
-		const __nsh_hv8 = element("text");
-		bindProp(__nsh_hv8, "style", () => ({
-			fontSize: 10.5,
-			lineHeight: 14,
-			color: props.muted
-		}));
-		insert(__nsh_hv8, () => holeOf(props).share);
-		append(__nsh_hv5, __nsh_hv6);
-		append(__nsh_hv5, __nsh_hv7);
-		append(__nsh_hv5, __nsh_hv8);
-		append(__nsh_hv2, __nsh_hv3);
-		append(__nsh_hv2, __nsh_hv5);
-		return __nsh_hv2;
-	})();
-}
-
-//#endregion
-//#region ditherChart.tsx
-/** `charts.rs`'s bar shading: solid-ish at the top, fading to the floor. */
-const BAR_LEVEL = .75;
-const BAR_FADE = .7;
-const MAX_BAR = 36;
-/** `trend`'s area: four tones stepping lighter with the depth under the curve. */
-const LEVELS = [
-	10 / 16,
-	6 / 16,
-	3 / 16,
-	1 / 16
-];
-const AREA_DEPTH = 7;
-/** How many apps a hovered column stacks before the rest fold away. */
-const STACK_APPS = 6;
-/** monocode's accent hues (`visuals.rs`'s `color`), one per app by a stable
-* hash of its id — the app's own colour the way monocode takes a token per
-* app, which a scheme without hues does not have. */
-const APP_INKS = [
-	"#4da3f5",
-	"#4fd57f",
-	"#b77df8",
-	"#fea247",
-	"#fa78b2",
-	"#3faff3",
-	"#2dd4bf",
-	"#e2c541",
-	"#fc5855"
-];
-/** The ink one app wears in the chart: stable per id, so a bar's stack and the
-* app's row below the chart are the same colour. */
-function appInk(id) {
-	let hash = 0;
-	for (let i = 0; i < id.length; i += 1) hash = hash * 31 + id.charCodeAt(i) | 0;
-	return APP_INKS[Math.abs(hash) % APP_INKS.length];
-}
-/** `Scale::nice` with zero pinned at the bottom, as a bar chart wants: a round
-* step that covers every value, so a quiet week still has a scale. */
-function niceScale(values) {
-	let high = 0;
-	for (const value of values) if (value > high) high = value;
-	const raw = (high > 0 ? high : 1) / 4;
-	const magnitude = Math.pow(10, Math.floor(Math.log10(raw)));
-	const step = [
-		1,
-		2,
-		2.5,
-		5,
-		10
-	].find((c) => c * magnitude >= raw) * magnitude;
-	return {
-		min: 0,
-		max: Math.max(Math.ceil(high / step) * step, step)
-	};
-}
-/** The columns a period draws: a week is the last seven days, a month the
-* last thirty; a year and all time are folded into months here, so the demo's
-* day columns and the Engine's month columns draw the same twelve-ish bars. */
-function columnsFor(period, buckets) {
-	if (period === "week") return buckets.slice(-7);
-	if (period === "month") return buckets.slice(-30);
-	if (period !== "year" && period !== "all") return buckets;
-	const months = /* @__PURE__ */ new Map();
-	for (const bucket of buckets) {
-		const date = new Date(bucket.startMs);
-		const key = `${date.getFullYear()}-${date.getMonth()}`;
-		const monthStart = new Date(date.getFullYear(), date.getMonth(), 1).getTime();
-		const column = months.get(key);
-		if (column) {
-			column.activeMs += bucket.activeMs;
-			column.idleMs += bucket.idleMs;
-			for (const app of bucket.apps ?? []) {
-				const mine = (column.apps ??= []).find((entry) => entry.id === app.id);
-				if (mine) mine.activeMs += app.activeMs;
-				else column.apps.push({
-					id: app.id,
-					activeMs: app.activeMs
-				});
-			}
-		} else months.set(key, {
-			startMs: monthStart,
-			activeMs: bucket.activeMs,
-			idleMs: bucket.idleMs,
-			apps: (bucket.apps ?? []).map((app) => ({ ...app }))
-		});
-	}
-	return [...months.values()].sort((a, b) => a.startMs - b.startMs);
-}
-/** One raster of dithered cells, cells of one colour merged into runs the way
-* `dither.rs`'s `Grid::paint` merges them into quads. `paint(col, row)` says
-* the cell's colour, or null for empty. */
-function raster(cols, rows, paint) {
-	const rects = [];
-	for (let row = 0; row < rows; row += 1) {
-		let start = -1;
-		let color = null;
-		for (let col = 0; col <= cols; col += 1) {
-			const next = col < cols ? paint(col, row) : null;
-			if (next === color) continue;
-			if (color !== null) rects.push(`<rect x="${start}" y="${row}" width="${col - start}" height="1" fill="${color}"/>`);
-			start = col;
-			color = next;
-		}
-	}
-	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${cols} ${rows}" width="${cols * 3}" height="${rows * 3}" shape-rendering="crispEdges">` + rects.join("") + "</svg>";
-	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-/** The grid width for a bar chart: about twenty cells per column, clamped to a
-* card's width, so a week still fills a good share of it. */
-function barsWidth(count) {
-	return Math.max(56, Math.min(200, Math.round(count * 20))) * 3;
-}
-/**
-* Dithered columns, as `bar_marks` draws them: one band per bucket, active and
-* idle as two bars in it, each bar shaded from `BAR_LEVEL` at its top to
-* `BAR_FLOOR` over the lower 70% of the plot, top row always inked. The
-* `hovered` column, when it names apps, is redrawn as one stack of them —
-* biggest at the bottom, idle as a faint cap — and the rest dim.
-*/
-function barsSvg(columns, opts, height = 200) {
-	const count = columns.length;
-	if (!count) return raster(1, 1, () => null);
-	const cols = barsWidth(count) / 3;
-	const rows = Math.max(8, Math.round(height / 3));
-	const plotW = cols * 3;
-	const plotH = rows * 3;
-	const scale = niceScale(columns.map((c) => c.activeMs + c.idleMs));
-	const depth = (value) => (scale.max - value) / (scale.max - scale.min);
-	const rowOf = (value) => Math.round(depth(value) * plotH / 3);
-	const zero = Math.min(Math.max(rowOf(0), 0), rows);
-	const band = plotW / count;
-	const series = [columns.map((c) => c.activeMs), columns.map((c) => c.idleMs)];
-	const colors = [opts.ink, opts.idleInk];
-	const n = series.length;
-	const widthPx = Math.min((band * .7 - 3 * (n - 1)) / n, MAX_BAR);
-	const wide = Math.max(1, Math.round(widthPx / 3));
-	const group = wide * n + (n - 1);
-	const fade = Math.max(1, rows * BAR_FADE);
-	const dim = opts.hovered >= 0;
-	const bars = new Array(cols).fill(null);
-	for (let i = 0; i < count; i += 1) {
-		const value = series[0][i] + series[1][i];
-		const end = zero + (rowOf(value) - zero);
-		const top = Math.min(end, zero);
-		const bottom = Math.max(end, zero);
-		const start = Math.round(band * (i + .5) / 3 - group / 2);
-		const apps = columns[i].apps ?? [];
-		if (i === opts.hovered && apps.length) {
-			const total = Math.max(value, 1);
-			const stack = [];
-			let running = 0;
-			const named = [...apps].sort((a, b) => b.activeMs - a.activeMs).slice(0, STACK_APPS);
-			for (const app of named) {
-				const next = running + Math.min(app.activeMs, total - running);
-				if (next <= running) continue;
-				stack.push({
-					top: Math.min(zero + (rowOf(next) - zero), zero),
-					color: opts.colorOf(app.id)
-				});
-				running = next;
-			}
-			if (columns[i].idleMs > 0 && running < total) stack.push({
-				top: Math.min(zero + (rowOf(total) - zero), zero),
-				color: opts.idleInk
-			});
-			for (let col = start; col < start + group && col < cols; col += 1) if (col >= 0) bars[col] = {
-				top,
-				bottom,
-				color: opts.ink,
-				stack
-			};
-			continue;
-		}
-		for (let j = 0; j < n; j += 1) {
-			const v = series[j][i];
-			const e = zero + (rowOf(v) - zero);
-			const t = Math.min(e, zero);
-			const b = Math.max(e, zero);
-			const first = start + j * (wide + 1);
-			let color = colors[j];
-			if (dim) color = faint(color, .3);
-			for (let col = first; col < first + wide && col < cols; col += 1) if (col >= 0) bars[col] = {
-				top: t,
-				bottom: b,
-				color
-			};
-		}
-	}
-	return raster(cols, rows, (col, row) => {
-		const bar = bars[col];
-		if (!bar || row < bar.top || row >= bar.bottom) return null;
-		if (bar.stack) {
-			let color = bar.color;
-			for (const segment of bar.stack) if (row >= segment.top) {
-				color = segment.color;
-				break;
-			}
-			const segment = bar.stack.find((s) => row >= s.top);
-			const tone = row === bar.top || segment && row === segment.top ? 1 : BAR_LEVEL - .625 * Math.min((row - bar.top) / fade, 1);
-			return inked(col, row, tone) ? color : null;
-		}
-		const tone = row === bar.top ? 1 : BAR_LEVEL - .625 * Math.min((row - bar.top) / fade, 1);
-		return inked(col, row, tone) ? bar.color : null;
-	});
-}
-/**
-* The cumulative mountain of «всё время», as `trend` draws an area: the running
-* total of the columns, a ridge along its top, and `LEVELS` stepping lighter
-* with the depth below it.
-*/
-function areaSvg(columns, ink, height = 220) {
-	const count = columns.length;
-	const cols = 200;
-	const rows = Math.max(8, Math.round(height / 3));
-	if (count < 2) return raster(cols, rows, () => null);
-	const plotW = cols * 3;
-	const plotH = rows * 3;
-	const totals = [];
-	let running = 0;
-	for (const column of columns) {
-		running += column.activeMs + column.idleMs;
-		totals.push(running);
-	}
-	const low = totals[0];
-	const high = totals[count - 1];
-	const range = high > low ? high - low : 1;
-	const top = 6;
-	const floor = plotH * .3;
-	const yOf = (i) => top + (1 - (totals[i] - low) / range) * (plotH - top - floor);
-	const curveAt = (x) => {
-		const at = x / plotW * (count - 1);
-		const i = Math.min(count - 2, Math.floor(at));
-		const t = at - i;
-		return yOf(i) * (1 - t) + yOf(i + 1) * t;
-	};
-	return raster(cols, rows, (col, row) => {
-		const depth = (row + .5) * 3 - curveAt((col + .5) * 3);
-		if (depth < 0) return null;
-		const tone = depth < 3 ? 1 : LEVELS[Math.min(LEVELS.length - 1, Math.floor(depth / AREA_DEPTH))];
-		return inked(col, row, tone) ? ink : null;
-	});
-}
-/** The column under the pointer, module-level: the chart is a plain function
-* called inline, so its hover state lives beside it, not in a component. */
-const hovered = signal(-1);
-/** The chart's frame in the page, as its `onLayout` reports it — for a pointer
-* move outside the chart to clear the hover. */
-const chartFrame = signal(null);
-/**
-* The chart for one period, as a plain function the page calls inline — nsh
-* tracks what the JSX reads, and a component's props are read once, so the
-* chart must be built where the signals are read. Bars for a week, a month and
-* a year; the mountain for all time. Hovering a bar stacks it by app.
-*/
-function ActivityChart(props) {
-	const columns = columnsFor(props.period, props.buckets);
-	const all = props.period === "all";
-	const height = all ? 220 : 200;
-	const width = all ? 200 * 3 : barsWidth(columns.length);
-	const src = all ? areaSvg(columns, props.ink, height) : barsSvg(columns, {
-		ink: props.ink,
-		idleInk: faint(props.ink, .35),
-		hovered: hovered(),
-		colorOf: appInk
-	}, height);
-	const pointAt = (event) => {
-		if (all || !columns.length) return;
-		const point = pointOf(event);
-		const index = Math.min(columns.length - 1, Math.max(0, Math.floor(point.x / width * columns.length)));
-		if (index !== hovered()) hovered.set(index);
-	};
-	return (() => {
-		const __nsh_hv0 = element("view");
-		bindProp(__nsh_hv0, "testID", () => props.testID);
-		prop(__nsh_hv0, "style", {
-			width,
-			height,
-			alignSelf: "center"
-		});
-		prop(__nsh_hv0, "onLayout", (event) => {
-			const bounds = event.bounds ?? event;
-			chartFrame.set(bounds);
-		});
-		prop(__nsh_hv0, "onMouseMove", pointAt);
-		const __nsh_hv1 = element("image");
-		prop(__nsh_hv1, "src", src);
-		prop(__nsh_hv1, "style", {
-			width,
-			height
-		});
-		append(__nsh_hv0, __nsh_hv1);
-		return __nsh_hv0;
-	})();
-}
-/** Clears the hover when the pointer is outside the chart's frame — the card
-* around the chart reports moves the chart itself never sees. */
-function chartLeft(point) {
-	const frame = chartFrame();
-	if (!frame || hovered() < 0) return false;
-	if (!(point.x >= frame.origin.x && point.x <= frame.origin.x + frame.size.width && point.y >= frame.origin.y && point.y <= frame.origin.y + frame.size.height)) {
-		hovered.set(-1);
-		return true;
-	}
-	return false;
-}
-
-//#endregion
-//#region pages/activity.tsx
-/**
-* Время в приложениях. The Engine keeps usage as compact spans of one UTC day
-* and answers them paged (`usage.timeline`); this page asks for the local range
-* it wants, and the Manager clips that range exactly, so a span that started
-* before local midnight counts for the part inside it. Idle time is the Engine's
-* own flag, shown apart: a window left in front while the person is away is not
-* time in the app.
-*/
-const PERIODS = [
-	{
-		id: "week",
-		label: "Неделя"
-	},
-	{
-		id: "month",
-		label: "Месяц"
-	},
-	{
-		id: "year",
-		label: "Год"
-	},
-	{
-		id: "all",
-		label: "Всё"
-	}
-];
-/** The switch's geometry: four segments of 88 points in a 356-point pill. */
-const SEGMENT = 88;
-/** The period the person picked. Module-level, because the page is rebuilt
-* every time the sidebar comes back to it and the choice is not a page's state
-* it should lose. */
-const chosen = signal("week");
-/** The application whose stretches are open, if any. */
-const expanded = signal("");
-/** How many stretches one drilldown draws before it stops listing them. */
-const INTERVALS_SHOWN = 60;
-/**
-* The local range of one period: midnight of the first local day, to now. The
-* calendar question — which day is today, where midnight was — belongs to the
-* page's `Date`, and the Engine only knows UTC days.
-*/
-function rangeFor(period) {
-	const now = /* @__PURE__ */ new Date();
-	const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-	const back = period === "week" ? 6 : period === "month" ? 29 : period === "year" ? 364 : 1099;
-	start.setDate(start.getDate() - back);
-	return {
-		fromMs: start.getTime(),
-		toMs: now.getTime()
-	};
-}
-function clock(milliseconds) {
-	const date = new Date(milliseconds);
-	return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-function shortDate(milliseconds) {
-	const date = new Date(milliseconds);
-	return `${String(date.getDate()).padStart(2, "0")}.${String(date.getMonth() + 1).padStart(2, "0")}`;
-}
-/** The line under the total: what exactly was read. Without an answer yet the
-* page's own range stands in, so the line names the period being read instead
-* of saying nothing. */
-function rangeLabel(period, fromMs, toMs) {
-	if (period === "all") return "за всё время";
-	const range = fromMs && toMs ? {
-		fromMs,
-		toMs
-	} : rangeFor(period);
-	return `${shortDate(range.fromMs)} – ${shortDate(range.toMs)}`;
-}
-function share(app, total) {
-	if (!total) return "";
-	return `${Math.round(app.activeMs / total * 100)}%`;
-}
-function IntervalLine(props) {
-	const length = props.interval.endMs - props.interval.startMs;
-	const start = props.interval.startMs, end = props.interval.endMs;
-	const ending = shortDate(start) === shortDate(end) ? clock(end) : shortDate(end) + " " + clock(end);
-	const span = shortDate(start) + "  " + clock(start) + " – " + ending;
-	return (() => {
-		const __nsh_hv0 = element("view");
-		prop(__nsh_hv0, "class", "flex-row items-center");
-		prop(__nsh_hv0, "style", {
-			gap: 8,
-			paddingVertical: 2
-		});
-		const __nsh_hv1 = element("text");
-		prop(__nsh_hv1, "class", "font-mono");
-		bindProp(__nsh_hv1, "style", () => ({
-			fontSize: 12,
-			color: props.colors.foreground
-		}));
-		insert(__nsh_hv1, span);
-		const __nsh_hv2 = element("text");
-		bindProp(__nsh_hv2, "style", () => ({
-			fontSize: 12,
-			color: props.colors.muted
-		}));
-		insert(__nsh_hv2, () => props.interval.idle ? `простой · ${duration(length)}` : duration(length));
-		append(__nsh_hv0, __nsh_hv1);
-		append(__nsh_hv0, __nsh_hv2);
-		return __nsh_hv0;
-	})();
-}
-function Intervals(props) {
-	const detail = () => activityDetail();
-	const mine = () => detail()?.id === props.app.id ? detail().intervals : null;
-	return (() => {
-		const __nsh_hv3 = element("view");
-		prop(__nsh_hv3, "style", {
-			paddingLeft: 12,
-			paddingRight: 12,
-			paddingBottom: 10
-		});
-		insert(__nsh_hv3, [
-			() => !mine()?.length ? (() => {
-				const __nsh_hv4 = element("text");
-				bindProp(__nsh_hv4, "style", () => ({
-					fontSize: 12,
-					color: props.colors.muted
-				}));
-				insert(__nsh_hv4, () => mine() ? "Интервалов нет" : "Читаем интервалы…");
-				return __nsh_hv4;
-			})() : null,
-			() => mine()?.slice(0, INTERVALS_SHOWN).map((interval, index) => component(IntervalLine, {
-				get key() {
-					return `${interval.startMs}-${index}`;
-				},
-				interval,
-				get colors() {
-					return props.colors;
-				}
-			})),
-			() => (mine()?.length ?? 0) > INTERVALS_SHOWN ? (() => {
-				const __nsh_hv5 = element("text");
-				bindProp(__nsh_hv5, "style", () => ({
-					fontSize: 12,
-					color: props.colors.muted
-				}));
-				insert(__nsh_hv5, () => `…и ещё ${(mine()?.length ?? 0) - INTERVALS_SHOWN}`);
-				return __nsh_hv5;
-			})() : null
-		]);
-		return __nsh_hv3;
-	})();
-}
-/**
-* The period switch: one pill with a thumb that slides under the picked segment.
-* It stays inline in the page's JSX — nsh re-runs only the expressions that
-* read a signal where they stand, and a component's props are read once.
-*/
-function PeriodSwitch(props) {
-	const index = () => PERIODS.findIndex((period) => period.id === chosen());
-	return (() => {
-		const __nsh_hv6 = element("view");
-		prop(__nsh_hv6, "class", "items-center");
-		const __nsh_hv7 = element("view");
-		prop(__nsh_hv7, "class", "flex-row");
-		bindProp(__nsh_hv7, "style", () => ({
-			position: "relative",
-			width: PERIODS.length * SEGMENT + 4,
-			height: 27,
-			padding: 2,
-			borderRadius: 999,
-			borderWidth: 1,
-			borderColor: props.colors.border,
-			backgroundColor: props.colors.raised
-		}));
-		const __nsh_hv8 = element("view");
-		bindProp(__nsh_hv8, "style", () => ({
-			position: "absolute",
-			top: 2,
-			width: SEGMENT,
-			height: 23,
-			borderRadius: 999,
-			backgroundColor: props.colors.accent,
-			left: 2 + index() * SEGMENT,
-			transitionProperty: "all",
-			transitionDuration: 100,
-			transitionTimingFunction: "ease-in-out"
-		}));
-		append(__nsh_hv7, __nsh_hv8);
-		insert(__nsh_hv7, () => PERIODS.map((period) => (() => {
-			const __nsh_hv9 = element("view");
-			prop(__nsh_hv9, "onPress", () => props.pick(period.id));
-			bindProp(__nsh_hv9, "testID", () => `period-${period.id}`);
-			prop(__nsh_hv9, "role", "button");
-			bindProp(__nsh_hv9, "accessibilityLabel", () => period.label);
-			prop(__nsh_hv9, "class", "items-center justify-center");
-			prop(__nsh_hv9, "style", {
-				width: SEGMENT,
-				height: 23
-			});
-			const __nsh_hv10 = element("text");
-			bindProp(__nsh_hv10, "style", () => ({
-				fontSize: 13,
-				lineHeight: 15,
-				fontWeight: "500",
-				color: chosen() === period.id ? props.colors.accentText : props.colors.muted
-			}));
-			insert(__nsh_hv10, () => period.label);
-			append(__nsh_hv9, __nsh_hv10);
-			return __nsh_hv9;
-		})()));
-		append(__nsh_hv6, __nsh_hv7);
-		return __nsh_hv6;
-	})();
-}
-function ActivityPage(props) {
-	const activity = () => props.state().activity;
-	const apps = () => activity().apps;
-	const total = () => activity().activeMs + activity().idleMs;
-	/** The spans of a month are summed before the page shows a number, so the
-	* first read of a period takes a moment: a skeleton meanwhile, never
-	* «нечего показать». */
-	const cold = () => !isRead(props.state(), "activity");
-	const load = (period) => {
-		const range = rangeFor(period);
-		props.onCommand("activity.load", {
-			period,
-			fromMs: range.fromMs,
-			toMs: range.toMs
-		});
-	};
-	effect(() => {
-		const period = chosen();
-		const range = rangeFor(period);
-		props.onCommand("activity.load", {
-			period,
-			fromMs: range.fromMs,
-			toMs: range.toMs
-		});
-	});
-	const pick = (period) => {
-		if (period === chosen()) return;
-		expanded.set("");
-		activityDetail.set(null);
-		chosen.set(period);
-	};
-	const toggle = (app) => {
-		if (expanded() === app.id) {
-			expanded.set("");
-			return;
-		}
-		expanded.set(app.id);
-		props.onCommand("activity.app", { id: app.id });
-	};
-	return component(Page, {
-		get colors() {
-			return props.colors;
-		},
-		title: "Активность",
-		get children() {
-			return activity().error ? component(Card, {
-				get colors() {
-					return props.colors;
-				},
-				padded: true,
-				get children() {
-					return (() => {
-						const __nsh_hv11 = element("view");
-						prop(__nsh_hv11, "style", { gap: 8 });
-						const __nsh_hv12 = element("text");
-						bindProp(__nsh_hv12, "style", () => ({
-							fontSize: 13,
-							fontWeight: "600",
-							color: props.colors.foreground
-						}));
-						const __nsh_hv13 = text("Активность не прочитана");
-						append(__nsh_hv12, __nsh_hv13);
-						const __nsh_hv14 = element("text");
-						bindProp(__nsh_hv14, "style", () => ({
-							fontSize: 12,
-							lineHeight: 17,
-							color: props.colors.muted
-						}));
-						insert(__nsh_hv14, () => activity().error);
-						const __nsh_hv15 = element("view");
-						prop(__nsh_hv15, "class", "flex-row");
-						prop(__nsh_hv15, "style", { gap: 8 });
-						insert(__nsh_hv15, component(PillButton, {
-							get colors() {
-								return props.colors;
-							},
-							tone: "accent",
-							label: "Повторить",
-							onPress: () => load(chosen())
-						}));
-						append(__nsh_hv11, __nsh_hv12);
-						append(__nsh_hv11, __nsh_hv14);
-						append(__nsh_hv11, __nsh_hv15);
-						return __nsh_hv11;
-					})();
-				}
-			}) : component(Pending, {
-				get cold() {
-					return cold();
-				},
-				get colors() {
-					return props.colors;
-				},
-				rows: 3,
-				get children() {
-					return [component(Card, {
-						get colors() {
-							return props.colors;
-						},
-						padded: true,
-						get children() {
-							return [
-								(() => {
-									const __nsh_hv16 = element("view");
-									prop(__nsh_hv16, "class", "flex-row items-center");
-									const __nsh_hv17 = element("text");
-									bindProp(__nsh_hv17, "style", () => ({
-										flex: 1,
-										fontSize: 12,
-										color: props.colors.muted
-									}));
-									insert(__nsh_hv17, () => chosen() === "year" || chosen() === "all" ? "По месяцам" : "По дням");
-									const __nsh_hv18 = element("view");
-									prop(__nsh_hv18, "style", { flex: 1 });
-									append(__nsh_hv16, __nsh_hv17);
-									append(__nsh_hv16, __nsh_hv18);
-									insert(__nsh_hv16, component(PeriodSwitch, {
-										get colors() {
-											return props.colors;
-										},
-										pick
-									}), __nsh_hv18);
-									return __nsh_hv16;
-								})(),
-								(() => {
-									const __nsh_hv19 = element("view");
-									prop(__nsh_hv19, "style", {
-										marginTop: 14,
-										marginBottom: 6
-									});
-									prop(__nsh_hv19, "onMouseMove", (event) => {
-										chartLeft(pointOf(event));
-									});
-									insert(__nsh_hv19, () => ActivityChart({
-										period: chosen(),
-										buckets: activity().buckets ?? [],
-										ink: props.colors.accent,
-										testID: "activity-chart"
-									}));
-									return __nsh_hv19;
-								})(),
-								(() => {
-									const __nsh_hv20 = element("view");
-									prop(__nsh_hv20, "class", "flex-row items-end");
-									prop(__nsh_hv20, "style", { gap: 10 });
-									const __nsh_hv21 = element("text");
-									bindProp(__nsh_hv21, "style", () => ({
-										fontSize: 28,
-										lineHeight: 34,
-										fontWeight: "600",
-										color: props.colors.foreground
-									}));
-									insert(__nsh_hv21, () => duration(activity().activeMs));
-									const __nsh_hv22 = element("text");
-									bindProp(__nsh_hv22, "style", () => ({
-										fontSize: 12,
-										lineHeight: 16,
-										color: props.colors.muted
-									}));
-									insert(__nsh_hv22, () => `активно · простой ${duration(activity().idleMs)} · ${rangeLabel(chosen(), activity().fromMs, activity().toMs)}`);
-									append(__nsh_hv20, __nsh_hv21);
-									append(__nsh_hv20, __nsh_hv22);
-									return __nsh_hv20;
-								})()
-							];
-						}
-					}), (() => {
-						const __nsh_hv23 = element("view");
-						insert(__nsh_hv23, [component(SectionLabel, {
-							get colors() {
-								return props.colors;
-							},
-							get right() {
-								return activity().warning ? (() => {
-									const __nsh_hv24 = element("text");
-									bindProp(__nsh_hv24, "style", () => ({
-										fontSize: 12,
-										color: props.colors.muted
-									}));
-									insert(__nsh_hv24, () => activity().warning);
-									return __nsh_hv24;
-								})() : null;
-							},
-							get children() {
-								return "Приложения";
-							}
-						}), component(Card, {
-							get colors() {
-								return props.colors;
-							},
-							get children() {
-								return apps().length ? apps().map((app, index) => (() => {
-									const __nsh_hv25 = element("view");
-									bindProp(__nsh_hv25, "key", () => app.id);
-									insert(__nsh_hv25, [component(CardRow, {
-										get colors() {
-											return props.colors;
-										},
-										get title() {
-											return app.name;
-										},
-										get subtitle() {
-											return `${duration(app.activeMs)} активно · простой ${duration(app.idleMs)}`;
-										},
-										onPress: () => toggle(app),
-										get last() {
-											return index === apps().length - 1 && expanded() !== app.id;
-										},
-										get right() {
-											return (() => {
-												const __nsh_hv26 = element("text");
-												bindProp(__nsh_hv26, "style", () => ({
-													fontSize: 12,
-													color: props.colors.muted
-												}));
-												insert(__nsh_hv26, () => share(app, activity().activeMs));
-												return __nsh_hv26;
-											})();
-										}
-									}), () => expanded() === app.id ? component(Intervals, {
-										app,
-										get colors() {
-											return props.colors;
-										}
-									}) : null]);
-									return __nsh_hv25;
-								})()) : component(CardRow, {
-									get colors() {
-										return props.colors;
-									},
-									icon: "pulse",
-									get iconFill() {
-										return props.colors.raised;
-									},
-									get accent() {
-										return props.colors.muted;
-									},
-									title: "Пока нечего показать",
-									get subtitle() {
-										return total() ? "Ни одно приложение не было в фокусе" : "Учёт активности выключен или пуст";
-									},
-									last: true
-								});
-							}
-						})]);
-						return __nsh_hv23;
-					})()];
-				}
-			});
 		}
 	});
 }
@@ -4362,6 +4358,17 @@ function PairingModal(props) {
 }
 function App() {
 	useHiddenChrome();
+	effect(() => {
+		for (const period of [
+			"week",
+			"month",
+			"year",
+			"all"
+		]) dispatch("activity.load", {
+			period,
+			...rangeFor(period)
+		});
+	});
 	return (() => {
 		const __nsh_hv1 = element("view");
 		prop(__nsh_hv1, "class", "h-full w-full");
@@ -4422,6 +4429,10 @@ function App() {
 			onState: (next) => {
 				const before = state().engine.status;
 				state.set(next);
+				activityByPeriod.set({
+					...activityByPeriod(),
+					[next.activity.period]: next.activity
+				});
 				if (before !== "running" && next.engine.status === "running") dispatch("route.reload");
 			},
 			onNavigate: (event) => go(event.route),

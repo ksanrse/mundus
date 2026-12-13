@@ -282,3 +282,8 @@ export function productVersion(state: ManagerState): string {
 /** The drilldown the bridge last answered: one app's stretches, or nothing
  * while the page has not asked. */
 export const activityDetail = signal<ActivityDetail | null>(null);
+
+/** The last answer per activity period, kept as the window opens reads all
+ * four: switching the period shows the cached read at once, while a fresh one
+ * loads behind it. */
+export const activityByPeriod = signal<Partial<Record<ActivityPeriod, ActivityState>>>({});

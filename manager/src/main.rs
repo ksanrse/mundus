@@ -205,6 +205,8 @@ fn main() {
         }
         let opening = cx.open_window(options, move |window, cx| {
             window.set_window_title(title.as_str());
+            // The window never shrinks below its opening size.
+            chrome::enforce_min_size(window, WINDOW_WIDTH, WINDOW_HEIGHT);
             boot_trace(&boot, "window object");
             let view = cx.new(|cx| {
                 // The pages are the content of *this* window. Without

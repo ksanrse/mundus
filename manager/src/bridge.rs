@@ -54,6 +54,14 @@ impl ManagerBridge {
             .filter(|route| is_route(route))
             .unwrap_or_else(|| "server".to_owned());
         loader.open(&route);
+        // Every page's data is read once at start, in the background, so a
+        // page opened later finds its answer already in the state instead of a
+        // skeleton while the Engine answers again.
+        for other in ROUTES {
+            if *other != route {
+                loader.open(other);
+            }
+        }
         if route != "server" {
             // The pages start on the Server and follow their own history, so
             // they are told to open this one — after their handlers are
