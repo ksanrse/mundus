@@ -15,7 +15,7 @@
 import { Image, Text, View } from "nsh";
 
 /** Cell side in points, as `dither.rs`'s `CELL`. */
-const CELL = 3;
+export const CELL = 3;
 /** The box the ring fills: 240 points, 80 whole cells of it. */
 const SIZE = 240;
 const COLS = Math.floor(SIZE / CELL);
@@ -27,7 +27,7 @@ const INNER = OUTER - Math.round((SIZE * 0.17) / CELL) * CELL;
 const FLOOR = 3 / 16;
 const TURN = Math.PI * 2;
 /** Ordered 4×4 Bayer thresholds, as `dither.rs`'s `BAYER4`. */
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+export const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 export type DonutPart = { id: string; label: string; size: string; bytes: number };
 
@@ -38,7 +38,7 @@ export type Frame = { origin: { x: number; y: number }; size: { width: number; h
  * Whether the cell is inked at `tone` (`dither.rs`'s `inked`): thresholds sit
  * halfway between steps, so a tone of 0.25 inks exactly a quarter of the matrix.
  */
-function inked(col: number, row: number, tone: number): boolean {
+export function inked(col: number, row: number, tone: number): boolean {
   return tone > (BAYER[(row & 3) * 4 + (col & 3)] + 0.5) / 16;
 }
 
@@ -54,7 +54,7 @@ function edgesOf(parts: DonutPart[]): number[] {
 }
 
 /** The same colour at a share of its alpha, as CSS takes it. */
-function faint(color: string, alpha: number): string {
+export function faint(color: string, alpha: number): string {
   return `${color}${Math.round(alpha * 255)
     .toString(16)
     .padStart(2, "0")}`;

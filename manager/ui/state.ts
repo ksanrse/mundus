@@ -35,10 +35,10 @@ export type StoragePart = {
 
 export type BackupRow = { id: string; size: string; modified: number };
 
-/** The three periods the Activity page offers. The page turns one into the
- * local range it asks for: today is local midnight to now, a week is the six
- * local days before today as well. */
-export type ActivityPeriod = "today" | "week" | "month";
+/** The periods the Activity page offers. The page turns one into the local
+ * range it asks for: a week is the six local days before today, a year is
+ * 365 of them, and «всё время» is the longest range the Manager reads. */
+export type ActivityPeriod = "week" | "month" | "year" | "all";
 
 /** One application's time inside the period. Active and idle are kept apart
  * because the Engine's spans mark them apart: idle is the person away with the
@@ -47,6 +47,10 @@ export type ActivityApp = { id: string; name: string; activeMs: number; idleMs: 
 
 /** One stretch an app was in the foreground, as the drilldown lists it. */
 export type ActivityInterval = { startMs: number; endMs: number; idle: boolean };
+
+/** One column of the page's chart: the time one day (or one month, for a long
+ * period) holds, starting at that day's or month's first instant. */
+export type ActivityBucket = { startMs: number; activeMs: number; idleMs: number };
 
 /** One app's stretches, sliced from the read the page already made. */
 export type ActivityDetail = { id: string; intervals: ActivityInterval[] };
@@ -59,6 +63,9 @@ export type ActivityState = {
   toMs: number;
   activeMs: number;
   idleMs: number;
+  /** The chart's columns for the period: per day for a week or a month, per
+   * month for a year or all time. */
+  buckets?: ActivityBucket[];
   apps: ActivityApp[];
   /** A read that partly failed. The totals are missing that piece, and the
    * page says so instead of pretending the period was quiet. */
@@ -124,6 +131,23 @@ export type ManagerState = {
   };
 };
 
+/** Demo columns for the chart, so `nsh dev` has a week, a month and a year to
+ * draw: a deterministic wave over the 400 days back from local midnight, one
+ * bucket per day the way a short period answers. */
+function demoBuckets(): ActivityBucket[] {
+  const dayMs = 86_400_000;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const buckets: ActivityBucket[] = [];
+  for (let back = 399; back >= 0; back -= 1) {
+    const weekend = back % 7 === 5 || back % 7 === 6;
+    const wave = 0.5 + 0.5 * Math.sin(back / 3.1) * Math.cos(back / 7.7);
+    const activeMs = Math.round((2 + 9 * wave) * (weekend ? 0.3 : 1) * 3_600_000);
+    buckets.push({ startMs: today - back * dayMs, activeMs, idleMs: Math.round(activeMs * 0.2) });
+  }
+  return buckets;
+}
+
 export const demoState: ManagerState = {
   engine: {
     status: "running",
@@ -145,11 +169,12 @@ export const demoState: ManagerState = {
   // Demo only, so `nsh dev` has a period to draw: the numbers are milliseconds,
   // the same unit the Engine's spans answer in.
   activity: {
-    period: "today",
+    period: "week",
     fromMs: 0,
     toMs: 0,
     activeMs: 12_690_000,
     idleMs: 2_460_000,
+    buckets: demoBuckets(),
     apps: [
       { id: "app-vscode", name: "Visual Studio Code", activeMs: 5_760_000, idleMs: 900_000 },
       { id: "app-figma", name: "Figma", activeMs: 2_460_000, idleMs: 600_000 },

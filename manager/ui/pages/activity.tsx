@@ -1,6 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import { CardRow, PillButton } from "../nsh-ui";
 import { Card, Page, Pending, SectionLabel } from "../page";
+import { ActivityChart } from "../ditherChart";
 import type { PageProps } from "../commands";
 import type { ActivityApp, ActivityInterval, ActivityPeriod } from "../state";
 import { activityDetail, duration, isRead } from "../state";
@@ -15,15 +16,18 @@ import { activityDetail, duration, isRead } from "../state";
  */
 
 const PERIODS: { id: ActivityPeriod; label: string }[] = [
-  { id: "today", label: "Сегодня" },
-  { id: "week", label: "7 дней" },
-  { id: "month", label: "30 дней" },
+  { id: "week", label: "Неделя" },
+  { id: "month", label: "Месяц" },
+  { id: "year", label: "Год" },
+  { id: "all", label: "Всё" },
 ];
+/** The switch's geometry: four segments of 88 points in a 356-point pill. */
+const SEGMENT = 88;
 
 /** The period the person picked. Module-level, because the page is rebuilt
  * every time the sidebar comes back to it and the choice is not a page's state
  * it should lose. */
-const chosen = signal<ActivityPeriod>("today");
+const chosen = signal<ActivityPeriod>("week");
 /** The application whose stretches are open, if any. */
 const expanded = signal("");
 /** How many stretches one drilldown draws before it stops listing them. */
@@ -37,8 +41,11 @@ const INTERVALS_SHOWN = 60;
 export function rangeFor(period: ActivityPeriod): { fromMs: number; toMs: number } {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const back = period === "week" ? 6 : period === "month" ? 29 : 0;
-  if (back) start.setDate(start.getDate() - back);
+  // «Всё время» asks for the whole span there is: the Manager refuses a range
+  // longer than 1100 days (`MAX_RANGE_DAYS` in `src/activity.rs`), so the page
+  // caps itself at 1099.
+  const back = period === "week" ? 6 : period === "month" ? 29 : period === "year" ? 364 : 1099;
+  start.setDate(start.getDate() - back);
   return { fromMs: start.getTime(), toMs: now.getTime() };
 }
 
@@ -60,8 +67,8 @@ function shortDate(milliseconds: number): string {
  * page's own range stands in, so the line names the period being read instead
  * of saying nothing. */
 function rangeLabel(period: ActivityPeriod, fromMs: number, toMs: number): string {
+  if (period === "all") return "за всё время";
   const range = fromMs && toMs ? { fromMs, toMs } : rangeFor(period);
-  if (period === "today") return `сегодня, ${clock(range.fromMs)} – ${clock(range.toMs)}`;
   return `${shortDate(range.fromMs)} – ${shortDate(range.toMs)}`;
 }
 
@@ -117,24 +124,67 @@ function Intervals(props: { app: ActivityApp; colors: PageProps["colors"] }) {
   );
 }
 
-function PeriodButton(props: {
+/**
+ * The period switch: one pill with a thumb that slides under the picked segment.
+ * It stays inline in the page's JSX — nsh re-runs only the expressions that
+ * read a signal where they stand, and a component's props are read once.
+ */
+function PeriodSwitch(props: {
   colors: PageProps["colors"];
-  period: (typeof PERIODS)[number];
   pick: (period: ActivityPeriod) => void;
 }) {
-  const press = () => props.pick(props.period.id);
+  const index = () => PERIODS.findIndex((period) => period.id === chosen());
   return (
-    <View>
-      {chosen() === props.period.id ? (
-        <PillButton
-          colors={props.colors}
-          tone="accent"
-          label={props.period.label}
-          onPress={press}
+    <View class="items-center">
+      <View
+        class="flex-row"
+        style={{
+          position: "relative",
+          width: PERIODS.length * SEGMENT + 4,
+          height: 27,
+          padding: 2,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: props.colors.border,
+          backgroundColor: props.colors.raised,
+        }}
+      >
+        <View
+          style={{
+            position: "absolute",
+            top: 2,
+            width: SEGMENT,
+            height: 23,
+            borderRadius: 999,
+            backgroundColor: props.colors.accent,
+            left: 2 + index() * SEGMENT,
+            transitionProperty: "all",
+            transitionDuration: 100,
+            transitionTimingFunction: "ease-in-out",
+          }}
         />
-      ) : (
-        <PillButton colors={props.colors} label={props.period.label} onPress={press} />
-      )}
+        {PERIODS.map((period) => (
+          <View
+            onPress={() => props.pick(period.id)}
+            testID={`period-${period.id}`}
+            role="button"
+            accessibilityLabel={period.label}
+            class="items-center justify-center"
+            style={{ width: SEGMENT, height: 23 }}
+          >
+            <Text
+              style={{
+                fontSize: 13,
+                lineHeight: 15,
+                fontWeight: "500",
+                color: chosen() === period.id ? props.colors.accentText : props.colors.muted,
+              }}
+            >
+              {period.label}
+            </Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -181,11 +231,7 @@ export function ActivityPage(props: PageProps) {
 
   return (
     <Page colors={props.colors} title="Активность">
-      <View class="flex-row items-center" style={{ gap: 8 }}>
-        {PERIODS.map((period) => (
-          <PeriodButton colors={props.colors} period={period} pick={pick} />
-        ))}
-      </View>
+      <PeriodSwitch colors={props.colors} pick={pick} />
       {activity().error ? (
         <Card colors={props.colors} padded>
           <View style={{ gap: 8 }}>
@@ -207,6 +253,22 @@ export function ActivityPage(props: PageProps) {
         </Card>
       ) : (
         <Pending cold={cold()} colors={props.colors} rows={3}>
+          <View>
+            <SectionLabel colors={props.colors}>
+              {chosen() === "year" || chosen() === "all" ? "По месяцам" : "По дням"}
+            </SectionLabel>
+            <Card colors={props.colors} padded>
+              <View style={{ paddingVertical: 6 }}>
+                {ActivityChart({
+                  period: chosen(),
+                  buckets: activity().buckets ?? [],
+                  ink: props.colors.accent,
+                  testID: "activity-chart",
+                })}
+              </View>
+            </Card>
+          </View>
+
           <View>
             <SectionLabel colors={props.colors}>За период</SectionLabel>
             <Card colors={props.colors} padded>

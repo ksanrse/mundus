@@ -36,14 +36,23 @@ const PAGE_LIMIT: i64 = 1_000;
 /// more than this is not a timeline, and a loop that never ends would hang the
 /// page's thread.
 const MAX_PAGES_PER_DAY: usize = 200;
+mod buckets;
 mod labels;
+
+use buckets::{Bucket, buckets};
+#[cfg(test)]
+pub(crate) use buckets::days_from_civil;
 /// Runs one app's drilldown may carry. A month of minute-long spans is tens of
 /// thousands of them; the blocks below merge them, and this bounds an app that
 /// alternates idle and active faster than that.
 const MAX_BLOCKS: usize = 400;
-/// The longest range the page can ask for: 30 days plus a margin, so a clock
-/// that skipped a day still reads.
-const MAX_RANGE_DAYS: i64 = 32;
+/// The longest range the page can ask for: three years plus a margin, so «год»
+/// and «всё время» (the page sends the whole span it has and this caps it)
+/// still read, while a broken instant cannot walk the store forever.
+const MAX_RANGE_DAYS: i64 = 1100;
+/// Ranges up to this many days are bucketed per day; longer ones per month,
+/// so a year is twelve columns and not 365 of them.
+const MAX_DAY_BUCKETS: i64 = 62;
 const MS_PER_DAY: i64 = 86_400_000;
 
 /// The instants the page asked for, in unix milliseconds.
@@ -90,16 +99,7 @@ fn utc_days(range: &Range) -> Vec<(String, i64)> {
 /// `YYYY-MM-DD` of a count of days since the epoch, in the proleptic Gregorian
 /// calendar (Howard Hinnant's `civil_from_days`).
 fn civil_date(days_since_epoch: i64) -> String {
-    let z = days_since_epoch + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = if month <= 2 { year + 1 } else { year };
+    let (year, month, day) = buckets::civil_parts(days_since_epoch);
     format!("{year:04}-{month:02}-{day:02}")
 }
 
@@ -175,6 +175,7 @@ struct Report {
     apps: Vec<App>,
     active_ms: i64,
     idle_ms: i64,
+    buckets: Vec<Bucket>,
     /// A read that partly failed says so on the page: totals that silently miss
     /// a piece of the range are worse than a total with a caveat.
     warning: Option<String>,
@@ -188,6 +189,7 @@ impl Report {
             "toMs": range.to_ms,
             "activeMs": self.active_ms,
             "idleMs": self.idle_ms,
+            "buckets": self.buckets.iter().map(Bucket::to_json).collect::<Vec<_>>(),
             "apps": self
                 .apps
                 .iter()
@@ -215,6 +217,7 @@ fn failure(period: &str, range: &Range, error: &str) -> Value {
         "toMs": range.to_ms,
         "activeMs": 0,
         "idleMs": 0,
+        "buckets": [],
         "apps": [],
         "warning": Value::Null,
         "error": error,
@@ -264,12 +267,16 @@ impl Cache {
 fn read(engine: &Engine, range: &Range) -> Result<Report, String> {
     validate(range)?;
     let mut times: HashMap<String, AppTime> = HashMap::new();
+    let mut day_totals: HashMap<i64, (i64, i64)> = HashMap::new();
+    let days = utc_days(range);
     collect(
         range,
-        &utc_days(range),
+        &days,
         &mut |day, offset| page(engine, day, offset),
         &mut times,
+        &mut day_totals,
     )?;
+    let columns = buckets(range, &days, &day_totals);
     let mut warning = None;
     let names = match labels::resolve(engine, &mut times) {
         Ok(names) => names,
@@ -280,7 +287,7 @@ fn read(engine: &Engine, range: &Range) -> Result<Report, String> {
             HashMap::new()
         }
     };
-    Ok(report(times, &names, warning))
+    Ok(report(times, &names, columns, warning))
 }
 
 /// One page of one UTC day. `include_titles` stays false: the page never shows
@@ -305,15 +312,20 @@ fn page(engine: &Engine, day: &str, offset: i64) -> Result<Page, String> {
 }
 
 /// Reads every day of the range, page by page, and clips what comes back.
+/// Every touched day is also totalled here, so the page's chart has a column
+/// even for a day with nothing in it.
 fn collect(
     range: &Range,
     days: &[(String, i64)],
     fetch: Fetch<'_>,
     times: &mut HashMap<String, AppTime>,
+    day_totals: &mut HashMap<i64, (i64, i64)>,
 ) -> Result<(), String> {
     for (day, day_start_ms) in days {
         let mut offset = 0;
         let mut pages = 0;
+        let mut day_active = 0;
+        let mut day_idle = 0;
         loop {
             let (items, next) = fetch(day, offset).map_err(|error| format!("{day}: {error}"))?;
             for item in &items {
@@ -324,6 +336,11 @@ fn collect(
                 else {
                     continue;
                 };
+                if span.idle {
+                    day_idle += span.end_ms - span.start_ms;
+                } else {
+                    day_active += span.end_ms - span.start_ms;
+                }
                 times.entry(app_id.to_owned()).or_default().push(span);
             }
             pages += 1;
@@ -333,7 +350,8 @@ fn collect(
                 Some(next) if next > offset => {
                     if pages >= MAX_PAGES_PER_DAY {
                         return Err(format!(
-                            "{day}: больше {MAX_PAGES_PER_DAY} страниц — столько активности за день не показывается"
+                            "{day}: больше {MAX_PAGES_PER_DAY} страниц — \
+                             столько активности за день не показывается"
                         ));
                     }
                     offset = next;
@@ -342,13 +360,12 @@ fn collect(
                 None => break,
             }
         }
+        day_totals.insert(*day_start_ms, (day_active, day_idle));
     }
     Ok(())
 }
 
-/// One `usage.timeline` item as an absolute interval. A malformed item is
-/// skipped rather than failing the page: the operation already drops what it
-/// cannot read, and one bad span is not a broken range.
+/// The chart's columns: one per UTC day for a short range, one per UTC month
 fn span(day_start_ms: i64, item: &Value) -> Option<Span> {
     let start_second = item.get("startSecond").and_then(Value::as_i64)?;
     let duration_seconds = item.get("durationSeconds").and_then(Value::as_i64)?;
@@ -378,6 +395,7 @@ fn clip(span: Span, range: &Range) -> Option<Span> {
 fn report(
     times: HashMap<String, AppTime>,
     names: &HashMap<String, String>,
+    buckets: Vec<Bucket>,
     warning: Option<String>,
 ) -> Report {
     let mut apps: Vec<App> = times
@@ -403,6 +421,7 @@ fn report(
         active_ms: apps.iter().map(|app| app.active_ms).sum(),
         idle_ms: apps.iter().map(|app| app.idle_ms).sum(),
         apps,
+        buckets,
         warning,
     }
 }

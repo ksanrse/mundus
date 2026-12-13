@@ -385,6 +385,8 @@ impl NativeComponent for ManagerBridge {
                 let period = match args.get("period").and_then(Value::as_str) {
                     Some("week") => "week",
                     Some("month") => "month",
+                    Some("year") => "year",
+                    Some("all") => "all",
                     _ => "today",
                 };
                 // A press without instants is a broken press, not a default:
