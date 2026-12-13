@@ -1,6 +1,7 @@
 import { Text, View, signal } from "nsh";
 import { CardRow, PillButton } from "../nsh-ui";
 import { Card, SectionLabel } from "../page";
+import { Cancel, Confirm, Modal, note } from "../modal";
 import type { PageProps } from "../commands";
 import type { StoragePart } from "../state";
 import { isRead } from "../state";
@@ -113,6 +114,8 @@ function segments(parts: StoragePart[], databaseOnly: boolean): StoragePart[] {
 
 const databaseOnly = signal(false);
 const openIds = signal<string[]>([]);
+/** The row a clean is waiting on confirmation for, if any. */
+const pendingClean = signal<string | null>(null);
 
 function toggle(id: string) {
   const open = openIds();
@@ -228,6 +231,14 @@ export function StoragePage(props: PageProps) {
                   <Text class="font-mono" style={{ fontSize: 12.5, color: props.colors.muted }}>
                     {sizeText(part.bytes)}
                   </Text>
+                  {part.cleanable ? (
+                    <PillButton
+                      colors={props.colors}
+                      tone="danger"
+                      label="Очистить"
+                      onPress={() => pendingClean.set(part.id)}
+                    />
+                  ) : null}
                 </View>
                 {open(part.id) && part.detail?.length ? (
                   <View style={{ paddingLeft: 32, paddingBottom: 8 }}>
@@ -247,6 +258,18 @@ export function StoragePage(props: PageProps) {
                           >
                             {item.label || item.id}
                           </Text>
+                          {item.description ? (
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                lineHeight: 14,
+                                color: props.colors.muted,
+                                opacity: 0.8,
+                              }}
+                            >
+                              {item.description}
+                            </Text>
+                          ) : null}
                         </View>
                         <Text class="font-mono" style={{ fontSize: 12, color: props.colors.muted }}>
                           {sizeText(item.bytes)}
@@ -319,7 +342,7 @@ export function StoragePage(props: PageProps) {
               colors={props.colors}
               title="Сделать копию сейчас"
               subtitle="Снимок базы рядом с данными Engine"
-              last
+              last={false}
               right={
                 <PillButton
                   colors={props.colors}
@@ -329,9 +352,67 @@ export function StoragePage(props: PageProps) {
                 />
               }
             />
+            <CardRow
+              colors={props.colors}
+              title="Хранить копий"
+              subtitle="Старые снимки удаляются автоматически после каждого нового"
+              last
+              right={
+                <View class="flex-row items-center" style={{ gap: 6 }}>
+                  <PillButton
+                    colors={props.colors}
+                    label="−"
+                    onPress={() =>
+                      props.onCommand("settings.backupRetention", {
+                        value: Math.max(1, state().settings.backupRetentionCount - 1),
+                      })
+                    }
+                  />
+                  <Text class="font-mono" style={{ fontSize: 13, color: props.colors.foreground }}>
+                    {String(state().settings.backupRetentionCount)}
+                  </Text>
+                  <PillButton
+                    colors={props.colors}
+                    label="+"
+                    onPress={() =>
+                      props.onCommand("settings.backupRetention", {
+                        value: Math.min(100, state().settings.backupRetentionCount + 1),
+                      })
+                    }
+                  />
+                </View>
+              }
+            />
           </Card>
         </View>
       </Pending>
+
+      {pendingClean() ? (
+        <Modal
+          title={`Очистить «${parts().find((part) => part.id === pendingClean())?.label ?? pendingClean()}»?`}
+          colors={props.colors}
+          onDismiss={() => pendingClean.set(null)}
+          footer={
+            <>
+              <Cancel colors={props.colors} onPress={() => pendingClean.set(null)} />
+              <Confirm
+                colors={props.colors}
+                label="Очистить"
+                onPress={() => {
+                  const id = pendingClean();
+                  pendingClean.set(null);
+                  if (id) props.onCommand("storage.clean", { id });
+                }}
+              />
+            </>
+          }
+        >
+          {note(
+            props.colors,
+            `Будет удалено: ${sizeText(parts().find((part) => part.id === pendingClean())?.bytes ?? 0)}. Действие необратимо — данные категории исчезнут, восстановить их будет нельзя.`,
+          )}
+        </Modal>
+      ) : null}
     </Page>
   );
 }

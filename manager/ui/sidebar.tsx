@@ -1,6 +1,7 @@
 import { Scroll, Text, View } from "nsh";
 import { Icon, SearchField, settingsMetrics as M } from "./nsh-ui";
 import type { ApplicationTheme, IconName, NavGroup } from "./nsh-ui";
+import type { ManagerState } from "./state";
 
 /**
  * A colour moved toward black or white.
@@ -142,6 +143,131 @@ function SidebarRow(props: {
 }
 
 /**
+ * The update control at the bottom of the sidebar — not a banner over the
+ * page. An available version glows blue («Обновление», press to download); a
+ * downloaded package glows green («Установить и перезапустить»). Nothing is
+ * downloaded or installed without a press here. Up to date: no row at all.
+ *
+ * A plain function, not a component: the host patches one state object in
+ * place, and a component boundary would keep the first state's button on
+ * screen after the Engine moved the update along.
+ */
+function UpdateButton(props: {
+  colors: ApplicationTheme;
+  updates: ManagerState["updates"];
+  onCommand: (name: string) => void;
+}) {
+  const { colors, updates } = props;
+  const button = (
+    background: string,
+    ink: string,
+    label: string,
+    caption: string | null,
+    onPress: () => void,
+  ) => (
+    <View
+      onPress={onPress}
+      role="button"
+      accessibilityLabel={label}
+      class="flex-row items-center rounded-[10px]"
+      hoverStyle={{ opacity: 0.9 }}
+      style={{
+        marginTop: GAP.searchGap,
+        gap: GAP.tileLabel,
+        paddingLeft: GAP.rowPadX,
+        paddingRight: GAP.rowPadX,
+        paddingTop: 8,
+        paddingBottom: 8,
+        backgroundColor: background,
+      }}
+    >
+      <Icon name="refresh" size={16} color={ink} />
+      <View class="flex-1" style={{ gap: 1 }}>
+        <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: ink }}>
+          {label}
+        </Text>
+        {caption ? (
+          <Text style={{ fontSize: 11, lineHeight: 14, color: ink }}>{caption}</Text>
+        ) : null}
+      </View>
+    </View>
+  );
+  // While the package downloads the plate keeps the button's exact size and
+  // simply fills up: the Engine reports `state: "downloading"`, and `percent`
+  // may still be 0 on the first ticks — the row must not vanish or shrink
+  // then, only the fill grows.
+  if (updates.state === "downloading" || (updates.percent > 0 && updates.percent < 100)) {
+    const percent = Math.max(0, Math.min(100, Math.round(updates.percent)));
+    const fillWidth = (percent / 100) * (M.sidebarWidth - GAP.padX * 2);
+    return (
+      <View
+        class="relative flex-row items-center overflow-hidden rounded-[10px]"
+        style={{
+          marginTop: GAP.searchGap,
+          backgroundColor: plateColor(colors),
+        }}
+      >
+        <View
+          class="absolute"
+          style={{
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: fillWidth,
+            borderRadius: 10,
+            backgroundColor: colors.accent,
+          }}
+        />
+        <View
+          class="flex-1 flex-row items-center"
+          style={{
+            gap: GAP.tileLabel,
+            paddingLeft: GAP.rowPadX,
+            paddingRight: GAP.rowPadX,
+            paddingTop: 8,
+            paddingBottom: 8,
+          }}
+        >
+          <Icon name="refresh" size={16} color={colors.accent} />
+          <View class="flex-1" style={{ gap: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: colors.foreground }}>
+              Загружается
+            </Text>
+            {updates.newVersion ? (
+              <Text style={{ fontSize: 11, lineHeight: 14, color: colors.muted }}>
+                {`Версия ${updates.newVersion}`}
+              </Text>
+            ) : null}
+          </View>
+          <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: colors.accent }}>
+            {percent > 0 ? `${percent}%` : "…"}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+  if (updates.canInstall || updates.state === "downloaded") {
+    return button(
+      colors.success,
+      colors.background,
+      "Установить и перезапустить",
+      updates.newVersion ? `Версия ${updates.newVersion}` : null,
+      () => props.onCommand("updates.install"),
+    );
+  }
+  if (updates.state === "available" && updates.newVersion && !updates.deferred) {
+    return button(
+      colors.accent,
+      colors.accentText,
+      "Обновление",
+      `Версия ${updates.newVersion}`,
+      () => props.onCommand("updates.download"),
+    );
+  }
+  return null;
+}
+
+/**
  * The sidebar. Its own column, so the window can keep the search field clear of
  * the traffic lights: macOS puts them over the top-left corner, and a field
  * starting at the very top sits under them.
@@ -151,10 +277,12 @@ export function Sidebar(props: {
   groups: NavGroup[];
   current: string;
   search: string;
+  updates: ManagerState["updates"];
   /** Points the window's own controls need above the first row. */
   topInset: number;
   onSearch: (value: string) => void;
   onNavigate: (route: string) => void;
+  onCommand: (name: string) => void;
 }) {
   const query = props.search.trim().toLowerCase();
   return (
@@ -209,6 +337,9 @@ export function Sidebar(props: {
           </View>
         </Scroll>
       </View>
+      {/* A plain call, not a component: the host memoizes a child component's
+          props, and the download progress would freeze on its first value. */}
+      {UpdateButton({ colors: props.colors, updates: props.updates, onCommand: props.onCommand })}
     </View>
   );
 }

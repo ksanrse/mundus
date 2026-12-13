@@ -180,3 +180,35 @@ fn writing_a_path_creates_the_objects_above_it() {
     assert_eq!(state["settings"]["autostart"], true);
     assert_eq!(state["engine"]["status"], "running");
 }
+
+#[test]
+fn storage_parts_keep_the_engines_cleanable_verdict() {
+    let storage = shape(
+        "storage",
+        json!({
+            "categories": [
+                { "id": "logs", "label": "Журналы", "bytes": 10, "cleanable": true },
+                { "id": "database", "label": "База данных", "bytes": 20, "cleanable": false }
+            ]
+        }),
+    );
+    let find = |id: &str| {
+        storage["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|part| part["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(find("logs")["cleanable"], true);
+    assert_eq!(find("database")["cleanable"], false);
+}
+
+#[test]
+fn settings_carry_the_backup_retention_count() {
+    let saved = shape("settings", json!({ "backup_retention_count": 10 }));
+    assert_eq!(saved["backupRetentionCount"], 10);
+    let older = shape("settings", json!({}));
+    assert_eq!(older["backupRetentionCount"], 7);
+}

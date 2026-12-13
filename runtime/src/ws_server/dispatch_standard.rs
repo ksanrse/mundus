@@ -91,6 +91,10 @@ pub(super) async fn dispatch_standard(
                         }),
                     params.get("auto_crash_report").and_then(Value::as_bool),
                     params.get("update_channel").and_then(Value::as_str),
+                    params
+                        .get("backup_retention_count")
+                        .and_then(Value::as_u64)
+                        .and_then(|value| usize::try_from(value).ok()),
                 )
                 .map(LocalResponse::ok)
                 .unwrap_or_else(LocalResponse::err),
@@ -125,6 +129,10 @@ pub(super) async fn dispatch_standard(
                 .map(LocalResponse::ok),
             "data.quarantine.clear" => manager_state
                 .clear_legacy_quarantine()
+                .await
+                .map(LocalResponse::ok),
+            "data.clean" => manager_state
+                .data_clean(params.get("id").and_then(Value::as_str).unwrap_or_default())
                 .await
                 .map(LocalResponse::ok),
             "data.types" => manager_state

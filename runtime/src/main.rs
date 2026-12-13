@@ -451,6 +451,25 @@ async fn setup() -> Result<SetupState, DynError> {
         );
     }
 
+    // Post-migration legacy sweep: retired-feature leftovers (old updater
+    // binary rollbacks, dictation files) are removed silently at startup, so
+    // the user never sees them in «Хранилище». Runs under the singleton, after
+    // the temp sweep; only exact known names, reparse points are refused.
+    {
+        let report = engine::legacy_sweep::sweep_legacy(
+            &lock_dir,
+            engine::data_dir::mundus_local_dir().as_deref(),
+        );
+        if !report.is_idle() {
+            tracing::info!(
+                removed = report.removed,
+                freed_bytes = report.freed_bytes,
+                refused = ?report.refused,
+                "swept legacy leftovers from data dirs"
+            );
+        }
+    }
+
     // prune superseded `versions/<v>` dirs — current + one previous
     // are kept for rollback. Runs under the singleton, after the temp sweep;
     // a dev build launched from target/ never matches the install layout and

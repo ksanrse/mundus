@@ -25,6 +25,32 @@ fn expand_details(category: &mut Value, id: &str) {
     *details = expanded;
 }
 
+/// Leftovers of retired features and of the old plugin/extension system: the
+/// Storage page names them so a row says what it is, and the startup legacy
+/// sweep (`crate::legacy_sweep`) removes them without a button.
+fn legacy_purpose(name: &str) -> Option<&'static str> {
+    match name {
+        "dictation" | "dictation-config.json" | "dictation-config.json.bak"
+        | "dictation-gpui-panic.log" | "dictation-gpui-diagnostics.log"
+        | "dictation-stats.json" => Some(
+            "Устаревшие данные отключённой диктовки — удаляются автоматически при запуске.",
+        ),
+        "benchmarks" => {
+            Some("Старые результаты ручных бенчмарков — удаляются автоматически при запуске.")
+        }
+        "manual-backups" => Some(
+            "Старый каталог ручных копий до появления ротации — удаляется автоматически при запуске.",
+        ),
+        "plugins-autostart.json" | "plugins-releases.json" => Some(
+            "Остатки старой системы плагинов — удаляются автоматически при запуске.",
+        ),
+        "extensions" | "extensions-data" | "extensions-backups" | "extensions-tmp" => Some(
+            "Остатки старой системы расширений — удаляются автоматически при запуске.",
+        ),
+        _ => None,
+    }
+}
+
 fn purpose(id: &str) -> &'static str {
     match id {
         "database" => "Задачи, проекты и другие объекты ARK, история изменений и журнал SQLite.",
@@ -44,9 +70,37 @@ fn purpose(id: &str) -> &'static str {
         "runtime_state" => "Идентификатор устройства, контроль запуска Engine и совместимость API.",
         "objects" => "Сохранённые объекты, их свойства и индексы SQLite.",
         "usage_tracker" => "История активности приложений и её индексы.",
+        "types" => "Описание типов записей и их полей.",
+        "sync" => "Состояние синхронизации с другими устройствами.",
+        "migrations" => "Какие обновления базы данных уже применены.",
+        "links" => "Связи между записями.",
+        "local_state" => "Локальные отметки записей на этом компьютере.",
+        "ark_tables" => "Внутренние журналы изменений и счётчики данных ARK.",
+        "legacy_tables" => {
+            "Таблица с нечитаемым именем из прежней версии; на текущие данные не влияет."
+        }
+        "free_pages" => "Свободные страницы внутри файла базы — переиспользуются по мере записи.",
+        "file_reserve" | "database_file" => "Нераспределённое место в файле базы данных.",
+        "table" => "Внутренняя таблица базы данных.",
         "search_index" => "Полнотекстовый индекс для поиска по сохранённым объектам.",
         "schema" => "Служебные таблицы SQLite, определения типов и данные синхронизации.",
         _ => "Файл присутствует в каталоге Mundus, но его назначение не зарегистрировано в Engine.",
+    }
+}
+
+/// A human name for a leftover of a retired feature: the raw file name is
+/// meaningless to the user («Файл «dictation»»), what it IS is not.
+fn legacy_label(name: &str) -> Option<&'static str> {
+    match name {
+        "dictation" => Some("Отключённая диктовка"),
+        n if n.starts_with("dictation-") => Some("Отключённая диктовка"),
+        "benchmarks" => Some("Старые бенчмарки"),
+        "manual-backups" => Some("Старые ручные копии"),
+        "plugins-autostart.json" | "plugins-releases.json" => Some("Остатки системы плагинов"),
+        "extensions" | "extensions-data" | "extensions-backups" | "extensions-tmp" => {
+            Some("Остатки системы расширений")
+        }
+        _ => None,
     }
 }
 
@@ -92,8 +146,12 @@ fn file_label(path: &Path, category: &str) -> String {
         _ if name.contains("supervisor.lock") => "Координация фонового процесса Engine",
         _ if name.starts_with("file-index.db") => "Поисковый индекс файлов",
         _ if name.starts_with("app-index.db") => "Поисковый индекс приложений",
-        _ => return format!("Файл «{name}»"),
+        "tools" => "Внешние инструменты",
+        _ => "Прочие данные",
     };
+    if let Some(human) = legacy_label(&name) {
+        return human.to_owned();
+    }
     label.into()
 }
 
@@ -105,15 +163,23 @@ pub(super) fn describe(value: &mut Value) {
     for category in categories.iter_mut() {
         let id = category["id"].as_str().unwrap_or_default().to_owned();
         category["description"] = json!(purpose(&id));
+        // Какие строки «Хранилища» можно удалить кнопкой «Очистить» — решает
+        // allowlist очистки, а не страница.
+        category["cleanable"] = json!(crate::manager_api::storage_clean::is_cleanable(&id));
         expand_details(category, &id);
         if let Some(details) = category["detail"].as_array_mut() {
             for detail in details {
                 if let Some(path) = detail["path"].as_str().map(std::path::PathBuf::from) {
                     detail["label"] = json!(file_label(&path, &id));
-                    detail["description"] = json!(purpose(&id));
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                    detail["description"] = json!(name
+                        .as_deref()
+                        .and_then(legacy_purpose)
+                        .unwrap_or_else(|| purpose(&id)));
                 } else if detail.get("description").is_none() {
+                    let detail_id = detail["id"].as_str().unwrap_or_default();
                     detail["description"] =
-                        json!(purpose(detail["id"].as_str().unwrap_or_default()));
+                        json!(legacy_purpose(detail_id).unwrap_or_else(|| purpose(detail_id)));
                 }
             }
         }

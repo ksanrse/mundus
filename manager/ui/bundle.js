@@ -928,6 +928,142 @@ function SidebarRow(props) {
 	})();
 }
 /**
+* The update control at the bottom of the sidebar — not a banner over the
+* page. An available version glows blue («Обновление», press to download); a
+* downloaded package glows green («Установить и перезапустить»). Nothing is
+* downloaded or installed without a press here. Up to date: no row at all.
+*
+* A plain function, not a component: the host patches one state object in
+* place, and a component boundary would keep the first state's button on
+* screen after the Engine moved the update along.
+*/
+function UpdateButton(props) {
+	const { colors, updates } = props;
+	const button = (background, ink, label, caption, onPress) => (() => {
+		const __nsh_hv7 = element("view");
+		prop(__nsh_hv7, "onPress", onPress);
+		prop(__nsh_hv7, "role", "button");
+		prop(__nsh_hv7, "accessibilityLabel", label);
+		prop(__nsh_hv7, "class", "flex-row items-center rounded-[10px]");
+		prop(__nsh_hv7, "hoverStyle", { opacity: .9 });
+		bindProp(__nsh_hv7, "style", () => ({
+			marginTop: GAP.searchGap,
+			gap: GAP.tileLabel,
+			paddingLeft: GAP.rowPadX,
+			paddingRight: GAP.rowPadX,
+			paddingTop: 8,
+			paddingBottom: 8,
+			backgroundColor: background
+		}));
+		const __nsh_hv8 = element("view");
+		prop(__nsh_hv8, "class", "flex-1");
+		prop(__nsh_hv8, "style", { gap: 1 });
+		const __nsh_hv9 = element("text");
+		prop(__nsh_hv9, "style", {
+			fontSize: 13,
+			fontWeight: "600",
+			lineHeight: 16,
+			color: ink
+		});
+		insert(__nsh_hv9, label);
+		append(__nsh_hv8, __nsh_hv9);
+		insert(__nsh_hv8, () => caption ? (() => {
+			const __nsh_hv10 = element("text");
+			prop(__nsh_hv10, "style", {
+				fontSize: 11,
+				lineHeight: 14,
+				color: ink
+			});
+			insert(__nsh_hv10, caption);
+			return __nsh_hv10;
+		})() : null);
+		append(__nsh_hv7, __nsh_hv8);
+		insert(__nsh_hv7, component(Icon, {
+			name: "refresh",
+			size: 16,
+			color: ink
+		}), __nsh_hv8);
+		return __nsh_hv7;
+	})();
+	if (updates.state === "downloading" || updates.percent > 0 && updates.percent < 100) {
+		const percent = Math.max(0, Math.min(100, Math.round(updates.percent)));
+		const fillWidth = percent / 100 * (settingsMetrics.sidebarWidth - GAP.padX * 2);
+		return (() => {
+			const __nsh_hv11 = element("view");
+			prop(__nsh_hv11, "class", "relative flex-row items-center overflow-hidden rounded-[10px]");
+			bindProp(__nsh_hv11, "style", () => ({
+				marginTop: GAP.searchGap,
+				backgroundColor: plateColor(colors)
+			}));
+			const __nsh_hv12 = element("view");
+			prop(__nsh_hv12, "class", "absolute");
+			bindProp(__nsh_hv12, "style", () => ({
+				left: 0,
+				top: 0,
+				bottom: 0,
+				width: fillWidth,
+				borderRadius: 10,
+				backgroundColor: colors.accent
+			}));
+			const __nsh_hv13 = element("view");
+			prop(__nsh_hv13, "class", "flex-1 flex-row items-center");
+			bindProp(__nsh_hv13, "style", () => ({
+				gap: GAP.tileLabel,
+				paddingLeft: GAP.rowPadX,
+				paddingRight: GAP.rowPadX,
+				paddingTop: 8,
+				paddingBottom: 8
+			}));
+			const __nsh_hv14 = element("view");
+			prop(__nsh_hv14, "class", "flex-1");
+			prop(__nsh_hv14, "style", { gap: 1 });
+			const __nsh_hv15 = element("text");
+			bindProp(__nsh_hv15, "style", () => ({
+				fontSize: 13,
+				fontWeight: "600",
+				lineHeight: 16,
+				color: colors.foreground
+			}));
+			const __nsh_hv16 = text("Загружается");
+			append(__nsh_hv15, __nsh_hv16);
+			append(__nsh_hv14, __nsh_hv15);
+			insert(__nsh_hv14, () => updates.newVersion ? (() => {
+				const __nsh_hv17 = element("text");
+				bindProp(__nsh_hv17, "style", () => ({
+					fontSize: 11,
+					lineHeight: 14,
+					color: colors.muted
+				}));
+				insert(__nsh_hv17, () => `Версия ${updates.newVersion}`);
+				return __nsh_hv17;
+			})() : null);
+			const __nsh_hv18 = element("text");
+			bindProp(__nsh_hv18, "style", () => ({
+				fontSize: 13,
+				fontWeight: "600",
+				lineHeight: 16,
+				color: colors.accent
+			}));
+			insert(__nsh_hv18, percent > 0 ? `${percent}%` : "…");
+			append(__nsh_hv13, __nsh_hv14);
+			append(__nsh_hv13, __nsh_hv18);
+			insert(__nsh_hv13, component(Icon, {
+				name: "refresh",
+				size: 16,
+				get color() {
+					return colors.accent;
+				}
+			}), __nsh_hv14);
+			append(__nsh_hv11, __nsh_hv12);
+			append(__nsh_hv11, __nsh_hv13);
+			return __nsh_hv11;
+		})();
+	}
+	if (updates.canInstall || updates.state === "downloaded") return button(colors.success, colors.background, "Установить и перезапустить", updates.newVersion ? `Версия ${updates.newVersion}` : null, () => props.onCommand("updates.install"));
+	if (updates.state === "available" && updates.newVersion && !updates.deferred) return button(colors.accent, colors.accentText, "Обновление", `Версия ${updates.newVersion}`, () => props.onCommand("updates.download"));
+	return null;
+}
+/**
 * The sidebar. Its own column, so the window can keep the search field clear of
 * the traffic lights: macOS puts them over the top-left corner, and a field
 * starting at the very top sits under them.
@@ -935,9 +1071,9 @@ function SidebarRow(props) {
 function Sidebar(props) {
 	const query = props.search.trim().toLowerCase();
 	return (() => {
-		const __nsh_hv7 = element("view");
-		prop(__nsh_hv7, "class", "h-full shrink-0 flex-col");
-		bindProp(__nsh_hv7, "style", () => ({
+		const __nsh_hv19 = element("view");
+		prop(__nsh_hv19, "class", "h-full shrink-0 flex-col");
+		bindProp(__nsh_hv19, "style", () => ({
 			width: settingsMetrics.sidebarWidth,
 			backgroundColor: props.colors.shell,
 			paddingTop: props.topInset,
@@ -945,25 +1081,25 @@ function Sidebar(props) {
 			paddingLeft: GAP.padX,
 			paddingRight: GAP.padX
 		}));
-		const __nsh_hv8 = element("view");
-		prop(__nsh_hv8, "class", "min-h-0 flex-1 flex-col");
-		bindProp(__nsh_hv8, "style", () => ({ gap: GAP.searchGap }));
-		const __nsh_hv9 = element("scroll");
-		prop(__nsh_hv9, "scrollbar", false);
-		prop(__nsh_hv9, "class", "min-h-0 flex-1");
-		const __nsh_hv10 = element("view");
-		bindProp(__nsh_hv10, "style", () => ({ gap: GAP.groupGap }));
-		insert(__nsh_hv10, () => props.groups.map((group, index) => {
+		const __nsh_hv20 = element("view");
+		prop(__nsh_hv20, "class", "min-h-0 flex-1 flex-col");
+		bindProp(__nsh_hv20, "style", () => ({ gap: GAP.searchGap }));
+		const __nsh_hv21 = element("scroll");
+		prop(__nsh_hv21, "scrollbar", false);
+		prop(__nsh_hv21, "class", "min-h-0 flex-1");
+		const __nsh_hv22 = element("view");
+		bindProp(__nsh_hv22, "style", () => ({ gap: GAP.groupGap }));
+		insert(__nsh_hv22, () => props.groups.map((group, index) => {
 			const entries = group.entries.filter((entry) => !query || entry.label.toLowerCase().includes(query));
 			if (!entries.length) return null;
 			return (() => {
-				const __nsh_hv11 = element("view");
-				bindProp(__nsh_hv11, "key", () => group.id);
-				bindProp(__nsh_hv11, "style", () => ({
+				const __nsh_hv23 = element("view");
+				bindProp(__nsh_hv23, "key", () => group.id);
+				bindProp(__nsh_hv23, "style", () => ({
 					gap: GAP.entryGap,
 					marginBottom: index === 0 ? 0 : 0
 				}));
-				insert(__nsh_hv11, () => entries.map((entry) => component(SidebarRow, {
+				insert(__nsh_hv23, () => entries.map((entry) => component(SidebarRow, {
 					get key() {
 						return entry.route;
 					},
@@ -987,12 +1123,12 @@ function Sidebar(props) {
 					},
 					onPress: () => props.onNavigate(entry.route)
 				})));
-				return __nsh_hv11;
+				return __nsh_hv23;
 			})();
 		}));
-		append(__nsh_hv9, __nsh_hv10);
-		append(__nsh_hv8, __nsh_hv9);
-		insert(__nsh_hv8, component(SearchField, {
+		append(__nsh_hv21, __nsh_hv22);
+		append(__nsh_hv20, __nsh_hv21);
+		insert(__nsh_hv20, component(SearchField, {
 			get value() {
 				return props.search;
 			},
@@ -1003,9 +1139,14 @@ function Sidebar(props) {
 			get onChange() {
 				return props.onSearch;
 			}
-		}), __nsh_hv9);
-		append(__nsh_hv7, __nsh_hv8);
-		return __nsh_hv7;
+		}), __nsh_hv21);
+		append(__nsh_hv19, __nsh_hv20);
+		insert(__nsh_hv19, () => UpdateButton({
+			colors: props.colors,
+			updates: props.updates,
+			onCommand: props.onCommand
+		}));
+		return __nsh_hv19;
 	})();
 }
 
@@ -1297,7 +1438,8 @@ const demoState = {
 		autostart: true,
 		telemetry: false,
 		autoCrashReport: true,
-		updateChannel: "stable"
+		updateChannel: "stable",
+		backupRetentionCount: 7
 	}
 };
 /**
@@ -1605,152 +1747,6 @@ function Confirm(props) {
 }
 
 //#endregion
-//#region pages/updates.tsx
-/** Версия, чьё сообщение о запуске человек закрыл на этот сеанс: сам вопрос
-* Engine не изменился, ответ — «позже». */
-const updatePromptClosed = signal("");
-/**
-* «Доступна версия X» — сообщение о запуске: строка под заголовком окна, потому
-* что она нужна на любой странице, а не только на «Сервере». Два ответа и ни
-* одного третьего: «Обновить сейчас» скачивает и ставит одним нажатием,
-* «Пропустить» оставляет установку Engine на выход. Само не ставится ничего.
-*
-* Обычная функция, не компонент: хост сравнивает props ребёнка по идентичности,
-* а Engine правит один объект состояния на месте — граница компонента оставила
-* бы на экране прошлый ответ (так же, как в `updateAction`).
-*/
-function UpdateBanner(props) {
-	const updates = props.state().updates;
-	if (updates.state !== "available" || !updates.newVersion) return null;
-	if (updates.deferred || updatePromptClosed() === updates.newVersion) return null;
-	const version = updates.newVersion;
-	const close = () => updatePromptClosed.set(version);
-	return (() => {
-		const __nsh_hv0 = element("view");
-		prop(__nsh_hv0, "class", "w-full flex-row items-center border-b px-4 py-2");
-		bindProp(__nsh_hv0, "style", () => ({
-			gap: 12,
-			borderColor: props.colors.border,
-			backgroundColor: props.colors.card
-		}));
-		const __nsh_hv1 = element("view");
-		prop(__nsh_hv1, "class", "flex-1 flex-col");
-		prop(__nsh_hv1, "style", { gap: 1 });
-		const __nsh_hv2 = element("text");
-		bindProp(__nsh_hv2, "style", () => ({
-			fontSize: 13,
-			fontWeight: "500",
-			color: props.colors.foreground
-		}));
-		insert(__nsh_hv2, `Доступна версия ${version}`);
-		const __nsh_hv3 = element("text");
-		bindProp(__nsh_hv3, "style", () => ({
-			fontSize: 12,
-			color: props.colors.muted
-		}));
-		const __nsh_hv4 = text("«Пропустить» поставит её, когда Mundus закроется");
-		append(__nsh_hv3, __nsh_hv4);
-		append(__nsh_hv1, __nsh_hv2);
-		append(__nsh_hv1, __nsh_hv3);
-		const __nsh_hv5 = element("view");
-		prop(__nsh_hv5, "onPress", close);
-		prop(__nsh_hv5, "role", "button");
-		prop(__nsh_hv5, "accessibilityLabel", "Скрыть сообщение об обновлении");
-		prop(__nsh_hv5, "class", "h-6 w-6 items-center justify-center rounded-md");
-		bindProp(__nsh_hv5, "hoverStyle", () => ({ backgroundColor: props.colors.background }));
-		const __nsh_hv6 = element("text");
-		bindProp(__nsh_hv6, "style", () => ({
-			fontSize: 13,
-			color: props.colors.muted
-		}));
-		const __nsh_hv7 = text("✕");
-		append(__nsh_hv6, __nsh_hv7);
-		append(__nsh_hv5, __nsh_hv6);
-		append(__nsh_hv0, __nsh_hv1);
-		append(__nsh_hv0, __nsh_hv5);
-		insert(__nsh_hv0, [component(Cancel, {
-			get colors() {
-				return props.colors;
-			},
-			label: "Пропустить",
-			onPress: () => {
-				close();
-				props.onCommand("updates.skip");
-			}
-		}), component(Confirm, {
-			get colors() {
-				return props.colors;
-			},
-			label: "Обновить сейчас",
-			onPress: () => {
-				close();
-				props.onCommand("updates.installNow");
-			}
-		})], __nsh_hv5);
-		return __nsh_hv0;
-	})();
-}
-/** The update card's one button: check, download, or install. Nothing is
-* downloaded without this press.
-*
-* A plain function, not a component: the host compares a child component's props
-* by identity, and the Engine patches one state object in place — a component
-* boundary here would keep the first button on screen after the state moved. */
-function updateAction(props) {
-	const { updates } = props;
-	if (updates.percent > 0 && updates.percent < 100) return (() => {
-		const __nsh_hv8 = element("text");
-		bindProp(__nsh_hv8, "style", () => ({
-			fontSize: 12.5,
-			color: props.colors.muted
-		}));
-		insert(__nsh_hv8, () => `${Math.round(updates.percent)}%`);
-		return __nsh_hv8;
-	})();
-	if (updates.canInstall) return (() => {
-		const __nsh_hv9 = element("view");
-		prop(__nsh_hv9, "onPress", () => props.onCommand("updates.install"));
-		prop(__nsh_hv9, "role", "button");
-		prop(__nsh_hv9, "accessibilityLabel", "Установить");
-		prop(__nsh_hv9, "hoverStyle", { opacity: .9 });
-		prop(__nsh_hv9, "class", "items-center justify-center rounded-full");
-		bindProp(__nsh_hv9, "style", () => ({
-			paddingLeft: 8,
-			paddingRight: 8,
-			paddingTop: 4,
-			paddingBottom: 4,
-			backgroundColor: props.colors.success
-		}));
-		const __nsh_hv10 = element("text");
-		bindProp(__nsh_hv10, "style", () => ({
-			fontSize: 13,
-			lineHeight: 15,
-			fontWeight: "500",
-			color: props.colors.background
-		}));
-		const __nsh_hv11 = text("Установить");
-		append(__nsh_hv10, __nsh_hv11);
-		append(__nsh_hv9, __nsh_hv10);
-		return __nsh_hv9;
-	})();
-	if (updates.newVersion) return component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		tone: "accent",
-		label: "Скачать",
-		onPress: () => props.onCommand("updates.download")
-	});
-	return component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		label: "Проверить",
-		onPress: () => props.onCommand("updates.check")
-	});
-}
-
-//#endregion
 //#region report.tsx
 /** How much log the report carries. The Engine reads the window itself, so the
 * page only names one of these. */
@@ -1917,6 +1913,68 @@ function ReportDialog(props) {
 				() => note(props.colors, "Движок приложит логи за это время, версию и систему. Ни имени, ни путей в отчёте нет.")
 			];
 		}
+	});
+}
+
+//#endregion
+//#region pages/updates.tsx
+/** The update card's one button: check, download, or install. Nothing is
+* downloaded without this press.
+*
+* A plain function, not a component: the host compares a child component's props
+* by identity, and the Engine patches one state object in place — a component
+* boundary here would keep the first button on screen after the state moved. */
+function updateAction(props) {
+	const { updates } = props;
+	if (updates.percent > 0 && updates.percent < 100) return (() => {
+		const __nsh_hv0 = element("text");
+		bindProp(__nsh_hv0, "style", () => ({
+			fontSize: 12.5,
+			color: props.colors.muted
+		}));
+		insert(__nsh_hv0, () => `${Math.round(updates.percent)}%`);
+		return __nsh_hv0;
+	})();
+	if (updates.canInstall) return (() => {
+		const __nsh_hv1 = element("view");
+		prop(__nsh_hv1, "onPress", () => props.onCommand("updates.install"));
+		prop(__nsh_hv1, "role", "button");
+		prop(__nsh_hv1, "accessibilityLabel", "Установить");
+		prop(__nsh_hv1, "hoverStyle", { opacity: .9 });
+		prop(__nsh_hv1, "class", "items-center justify-center rounded-full");
+		bindProp(__nsh_hv1, "style", () => ({
+			paddingLeft: 8,
+			paddingRight: 8,
+			paddingTop: 4,
+			paddingBottom: 4,
+			backgroundColor: props.colors.success
+		}));
+		const __nsh_hv2 = element("text");
+		bindProp(__nsh_hv2, "style", () => ({
+			fontSize: 13,
+			lineHeight: 15,
+			fontWeight: "500",
+			color: props.colors.background
+		}));
+		const __nsh_hv3 = text("Установить");
+		append(__nsh_hv2, __nsh_hv3);
+		append(__nsh_hv1, __nsh_hv2);
+		return __nsh_hv1;
+	})();
+	if (updates.newVersion) return component(PillButton, {
+		get colors() {
+			return props.colors;
+		},
+		tone: "accent",
+		label: "Скачать",
+		onPress: () => props.onCommand("updates.download")
+	});
+	return component(PillButton, {
+		get colors() {
+			return props.colors;
+		},
+		label: "Проверить",
+		onPress: () => props.onCommand("updates.check")
 	});
 }
 
@@ -2707,6 +2765,8 @@ function segments(parts, databaseOnly) {
 }
 const databaseOnly = signal(false);
 const openIds = signal([]);
+/** The row a clean is waiting on confirmation for, if any. */
+const pendingClean = signal(null);
 function toggle(id) {
 	const open = openIds();
 	openIds.set(open.includes(id) ? open.filter((entry) => entry !== id) : [...open, id]);
@@ -2727,320 +2787,413 @@ function StoragePage(props) {
 		title: "Хранилище",
 		hint: "Сколько занимают данные и как их сохранить",
 		get children() {
-			return [(() => {
-				const __nsh_hv0 = element("view");
-				prop(__nsh_hv0, "class", "flex-row");
-				prop(__nsh_hv0, "style", { gap: 8 });
-				insert(__nsh_hv0, [component(PillButton, {
+			return [
+				(() => {
+					const __nsh_hv0 = element("view");
+					prop(__nsh_hv0, "class", "flex-row");
+					prop(__nsh_hv0, "style", { gap: 8 });
+					insert(__nsh_hv0, [component(PillButton, {
+						get colors() {
+							return props.colors;
+						},
+						get tone() {
+							return databaseOnly() ? void 0 : "accent";
+						},
+						label: "Все",
+						onPress: () => databaseOnly.set(false)
+					}), component(PillButton, {
+						get colors() {
+							return props.colors;
+						},
+						get tone() {
+							return databaseOnly() ? "accent" : void 0;
+						},
+						label: "База данных",
+						onPress: () => databaseOnly.set(true)
+					})]);
+					return __nsh_hv0;
+				})(),
+				component(Pending, {
+					get cold() {
+						return cold();
+					},
 					get colors() {
 						return props.colors;
 					},
-					get tone() {
-						return databaseOnly() ? void 0 : "accent";
-					},
-					label: "Все",
-					onPress: () => databaseOnly.set(false)
-				}), component(PillButton, {
-					get colors() {
-						return props.colors;
-					},
-					get tone() {
-						return databaseOnly() ? "accent" : void 0;
-					},
-					label: "База данных",
-					onPress: () => databaseOnly.set(true)
-				})]);
-				return __nsh_hv0;
-			})(), component(Pending, {
-				get cold() {
-					return cold();
-				},
-				get colors() {
-					return props.colors;
-				},
-				rows: 4,
-				get children() {
-					return [
-						component(Card, {
-							get colors() {
-								return props.colors;
-							},
-							padded: true,
-							get children() {
-								return [
-									(() => {
-										const __nsh_hv1 = element("view");
-										prop(__nsh_hv1, "style", {
-											gap: 4,
-											marginBottom: 12
-										});
-										const __nsh_hv2 = element("text");
-										bindProp(__nsh_hv2, "style", () => ({
-											fontSize: 28,
-											lineHeight: 34,
-											fontWeight: 600,
-											color: props.colors.foreground
-										}));
-										insert(__nsh_hv2, () => sizeText(total()));
-										const __nsh_hv3 = element("text");
-										bindProp(__nsh_hv3, "style", () => ({
-											fontSize: 12,
-											lineHeight: 16,
-											color: props.colors.muted
-										}));
-										insert(__nsh_hv3, () => databaseOnly() ? "Содержимое рабочей базы ARK и журнал SQLite" : "Установки, данные и локальные ИИ-модели Mundus");
-										append(__nsh_hv1, __nsh_hv2);
-										append(__nsh_hv1, __nsh_hv3);
-										return __nsh_hv1;
-									})(),
-									(() => {
-										const __nsh_hv4 = element("view");
-										prop(__nsh_hv4, "class", "flex-row");
-										prop(__nsh_hv4, "style", {
-											height: 27,
-											gap: 2,
-											marginBottom: 14
-										});
-										insert(__nsh_hv4, () => parts().map((part) => (() => {
-											const __nsh_hv5 = element("view");
-											bindProp(__nsh_hv5, "key", () => part.id);
-											bindProp(__nsh_hv5, "style", () => ({
-												flexGrow: total() > 0 ? part.bytes / total() * 100 : 1,
-												minWidth: 4,
+					rows: 4,
+					get children() {
+						return [
+							component(Card, {
+								get colors() {
+									return props.colors;
+								},
+								padded: true,
+								get children() {
+									return [
+										(() => {
+											const __nsh_hv1 = element("view");
+											prop(__nsh_hv1, "style", {
+												gap: 4,
+												marginBottom: 12
+											});
+											const __nsh_hv2 = element("text");
+											bindProp(__nsh_hv2, "style", () => ({
+												fontSize: 28,
+												lineHeight: 34,
+												fontWeight: 600,
+												color: props.colors.foreground
+											}));
+											insert(__nsh_hv2, () => sizeText(total()));
+											const __nsh_hv3 = element("text");
+											bindProp(__nsh_hv3, "style", () => ({
+												fontSize: 12,
+												lineHeight: 16,
+												color: props.colors.muted
+											}));
+											insert(__nsh_hv3, () => databaseOnly() ? "Содержимое рабочей базы ARK и журнал SQLite" : "Установки, данные и локальные ИИ-модели Mundus");
+											append(__nsh_hv1, __nsh_hv2);
+											append(__nsh_hv1, __nsh_hv3);
+											return __nsh_hv1;
+										})(),
+										(() => {
+											const __nsh_hv4 = element("view");
+											prop(__nsh_hv4, "class", "flex-row");
+											prop(__nsh_hv4, "style", {
 												height: 27,
-												borderRadius: 5,
-												backgroundColor: partColor(part.id)
-											}));
-											prop(__nsh_hv5, "hoverStyle", { opacity: .72 });
-											bindProp(__nsh_hv5, "tooltip", () => (() => {
-												const __nsh_hv6 = element("text");
-												prop(__nsh_hv6, "style", {
-													fontSize: 12,
-													color: "#ffffff"
+												gap: 2,
+												marginBottom: 14
+											});
+											insert(__nsh_hv4, () => parts().map((part) => (() => {
+												const __nsh_hv5 = element("view");
+												bindProp(__nsh_hv5, "key", () => part.id);
+												bindProp(__nsh_hv5, "style", () => ({
+													flexGrow: total() > 0 ? part.bytes / total() * 100 : 1,
+													minWidth: 4,
+													height: 27,
+													borderRadius: 5,
+													backgroundColor: partColor(part.id)
+												}));
+												prop(__nsh_hv5, "hoverStyle", { opacity: .72 });
+												bindProp(__nsh_hv5, "tooltip", () => (() => {
+													const __nsh_hv6 = element("text");
+													prop(__nsh_hv6, "style", {
+														fontSize: 12,
+														color: "#ffffff"
+													});
+													insert(__nsh_hv6, () => `${part.label}: ${sizeText(part.bytes)}`);
+													return __nsh_hv6;
+												})());
+												prop(__nsh_hv5, "onPress", () => {
+													const id = part.id;
+													if (!open(id) && part.detail?.length) toggle(id);
 												});
-												insert(__nsh_hv6, () => `${part.label}: ${sizeText(part.bytes)}`);
-												return __nsh_hv6;
-											})());
-											prop(__nsh_hv5, "onPress", () => {
-												const id = part.id;
-												if (!open(id) && part.detail?.length) toggle(id);
+												return __nsh_hv5;
+											})()));
+											return __nsh_hv4;
+										})(),
+										(() => {
+											const __nsh_hv7 = element("view");
+											insert(__nsh_hv7, () => parts().map((part) => (() => {
+												const __nsh_hv8 = element("view");
+												bindProp(__nsh_hv8, "key", () => part.id);
+												const __nsh_hv9 = element("view");
+												prop(__nsh_hv9, "class", "flex-row items-center");
+												prop(__nsh_hv9, "style", {
+													gap: 10,
+													paddingVertical: 9,
+													borderRadius: 8,
+													paddingHorizontal: 6
+												});
+												prop(__nsh_hv9, "hoverStyle", { backgroundColor: "rgba(255,255,255,0.05)" });
+												prop(__nsh_hv9, "onPress", () => {
+													if (part.detail?.length) toggle(part.id);
+												});
+												const __nsh_hv10 = element("view");
+												bindProp(__nsh_hv10, "style", () => ({
+													width: 16,
+													height: 16,
+													borderRadius: 8,
+													backgroundColor: partColor(part.id)
+												}));
+												const __nsh_hv11 = element("view");
+												prop(__nsh_hv11, "style", {
+													flexGrow: 1,
+													flexShrink: 1,
+													minWidth: 0
+												});
+												const __nsh_hv12 = element("text");
+												bindProp(__nsh_hv12, "style", () => ({
+													fontSize: 13,
+													lineHeight: 18,
+													color: props.colors.foreground
+												}));
+												insert(__nsh_hv12, () => part.label);
+												append(__nsh_hv11, __nsh_hv12);
+												const __nsh_hv13 = element("text");
+												prop(__nsh_hv13, "class", "font-mono");
+												bindProp(__nsh_hv13, "style", () => ({
+													fontSize: 12.5,
+													color: props.colors.muted
+												}));
+												insert(__nsh_hv13, () => sizeText(part.bytes));
+												append(__nsh_hv9, __nsh_hv10);
+												append(__nsh_hv9, __nsh_hv11);
+												append(__nsh_hv9, __nsh_hv13);
+												insert(__nsh_hv9, () => part.cleanable ? component(PillButton, {
+													get colors() {
+														return props.colors;
+													},
+													tone: "danger",
+													label: "Очистить",
+													onPress: () => pendingClean.set(part.id)
+												}) : null);
+												append(__nsh_hv8, __nsh_hv9);
+												insert(__nsh_hv8, () => open(part.id) && part.detail?.length ? (() => {
+													const __nsh_hv14 = element("view");
+													prop(__nsh_hv14, "style", {
+														paddingLeft: 32,
+														paddingBottom: 8
+													});
+													insert(__nsh_hv14, () => part.detail.map((item, index) => (() => {
+														const __nsh_hv15 = element("view");
+														bindProp(__nsh_hv15, "key", () => `${part.id}-${item.id}-${index}`);
+														prop(__nsh_hv15, "class", "flex-row items-center");
+														prop(__nsh_hv15, "style", {
+															gap: 10,
+															paddingVertical: 4
+														});
+														const __nsh_hv16 = element("view");
+														prop(__nsh_hv16, "style", {
+															flexGrow: 1,
+															flexShrink: 1,
+															minWidth: 0
+														});
+														const __nsh_hv17 = element("text");
+														bindProp(__nsh_hv17, "style", () => ({
+															fontSize: 12,
+															lineHeight: 16,
+															color: props.colors.muted
+														}));
+														insert(__nsh_hv17, () => item.label || item.id);
+														append(__nsh_hv16, __nsh_hv17);
+														insert(__nsh_hv16, () => item.description ? (() => {
+															const __nsh_hv18 = element("text");
+															bindProp(__nsh_hv18, "style", () => ({
+																fontSize: 11,
+																lineHeight: 14,
+																color: props.colors.muted,
+																opacity: .8
+															}));
+															insert(__nsh_hv18, () => item.description);
+															return __nsh_hv18;
+														})() : null);
+														const __nsh_hv19 = element("text");
+														prop(__nsh_hv19, "class", "font-mono");
+														bindProp(__nsh_hv19, "style", () => ({
+															fontSize: 12,
+															color: props.colors.muted
+														}));
+														insert(__nsh_hv19, () => sizeText(item.bytes));
+														append(__nsh_hv15, __nsh_hv16);
+														append(__nsh_hv15, __nsh_hv19);
+														return __nsh_hv15;
+													})()));
+													return __nsh_hv14;
+												})() : null);
+												return __nsh_hv8;
+											})()));
+											return __nsh_hv7;
+										})()
+									];
+								}
+							}),
+							(() => {
+								const __nsh_hv20 = element("view");
+								insert(__nsh_hv20, [component(SectionLabel, {
+									get colors() {
+										return props.colors;
+									},
+									get children() {
+										return "Данные";
+									}
+								}), component(Card, {
+									get colors() {
+										return props.colors;
+									},
+									get children() {
+										return (() => {
+											const __nsh_hv21 = element("view");
+											prop(__nsh_hv21, "style", {
+												paddingVertical: 10,
+												gap: 2
 											});
-											return __nsh_hv5;
-										})()));
-										return __nsh_hv4;
-									})(),
-									(() => {
-										const __nsh_hv7 = element("view");
-										insert(__nsh_hv7, () => parts().map((part) => (() => {
-											const __nsh_hv8 = element("view");
-											bindProp(__nsh_hv8, "key", () => part.id);
-											const __nsh_hv9 = element("view");
-											prop(__nsh_hv9, "class", "flex-row items-center");
-											prop(__nsh_hv9, "style", {
-												gap: 10,
-												paddingVertical: 9,
-												borderRadius: 8,
-												paddingHorizontal: 6
-											});
-											prop(__nsh_hv9, "hoverStyle", { backgroundColor: "rgba(255,255,255,0.05)" });
-											prop(__nsh_hv9, "onPress", () => {
-												if (part.detail?.length) toggle(part.id);
-											});
-											const __nsh_hv10 = element("view");
-											bindProp(__nsh_hv10, "style", () => ({
-												width: 16,
-												height: 16,
-												borderRadius: 8,
-												backgroundColor: partColor(part.id)
-											}));
-											const __nsh_hv11 = element("view");
-											prop(__nsh_hv11, "style", {
-												flexGrow: 1,
-												flexShrink: 1,
-												minWidth: 0
-											});
-											const __nsh_hv12 = element("text");
-											bindProp(__nsh_hv12, "style", () => ({
+											const __nsh_hv22 = element("text");
+											bindProp(__nsh_hv22, "style", () => ({
 												fontSize: 13,
 												lineHeight: 18,
 												color: props.colors.foreground
 											}));
-											insert(__nsh_hv12, () => part.label);
-											append(__nsh_hv11, __nsh_hv12);
-											const __nsh_hv13 = element("text");
-											prop(__nsh_hv13, "class", "font-mono");
-											bindProp(__nsh_hv13, "style", () => ({
-												fontSize: 12.5,
+											const __nsh_hv23 = text("Папка данных");
+											append(__nsh_hv22, __nsh_hv23);
+											const __nsh_hv24 = element("text");
+											bindProp(__nsh_hv24, "style", () => ({
+												fontSize: 11.5,
+												lineHeight: 16,
 												color: props.colors.muted
 											}));
-											insert(__nsh_hv13, () => sizeText(part.bytes));
-											append(__nsh_hv9, __nsh_hv10);
-											append(__nsh_hv9, __nsh_hv11);
-											append(__nsh_hv9, __nsh_hv13);
-											append(__nsh_hv8, __nsh_hv9);
-											insert(__nsh_hv8, () => open(part.id) && part.detail?.length ? (() => {
-												const __nsh_hv14 = element("view");
-												prop(__nsh_hv14, "style", {
-													paddingLeft: 32,
-													paddingBottom: 8
-												});
-												insert(__nsh_hv14, () => part.detail.map((item, index) => (() => {
-													const __nsh_hv15 = element("view");
-													bindProp(__nsh_hv15, "key", () => `${part.id}-${item.id}-${index}`);
-													prop(__nsh_hv15, "class", "flex-row items-center");
-													prop(__nsh_hv15, "style", {
-														gap: 10,
-														paddingVertical: 4
+											insert(__nsh_hv24, () => state().storage.dataDir);
+											append(__nsh_hv21, __nsh_hv22);
+											append(__nsh_hv21, __nsh_hv24);
+											return __nsh_hv21;
+										})();
+									}
+								})]);
+								return __nsh_hv20;
+							})(),
+							(() => {
+								const __nsh_hv25 = element("view");
+								insert(__nsh_hv25, [component(SectionLabel, {
+									get colors() {
+										return props.colors;
+									},
+									get children() {
+										return "Резервные копии";
+									}
+								}), component(Card, {
+									get colors() {
+										return props.colors;
+									},
+									get children() {
+										return [
+											() => state().backups.length ? state().backups.map((backup, index, list) => component(CardRow, {
+												get key() {
+													return backup.id;
+												},
+												get colors() {
+													return props.colors;
+												},
+												get title() {
+													return backup.id;
+												},
+												get subtitle() {
+													return [stamp(backup.modified), backup.size].filter(Boolean).join(" · ");
+												},
+												get last() {
+													return index === list.length - 1;
+												},
+												get right() {
+													return component(PillButton, {
+														get colors() {
+															return props.colors;
+														},
+														tone: "danger",
+														label: "Восстановить",
+														onPress: () => props.onCommand("backups.restore", { id: backup.id })
 													});
-													const __nsh_hv16 = element("view");
-													prop(__nsh_hv16, "style", {
-														flexGrow: 1,
-														flexShrink: 1,
-														minWidth: 0
+												}
+											})) : component(CardRow, {
+												get colors() {
+													return props.colors;
+												},
+												title: "Копий нет",
+												subtitle: "Engine ещё не сделал ни одной",
+												last: true
+											}),
+											component(CardRow, {
+												get colors() {
+													return props.colors;
+												},
+												title: "Сделать копию сейчас",
+												subtitle: "Снимок базы рядом с данными Engine",
+												last: false,
+												get right() {
+													return component(PillButton, {
+														get colors() {
+															return props.colors;
+														},
+														tone: "accent",
+														label: "Создать",
+														onPress: () => props.onCommand("backups.create")
 													});
-													const __nsh_hv17 = element("text");
-													bindProp(__nsh_hv17, "style", () => ({
-														fontSize: 12,
-														lineHeight: 16,
-														color: props.colors.muted
-													}));
-													insert(__nsh_hv17, () => item.label || item.id);
-													append(__nsh_hv16, __nsh_hv17);
-													const __nsh_hv18 = element("text");
-													prop(__nsh_hv18, "class", "font-mono");
-													bindProp(__nsh_hv18, "style", () => ({
-														fontSize: 12,
-														color: props.colors.muted
-													}));
-													insert(__nsh_hv18, () => sizeText(item.bytes));
-													append(__nsh_hv15, __nsh_hv16);
-													append(__nsh_hv15, __nsh_hv18);
-													return __nsh_hv15;
-												})()));
-												return __nsh_hv14;
-											})() : null);
-											return __nsh_hv8;
-										})()));
-										return __nsh_hv7;
-									})()
-								];
+												}
+											}),
+											component(CardRow, {
+												get colors() {
+													return props.colors;
+												},
+												title: "Хранить копий",
+												subtitle: "Старые снимки удаляются автоматически после каждого нового",
+												last: true,
+												get right() {
+													return (() => {
+														const __nsh_hv26 = element("view");
+														prop(__nsh_hv26, "class", "flex-row items-center");
+														prop(__nsh_hv26, "style", { gap: 6 });
+														const __nsh_hv27 = element("text");
+														prop(__nsh_hv27, "class", "font-mono");
+														bindProp(__nsh_hv27, "style", () => ({
+															fontSize: 13,
+															color: props.colors.foreground
+														}));
+														insert(__nsh_hv27, () => String(state().settings.backupRetentionCount));
+														append(__nsh_hv26, __nsh_hv27);
+														insert(__nsh_hv26, component(PillButton, {
+															get colors() {
+																return props.colors;
+															},
+															label: "−",
+															onPress: () => props.onCommand("settings.backupRetention", { value: Math.max(1, state().settings.backupRetentionCount - 1) })
+														}), __nsh_hv27);
+														insert(__nsh_hv26, component(PillButton, {
+															get colors() {
+																return props.colors;
+															},
+															label: "+",
+															onPress: () => props.onCommand("settings.backupRetention", { value: Math.min(100, state().settings.backupRetentionCount + 1) })
+														}));
+														return __nsh_hv26;
+													})();
+												}
+											})
+										];
+									}
+								})]);
+								return __nsh_hv25;
+							})()
+						];
+					}
+				}),
+				() => pendingClean() ? component(Modal, {
+					get title() {
+						return `Очистить «${parts().find((part) => part.id === pendingClean())?.label ?? pendingClean()}»?`;
+					},
+					get colors() {
+						return props.colors;
+					},
+					onDismiss: () => pendingClean.set(null),
+					get footer() {
+						return [component(Cancel, {
+							get colors() {
+								return props.colors;
+							},
+							onPress: () => pendingClean.set(null)
+						}), component(Confirm, {
+							get colors() {
+								return props.colors;
+							},
+							label: "Очистить",
+							onPress: () => {
+								const id = pendingClean();
+								pendingClean.set(null);
+								if (id) props.onCommand("storage.clean", { id });
 							}
-						}),
-						(() => {
-							const __nsh_hv19 = element("view");
-							insert(__nsh_hv19, [component(SectionLabel, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return "Данные";
-								}
-							}), component(Card, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return (() => {
-										const __nsh_hv20 = element("view");
-										prop(__nsh_hv20, "style", {
-											paddingVertical: 10,
-											gap: 2
-										});
-										const __nsh_hv21 = element("text");
-										bindProp(__nsh_hv21, "style", () => ({
-											fontSize: 13,
-											lineHeight: 18,
-											color: props.colors.foreground
-										}));
-										const __nsh_hv22 = text("Папка данных");
-										append(__nsh_hv21, __nsh_hv22);
-										const __nsh_hv23 = element("text");
-										bindProp(__nsh_hv23, "style", () => ({
-											fontSize: 11.5,
-											lineHeight: 16,
-											color: props.colors.muted
-										}));
-										insert(__nsh_hv23, () => state().storage.dataDir);
-										append(__nsh_hv20, __nsh_hv21);
-										append(__nsh_hv20, __nsh_hv23);
-										return __nsh_hv20;
-									})();
-								}
-							})]);
-							return __nsh_hv19;
-						})(),
-						(() => {
-							const __nsh_hv24 = element("view");
-							insert(__nsh_hv24, [component(SectionLabel, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return "Резервные копии";
-								}
-							}), component(Card, {
-								get colors() {
-									return props.colors;
-								},
-								get children() {
-									return [() => state().backups.length ? state().backups.map((backup, index, list) => component(CardRow, {
-										get key() {
-											return backup.id;
-										},
-										get colors() {
-											return props.colors;
-										},
-										get title() {
-											return backup.id;
-										},
-										get subtitle() {
-											return [stamp(backup.modified), backup.size].filter(Boolean).join(" · ");
-										},
-										get last() {
-											return index === list.length - 1;
-										},
-										get right() {
-											return component(PillButton, {
-												get colors() {
-													return props.colors;
-												},
-												tone: "danger",
-												label: "Восстановить",
-												onPress: () => props.onCommand("backups.restore", { id: backup.id })
-											});
-										}
-									})) : component(CardRow, {
-										get colors() {
-											return props.colors;
-										},
-										title: "Копий нет",
-										subtitle: "Engine ещё не сделал ни одной",
-										last: true
-									}), component(CardRow, {
-										get colors() {
-											return props.colors;
-										},
-										title: "Сделать копию сейчас",
-										subtitle: "Снимок базы рядом с данными Engine",
-										last: true,
-										get right() {
-											return component(PillButton, {
-												get colors() {
-													return props.colors;
-												},
-												tone: "accent",
-												label: "Создать",
-												onPress: () => props.onCommand("backups.create")
-											});
-										}
-									})];
-								}
-							})]);
-							return __nsh_hv24;
-						})()
-					];
-				}
-			})];
+						})];
+					},
+					get children() {
+						return note(props.colors, `Будет удалено: ${sizeText(parts().find((part) => part.id === pendingClean())?.bytes ?? 0)}. Действие необратимо — данные категории исчезнут, восстановить их будет нельзя.`);
+					}
+				}) : null
+			];
 		}
 	});
 }
@@ -3523,11 +3676,15 @@ function App() {
 			get search() {
 				return search();
 			},
+			get updates() {
+				return state().updates;
+			},
 			get topInset() {
 				return sidebarTopInset(settingsMetrics.searchHeight);
 			},
 			onSearch: (value) => search.set(value),
-			onNavigate: (next) => go(next)
+			onNavigate: (next) => go(next),
+			onCommand: command
 		}));
 		const __nsh_hv5 = element("view");
 		prop(__nsh_hv5, "class", "relative min-h-0 min-w-0 flex-1");
@@ -3542,7 +3699,7 @@ function App() {
 		append(__nsh_hv2, __nsh_hv3);
 		append(__nsh_hv2, __nsh_hv5);
 		append(__nsh_hv1, __nsh_hv2);
-		insert(__nsh_hv1, [component(Bridge, {
+		insert(__nsh_hv1, component(Bridge, {
 			ref: (node) => {
 				session = { command: (name, args) => node.command(name, args) };
 				connectHost((name) => node.command(name, {}));
@@ -3557,11 +3714,7 @@ function App() {
 			},
 			onNavigate: (event) => go(event.route),
 			onActivity: (event) => activityDetail.set(event)
-		}), () => UpdateBanner({
-			colors: colors(),
-			state: () => state(),
-			onCommand: command
-		})], __nsh_hv2);
+		}), __nsh_hv2);
 		insert(__nsh_hv1, [
 			component(PairingModal, { get colors() {
 				return colors();
