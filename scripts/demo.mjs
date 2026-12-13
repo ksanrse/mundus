@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { createEngineClient, readEngineLock } from "./hevy/rpc.mjs";
+import { refreshBundle, startDevServer } from "./ui-bundle.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const EXE = process.platform === "win32" ? ".exe" : "";
@@ -27,8 +28,11 @@ const START_ATTEMPTS = 180;
 const POLL_MS = 500;
 const DEMO_DEVICE = "demo-device";
 const DAYS = 7;
+/// `nsh dev`'s server-only port; the Manager attaches with
+/// MUNDUS_NSH_DEV_SERVER and reloads a page the moment it is saved.
+const HOT_PORT = 8790;
 
-const HELP = `Usage: node scripts/demo.mjs [--instance N] [--reset] [--no-seed]
+const HELP = `Usage: node scripts/demo.mjs [--instance N] [--reset] [--no-seed] [--hot]
 
 A Mundus of its own: the debug Engine and Manager of this checkout on the directory
 ${DEMO_ROOT}/<n> — never %APPDATA%\\Mundus, never %LOCALAPPDATA%\\Mundus.
@@ -37,6 +41,9 @@ ${DEMO_ROOT}/<n> — never %APPDATA%\\Mundus, never %LOCALAPPDATA%\\Mundus.
                 live pid, which is what lets several demos run side by side.
   --reset       delete that directory first: a new, empty database.
   --no-seed     no demo content (6 apps, 7 days of usage); the Activity page is then empty.
+  --hot         serve the pages from \`nsh dev\` on port ${HOT_PORT} and reload them as they are saved;
+                without it the Manager wears the bundle compiled into it, so a page change needs a
+                restart.
 
 The window is titled mundus-demo-<n> and wears the grey icon, so the taskbar tells it apart
 from the installed app. The Engine runs in test mode, so it records nothing of what really
@@ -235,6 +242,7 @@ async function main() {
         instance: { type: "string" },
         reset: { type: "boolean" },
         "no-seed": { type: "boolean" },
+        hot: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     }).values;
@@ -265,6 +273,10 @@ async function main() {
   const managerManifest = path.join("manager", "Cargo.toml");
   const managerTarget = targetDirectory(["--manifest-path", managerManifest]);
   run("cargo", ["build", "-p", "engine", "--bin", "mundus-engine"]);
+  // The Manager embeds bundle.js at compile time, so the pages are compiled
+  // first: a demo never wears pages older than the tree it was started from.
+  // With --hot the dev server owns the pages and the embedded copy is unused.
+  if (!values.hot) refreshBundle({ root: ROOT });
   run("cargo", ["build", "--manifest-path", managerManifest]);
 
   const { client, pid } = await startEngine({ dataDir, engineExe });
@@ -277,8 +289,19 @@ async function main() {
     );
   }
 
+  let hot = null;
+  if (values.hot) {
+    try {
+      hot = await startDevServer({ root: ROOT, port: HOT_PORT });
+    } catch (error) {
+      fail(error.message);
+    }
+    console.error(`demo: pages hot reload from ws://127.0.0.1:${HOT_PORT}/ws`);
+  }
+
   const env = { ...process.env, MUNDUS_DATA_DIR: dataDir, MUNDUS_ENGINE_PATH: engineExe };
   env.MUNDUS_WINDOW_TITLE = `mundus-demo-${instance}`;
+  if (hot) env.MUNDUS_NSH_DEV_SERVER = `ws://127.0.0.1:${HOT_PORT}/ws`;
   if (existsSync(ICON)) {
     env.MUNDUS_WINDOW_ICON = ICON;
   } else {
@@ -294,6 +317,7 @@ async function main() {
   const code = await new Promise((done) =>
     manager.on("exit", (exitCode, signal) => done(exitCode ?? (signal ? 1 : 0))),
   );
+  hot?.kill();
   process.exit(code ?? 0);
 }
 
