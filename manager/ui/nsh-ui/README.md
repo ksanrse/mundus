@@ -14,7 +14,11 @@ What is here, and why each file exists:
   shared themes. The Engine stores theme ids by name in
   `runtime/src/appearance.rs` (`THEME_IDS`), so the ids here and there must
   stay in step.
-- `icons.ts` — the SVG icon set, inlined as data URIs.
+- `icons.ts` — the SVG icon set, inlined as data URIs. Generated: the glyphs come
+  from the Kubai icons set (`manager/ui/fetch-icons.ps1` downloads them,
+  `manager/ui/prepare-assets.ps1` writes this file), the same set and variant
+  Atlas draws, so both apps read alike. Do not edit it by hand; add a name to
+  `manager/ui/icons.json` instead.
 - `components.tsx` — titlebar, sidebar, icon, menu, dialog, text field.
 - `settings.tsx` — the settings vocabulary the pages are built from: `Card`,
   `CardRow`, `FieldRow`, `PillButton`, `SectionLabel`, `StatusDot`,

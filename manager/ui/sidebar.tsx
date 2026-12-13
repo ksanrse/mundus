@@ -7,9 +7,9 @@ import type { ManagerState } from "./state";
  * A colour moved toward black or white.
  *
  * The kit's tiles are gradient plates with a white sheen — the colour language
- * of a launcher. Mundus wears one flat plate per row, a shade darker than the
- * page, so the glyph carries the meaning and the sidebar stays quiet. NSH
- * paints a gradient, so the plate is a single solid colour here.
+ * of a launcher. Mundus keeps one flat fill of that family for the update row,
+ * a shade darker than the page, so the progress plate reads as a plate without
+ * the gloss. NSH paints a gradient, so the fill is a single solid colour here.
  */
 function shade(hex: string, amount: number, toward: "black" | "white" = "black"): string {
   const parse = (value: string) => {
@@ -37,10 +37,10 @@ const GAP = {
   tileLabel: 10,
 };
 
-/** The tile is smaller than the kit's: a plate, not a badge. */
-const TILE = 22;
+/** The glyph's column: a bare icon at the size Atlas draws in its sidebar. */
+const GLYPH = 16;
 
-/** The plate every row's glyph sits on: the page colour, a shade deeper. */
+/** The update row's fill: the page colour, a shade deeper. */
 export function plateColor(colors: ApplicationTheme): string {
   return shade(colors.background, 0.22);
 }
@@ -65,23 +65,15 @@ function MarkTile(props: { size?: number }) {
   );
 }
 
-/** One glyph on a flat plate: no sheen, no hue, the page's own colour. */
-function SidebarTile(props: { icon: IconName; colors: ApplicationTheme }) {
+/**
+ * One glyph, no plate: the row's meaning sits in the icon itself, the way the
+ * sidebar of Atlas reads. A plate behind every row would put a second shape on
+ * the column and make the labels look inset.
+ */
+function SidebarGlyph(props: { icon: IconName; colors: ApplicationTheme }) {
   return (
-    <View
-      class="items-center justify-center"
-      style={{
-        width: TILE,
-        height: TILE,
-        borderRadius: 6,
-        backgroundColor: plateColor(props.colors),
-        // A hairline, not a gloss: the plate keeps one colour and still reads as a
-        // plate on a background a shade lighter.
-        borderWidth: 1,
-        borderColor: "rgba(255,255,255,0.045)",
-      }}
-    >
-      <Icon name={props.icon} size={Math.round(TILE * 0.7)} color={props.colors.foreground} />
+    <View class="items-center justify-center" style={{ width: GLYPH, height: GLYPH }}>
+      <Icon name={props.icon} size={GLYPH} color={props.colors.foreground} />
     </View>
   );
 }
@@ -111,9 +103,7 @@ function SidebarRow(props: {
         backgroundColor: props.selected ? props.colors.raised : "transparent",
       }}
     >
-      <View style={{ marginTop: props.caption || props.logo ? 0 : -1 }}>
-        {props.logo ? <MarkTile /> : <SidebarTile icon={props.icon} colors={props.colors} />}
-      </View>
+      {props.logo ? <MarkTile /> : <SidebarGlyph icon={props.icon} colors={props.colors} />}
       <View class="flex-1" style={{ gap: 2 }}>
         <Text
           style={{
@@ -183,9 +173,7 @@ function UpdateButton(props: {
     >
       <Icon name="refresh" size={16} color={ink} />
       <View class="flex-1" style={{ gap: 1 }}>
-        <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: ink }}>
-          {label}
-        </Text>
+        <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: ink }}>{label}</Text>
         {caption ? (
           <Text style={{ fontSize: 11, lineHeight: 14, color: ink }}>{caption}</Text>
         ) : null}
@@ -230,7 +218,9 @@ function UpdateButton(props: {
         >
           <Icon name="refresh" size={16} color={colors.accent} />
           <View class="flex-1" style={{ gap: 1 }}>
-            <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: colors.foreground }}>
+            <Text
+              style={{ fontSize: 13, fontWeight: "600", lineHeight: 16, color: colors.foreground }}
+            >
               Загружается
             </Text>
             {updates.newVersion ? (
