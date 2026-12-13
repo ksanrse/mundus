@@ -10,14 +10,18 @@
 
 use std::path::{Path, PathBuf};
 
-/// Files in the roaming data-dir root left by the retired dictation feature
-/// and by ad-hoc benchmark runs.
-const LEGACY_ROOT_FILES: &[&str] = &[
+/// Entries in the roaming data-dir root left by the retired dictation
+/// feature, ad-hoc benchmark runs and the pre-rotation manual-backups dir.
+/// Files and directories alike — the retired features left both.
+const LEGACY_ROOT_ENTRIES: &[&str] = &[
     "dictation",
-    "dictation-gpu-panic.log",
+    "dictation-config.json",
+    "dictation-config.json.bak",
+    "dictation-gpui-panic.log",
     "dictation-gpui-diagnostics.log",
     "dictation-stats.json",
     "benchmarks",
+    "manual-backups",
 ];
 
 /// Directory in the local data dir where the pre-0.11 updater kept binary
@@ -90,6 +94,22 @@ fn remove_file(report: &mut LegacySweepReport, path: &Path) {
     }
 }
 
+/// A legacy root entry that may be a file or a whole directory.
+fn remove_entry(report: &mut LegacySweepReport, path: &Path) {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if is_reparse_point(&metadata) {
+        report.refused.push(path.display().to_string());
+        return;
+    }
+    if metadata.is_dir() {
+        remove_dir(report, path);
+    } else if metadata.is_file() {
+        remove_file(report, path);
+    }
+}
+
 fn remove_dir(report: &mut LegacySweepReport, path: &Path) {
     let Ok(metadata) = std::fs::symlink_metadata(path) else {
         return;
@@ -131,8 +151,8 @@ fn dir_size(dir: &Path) -> Option<u64> {
 /// `local_dir` the machine-local one (Engine versions, Apps).
 pub fn sweep_legacy(data_dir: &Path, local_dir: Option<&Path>) -> LegacySweepReport {
     let mut report = LegacySweepReport::default();
-    for name in LEGACY_ROOT_FILES {
-        remove_file(&mut report, &data_dir.join(name));
+    for name in LEGACY_ROOT_ENTRIES {
+        remove_entry(&mut report, &data_dir.join(name));
     }
     if let Some(local) = local_dir {
         for name in LEGACY_LOCAL_DIRS {
@@ -174,13 +194,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let data = root.join("roaming");
         std::fs::create_dir_all(&data).unwrap();
-        plant(&data, "dictation", 100);
-        plant(&data, "benchmarks", 50);
+        plant(&data, "dictation-config.json", 100);
+        plant(&data, "benchmarks/run-1.json", 50); // legacy dir, not just a file
+        plant(&data, "manual-backups/old.bin", 25);
         plant(&data, "ark.db", 999); // live database: not on the list, stays
 
         let report = sweep_legacy(&data, None);
-        assert_eq!(report.removed, 2);
-        assert_eq!(report.freed_bytes, 150);
+        assert_eq!(report.removed, 3);
+        assert_eq!(report.freed_bytes, 175);
+        assert!(!data.join("benchmarks").exists());
+        assert!(!data.join("manual-backups").exists());
         assert!(!data.join("dictation").exists());
         assert!(data.join("ark.db").exists());
         let _ = std::fs::remove_dir_all(&root);
