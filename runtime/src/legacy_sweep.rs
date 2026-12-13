@@ -30,6 +30,11 @@ const LEGACY_ROOT_ENTRIES: &[&str] = &[
     "extensions-tmp",
 ];
 
+/// Nested leftovers under the roaming data dir: the retired dictation
+/// feature's whisper engine lives in `tools/dictation` (~140 MB) and nothing
+/// references it anymore.
+const LEGACY_NESTED: &[&str] = &["tools/dictation"];
+
 /// Directory in the local data dir where the pre-0.11 updater kept binary
 /// rollbacks (`manager-*.exe`, `dictation-*.exe`). Nothing writes there now.
 const LEGACY_LOCAL_DIRS: &[&str] = &["manual-binary-backups"];
@@ -160,6 +165,9 @@ pub fn sweep_legacy(data_dir: &Path, local_dir: Option<&Path>) -> LegacySweepRep
     for name in LEGACY_ROOT_ENTRIES {
         remove_entry(&mut report, &data_dir.join(name));
     }
+    for rel in LEGACY_NESTED {
+        remove_entry(&mut report, &data_dir.join(rel));
+    }
     if let Some(local) = local_dir {
         for name in LEGACY_LOCAL_DIRS {
             remove_dir(&mut report, &local.join(name));
@@ -230,6 +238,22 @@ mod tests {
         assert!(!local.join("manual-binary-backups").exists());
         assert!(!local.join("backups/manager-1.exe").exists());
         assert!(local.join("backups/keep.txt").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn nested_legacy_dirs_go_but_siblings_stay() {
+        let root = std::env::temp_dir().join(format!("legacy-sweep-nested-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let data = root.join("roaming");
+        plant(&data, "tools/dictation/whisper.bin", 500);
+        plant(&data, "tools/other-tool/tool.bin", 100);
+
+        let report = sweep_legacy(&data, None);
+        assert_eq!(report.removed, 1);
+        assert_eq!(report.freed_bytes, 500);
+        assert!(!data.join("tools/dictation").exists());
+        assert!(data.join("tools/other-tool/tool.bin").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
