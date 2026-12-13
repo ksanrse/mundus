@@ -28,6 +28,13 @@ pub(super) fn make_tracked_app(id: &str) -> TrackedApp {
     }
 }
 
+/// Keep session fixtures inside the requested UTC analytics window.
+pub(super) fn stamp_session_days_ago(session: &mut UsageSession, days: i64) {
+    let day = Utc::now().date_naive() - chrono::Duration::days(days);
+    session.started_at = day.format("%Y-%m-%dT00:00:00.000Z").to_string();
+    session.ended_at = Some(day.format("%Y-%m-%dT00:10:00.000Z").to_string());
+}
+
 pub(super) fn make_usage_session(id: &str, tracked_app_id: &str) -> UsageSession {
     UsageSession {
         id: id.to_string(),

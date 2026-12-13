@@ -28,7 +28,6 @@ pub use engine_base::*;
 // the native-app registry stay in the Engine.
 pub mod ark_host;
 pub mod native_apps;
-pub mod plugins;
 
 pub mod appearance;
 pub mod backend_tray;
@@ -38,7 +37,6 @@ pub mod db_backup;
 pub mod desktop_authority;
 pub(crate) mod device_name;
 pub mod diagnostics;
-pub use engine_dictation as dictation;
 // file_index + app_index + privileged live in the
 // `engine-indexes` crate (one crate keeps the file_index<->privileged NTFS
 // cycle internal); re-exported so `crate::<module>` paths keep working.
@@ -50,6 +48,7 @@ pub mod engine_supervisor;
 pub mod engine_versions;
 pub mod hosts;
 pub mod installer;
+pub mod legacy_sweep;
 pub mod macos_dock;
 pub mod manager_api;
 pub mod markdown_vault;

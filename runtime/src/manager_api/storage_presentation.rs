@@ -10,12 +10,7 @@ fn expand_details(category: &mut Value, id: &str) {
     for detail in details.drain(..) {
         let path = detail["path"].as_str().map(Path::new);
         let split = path.is_some_and(|path| {
-            (id == "dictation_models"
-                && matches!(
-                    path.file_name().and_then(|name| name.to_str()),
-                    Some("dictation" | "whisper")
-                ))
-                || (id == "installations" && path.file_name().is_some_and(|name| name == "Apps"))
+            id == "installations" && path.file_name().is_some_and(|name| name == "Apps")
         });
         if split {
             if let Some(entries) = path.and_then(|path| std::fs::read_dir(path).ok()) {
@@ -30,12 +25,37 @@ fn expand_details(category: &mut Value, id: &str) {
     *details = expanded;
 }
 
+/// Leftovers of retired features and of the old plugin/extension system: the
+/// Storage page names them so a row says what it is, and the startup legacy
+/// sweep (`crate::legacy_sweep`) removes them without a button.
+fn legacy_purpose(name: &str) -> Option<&'static str> {
+    match name {
+        "dictation" | "dictation-config.json" | "dictation-config.json.bak"
+        | "dictation-gpui-panic.log" | "dictation-gpui-diagnostics.log"
+        | "dictation-stats.json" => Some(
+            "Устаревшие данные отключённой диктовки — удаляются автоматически при запуске.",
+        ),
+        "benchmarks" => {
+            Some("Старые результаты ручных бенчмарков — удаляются автоматически при запуске.")
+        }
+        "manual-backups" => Some(
+            "Старый каталог ручных копий до появления ротации — удаляется автоматически при запуске.",
+        ),
+        "plugins-autostart.json" | "plugins-releases.json" => Some(
+            "Остатки старой системы плагинов — удаляются автоматически при запуске.",
+        ),
+        "extensions" | "extensions-data" | "extensions-backups" | "extensions-tmp" => Some(
+            "Остатки старой системы расширений — удаляются автоматически при запуске.",
+        ),
+        _ => None,
+    }
+}
+
 fn purpose(id: &str) -> &'static str {
     match id {
         "database" => "Задачи, проекты и другие объекты ARK, история изменений и журнал SQLite.",
         "backups" => "Снимки базы для восстановления данных после сбоя или миграции.",
-        "dictation_models" => "Локальные ИИ-модели преобразуют речь в текст на этом компьютере.",
-        "tools" => "Исполняемые движки и библиотеки для локального распознавания речи.",
+        "tools" => "Исполняемые файлы и библиотеки, которые ставятся вместе с приложениями.",
         "packages" => "Код, ресурсы и сохранённые версии интеграций Mundus.",
         "updates" => "Скачанные установщики и архивы для обновления приложений.",
         "file_index" => "Индекс имён и расположений файлов ускоряет поиск на компьютере.",
@@ -46,63 +66,49 @@ fn purpose(id: &str) -> &'static str {
         "installations" => "Программы Mundus и установленные через него приложения.",
         "cache" => "Повторно используемые значки и временные ресурсы интерфейса.",
         "logs" => "Диагностика работы, отчёты о сбоях и материалы для поддержки.",
-        "settings" => "Выбранная тема, параметры диктовки, браузера и интерфейса.",
+        "settings" => "Выбранная тема, параметры браузера и интерфейса.",
         "runtime_state" => "Идентификатор устройства, контроль запуска Engine и совместимость API.",
         "objects" => "Сохранённые объекты, их свойства и индексы SQLite.",
         "usage_tracker" => "История активности приложений и её индексы.",
+        "types" => "Описание типов записей и их полей.",
+        "sync" => "Состояние синхронизации с другими устройствами.",
+        "migrations" => "Какие обновления базы данных уже применены.",
+        "links" => "Связи между записями.",
+        "local_state" => "Локальные отметки записей на этом компьютере.",
+        "ark_tables" => "Внутренние журналы изменений и счётчики данных ARK.",
+        "legacy_tables" => {
+            "Таблица с нечитаемым именем из прежней версии; на текущие данные не влияет."
+        }
+        "free_pages" => "Свободные страницы внутри файла базы — переиспользуются по мере записи.",
+        "file_reserve" | "database_file" => "Нераспределённое место в файле базы данных.",
+        "table" => "Внутренняя таблица базы данных.",
         "search_index" => "Полнотекстовый индекс для поиска по сохранённым объектам.",
         "schema" => "Служебные таблицы SQLite, определения типов и данные синхронизации.",
-        "recordings" => "Аудио и результаты записей диктовки, сохранённые локально.",
         _ => "Файл присутствует в каталоге Mundus, но его назначение не зарегистрировано в Engine.",
     }
 }
 
-const LEGACY_MODELS: &[(&str, &str, &str)] = &[
-    (
-        "parakeet-tdt-0.6b-v3-ultra-int8",
-        "Parakeet Ultra",
-        "Локальная модель распознавания речи Parakeet Ultra.",
-    ),
-    (
-        "parakeet-tdt-0.6b-v3-int8",
-        "Parakeet v3",
-        "Локальная модель распознавания речи Parakeet v3.",
-    ),
-    (
-        "ggml-large-v3.bin",
-        "Whisper Large v3",
-        "Локальная модель Whisper Large v3.",
-    ),
-    (
-        "ggml-large-v3-turbo.bin",
-        "Whisper Large v3 Turbo",
-        "Локальная модель Whisper Large v3 Turbo.",
-    ),
-    (
-        "ggml-medium.bin",
-        "Whisper Medium",
-        "Локальная модель Whisper Medium.",
-    ),
-    (
-        "ggml-small.bin",
-        "Whisper Small",
-        "Локальная модель Whisper Small.",
-    ),
-];
+/// A human name for a leftover of a retired feature: the raw file name is
+/// meaningless to the user («Файл «dictation»»), what it IS is not.
+fn legacy_label(name: &str) -> Option<&'static str> {
+    match name {
+        "dictation" => Some("Отключённая диктовка"),
+        n if n.starts_with("dictation-") => Some("Отключённая диктовка"),
+        "benchmarks" => Some("Старые бенчмарки"),
+        "manual-backups" => Some("Старые ручные копии"),
+        "plugins-autostart.json" | "plugins-releases.json" => Some("Остатки системы плагинов"),
+        "extensions" | "extensions-data" | "extensions-backups" | "extensions-tmp" => {
+            Some("Остатки системы расширений")
+        }
+        _ => None,
+    }
+}
 
 fn file_label(path: &Path, category: &str) -> String {
     if let Some(label) = provenance::sqlite_label(path) {
         return label;
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    if category == "dictation_models" {
-        if let Some((_, label, _)) = LEGACY_MODELS
-            .iter()
-            .find(|(filename, _, _)| *filename == name)
-        {
-            return (*label).into();
-        }
-    }
     if category == "installations" {
         if let Some(app) = crate::native_apps::NATIVE_APPS
             .iter()
@@ -122,18 +128,12 @@ fn file_label(path: &Path, category: &str) -> String {
         "Mundus Manager" | "manager.json" => "Параметры интерфейса Manager",
         "packages" => "Хранилище интеграций",
         "updates" => "Архивы обновлений",
-        "dictation" if category == "dictation_models" => "Модели распознавания речи",
-        "dictation" if category == "tools" => "Движки локальной диктовки",
-        "dictation" => "История записей диктовки",
         "logs" => "Журналы работы Engine и приложений",
         "crashes" => "Отчёты о сбоях",
         "support-bundles" => "Диагностические архивы для поддержки",
         "app-icons" | "icon-cache" | "icons" => "Значки установленных приложений",
         "cache" | "Mundus" if category == "cache" => "Кеш ресурсов Mundus",
         "appearance-settings.json" => "Тема и оформление приложений",
-        "dictation-config.json" => "Параметры распознавания речи",
-        "dictation-config.json.bak" => "Предыдущие параметры диктовки",
-        "dictation-stats.json" => "Статистика диктовки",
         "browser.json" => "Параметры встроенного браузера",
         "mundus-device-id.txt" => "Идентификатор устройства для синхронизации",
         "protocol-usage.json" => "Сведения о версиях API клиентов",
@@ -146,8 +146,12 @@ fn file_label(path: &Path, category: &str) -> String {
         _ if name.contains("supervisor.lock") => "Координация фонового процесса Engine",
         _ if name.starts_with("file-index.db") => "Поисковый индекс файлов",
         _ if name.starts_with("app-index.db") => "Поисковый индекс приложений",
-        _ => return format!("Файл «{name}»"),
+        "tools" => "Внешние инструменты",
+        _ => "Прочие данные",
     };
+    if let Some(human) = legacy_label(&name) {
+        return human.to_owned();
+    }
     label.into()
 }
 
@@ -159,23 +163,23 @@ pub(super) fn describe(value: &mut Value) {
     for category in categories.iter_mut() {
         let id = category["id"].as_str().unwrap_or_default().to_owned();
         category["description"] = json!(purpose(&id));
+        // Какие строки «Хранилища» можно удалить кнопкой «Очистить» — решает
+        // allowlist очистки, а не страница.
+        category["cleanable"] = json!(crate::manager_api::storage_clean::is_cleanable(&id));
         expand_details(category, &id);
         if let Some(details) = category["detail"].as_array_mut() {
             for detail in details {
                 if let Some(path) = detail["path"].as_str().map(std::path::PathBuf::from) {
                     detail["label"] = json!(file_label(&path, &id));
-                    let model = (id == "dictation_models")
-                        .then(|| {
-                            LEGACY_MODELS.iter().find(|(filename, _, _)| {
-                                path.file_name().is_some_and(|name| name == *filename)
-                            })
-                        })
-                        .flatten();
-                    detail["description"] =
-                        json!(model.map_or_else(|| purpose(&id), |(_, _, desc)| *desc));
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                    detail["description"] = json!(name
+                        .as_deref()
+                        .and_then(legacy_purpose)
+                        .unwrap_or_else(|| purpose(&id)));
                 } else if detail.get("description").is_none() {
+                    let detail_id = detail["id"].as_str().unwrap_or_default();
                     detail["description"] =
-                        json!(purpose(detail["id"].as_str().unwrap_or_default()));
+                        json!(legacy_purpose(detail_id).unwrap_or_else(|| purpose(detail_id)));
                 }
             }
         }
@@ -203,20 +207,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn models_use_catalogue_names_and_service_files_explain_their_purpose() {
-        let model_path = "/models/parakeet-tdt-0.6b-v3-ultra-int8";
+    fn service_files_explain_their_purpose_instead_of_a_path() {
         let dev_path = "/data/mundus-device-id.txt";
         let mut value = json!({"categories":[
-            {"id":"dictation_models", "detail":[{"path": model_path, "bytes":637}]},
             {"id":"runtime_state", "detail":[{"path": dev_path, "bytes":16}]}
         ]});
         describe(&mut value);
         assert_eq!(
             value["categories"][0]["detail"][0]["label"],
-            "Parakeet Ultra"
-        );
-        assert_eq!(
-            value["categories"][1]["detail"][0]["label"],
             "Идентификатор устройства для синхронизации"
         );
     }

@@ -46,9 +46,9 @@ pub fn install(cx: &mut App) {
         },
     ]);
     cx.on_action(|_: &QuitApp, cx: &mut App| crate::lifecycle::quit_gui(cx));
-    // Nothing is handed over on quit or hide: Engine, `engine-menu-bar`, and
-    // Hex live outside this GUI process, so quitting on macOS removes the
-    // window and Dock icon while dictation keeps working in the background.
+    // Nothing is handed over on quit or hide: the Engine lives outside this GUI
+    // process, so quitting on macOS removes the window and Dock icon while the
+    // Engine keeps recording in the background.
     cx.on_action(|_: &HideApp, cx: &mut App| {
         #[cfg(target_os = "macos")]
         crate::lifecycle::quit_gui(cx);

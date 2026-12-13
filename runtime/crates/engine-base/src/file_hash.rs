@@ -1,9 +1,8 @@
 //! Shared streaming file-digest and size verification — the single
-//! implementation used by the self-updater, native app installs, the
-//! installer manifest checks, the package store and the dictation runtime
-//! installer. Trust model: HTTPS + GitHub Releases + a pinned hash/size, so
-//! every download path must run through this file instead of growing its
-//! own hashing loop.
+//! implementation used by the self-updater, native app installs and the
+//! installer manifest checks. Trust model: HTTPS + GitHub Releases + a pinned
+//! hash/size, so every download path must run through this file instead of
+//! growing its own hashing loop.
 
 use std::fs;
 use std::io::{self, Read};

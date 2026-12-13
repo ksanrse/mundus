@@ -14,7 +14,6 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -144,13 +143,6 @@ function writeInfoPlist(appContents, version) {
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
-  <!-- TCC refuses microphone access to a process whose bundle carries no
-       usage string, so without this the Engine's capture helper is denied
-       silently and dictation never records (KOS-MAC-MIC). -->
-  <key>NSMicrophoneUsageDescription</key>
-  <string>${PRODUCT_NAME} записывает голос, чтобы превратить его в текст.</string>
-  <key>NSSpeechRecognitionUsageDescription</key>
-  <string>${PRODUCT_NAME} распознаёт записанную речь.</string>
 </dict>
 </plist>
 `;
@@ -184,15 +176,11 @@ export function stageMacosApp({ version, stageDir }) {
   chmodSync(managerDst, 0o755);
 
   const helpersSrc = path.join(desktopRoot, ".tmp", "native", "macos");
-  if (existsSync(helpersSrc)) {
-    for (const name of readdirSync(helpersSrc)) {
-      const src = path.join(helpersSrc, name);
-      if (!statSync(src).isFile()) continue;
-      const dst = path.join(nativeDir, name);
-      copyFileSync(src, dst);
-      chmodSync(dst, 0o755);
-    }
-  }
+  // Only package the tray helper, even if an old build left other binaries behind.
+  const tray = "engine-menu-bar";
+  const helperDst = path.join(nativeDir, tray);
+  copyFileSync(path.join(helpersSrc, tray), helperDst);
+  chmodSync(helperDst, 0o755);
 
   // The menu bar mark. It ships on every host: the Engine looks for it inside
   // the bundle and finds it or not, and a missing file only leaves the helper
@@ -219,8 +207,6 @@ export function stageMacosApp({ version, stageDir }) {
       // A local self-signed identity has no Apple timestamp server: the secure
       // timestamp stays for a Developer ID and is skipped otherwise.
       timestamp: process.env.CODESIGN_TIMESTAMP ?? local.timestamp,
-      // No entitlements file yet, and the hardened runtime would refuse the
-      // microphone without one.
       hardened: Boolean(process.env.CODESIGN_IDENTITY) && !local.identity,
       requirement: local.requirement,
     });
@@ -230,10 +216,8 @@ export function stageMacosApp({ version, stageDir }) {
 
 /**
  * The developer's own signing identity, when one was made on this Mac:
- * `~/Library/Keychains/mundus-signing.keychain-db`. macOS remembers an Input
- * Monitoring, Microphone or Accessibility grant by the certificate, so a
- * rebuild keeps them — an ad-hoc signature changes with every build and loses
- * all three. CI has no such keychain and stays on the ad-hoc path.
+ * `~/Library/Keychains/mundus-signing.keychain-db`. macOS remembers grants by
+ * certificate across rebuilds. CI has no such keychain and stays on the ad-hoc path.
  */
 function localIdentity() {
   const keychain = join(homedir(), "Library", "Keychains", "mundus-signing.keychain-db");

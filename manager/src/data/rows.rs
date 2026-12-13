@@ -55,98 +55,6 @@ pub(crate) fn bool_at(value: &Value, paths: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn hex_status(data: &Value) -> Value {
-    let models: Vec<Value> = array(data, &["/models"])
-        .iter()
-        .filter_map(|model| {
-            let id = text(model, &["/id"])?;
-            let download_bytes =
-                first(model, &["/downloadBytes", "/download_bytes"]).and_then(|v| v.as_u64());
-            Some(json!({
-                "id": id,
-                "name": text(model, &["/name"]).unwrap_or_default(),
-                "installed": bool_at(model, &["/installed"]),
-                "verified": bool_at(model, &["/verified"]),
-                "selected": bool_at(model, &["/selected"]),
-                "downloadBytes": download_bytes,
-            }))
-        })
-        .collect();
-    let launch_on_login = data
-        .get("launchOnLogin")
-        .or_else(|| data.get("launch_on_login"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let show_dock_icon = data
-        .get("showDockIcon")
-        .or_else(|| data.get("show_dock_icon"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let show_menu_bar_icon = data
-        .get("showMenuBarIcon")
-        .or_else(|| data.get("show_menu_bar_icon"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    json!({
-        "state": text(data, &["/state"]).unwrap_or_else(|| "not_installed".into()),
-        "installed": bool_at(data, &["/installed"]),
-        "running": bool_at(data, &["/running"]),
-        "compatible": bool_at(data, &["/compatible"]),
-        "version": text(data, &["/version"]),
-        "apiVersion": text(data, &["/apiVersion", "/api_version"]),
-        "model": text(data, &["/model"]),
-        "models": models,
-        "hotkeyConflict": bool_at(data, &["/hotkeyConflict", "/hotkey_conflict"]),
-        "hexHotkey": text(data, &["/hexHotkey", "/hex_hotkey"]),
-        "launchOnLogin": launch_on_login,
-        "showDockIcon": show_dock_icon,
-        "showMenuBarIcon": show_menu_bar_icon,
-        "error": text(data, &["/error"]),
-    })
-}
-
-pub(crate) fn models(data: &Value) -> Value {
-    let total_bytes = first(data, &["/totalBytes", "/total_bytes"])
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let formats: Vec<Value> = array(data, &["/formats"])
-        .into_iter()
-        .filter_map(|v| v.as_str().map(|s| json!(s)))
-        .collect();
-    let rows: Vec<Value> = array(data, &["/models"])
-        .iter()
-        .filter_map(|item| {
-            let id = text(item, &["/id"])?;
-            let bytes = first(item, &["/sizeBytes", "/size_bytes"])
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0);
-            Some(json!({
-                "id": id,
-                "name": text(item, &["/name"]).unwrap_or_else(|| id.clone()),
-                "fileName": text(item, &["/fileName", "/file_name"]).unwrap_or_default(),
-                "format": text(item, &["/format"]).unwrap_or_default(),
-                "path": text(item, &["/path"]).unwrap_or_default(),
-                "sizeBytes": bytes,
-                "size": size(bytes),
-                "active": bool_at(item, &["/active"]),
-                "system": bool_at(item, &["/system"]),
-                "deletable": item
-                    .get("deletable")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(!bool_at(item, &["/system"])),
-                "isDir": bool_at(item, &["/isDir", "/is_dir"]),
-            }))
-        })
-        .collect();
-    json!({
-        "root": text(data, &["/root"]).unwrap_or_default(),
-        "totalBytes": total_bytes,
-        "totalSize": size(total_bytes),
-        "formats": formats,
-        "models": rows,
-    })
-}
-
 pub(crate) fn device_row(peer: &Value) -> Value {
     json!({
         "id": text(peer, &["/device_id", "/id"]).unwrap_or_default(),
@@ -158,16 +66,6 @@ pub(crate) fn device_row(peer: &Value) -> Value {
         },
         "platform": text(peer, &["/platform"]).unwrap_or_default(),
         "current": peer.get("current").and_then(Value::as_bool).unwrap_or(false),
-    })
-}
-
-pub(crate) fn connector_row(provider: &Value) -> Value {
-    json!({
-        "id": text(provider, &["/id", "/provider", "/name"]).unwrap_or_default(),
-        "name": text(provider, &["/name", "/display_name", "/label"]).unwrap_or_default(),
-        "connected": bool_at(provider, &["/connected", "/authorized", "/has_credential"]),
-        "kind": text(provider, &["/kind", "/type", "/category"]).unwrap_or_default(),
-        "detail": text(provider, &["/status", "/detail", "/account"]).unwrap_or_default(),
     })
 }
 
@@ -219,32 +117,11 @@ pub(crate) fn settings(data: &Value) -> Value {
         // Канал обновлений: `nightly` включает ночные сборки, `stable` — только
         // стабильные выпуски.
         "updateChannel": text(data, &["/update_channel"]).unwrap_or_else(|| "stable".into()),
-    })
-}
-
-pub(crate) fn usage(data: &Value) -> Value {
-    let minutes = |milliseconds: u64| milliseconds / 60_000;
-    let trend = array(data, &["/dailyTrend", "/daily_trend"]);
-    let day_ms = |row: &Value| {
-        first(row, &["/foregroundMs", "/foreground_ms"])
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0)
-    };
-    let today = trend.last().map(day_ms).unwrap_or_default();
-    let week: u64 = trend.iter().rev().take(7).map(&day_ms).sum();
-    let top: Vec<Value> = array(data, &["/topApps", "/top_apps"])
-        .iter()
-        .filter_map(|row| {
-            let name = text(row, &["/displayName", "/name", "/app_name"])?;
-            let milliseconds = first(row, &["/foregroundMs", "/foreground_ms"])
-                .and_then(|value| value.as_u64())?;
-            Some(json!({ "name": name, "minutes": minutes(milliseconds) }))
-        })
-        .collect();
-    json!({
-        "todayMinutes": minutes(today),
-        "weekMinutes": minutes(week),
-        "top": top,
+        // Сколько снимков базы держит Engine (ротация по количеству, см. db_backup).
+        "backupRetentionCount": data
+            .get("backup_retention_count")
+            .and_then(Value::as_u64)
+            .unwrap_or(7),
     })
 }
 
@@ -280,6 +157,9 @@ pub(crate) fn storage(data: &Value) -> Value {
                 "description": text(part, &["/description", "/detail_text"]).unwrap_or_default(),
                 "bytes": bytes,
                 "size": size(bytes),
+                // The Engine's verdict on whether the row may be deleted —
+                // without it the page cannot offer «Очистить».
+                "cleanable": part.get("cleanable").and_then(Value::as_bool).unwrap_or(false),
                 "detail": detail,
             }))
         })
@@ -297,8 +177,6 @@ pub(crate) fn storage(data: &Value) -> Value {
         .and_then(|v| v.as_u64())
         .or(Some(total).filter(|total| *total > 0));
     json!({
-        "dataDir": text(data, &["/data_dir", "/path", "/root"])
-            .unwrap_or_else(crate::bridge::data_directory),
         "size": match bytes {
             Some(bytes) => size(bytes),
             None => text(data, &["/size_label"]).unwrap_or_default(),

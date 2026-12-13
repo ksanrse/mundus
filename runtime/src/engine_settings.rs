@@ -17,6 +17,12 @@ const UPDATE_CHANNEL_KEY: &str = "update_channel";
 /// поэтому канал по умолчанию — только стабильные выпуски.
 const DEFAULT_UPDATE_CHANNEL: &str = "stable";
 const UPDATE_CHANNELS: [&str; 2] = [DEFAULT_UPDATE_CHANNEL, "nightly"];
+/// Сколько снимков базы Engine держит в `backups/` (ротация по количеству,
+/// не по давности). Env `MUNDUS_BACKUP_RETAIN_COUNT` — override для тестов.
+const BACKUP_RETENTION_COUNT_KEY: &str = "backup_retention_count";
+pub const DEFAULT_BACKUP_RETENTION_COUNT: usize = 7;
+const MIN_BACKUP_RETENTION_COUNT: usize = 1;
+const MAX_BACKUP_RETENTION_COUNT: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsageTrackerSettingSource {
@@ -166,6 +172,16 @@ pub fn read_settings(data_dir: &Path) -> Value {
         .filter(|value| UPDATE_CHANNELS.contains(value))
         .unwrap_or(DEFAULT_UPDATE_CHANNEL);
     object.insert(UPDATE_CHANNEL_KEY.into(), Value::String(channel.into()));
+    let retention = object
+        .get(BACKUP_RETENTION_COUNT_KEY)
+        .and_then(Value::as_u64)
+        .and_then(|value| usize::try_from(value).ok())
+        .filter(|value| (MIN_BACKUP_RETENTION_COUNT..=MAX_BACKUP_RETENTION_COUNT).contains(value))
+        .unwrap_or(DEFAULT_BACKUP_RETENTION_COUNT);
+    object.insert(
+        BACKUP_RETENTION_COUNT_KEY.into(),
+        Value::from(retention as u64),
+    );
     Value::Object(object)
 }
 
@@ -186,14 +202,31 @@ pub fn update_channel(data_dir: &Path) -> String {
         .unwrap_or_else(|| DEFAULT_UPDATE_CHANNEL.to_owned())
 }
 
+/// Сколько снимков базы держать в `backups/`: валидное значение из настроек.
+pub fn backup_retention_count(data_dir: &Path) -> usize {
+    read_object(&settings_path(data_dir))
+        .and_then(|object| object.get(BACKUP_RETENTION_COUNT_KEY).cloned())
+        .and_then(|value| value.as_u64())
+        .and_then(|value| usize::try_from(value).ok())
+        .filter(|value| (MIN_BACKUP_RETENTION_COUNT..=MAX_BACKUP_RETENTION_COUNT).contains(value))
+        .unwrap_or(DEFAULT_BACKUP_RETENTION_COUNT)
+}
+
 pub fn update_settings(
     data_dir: &Path,
     usage_tracker_enabled: Option<bool>,
     auto_crash_report: Option<bool>,
     update_channel: Option<&str>,
+    backup_retention_count: Option<usize>,
 ) -> Result<Value, String> {
     let path = settings_path(data_dir);
     let mut object = read_object(&path).unwrap_or_default();
+    if let Some(count) = backup_retention_count {
+        if !(MIN_BACKUP_RETENTION_COUNT..=MAX_BACKUP_RETENTION_COUNT).contains(&count) {
+            return Err("invalid-backup-retention-count".into());
+        }
+        object.insert(BACKUP_RETENTION_COUNT_KEY.into(), Value::from(count as u64));
+    }
     if let Some(channel) = update_channel {
         if !UPDATE_CHANNELS.contains(&channel) {
             return Err("invalid-update-channel".into());
@@ -250,7 +283,7 @@ mod tests {
         )
         .unwrap();
         assert!(resolve_usage_tracker(dir.path(), None).enabled);
-        let result = update_settings(dir.path(), Some(false), None, None).unwrap();
+        let result = update_settings(dir.path(), Some(false), None, None, None).unwrap();
         assert_eq!(result["future_root"]["future"], 7);
         assert_eq!(result["future_root"]["x"], true);
         assert_eq!(result["usage_tracker"]["enabled"], false);
@@ -261,7 +294,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(auto_crash_report_enabled(dir.path()));
         assert_eq!(read_settings(dir.path())["auto_crash_report"], true);
-        update_settings(dir.path(), None, Some(false), None).unwrap();
+        update_settings(dir.path(), None, Some(false), None, None).unwrap();
         assert!(!auto_crash_report_enabled(dir.path()));
         assert_eq!(read_settings(dir.path())["auto_crash_report"], false);
     }
@@ -278,11 +311,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(update_channel(dir.path()), "stable");
         assert_eq!(read_settings(dir.path())["update_channel"], "stable");
-        let saved = update_settings(dir.path(), None, None, Some("nightly")).unwrap();
+        let saved = update_settings(dir.path(), None, None, Some("nightly"), None).unwrap();
         assert_eq!(saved["update_channel"], "nightly");
         assert_eq!(update_channel(dir.path()), "nightly");
         assert_eq!(
-            update_settings(dir.path(), None, None, Some("beta")),
+            update_settings(dir.path(), None, None, Some("beta"), None),
             Err("invalid-update-channel".into())
         );
         assert_eq!(
@@ -290,5 +323,27 @@ mod tests {
             "nightly",
             "a refused value changes nothing"
         );
+    }
+
+    #[test]
+    fn backup_retention_count_defaults_to_7_and_validates_range() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            backup_retention_count(dir.path()),
+            DEFAULT_BACKUP_RETENTION_COUNT
+        );
+        assert_eq!(read_settings(dir.path())["backup_retention_count"], 7);
+        let saved = update_settings(dir.path(), None, None, None, Some(10)).unwrap();
+        assert_eq!(saved["backup_retention_count"], 10);
+        assert_eq!(backup_retention_count(dir.path()), 10);
+        assert_eq!(
+            update_settings(dir.path(), None, None, None, Some(0)),
+            Err("invalid-backup-retention-count".into())
+        );
+        assert_eq!(
+            update_settings(dir.path(), None, None, None, Some(101)),
+            Err("invalid-backup-retention-count".into())
+        );
+        assert_eq!(backup_retention_count(dir.path()), 10);
     }
 }

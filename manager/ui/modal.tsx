@@ -1,11 +1,11 @@
 import { Text, View } from "nsh";
-import { PillButton } from "./nsh-ui";
+import { Button } from "./kit";
 import type { ApplicationTheme } from "./nsh-ui";
 
 /**
- * The one modal shell of the Manager: a dimmed page, a card with a hairline
- * rule, a title row and a footer row. The backdrop is the card's sibling, not
- * its ancestor — a press inside the card must not close it.
+ * The one modal shell of the Manager, at Atlas's Dialog: a dimmed page, a
+ * 440-point card rounded-xl with a 14-point title. The backdrop is the card's
+ * sibling, not its ancestor — a press inside the card must not close it.
  */
 export function Modal(props: {
   title: string;
@@ -16,47 +16,27 @@ export function Modal(props: {
   width?: number;
 }) {
   return (
-    <View class="absolute inset-0 items-center justify-center px-6">
+    <View class="absolute inset-0 items-center justify-center bg-[#00000080] px-4">
       <View
         onPress={props.onDismiss}
         accessibilityLabel="Закрыть окно"
         role="button"
         class="absolute inset-0"
-        style={{ backgroundColor: "#00000059" }}
       />
       <View
-        class="z-10 flex-col rounded-[16px] border"
+        class="z-10 w-full rounded-xl border p-4"
         style={{
-          width: props.width ?? 420,
+          maxWidth: props.width ?? 440,
           borderColor: props.colors.border,
           backgroundColor: props.colors.card,
         }}
-        role="none"
       >
-        <View class="w-full flex-row items-center px-5 pb-3 pt-5" style={{ gap: 6 }}>
-          <Text class="flex-1 text-[15px] font-semibold" style={{ color: props.colors.foreground }}>
-            {props.title}
-          </Text>
-          <View
-            onPress={props.onDismiss}
-            role="button"
-            accessibilityLabel="Закрыть карточку"
-            class="h-6 w-6 items-center justify-center rounded-md"
-            hoverStyle={{ backgroundColor: props.colors.background }}
-          >
-            <Text class="text-[13px]" style={{ color: props.colors.muted }}>
-              ✕
-            </Text>
-          </View>
-        </View>
-        <View class="w-full px-5 pb-5" style={{ gap: 10 }}>
-          {props.children}
-        </View>
+        <Text class="mb-3 text-[14px]" style={{ color: props.colors.foreground }}>
+          {props.title}
+        </Text>
+        <View style={{ gap: 10 }}>{props.children}</View>
         {props.footer ? (
-          <View
-            class="flex-row items-center justify-end border-t px-5 py-3"
-            style={{ borderColor: props.colors.border, gap: 12 }}
-          >
+          <View class="mt-4 flex-row items-center justify-end" style={{ gap: 12 }}>
             {props.footer}
           </View>
         ) : null}
@@ -75,9 +55,7 @@ export function note(colors: ApplicationTheme, text: string) {
 }
 
 export function Cancel(props: { colors: ApplicationTheme; onPress: () => void; label?: string }) {
-  return (
-    <PillButton colors={props.colors} label={props.label ?? "Отмена"} onPress={props.onPress} />
-  );
+  return <Button colors={props.colors} label={props.label ?? "Отмена"} onPress={props.onPress} />;
 }
 
 export function Confirm(props: {
@@ -87,11 +65,14 @@ export function Confirm(props: {
   tone?: "accent" | "danger";
 }) {
   return (
-    <PillButton
+    <Button
       colors={props.colors}
-      tone={props.tone ?? "accent"}
+      primary
+      selected={props.tone !== "danger"}
       label={props.label}
       onPress={props.onPress}
+      textColor={props.tone === "danger" ? props.colors.danger : undefined}
+      style={props.tone === "danger" ? { borderColor: props.colors.danger } : undefined}
     />
   );
 }

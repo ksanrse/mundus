@@ -1,21 +1,46 @@
 // Usage tracker module — портированно из services/usage-tracker (Phase E1
 // refactor). Запускается как tokio task внутри mundus-engine, пишет
-// foreground-session-данные напрямую в ARK через ArkHost (in-process), без WS
-// round-trip и без отдельного singleton-процесса.
+// активность в ARK через ArkHost (in-process), без WS round-trip и без
+// отдельного singleton-процесса.
 //
-// Что НЕ переехало (по сравнению со standalone usage-tracker):
-//   * singleton lock — backend сам singleton (через SingletonGuard в main.rs),
-//   * HKCU\Run installer — это shell installer ответственность,
-//   * mundus_client.rs (WS) — мы внутри backend'а, прямой вызов ArkHost.
-//   * spool — больше не нужен: нет WS round-trip и нет race с cold-start.
+// Что этот слой пишет:
+//   * `usage.apps.upsert` — приложение при первой встрече за прогон и
+//     уточнённый last_seen_at, когда оно перестаёт быть foreground. Один
+//     записанный app на приложение, а не на тик.
+//   * `usage.spans.upsert` — всё время, компактными интервалами через
+//     `usage_timeline`: только тот wall clock, которого у store ещё нет.
+//
+// Чего этот слой больше не пишет: `usage.sessions.upsert`. Сессия дублировала
+// то же время и переписывала `[started_at, now]` целиком на каждом heartbeat,
+// поэтому suspend и долгий фокус переписывали историю задним числом.
+//
+// Когда он просыпается:
+//   * событие платформы — смена foreground, lock/unlock, suspend/resume
+//     (`windows_events`);
+//   * дедлайн idle — `windows_wake` просыпается, когда GetLastInputInfo
+//     пересекает порог;
+//   * резервный poll — safety net на случай пропущенного события.
+// Остальное время задача спит: busy loop'а нет ни на одном пути.
 
 #[cfg(target_os = "windows")]
 mod windows_capture;
 
+#[cfg(any(windows, test))]
+mod usage_timeline;
+
+#[cfg(target_os = "windows")]
+mod windows_events;
+#[cfg(target_os = "windows")]
+mod windows_media;
+#[cfg(target_os = "windows")]
+mod windows_signals;
+#[cfg(target_os = "windows")]
+mod windows_wake;
+
 #[cfg(windows)]
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,30 +55,32 @@ use crate::app_index::{
 use crate::ark_host::ArkHost;
 
 #[cfg(target_os = "windows")]
+use usage_timeline::{UsageTimeline, UsageTimelineKey};
+#[cfg(target_os = "windows")]
 use windows_capture::{
-    capture_foreground_window_with_diagnostics, process_window_state, ForegroundWindowSample,
-    ProcessProbeCache, ProcessProbeDiagnostics, ProcessWindowState, WindowSnapshot, PLATFORM,
+    capture_foreground_window_with_diagnostics, ForegroundWindowSample, ProcessProbeDiagnostics,
+    PLATFORM,
 };
+#[cfg(target_os = "windows")]
+use windows_events::{is_workstation_locked, PlatformSignals};
+#[cfg(target_os = "windows")]
+use windows_signals::{needs_desktop_lock_probe, Attribution, TrackerEvent};
+#[cfg(target_os = "windows")]
+use windows_wake::{next_wake, IdleState};
 
 const TRACKER_DEVICE_ID_KEY: &str = "usage_tracker.device_id";
 const DEFAULT_POLL_MS: u64 = 5_000;
 const DEFAULT_IDLE_SECS: u64 = 180;
-const SESSION_HEARTBEAT_FLUSH_MS: i64 = 60_000;
-const USAGE_SPAN_HEARTBEAT_SECS: i64 = 60;
-/// A persisted usage span may extend at most this far past its last flush:
-/// span boundaries are wall-clock, so a stalled tick (sleep/hibernate) would
-/// otherwise stretch the last foreground span across the whole sleep —
-/// the same phantom-hours bug as session deltas.
-const MAX_USAGE_SPAN_GAP_SECS: i64 = USAGE_SPAN_HEARTBEAT_SECS * 4;
 const WINDOW_TITLE_STABILITY_MS: i64 = 10_000;
-const HIDDEN_INACTIVE_SESSION_TTL_MS: i64 = 10 * 60_000;
-const MAX_ACTIVE_SESSIONS: usize = 256;
+/// Poll while the user is away or the machine is asleep. No time can be
+/// attributed then, so the poll only has to notice a missed unlock or resume —
+/// it is a safety net, not a source of detail.
+const AWAY_POLL_INTERVAL: Duration = Duration::from_secs(30);
 const DIAGNOSTICS_LOG_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Дефолтный blocklist для privacy. Match — case-insensitive substring в
 /// process name или window title. Если sample матчится — он не пишется в БД
-/// (ни tracked_app, ни session, ни event). Юзер не увидит password manager'ы
-/// в Dashboard.
+/// (ни tracked_app, ни span). Юзер не увидит password manager'ы в Dashboard.
 const DEFAULT_EXCLUDE_PATTERNS: &[&str] = &[
     "1password",
     "keepass",
@@ -71,7 +98,7 @@ pub struct UsageTrackerOpts {
     pub idle_threshold: Duration,
     pub icon_cache_dir: Option<PathBuf>,
     /// Lowercased substrings; sample матчится если ЛЮБОЙ из паттернов входит
-    /// в process_name ИЛИ в window_title. Дефолт — DEFAULT_EXCLUDE_PATTERNS.
+    /// в process_name ИЛИ в window title. Дефолт — DEFAULT_EXCLUDE_PATTERNS.
     pub exclude_patterns: Vec<String>,
 }
 
@@ -80,9 +107,10 @@ pub struct UsageTrackerDiagnosticsState {
     configured_enabled: AtomicBool,
     running: AtomicBool,
     tick_p95_ms: AtomicU64,
-    active_sessions: AtomicUsize,
-    enum_windows_calls_per_tick: AtomicU64,
-    process_path_queries_per_tick: AtomicU64,
+    events_available: AtomicBool,
+    attribution_paused: AtomicBool,
+    idle: AtomicBool,
+    media_playing: AtomicBool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -91,9 +119,24 @@ pub struct UsageTrackerDiagnosticsSnapshot {
     pub running: bool,
     pub status: String,
     pub tick_p95_ms: u64,
-    pub active_sessions: usize,
-    pub enum_windows_calls_per_tick: u64,
-    pub process_path_queries_per_tick: u64,
+    /// The platform event pump is alive. False means the fallback poll alone.
+    pub events_available: bool,
+    /// Locked or asleep: no time is attributed while this is true.
+    pub attribution_paused: bool,
+    pub idle: bool,
+    /// The foreground app renders audible audio: a video is watched without
+    /// input, so the span stays out of idle.
+    pub media_playing: bool,
+}
+
+/// One tick's diagnostics, as the state struct stores it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TickDiagnostics {
+    pub tick_p95_ms: u64,
+    pub events_available: bool,
+    pub attribution_paused: bool,
+    pub idle: bool,
+    pub media_playing: bool,
 }
 
 impl UsageTrackerDiagnosticsState {
@@ -110,20 +153,15 @@ impl UsageTrackerDiagnosticsState {
         self.running.store(false, Ordering::SeqCst);
     }
 
-    pub fn observe(
-        &self,
-        tick_p95_ms: u64,
-        active_sessions: usize,
-        enum_windows_calls_per_tick: u64,
-        process_path_queries_per_tick: u64,
-    ) {
-        self.tick_p95_ms.store(tick_p95_ms, Ordering::SeqCst);
-        self.active_sessions
-            .store(active_sessions, Ordering::SeqCst);
-        self.enum_windows_calls_per_tick
-            .store(enum_windows_calls_per_tick, Ordering::SeqCst);
-        self.process_path_queries_per_tick
-            .store(process_path_queries_per_tick, Ordering::SeqCst);
+    pub fn observe(&self, tick: TickDiagnostics) {
+        self.tick_p95_ms.store(tick.tick_p95_ms, Ordering::SeqCst);
+        self.events_available
+            .store(tick.events_available, Ordering::SeqCst);
+        self.attribution_paused
+            .store(tick.attribution_paused, Ordering::SeqCst);
+        self.idle.store(tick.idle, Ordering::SeqCst);
+        self.media_playing
+            .store(tick.media_playing, Ordering::SeqCst);
     }
 
     pub fn snapshot(&self) -> UsageTrackerDiagnosticsSnapshot {
@@ -140,11 +178,10 @@ impl UsageTrackerDiagnosticsState {
                 "starting".to_string()
             },
             tick_p95_ms: self.tick_p95_ms.load(Ordering::SeqCst),
-            active_sessions: self.active_sessions.load(Ordering::SeqCst),
-            enum_windows_calls_per_tick: self.enum_windows_calls_per_tick.load(Ordering::SeqCst),
-            process_path_queries_per_tick: self
-                .process_path_queries_per_tick
-                .load(Ordering::SeqCst),
+            events_available: self.events_available.load(Ordering::SeqCst),
+            attribution_paused: self.attribution_paused.load(Ordering::SeqCst),
+            idle: self.idle.load(Ordering::SeqCst),
+            media_playing: self.media_playing.load(Ordering::SeqCst),
         }
     }
 }
@@ -264,160 +301,302 @@ async fn run(
         identity.device_id, identity.device_name
     );
 
-    let mut active_sessions: HashMap<SessionKey, ActiveSession> = HashMap::new();
-    let mut process_probe_cache = ProcessProbeCache::default();
-    let mut diagnostics_reporter = UsageTrackerDiagnostics::new(diagnostics_state);
-    let mut previous_tick = std::time::Instant::now();
-    // first_seen_at cache: stable между запусками backend'а сохраняется через
-    // upsert (DB) — но в рамках одного процесса нам достаточно in-memory HashMap,
-    // потому что мы первый раз увидим приложение в этой сессии и зафиксируем
-    // captured_at; последующие session_started для того же приложения возьмут
-    // ту же дату. Между перезапусками backend'а first_seen_at будет «сегодня» —
-    // приемлемо, regression от прежнего поведения минимальная (см. proposal 8.4).
-    let mut first_seen_cache: HashMap<String, String> = HashMap::new();
-    let mut active_usage_span: Option<ActiveUsageSpan> = None;
+    let signals = match PlatformSignals::start().await {
+        Ok(signals) => Some(signals),
+        Err(error) => {
+            eprintln!("[usage-tracker] window events unavailable, fallback poll only: {error}");
+            None
+        }
+    };
 
-    loop {
-        let tick_started = std::time::Instant::now();
-        let idle = opts.idle_threshold;
-        let tick_probe = match tokio::task::spawn_blocking(move || {
-            let mut diagnostics = ProcessProbeDiagnostics::default();
-            let raw_sample =
-                match capture_foreground_window_with_diagnostics(idle, &mut diagnostics) {
-                    Ok(sample) => sample,
-                    Err(error) => {
-                        eprintln!("[usage-tracker] capture failed: {error}");
-                        None
-                    }
-                };
-            let window_snapshot = WindowSnapshot::capture(&mut diagnostics);
-            TickProbe {
-                raw_sample,
-                window_snapshot,
-                diagnostics,
-            }
-        })
-        .await
-        {
-            Ok(probe) => probe,
-            Err(error) => {
-                eprintln!("[usage-tracker] capture join failed: {error}");
-                TickProbe {
-                    raw_sample: None,
-                    window_snapshot: WindowSnapshot::default(),
-                    diagnostics: ProcessProbeDiagnostics::default(),
+    Tracker {
+        timeline: UsageTimeline::new(opts.poll_interval),
+        ark,
+        opts,
+        identity,
+        signals,
+        attribution: Attribution::starting(is_workstation_locked()),
+        foreground: None,
+        first_seen: HashMap::new(),
+        registered: HashSet::new(),
+        diagnostics: UsageTrackerDiagnostics::new(diagnostics_state),
+        previous_tick: std::time::Instant::now(),
+        media_error_logged: false,
+    }
+    .run()
+    .await
+}
+
+/// One foreground observation cycle. Holds everything the tick mutates, so the
+/// loop is a tick followed by a sleep instead of a block of locals.
+#[cfg(target_os = "windows")]
+struct Tracker {
+    ark: Arc<ArkHost>,
+    opts: UsageTrackerOpts,
+    identity: TrackerIdentity,
+    timeline: UsageTimeline,
+    signals: Option<PlatformSignals>,
+    /// Whether time may be attributed at all: locked or asleep pauses it.
+    attribution: Attribution,
+    /// The foreground state the current span is keyed by.
+    foreground: Option<ActiveSession>,
+    first_seen: HashMap<String, String>,
+    /// Apps already registered with `usage.apps.upsert` during this run.
+    registered: HashSet<String>,
+    diagnostics: UsageTrackerDiagnostics,
+    previous_tick: std::time::Instant,
+    media_error_logged: bool,
+}
+
+#[cfg(target_os = "windows")]
+impl Tracker {
+    async fn run(mut self) -> Result<(), String> {
+        loop {
+            let idle = self.tick().await;
+            self.wait_for_next_wake(idle).await;
+        }
+    }
+
+    /// Wake up on the next platform event, the next idle boundary or the
+    /// fallback poll — whichever comes first.
+    async fn wait_for_next_wake(&self, idle: IdleState) {
+        let paused = self.attribution.is_paused();
+        let fallback = if paused {
+            self.opts.poll_interval.max(AWAY_POLL_INTERVAL)
+        } else {
+            self.opts.poll_interval
+        };
+        let becomes_idle_in = if paused {
+            None
+        } else {
+            idle.becomes_idle_in(self.opts.idle_threshold)
+        };
+        let deadline = tokio::time::Instant::from_std(next_wake(
+            std::time::Instant::now(),
+            fallback,
+            becomes_idle_in,
+        ));
+
+        match self.signals.as_ref() {
+            // A `Notify` permit lost while the timer wins is harmless: the
+            // pending bits are only cleared by the next tick, and the deadline
+            // is at most one fallback poll away.
+            Some(signals) => {
+                tokio::select! {
+                    () = signals.changed() => {}
+                    () = tokio::time::sleep_until(deadline) => {}
                 }
             }
-        };
-        let mut window_snapshot = tick_probe.window_snapshot;
-        let mut probe_diagnostics = tick_probe.diagnostics;
-        // Privacy filter — password manager'ы и подобные не пишем в БД.
-        // Treat'им как «нет foreground окна»: excluded process не стартует,
-        // уже известные non-excluded процессы продолжают runtime tracking.
-        let sample = tick_probe
-            .raw_sample
-            .filter(|s| !opts.matches_exclude(&s.process_name, s.window_title.as_deref()));
+            None => tokio::time::sleep_until(deadline).await,
+        }
+    }
+
+    /// One observation: apply what the platform reported, read the foreground
+    /// app, and hand this tick's window to the timeline.
+    async fn tick(&mut self) -> IdleState {
+        let tick_started = std::time::Instant::now();
+        let elapsed_ms = capped_tick_delta_ms(
+            tick_started.saturating_duration_since(self.previous_tick),
+            self.opts.poll_interval,
+        );
+        self.previous_tick = tick_started;
+
+        self.drain_events();
+
         let captured_now = chrono::Utc::now();
         let captured_at = captured_now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         let captured_at_unix = captured_now.timestamp();
-        let delta_ms = capped_tick_delta_ms(previous_tick.elapsed(), opts.poll_interval);
-        let foreground_key = sample.as_ref().map(SessionKey::from_sample);
+        let idle = IdleState::current().unwrap_or_default();
+        let paused = self.attribution.is_paused();
 
-        let mut ended_keys = Vec::new();
-        for (key, session) in active_sessions.iter_mut() {
-            let window_state = process_window_state_or_dead(
-                key.pid,
-                &session.tracked_app.normalized_exe_path,
-                &mut window_snapshot,
-                &mut process_probe_cache,
-                &mut probe_diagnostics,
-            );
-            if window_state == ProcessWindowState::Dead {
-                ended_keys.push((key.clone(), "session_ended"));
-                continue;
-            }
-            session.accumulate(
-                delta_ms,
-                foreground_key.as_ref() == Some(key),
-                window_state == ProcessWindowState::AliveVisible,
-            );
-            if session.should_finalize_hidden_inactive(HIDDEN_INACTIVE_SESSION_TTL_MS) {
-                ended_keys.push((key.clone(), "session_hidden_timeout"));
-                continue;
-            }
-            if session.should_flush_heartbeat(SESSION_HEARTBEAT_FLUSH_MS) {
-                if let Err(error) =
-                    flush_session_heartbeat(&ark, &identity, session, &identity.device_id).await
-                {
-                    eprintln!("[usage-tracker] persist session heartbeat failed: {error}");
+        // Nothing is captured while away or asleep: whatever window is left
+        // behind belongs to nobody, and probing it would only burn CPU.
+        let probe = if paused {
+            TickProbe::skipped()
+        } else {
+            probe_foreground(self.opts.idle_threshold).await
+        };
+        let media_playing = self.media_playing(probe.media);
+        // Privacy filter — password manager'ы и подобные не пишем в БД. Такой
+        // sample ведёт себя как «нет foreground окна».
+        let sample = probe.sample.filter(|sample| {
+            !self
+                .opts
+                .matches_exclude(&sample.process_name, sample.window_title.as_deref())
+        });
+
+        if paused {
+            self.foreground = None;
+        } else if let Some(sample) = sample {
+            let idle = effective_idle(sample.is_idle, media_playing);
+            match self.foreground.take() {
+                Some(mut session) if session.tracks(&sample) => {
+                    session.observe(&sample, &captured_at, elapsed_ms, idle);
+                    self.foreground = Some(session);
                 }
-            }
-        }
-
-        if let Some(sample) = sample {
-            let key = SessionKey::from_sample(&sample);
-            if let Some(active) = active_sessions.get_mut(&key) {
-                update_active_session(active, sample, captured_at.clone(), delta_ms);
-            } else {
-                match start_session(
-                    &ark,
-                    &identity,
-                    &mut first_seen_cache,
-                    sample,
-                    captured_at.clone(),
-                    opts.icon_cache_dir.clone(),
-                )
-                .await
-                {
-                    Ok(session) => {
-                        active_sessions.insert(key, session);
-                        for overflow_key in overflow_session_keys(&active_sessions) {
-                            ended_keys.push((overflow_key, "session_pruned"));
+                previous => {
+                    // The app that just lost the foreground keeps a truthful
+                    // last_seen_at: one write per switch, not per tick.
+                    if let Some(session) = previous {
+                        if let Err(error) = persist_tracked_app(
+                            &self.ark,
+                            &session.tracked_app,
+                            &self.identity.device_id,
+                        )
+                        .await
+                        {
+                            eprintln!("[usage-tracker] refresh tracked app failed: {error}");
                         }
                     }
-                    Err(error) => eprintln!("[usage-tracker] start session failed: {error}"),
+                    let opened = self
+                        .open_foreground(sample, captured_at.clone(), idle)
+                        .await;
+                    self.foreground = Some(opened);
                 }
             }
+        } else {
+            self.foreground = None;
         }
 
-        for (key, kind) in ended_keys {
-            if let Some(active) = active_sessions.remove(&key) {
-                if let Err(error) =
-                    finalize_session(&ark, &identity, &active, captured_at.clone(), kind).await
-                {
-                    eprintln!("[usage-tracker] finalize session failed: {error}");
-                }
-            }
-        }
-        let timeline_key = foreground_key
-            .as_ref()
-            .and_then(|key| active_sessions.get(key))
-            .map(UsageTimelineKey::from_session);
-        if let Err(error) = update_usage_timeline(
-            &ark,
-            &identity,
-            &mut active_usage_span,
-            timeline_key,
-            captured_at_unix,
-            &captured_at,
-        )
-        .await
+        let current = self.foreground.as_ref().map(UsageTimelineKey::from_session);
+        if let Err(error) = self
+            .timeline
+            .record_tick(
+                &self.ark,
+                &self.identity,
+                current,
+                captured_at_unix,
+                &captured_at,
+            )
+            .await
         {
             eprintln!("[usage-tracker] persist compact usage span failed: {error}");
         }
-        let live_pids = active_sessions
-            .keys()
-            .map(|key| key.pid)
-            .collect::<HashSet<_>>();
-        process_probe_cache.retain_pids(&live_pids);
 
-        previous_tick = std::time::Instant::now();
-        diagnostics_reporter.observe(
-            tick_started.elapsed().as_millis().min(i64::MAX as u128) as i64,
-            active_sessions.len(),
-            &probe_diagnostics,
+        let tick_ms = tick_started.elapsed().as_millis().min(i64::MAX as u128) as i64;
+        let diagnostics = TickDiagnostics {
+            tick_p95_ms: 0,
+            events_available: self.signals.as_ref().is_some_and(|s| s.is_running()),
+            attribution_paused: paused,
+            idle: idle.is_idle(self.opts.idle_threshold),
+            media_playing,
+        };
+        self.diagnostics.observe(
+            tick_ms,
+            diagnostics,
+            self.attribution.reason(),
+            probe.diagnostics,
         );
-        tokio::time::sleep(opts.poll_interval).await;
+        idle
+    }
+
+    /// Applies the platform events collected since the previous tick.
+    ///
+    /// Each axis arrives as its last transition, so the tick applies the state
+    /// the machine ended in: a suspend and a resume inside one tick leave
+    /// attribution running, and an unlock that is locked again before the tick
+    /// leaves it paused.
+    fn drain_events(&mut self) {
+        let events = self
+            .signals
+            .as_ref()
+            .map(PlatformSignals::take)
+            .unwrap_or_default();
+        for event in &events {
+            // Both edges can arrive before a single tick. The last signal
+            // restores attribution but cannot establish time spent away.
+            if matches!(event, TrackerEvent::Resumed | TrackerEvent::SessionUnlocked) {
+                self.timeline.interrupt();
+            }
+            self.attribution.apply(*event);
+        }
+
+        let pump_alive = self
+            .signals
+            .as_ref()
+            .is_some_and(PlatformSignals::is_running);
+        if !pump_alive {
+            // A pump that died never reports the matching unlock or resume: its
+            // state is a guess, and a tracker stuck paused records nothing at
+            // all. Attribution wins over a dead witness, and the desktop query
+            // is the only lock witness left.
+            self.attribution.apply(TrackerEvent::Resumed);
+            self.attribution.reconcile_locked(is_workstation_locked());
+            return;
+        }
+        // Without the session notification no lock event ever arrives, so the
+        // desktop is asked every tick — otherwise a lock goes unnoticed and a
+        // missed unlock leaves the tracker paused forever.
+        let lock_events = self
+            .signals
+            .as_ref()
+            .is_some_and(PlatformSignals::notifies_lock);
+        // Even a registered pump can miss an unlock. Verify on the next
+        // fallback tick, never on the tick that just received a lock.
+        if needs_desktop_lock_probe(&events, lock_events && !self.attribution.is_paused()) {
+            self.attribution.reconcile_locked(is_workstation_locked());
+        }
+    }
+
+    fn media_playing(&mut self, media: Result<bool, String>) -> bool {
+        match media {
+            Ok(playing) => {
+                self.media_error_logged = false;
+                playing
+            }
+            Err(error) => {
+                if !self.media_error_logged {
+                    self.media_error_logged = true;
+                    eprintln!("[usage-tracker] media signal unavailable: {error}");
+                }
+                false
+            }
+        }
+    }
+
+    /// Registers a newly seen app once and builds the state its spans are keyed
+    /// by.
+    async fn open_foreground(
+        &mut self,
+        sample: ForegroundWindowSample,
+        captured_at: String,
+        idle: bool,
+    ) -> ActiveSession {
+        let first_seen_at = self
+            .first_seen
+            .entry(sample.tracked_app_id.clone())
+            .or_insert_with(|| captured_at.clone())
+            .clone();
+        let tracked_app = TrackedAppFields {
+            id: sample.tracked_app_id.clone(),
+            platform: PLATFORM.to_string(),
+            exe_path: sample.exe_path.clone(),
+            normalized_exe_path: sample.normalized_exe_path.clone(),
+            process_name: sample.process_name.clone(),
+            display_name: resolve_display_name(&sample.exe_path, &sample.process_name).await,
+            icon_ref: resolve_icon_ref(&sample, self.opts.icon_cache_dir.clone()).await,
+            first_seen_at,
+            last_seen_at: captured_at.clone(),
+        };
+
+        if self.registered.insert(tracked_app.id.clone()) {
+            if let Err(error) =
+                persist_tracked_app(&self.ark, &tracked_app, &self.identity.device_id).await
+            {
+                eprintln!("[usage-tracker] register tracked app failed: {error}");
+                // Retry on the next sighting instead of losing the app.
+                self.registered.remove(&tracked_app.id);
+            }
+        }
+
+        ActiveSession {
+            window_title: sample.window_title.clone(),
+            persisted_window_title: sample.window_title,
+            pending_window_title: None,
+            current_is_idle: idle,
+            current_is_private: sample.is_private,
+            tracked_app,
+        }
     }
 }
 
@@ -427,19 +606,78 @@ async fn run(
 /// happened to stay focused. Ticks land at ~poll_interval, so 4× poll (with a
 /// 60s floor) covers scheduling jitter without letting a stall mint phantom
 /// hours.
+fn maximum_tick_gap(poll_interval: Duration) -> Duration {
+    poll_interval.saturating_mul(4).max(Duration::from_secs(60))
+}
+
 fn capped_tick_delta_ms(elapsed: Duration, poll_interval: Duration) -> i64 {
-    let cap_ms = (poll_interval.as_millis() * 4)
-        .max(60_000)
-        .min(i64::MAX as u128) as i64;
-    (elapsed.as_millis().min(i64::MAX as u128) as i64).min(cap_ms)
+    if elapsed > maximum_tick_gap(poll_interval) {
+        return 0;
+    }
+    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// A playing video is a used window even though the keyboard is untouched, so
+/// the span's idle flag follows the media signal rather than input alone. Any
+/// other combination keeps the input reading: media never invents focus.
+fn effective_idle(idle: bool, media_playing: bool) -> bool {
+    idle && !media_playing
 }
 
 #[cfg(target_os = "windows")]
 #[derive(Debug)]
 struct TickProbe {
-    raw_sample: Option<ForegroundWindowSample>,
-    window_snapshot: WindowSnapshot,
+    sample: Option<ForegroundWindowSample>,
     diagnostics: ProcessProbeDiagnostics,
+    media: Result<bool, String>,
+}
+
+#[cfg(target_os = "windows")]
+impl TickProbe {
+    /// Nothing observed: the user is away or the machine is asleep.
+    fn skipped() -> Self {
+        Self {
+            sample: None,
+            diagnostics: ProcessProbeDiagnostics::default(),
+            media: Ok(false),
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+async fn probe_foreground(idle_threshold: Duration) -> TickProbe {
+    match tokio::task::spawn_blocking(move || {
+        let mut diagnostics = ProcessProbeDiagnostics::default();
+        let sample =
+            match capture_foreground_window_with_diagnostics(idle_threshold, &mut diagnostics) {
+                Ok(sample) => sample,
+                Err(error) => {
+                    eprintln!("[usage-tracker] capture failed: {error}");
+                    None
+                }
+            };
+        // Same app, so the audio session probe runs against the window that is
+        // actually in front; without a foreground window there is nothing to
+        // attribute the playback to.
+        let media = match sample.as_ref() {
+            Some(sample) => windows_media::playing_for(sample),
+            None => Ok(false),
+        };
+        TickProbe {
+            sample,
+            diagnostics,
+            media,
+        }
+    })
+    .await
+    {
+        Ok(probe) => probe,
+        Err(error) => TickProbe {
+            sample: None,
+            diagnostics: ProcessProbeDiagnostics::default(),
+            media: Err(format!("probe cancelled: {error}")),
+        },
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -448,81 +686,20 @@ struct TrackerIdentity {
     device_name: String,
 }
 
-#[cfg(target_os = "windows")]
-fn process_window_state_or_dead(
-    pid: u32,
-    expected_normalized_exe_path: &str,
-    snapshot: &mut WindowSnapshot,
-    cache: &mut ProcessProbeCache,
-    diagnostics: &mut ProcessProbeDiagnostics,
-) -> ProcessWindowState {
-    process_window_state_from_probe_result(
-        pid,
-        process_window_state(
-            pid,
-            expected_normalized_exe_path,
-            snapshot,
-            cache,
-            diagnostics,
-        ),
-    )
-}
-
-#[cfg(target_os = "windows")]
-fn process_window_state_from_probe_result(
-    pid: u32,
-    result: Result<ProcessWindowState, String>,
-) -> ProcessWindowState {
-    match result {
-        Ok(state) => state,
-        Err(error) => {
-            eprintln!("[usage-tracker] process window check failed for pid {pid}: {error}");
-            // См. postmortems.md § 2026-06-01 — Usage tracker спамит process window check failed.
-            ProcessWindowState::Dead
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct SessionKey {
-    tracked_app_id: String,
-    pid: u32,
-}
-
-#[cfg(target_os = "windows")]
-impl SessionKey {
-    fn from_sample(sample: &ForegroundWindowSample) -> Self {
-        Self {
-            tracked_app_id: sample.tracked_app_id.clone(),
-            pid: sample.pid,
-        }
-    }
-}
-
+/// The foreground state a usage span is keyed by.
+///
+/// `UsageTimelineKey::from_session` reads this type, so these field names and
+/// meanings are the timeline's input contract: one app id, the title the store
+/// may show, and the two flags. The time itself lives in the timeline.
 #[cfg(target_os = "windows")]
 #[derive(Debug, Clone)]
 struct ActiveSession {
     tracked_app: TrackedAppFields,
-    session_id: String,
-    started_at: String,
-    runtime_ms: i64,
-    foreground_ms: i64,
-    idle_ms: i64,
     window_title: Option<String>,
     persisted_window_title: Option<String>,
     pending_window_title: Option<PendingWindowTitle>,
-    process_name: String,
-    exe_path: String,
-    pid_start: i64,
-    pid_end: i64,
-    current_is_foreground: bool,
-    current_is_visible: bool,
     current_is_idle: bool,
     current_is_private: bool,
-    sample_count: u64,
-    heartbeat_elapsed_ms: i64,
-    hidden_inactive_elapsed_ms: i64,
 }
 
 #[cfg(target_os = "windows")]
@@ -531,35 +708,6 @@ struct PendingWindowTitle {
     title: Option<String>,
     first_seen_at: String,
     stable_ms: i64,
-}
-
-#[cfg(target_os = "windows")]
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct UsageTimelineKey {
-    tracked_app_id: String,
-    window_title: Option<String>,
-    is_idle: bool,
-    is_private: bool,
-}
-
-#[cfg(target_os = "windows")]
-impl UsageTimelineKey {
-    fn from_session(session: &ActiveSession) -> Self {
-        Self {
-            tracked_app_id: session.tracked_app.id.clone(),
-            window_title: session.persisted_window_title.clone(),
-            is_idle: session.current_is_idle,
-            is_private: session.current_is_private,
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
-#[derive(Debug, Clone)]
-struct ActiveUsageSpan {
-    key: UsageTimelineKey,
-    started_at_unix: i64,
-    last_flushed_at_unix: i64,
 }
 
 /// Локальный snapshot полей TrackedApp. Не используем kernel::types::TrackedApp
@@ -581,44 +729,34 @@ struct TrackedAppFields {
 
 #[cfg(target_os = "windows")]
 impl ActiveSession {
-    fn matches(&self, sample: &ForegroundWindowSample) -> bool {
-        self.tracked_app.id == sample.tracked_app_id && self.pid_end == i64::from(sample.pid)
+    fn tracks(&self, sample: &ForegroundWindowSample) -> bool {
+        self.tracked_app.id == sample.tracked_app_id
     }
 
-    fn accumulate(&mut self, delta_ms: i64, is_foreground: bool, is_visible: bool) {
-        self.current_is_foreground = is_foreground;
-        self.current_is_visible = is_visible;
-        if is_visible || is_foreground {
-            self.hidden_inactive_elapsed_ms = 0;
-        } else {
-            self.hidden_inactive_elapsed_ms = self
-                .hidden_inactive_elapsed_ms
-                .saturating_add(delta_ms.max(0));
+    /// Applies this sighting. `idle` is already the effective idle, so a playing
+    /// video keeps the span out of idle and lets its title settle.
+    fn observe(
+        &mut self,
+        sample: &ForegroundWindowSample,
+        captured_at: &str,
+        elapsed_ms: i64,
+        idle: bool,
+    ) {
+        self.tracked_app.last_seen_at = captured_at.to_string();
+        self.current_is_idle = idle;
+        self.current_is_private = sample.is_private;
+        if self
+            .observe_window_title(
+                sample.window_title.clone(),
+                captured_at.to_string(),
+                elapsed_ms,
+                idle,
+                sample.is_private,
+            )
+            .is_some()
+        {
+            self.mark_window_title_persisted();
         }
-        if is_visible {
-            self.runtime_ms += delta_ms;
-        }
-        if is_visible && is_foreground && self.current_is_idle {
-            self.idle_ms += delta_ms;
-        } else if is_visible && is_foreground {
-            self.foreground_ms += delta_ms;
-        }
-        self.sample_count += 1;
-        self.heartbeat_elapsed_ms = self.heartbeat_elapsed_ms.saturating_add(delta_ms);
-    }
-
-    fn should_flush_heartbeat(&self, flush_interval_ms: i64) -> bool {
-        self.heartbeat_elapsed_ms >= flush_interval_ms
-    }
-
-    fn mark_heartbeat_flushed(&mut self) {
-        self.heartbeat_elapsed_ms = 0;
-    }
-
-    fn should_finalize_hidden_inactive(&self, ttl_ms: i64) -> bool {
-        !self.current_is_visible
-            && !self.current_is_foreground
-            && self.hidden_inactive_elapsed_ms >= ttl_ms
     }
 
     fn observe_window_title(
@@ -667,154 +805,10 @@ impl ActiveSession {
         self.persisted_window_title = self.window_title.clone();
         self.pending_window_title = None;
     }
-
-    fn to_usage_session(&self, identity: &TrackerIdentity, ended_at: Option<String>) -> Value {
-        json!({
-            "id": self.session_id,
-            "trackedAppId": self.tracked_app.id,
-            "deviceId": identity.device_id,
-            "deviceName": identity.device_name,
-            "platform": PLATFORM,
-            "startedAt": self.started_at,
-            "endedAt": ended_at,
-            "runtimeMs": self.runtime_ms,
-            "foregroundMs": self.foreground_ms,
-            "idleMs": self.idle_ms,
-            "windowTitle": self.window_title,
-            "processName": self.process_name,
-            "exePath": self.exe_path,
-            "pidStart": self.pid_start,
-            "pidEnd": self.pid_end,
-            "metaJson": {
-                "source": "usage-tracker",
-                "sampleCount": self.sample_count,
-                "runtimeMs": self.runtime_ms,
-                "visible": self.current_is_visible,
-            },
-        })
-    }
 }
 
 #[cfg(target_os = "windows")]
-fn update_active_session(
-    active: &mut ActiveSession,
-    sample: ForegroundWindowSample,
-    captured_at: String,
-    elapsed_ms: i64,
-) {
-    debug_assert!(active.matches(&sample));
-    active.tracked_app.last_seen_at = captured_at.clone();
-    active.current_is_foreground = true;
-    active.current_is_idle = sample.is_idle;
-    active.current_is_private = sample.is_private;
-    active.pid_end = i64::from(sample.pid);
-
-    if active
-        .observe_window_title(
-            sample.window_title.clone(),
-            captured_at,
-            elapsed_ms,
-            sample.is_idle,
-            sample.is_private,
-        )
-        .is_some()
-    {
-        active.mark_window_title_persisted();
-    }
-}
-
-#[cfg(target_os = "windows")]
-async fn start_session(
-    ark: &Arc<ArkHost>,
-    identity: &TrackerIdentity,
-    first_seen_cache: &mut HashMap<String, String>,
-    sample: ForegroundWindowSample,
-    captured_at: String,
-    icon_cache_dir: Option<PathBuf>,
-) -> Result<ActiveSession, String> {
-    let first_seen_at = first_seen_cache
-        .entry(sample.tracked_app_id.clone())
-        .or_insert_with(|| captured_at.clone())
-        .clone();
-    let tracked_app = TrackedAppFields {
-        id: sample.tracked_app_id.clone(),
-        platform: PLATFORM.to_string(),
-        exe_path: sample.exe_path.clone(),
-        normalized_exe_path: sample.normalized_exe_path.clone(),
-        process_name: sample.process_name.clone(),
-        display_name: resolve_display_name(&sample.exe_path, &sample.process_name).await,
-        icon_ref: resolve_icon_ref(&sample, icon_cache_dir).await,
-        first_seen_at,
-        last_seen_at: captured_at.clone(),
-    };
-
-    persist_tracked_app(ark, &tracked_app, &identity.device_id).await?;
-
-    let session = ActiveSession {
-        tracked_app,
-        session_id: new_uuid(),
-        started_at: captured_at.clone(),
-        runtime_ms: 0,
-        foreground_ms: 0,
-        idle_ms: 0,
-        window_title: sample.window_title.clone(),
-        persisted_window_title: sample.window_title.clone(),
-        pending_window_title: None,
-        process_name: sample.process_name.clone(),
-        exe_path: sample.exe_path.clone(),
-        pid_start: i64::from(sample.pid),
-        pid_end: i64::from(sample.pid),
-        current_is_foreground: true,
-        current_is_visible: true,
-        current_is_idle: sample.is_idle,
-        current_is_private: sample.is_private,
-        sample_count: 1,
-        heartbeat_elapsed_ms: 0,
-        hidden_inactive_elapsed_ms: 0,
-    };
-
-    persist_usage_session(
-        ark,
-        &session.to_usage_session(identity, None),
-        &identity.device_id,
-    )
-    .await?;
-    Ok(session)
-}
-
-#[cfg(target_os = "windows")]
-fn overflow_session_keys(active_sessions: &HashMap<SessionKey, ActiveSession>) -> Vec<SessionKey> {
-    if active_sessions.len() <= MAX_ACTIVE_SESSIONS {
-        return Vec::new();
-    }
-
-    let mut candidates = active_sessions
-        .iter()
-        .filter(|(_, session)| !session.current_is_foreground)
-        .map(|(key, session)| {
-            (
-                key.clone(),
-                session.current_is_visible,
-                session.hidden_inactive_elapsed_ms,
-                session.started_at.clone(),
-            )
-        })
-        .collect::<Vec<_>>();
-    candidates.sort_by(|a, b| {
-        a.1.cmp(&b.1)
-            .then_with(|| b.2.cmp(&a.2))
-            .then_with(|| a.3.cmp(&b.3))
-    });
-
-    candidates
-        .into_iter()
-        .take(active_sessions.len().saturating_sub(MAX_ACTIVE_SESSIONS))
-        .map(|(key, _, _, _)| key)
-        .collect()
-}
-
-#[cfg(target_os = "windows")]
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct UsageTrackerDiagnostics {
     state: Arc<UsageTrackerDiagnosticsState>,
     last_log_at: Option<std::time::Instant>,
@@ -834,8 +828,9 @@ impl UsageTrackerDiagnostics {
     fn observe(
         &mut self,
         tick_ms: i64,
-        active_sessions: usize,
-        probe_diagnostics: &ProcessProbeDiagnostics,
+        mut tick: TickDiagnostics,
+        attribution_reason: &str,
+        probe: ProcessProbeDiagnostics,
     ) {
         let now = std::time::Instant::now();
         self.tick_ms_samples.push(tick_ms.max(0));
@@ -847,24 +842,20 @@ impl UsageTrackerDiagnostics {
             return;
         }
 
-        let p95 = percentile(&mut self.tick_ms_samples, 95);
-        self.state.observe(
-            p95.max(0) as u64,
-            active_sessions,
-            u64::from(probe_diagnostics.enum_windows_calls),
-            u64::from(probe_diagnostics.process_path_queries),
-        );
+        tick.tick_p95_ms = percentile(&mut self.tick_ms_samples, 95).max(0) as u64;
+        self.state.observe(tick);
         eprintln!(
             "[usage-tracker] diagnostics usage_tracker.tick_ms={} usage_tracker.tick_ms.p95={} \
-                 usage_tracker.active_sessions={} usage_tracker.enum_windows_calls_per_tick={} \
-                 usage_tracker.process_path_queries_per_tick={} \
-                 usage_tracker.visible_window_count={}",
+                 usage_tracker.events_available={} usage_tracker.attribution={} \
+                 usage_tracker.idle={} usage_tracker.media_playing={} \
+                 usage_tracker.process_path_queries_per_tick={}",
             tick_ms,
-            p95,
-            active_sessions,
-            probe_diagnostics.enum_windows_calls,
-            probe_diagnostics.process_path_queries,
-            probe_diagnostics.visible_window_count,
+            tick.tick_p95_ms,
+            tick.events_available,
+            attribution_reason,
+            tick.idle,
+            tick.media_playing,
+            probe.process_path_queries,
         );
         self.last_log_at = Some(now);
         self.tick_ms_samples.clear();
@@ -879,116 +870,6 @@ fn percentile(samples: &mut [i64], percentile: usize) -> i64 {
     samples.sort_unstable();
     let rank = ((samples.len() - 1) * percentile) / 100;
     samples[rank]
-}
-
-#[cfg(target_os = "windows")]
-async fn persist_compact_usage_span(
-    ark: &Arc<ArkHost>,
-    identity: &TrackerIdentity,
-    span: &ActiveUsageSpan,
-    ended_at_unix: i64,
-    updated_at: &str,
-) -> Result<(), String> {
-    if ended_at_unix <= span.started_at_unix {
-        return Ok(());
-    }
-    let flags = i64::from(span.key.is_idle) | (i64::from(span.key.is_private) << 1);
-    ark_request(
-        ark,
-        "usage.spans.upsert",
-        json!({
-            "usage_span": {
-                "deviceId": identity.device_id,
-                "startedAtUnix": span.started_at_unix,
-                "endedAtUnix": ended_at_unix,
-                "trackedAppId": span.key.tracked_app_id,
-                "windowTitle": span.key.window_title,
-                "flags": flags,
-                "updatedAt": updated_at,
-            }
-        }),
-    )
-    .await
-    .map(|_| ())
-}
-
-#[cfg(target_os = "windows")]
-async fn update_usage_timeline(
-    ark: &Arc<ArkHost>,
-    identity: &TrackerIdentity,
-    active: &mut Option<ActiveUsageSpan>,
-    current: Option<UsageTimelineKey>,
-    now_unix: i64,
-    updated_at: &str,
-) -> Result<(), String> {
-    let state_changed = active.as_ref().map(|span| &span.key) != current.as_ref();
-    if state_changed {
-        if let Some(previous) = active.as_ref() {
-            let ended_at = clamp_span_end(previous, now_unix);
-            persist_compact_usage_span(ark, identity, previous, ended_at, updated_at).await?;
-        }
-        *active = current.map(|key| ActiveUsageSpan {
-            key,
-            started_at_unix: now_unix,
-            last_flushed_at_unix: now_unix,
-        });
-        return Ok(());
-    }
-
-    if let Some(span) = active.as_mut() {
-        if now_unix.saturating_sub(span.last_flushed_at_unix) >= USAGE_SPAN_HEARTBEAT_SECS {
-            let ended_at = clamp_span_end(span, now_unix);
-            persist_compact_usage_span(ark, identity, span, ended_at, updated_at).await?;
-            span.last_flushed_at_unix = now_unix;
-        }
-    }
-    Ok(())
-}
-
-/// Wall-clock span end, clamped to at most MAX_USAGE_SPAN_GAP_SECS past the
-/// last flush — a stalled/suspended tick must not stretch the span.
-#[cfg(target_os = "windows")]
-fn clamp_span_end(span: &ActiveUsageSpan, now_unix: i64) -> i64 {
-    now_unix
-        .min(
-            span.last_flushed_at_unix
-                .saturating_add(MAX_USAGE_SPAN_GAP_SECS),
-        )
-        .max(span.started_at_unix)
-}
-
-#[cfg(target_os = "windows")]
-async fn flush_session_heartbeat(
-    ark: &Arc<ArkHost>,
-    identity: &TrackerIdentity,
-    active: &mut ActiveSession,
-    device_id: &str,
-) -> Result<(), String> {
-    // См. postmortems.md § 2026-06-06. Per-poll writes bump ARK sync state and
-    // keep the ARK service hot; heartbeat is a bounded durability checkpoint. Do
-    // not persist tracked_app here: last_seen_at can wait until session end, and
-    // each extra upsert rewrites the sync version vector on large dev DBs.
-    persist_usage_session(ark, &active.to_usage_session(identity, None), device_id).await?;
-    active.mark_heartbeat_flushed();
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-async fn finalize_session(
-    ark: &Arc<ArkHost>,
-    identity: &TrackerIdentity,
-    active: &ActiveSession,
-    ended_at: String,
-    _kind: &str,
-) -> Result<(), String> {
-    persist_tracked_app(ark, &active.tracked_app, &identity.device_id).await?;
-    persist_usage_session(
-        ark,
-        &active.to_usage_session(identity, Some(ended_at.clone())),
-        &identity.device_id,
-    )
-    .await?;
-    Ok(())
 }
 
 // ----- ARK access helpers (через ArkHost) -----
@@ -1052,20 +933,6 @@ async fn persist_tracked_app(
     .map(|_| ())
 }
 
-async fn persist_usage_session(
-    ark: &Arc<ArkHost>,
-    session: &Value,
-    device_id: &str,
-) -> Result<(), String> {
-    ark_request(
-        ark,
-        "usage.sessions.upsert",
-        json!({ "usage_session": session, "device_id": device_id }),
-    )
-    .await
-    .map(|_| ())
-}
-
 // ----- utils -----
 
 #[cfg(target_os = "windows")]
@@ -1123,10 +990,6 @@ async fn resolve_display_name(exe_path: &str, process_name: &str) -> Option<Stri
     })
 }
 
-fn new_uuid() -> String {
-    uuid::Uuid::new_v4().to_string()
-}
-
 fn new_uuid_simple() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
@@ -1179,6 +1042,52 @@ mod tests {
         assert!(!opts.matches_exclude("chrome.exe", None));
     }
 
+    #[test]
+    fn tick_delta_is_capped_so_stalls_do_not_mint_phantom_time() {
+        // Regression: a suspended tracker must not credit the whole
+        // gap. Normal ticks stay untouched; a suspended interval earns no time.
+        let poll = Duration::from_millis(DEFAULT_POLL_MS);
+        assert_eq!(
+            capped_tick_delta_ms(Duration::from_millis(5_000), poll),
+            5_000
+        );
+        assert_eq!(
+            capped_tick_delta_ms(Duration::from_millis(45_000), poll),
+            45_000
+        );
+        assert_eq!(capped_tick_delta_ms(Duration::from_secs(8 * 3600), poll), 0);
+    }
+
+    #[test]
+    fn media_playback_keeps_a_watched_video_out_of_idle() {
+        // The whole point of the media signal: input says idle, playback says
+        // the window is in use.
+        assert!(!effective_idle(true, true));
+        // An active machine stays active either way.
+        assert!(!effective_idle(false, true));
+        assert!(!effective_idle(false, false));
+        // Silence restores the input reading.
+        assert!(effective_idle(true, false));
+    }
+
+    #[test]
+    fn diagnostics_round_trip_every_field() {
+        let state = UsageTrackerDiagnosticsState::default();
+        state.observe(TickDiagnostics {
+            tick_p95_ms: 12,
+            events_available: true,
+            attribution_paused: true,
+            idle: true,
+            media_playing: true,
+        });
+        let snapshot = state.snapshot();
+        assert_eq!(snapshot.tick_p95_ms, 12);
+        assert!(snapshot.events_available);
+        assert!(snapshot.attribution_paused);
+        assert!(snapshot.idle);
+        assert!(snapshot.media_playing);
+    }
+
     #[cfg(target_os = "windows")]
     fn test_session() -> ActiveSession {
         ActiveSession {
@@ -1193,125 +1102,53 @@ mod tests {
                 first_seen_at: "2026-01-01T00:00:00.000Z".to_string(),
                 last_seen_at: "2026-01-01T00:00:00.000Z".to_string(),
             },
-            session_id: "session-1".to_string(),
-            started_at: "2026-01-01T00:00:00.000Z".to_string(),
-            runtime_ms: 0,
-            foreground_ms: 0,
-            idle_ms: 0,
             window_title: Some("Demo".to_string()),
             persisted_window_title: Some("Demo".to_string()),
             pending_window_title: None,
-            process_name: "demo.exe".to_string(),
-            exe_path: r"C:\Games\Demo\demo.exe".to_string(),
-            pid_start: 100,
-            pid_end: 100,
-            current_is_foreground: true,
-            current_is_visible: true,
             current_is_idle: false,
             current_is_private: false,
-            sample_count: 0,
-            heartbeat_elapsed_ms: 0,
-            hidden_inactive_elapsed_ms: 0,
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn test_sample() -> ForegroundWindowSample {
+        ForegroundWindowSample {
+            tracked_app_id: "app-1".to_string(),
+            exe_path: r"C:\Games\Demo\demo.exe".to_string(),
+            normalized_exe_path: r"c:\games\demo\demo.exe".to_string(),
+            process_name: "demo.exe".to_string(),
+            window_title: Some("Demo".to_string()),
+            pid: 100,
+            is_idle: false,
+            is_private: false,
         }
     }
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn active_session_counts_background_runtime_without_foreground() {
-        let mut session = test_session();
-        session.accumulate(1_000, true, true);
-        session.accumulate(2_000, false, true);
+    fn a_session_only_tracks_its_own_app() {
+        let session = test_session();
+        assert!(session.tracks(&test_sample()));
 
-        assert_eq!(session.runtime_ms, 3_000);
-        assert_eq!(session.foreground_ms, 1_000);
-        assert_eq!(session.idle_ms, 0);
+        let mut other = test_sample();
+        other.tracked_app_id = "app-2".to_string();
+        assert!(!session.tracks(&other));
     }
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn active_session_counts_idle_foreground_separately_from_runtime() {
+    fn observe_takes_the_effective_idle_flag() {
         let mut session = test_session();
-        session.current_is_idle = true;
-        session.accumulate(1_000, true, true);
-        session.accumulate(2_000, false, true);
+        let sample = test_sample();
 
-        assert_eq!(session.runtime_ms, 3_000);
-        assert_eq!(session.foreground_ms, 0);
-        assert_eq!(session.idle_ms, 1_000);
-    }
+        session.observe(&sample, "2026-01-01T00:01:00.000Z", 5_000, true);
+        assert!(session.current_is_idle);
+        assert_eq!(session.tracked_app.last_seen_at, "2026-01-01T00:01:00.000Z");
 
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn active_session_does_not_count_hidden_runtime() {
-        let mut session = test_session();
-        session.accumulate(1_000, true, true);
-        session.accumulate(5_000, false, false);
-
-        assert_eq!(session.runtime_ms, 1_000);
-        assert_eq!(session.foreground_ms, 1_000);
-        assert_eq!(session.idle_ms, 0);
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn hidden_inactive_session_expires_after_ttl() {
-        // Regression: 2026-06-08. Hidden sessions must not accumulate forever
-        // and force per-tick Win32 probes for the rest of the day.
-        let mut session = test_session();
-        session.accumulate(HIDDEN_INACTIVE_SESSION_TTL_MS - 1, false, false);
-        assert!(!session.should_finalize_hidden_inactive(HIDDEN_INACTIVE_SESSION_TTL_MS));
-
-        session.accumulate(1, false, false);
-        assert!(session.should_finalize_hidden_inactive(HIDDEN_INACTIVE_SESSION_TTL_MS));
-
-        session.accumulate(1_000, false, true);
-        assert!(!session.should_finalize_hidden_inactive(HIDDEN_INACTIVE_SESSION_TTL_MS));
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn overflow_session_keys_prunes_hidden_background_before_visible() {
-        // Regression: 2026-06-08. A hard cap keeps the active session map
-        // bounded even if many processes stay alive after losing all windows.
-        let mut sessions = HashMap::new();
-        for index in 0..=MAX_ACTIVE_SESSIONS {
-            let mut session = test_session();
-            session.session_id = format!("session-{index}");
-            session.started_at = format!("2026-01-01T00:00:{index:02}.000Z");
-            session.current_is_foreground = false;
-            session.current_is_visible = index % 2 == 0;
-            session.hidden_inactive_elapsed_ms = index as i64;
-            sessions.insert(
-                SessionKey {
-                    tracked_app_id: format!("app-{index}"),
-                    pid: index as u32 + 100,
-                },
-                session,
-            );
-        }
-
-        let pruned = overflow_session_keys(&sessions);
-        assert_eq!(pruned.len(), 1);
-        let pruned_session = sessions.get(&pruned[0]).expect("pruned session exists");
-        assert!(!pruned_session.current_is_visible);
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn active_session_heartbeat_flush_is_rate_limited() {
-        // Regression: 2026-06-06. Persisting the session every 1s poll kept
-        // ARK sync/version-vector hot while the foreground window was stable.
-        let mut session = test_session();
-        for _ in 0..59 {
-            session.accumulate(1_000, true, true);
-            assert!(!session.should_flush_heartbeat(SESSION_HEARTBEAT_FLUSH_MS));
-        }
-
-        session.accumulate(1_000, true, true);
-        assert!(session.should_flush_heartbeat(SESSION_HEARTBEAT_FLUSH_MS));
-
-        session.mark_heartbeat_flushed();
-        assert!(!session.should_flush_heartbeat(SESSION_HEARTBEAT_FLUSH_MS));
+        // A playing video reports the span as active even though the reading
+        // was idle; the effective flag is what the timeline key carries.
+        session.observe(&sample, "2026-01-01T00:02:00.000Z", 5_000, false);
+        assert!(!session.current_is_idle);
     }
 
     #[cfg(target_os = "windows")]
@@ -1360,75 +1197,24 @@ mod tests {
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn active_time_is_focus_minus_idle_not_visible_runtime() {
-        // regression, the Raycast case: a launcher sits visible in the
-        // background for hours but is focused for seconds. Active time is
-        // foreground&&!idle only — runtime (visible) stays a separate counter.
+    fn an_idle_window_never_persists_a_flickering_title() {
+        // Regression: an idle video or slide deck rewrites its title constantly;
+        // those titles must never reach the store.
         let mut session = test_session();
-        for _ in 0..100 {
-            session.accumulate(60_000, false, true); // visible, not focused
+        for tick in 0..20 {
+            let title = format!("Noise {tick}");
+            assert_eq!(
+                session.observe_window_title(
+                    Some(title),
+                    format!("2026-01-01T00:00:{tick:02}Z"),
+                    1_000,
+                    true,
+                    false,
+                ),
+                None
+            );
         }
-        session.current_is_idle = false;
-        session.accumulate(5_000, true, true); // briefly focused
-        session.current_is_idle = true;
-        session.accumulate(300_000, true, true); // focused but idle
-
-        assert_eq!(session.foreground_ms, 5_000);
-        assert_eq!(session.idle_ms, 300_000);
-        assert_eq!(session.runtime_ms, 6_305_000);
-    }
-
-    #[test]
-    fn tick_delta_is_capped_so_stalls_do_not_mint_phantom_time() {
-        // Regression: a suspended tracker must not credit the whole
-        // gap. Normal ticks stay untouched; an 8h sleep collapses to the cap.
-        let poll = Duration::from_millis(DEFAULT_POLL_MS);
-        assert_eq!(
-            capped_tick_delta_ms(Duration::from_millis(5_000), poll),
-            5_000
-        );
-        assert_eq!(
-            capped_tick_delta_ms(Duration::from_millis(45_000), poll),
-            45_000
-        );
-        assert_eq!(
-            capped_tick_delta_ms(Duration::from_secs(8 * 3600), poll),
-            60_000
-        );
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn usage_span_end_is_capped_past_last_flush() {
-        let span = ActiveUsageSpan {
-            key: UsageTimelineKey {
-                tracked_app_id: "app".to_string(),
-                window_title: None,
-                is_idle: false,
-                is_private: false,
-            },
-            started_at_unix: 1_000,
-            last_flushed_at_unix: 1_060,
-        };
-        // Normal heartbeat pace — end follows now.
-        assert_eq!(clamp_span_end(&span, 1_120), 1_120);
-        // Stall: end is clamped to last_flush + MAX_USAGE_SPAN_GAP_SECS.
-        assert_eq!(clamp_span_end(&span, 1_060 + 8 * 3_600), 1_300);
-        // Clock skew backwards never produces an end before the start.
-        assert_eq!(clamp_span_end(&span, 100), 1_000);
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn process_window_probe_error_ends_session() {
-        // Regression: 2026-06-01. Win32 probe errors for stale PIDs must not keep
-        // sessions alive forever while logging every poll tick.
-        let state = process_window_state_from_probe_result(
-            1364,
-            Err("Присоединенное к системе устройство не работает. (0x8007001F)".to_string()),
-        );
-
-        assert_eq!(state, ProcessWindowState::Dead);
+        assert_eq!(session.persisted_window_title, Some("Demo".to_string()));
     }
 
     #[cfg(target_os = "windows")]

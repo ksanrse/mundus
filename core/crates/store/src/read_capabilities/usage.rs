@@ -22,6 +22,26 @@ impl UsageReadCapabilities<'_> {
         )
     }
 
+    /// The same snapshot over `[from_ms, to_ms)` in Unix milliseconds, so a
+    /// caller can ask for an exact interval instead of a trailing day count.
+    pub fn analytics_between(
+        &self,
+        from_ms: i64,
+        to_ms: i64,
+        top_apps_limit: i64,
+        recent_sessions_limit: i64,
+        windows_dir: Option<&str>,
+    ) -> Result<domain::types::UsageAnalyticsSnapshot, String> {
+        crate::usage_queries::load_usage_analytics_between(
+            self.connection,
+            from_ms,
+            to_ms,
+            top_apps_limit,
+            recent_sessions_limit,
+            windows_dir,
+        )
+    }
+
     pub fn recent_processes(&self, limit: i64) -> Result<Vec<UsageProcessCandidate>, String> {
         crate::usage_queries::list_recent_usage_processes(self.connection, limit)
     }
@@ -41,5 +61,30 @@ impl UsageReadCapabilities<'_> {
         range_end: Option<&str>,
     ) -> Result<domain::types::UsageTimeSummary, String> {
         crate::usage_queries::load_usage_summary(self.connection, bindings, range_start, range_end)
+    }
+
+    pub fn app_labels(
+        &self,
+        ids: &[String],
+    ) -> Result<std::collections::BTreeMap<String, domain::types::UsageAppLabel>, String> {
+        crate::usage_queries::load_app_labels(self.connection, ids)
+    }
+
+    pub fn timeline(
+        &self,
+        day: &str,
+        device_id: Option<&str>,
+        offset: i64,
+        limit: i64,
+        include_titles: bool,
+    ) -> Result<domain::types::UsageTimeline, String> {
+        crate::usage_queries::load_usage_timeline(
+            self.connection,
+            day,
+            device_id,
+            offset,
+            limit,
+            include_titles,
+        )
     }
 }

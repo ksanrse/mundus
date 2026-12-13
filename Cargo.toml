@@ -4,7 +4,6 @@ members = [
   "runtime",
   "runtime/crates/pe-version-info",
   "runtime/crates/engine-base",
-  "runtime/crates/engine-dictation",
   "runtime/crates/engine-indexes",
   "runtime/crates/engine-mobile",
   "core/crates/domain",

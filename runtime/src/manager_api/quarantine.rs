@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 const QUARANTINE_DIR_NAME: &str = "legacy-quarantine";
 
-fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
+pub(super) fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -57,7 +57,7 @@ fn validated_quarantine_dir(data_dir: &Path) -> Result<Option<PathBuf>, String> 
 /// Refuse to delete a tree containing links — removing the link itself is
 /// safe, but a junction sitting inside legacy-quarantine means something
 /// placed it there on purpose; the user can inspect it first.
-fn contains_reparse_point(dir: &Path) -> Result<bool, String> {
+pub(super) fn contains_reparse_point(dir: &Path) -> Result<bool, String> {
     for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let metadata = entry.metadata().map_err(|e| e.to_string())?;

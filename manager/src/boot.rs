@@ -246,6 +246,14 @@ pub fn stop_engine() -> Result<(), String> {
     if let Some(dir) = directory.as_deref().and_then(engine_data_dir_env) {
         command.env("MUNDUS_DATA_DIR", dir);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Separate process group, no console of its own: without
+        // CREATE_NO_WINDOW the GUI Manager flashes a console window for the
+        // `--shutdown` call.
+        command.creation_flags(0x00000200 | 0x08000000);
+    }
     let status = command
         .status()
         .map_err(|error| format!("Не удалось попросить Engine остановиться: {error}"))?;

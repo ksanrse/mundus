@@ -22,6 +22,7 @@ use serde_json::json;
 
 use crate::ark_host::ArkHost;
 
+mod compress;
 mod retention;
 
 const SYNC_KV_LAST_BACKUP: &str = "mundus.last_backup_ts";
@@ -39,11 +40,14 @@ fn interval_hours() -> u64 {
         .unwrap_or(24)
 }
 
-fn retain_count() -> usize {
+/// Сколько снимков держать: env override для тестов, иначе настройка Engine,
+/// иначе default 7.
+fn retain_count(data_dir: &Path) -> usize {
     std::env::var("MUNDUS_BACKUP_RETAIN_COUNT")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(7)
+        .filter(|v| (1..=100).contains(v))
+        .unwrap_or_else(|| crate::engine_settings::backup_retention_count(data_dir))
 }
 
 fn backup_filename(now: DateTime<Utc>) -> String {
@@ -54,6 +58,8 @@ fn parse_backup_timestamp(name: &str) -> Option<DateTime<Utc>> {
     let stripped = name
         .strip_prefix(BACKUP_FILE_PREFIX)
         .or_else(|| name.strip_prefix(LEGACY_BACKUP_FILE_PREFIX))?;
+    // Сжатые бэкапы хранятся как `<id>.gz` — суффикс не ломает timestamp.
+    let stripped = stripped.strip_suffix(".gz").unwrap_or(stripped);
     let parsed = chrono::NaiveDateTime::parse_from_str(stripped, "%Y-%m-%d-%H%M%S").ok()?;
     Some(parsed.and_utc())
 }
@@ -226,8 +232,8 @@ fn ensure_backups_dir(data_dir: &Path) -> Result<PathBuf, String> {
 
 /// Применить retention к `<data_dir>/backups/` (см. retention.rs: ротация +
 /// orphan sidecar'ы + stale restore temps). Failure не фатален — логируем.
-fn enforce_retention(backups_dir: &Path) {
-    match retention::enforce(backups_dir, retain_count()) {
+fn enforce_retention(data_dir: &Path, backups_dir: &Path) {
+    match retention::enforce(backups_dir, retain_count(data_dir)) {
         Ok(report) if report.total_removed() > 0 => eprintln!(
             "[db-backup] retention: {} rotated, {} sidecars, {} pre-restore, {} restore temps \
                  removed",
@@ -280,9 +286,16 @@ pub async fn run_backup_now(ark: &ArkHost, data_dir: &Path) -> Result<PathBuf, S
     BACKUP_ACTIVE.store(false, Ordering::SeqCst);
     wait_result?;
 
+    // Сжимаем снимок: база ~150 МБ текстовая, gzip сокращает её в разы.
+    // Ошибка сжатия не роняет бэкап — останется plain-файл.
+    match compress::compress_backup_file(&dest).await {
+        Ok(gz) => eprintln!("[db-backup] compressed → {gz:?}"),
+        Err(e) => eprintln!("[db-backup] compression skipped, plain backup kept: {e}"),
+    }
+
     write_last_backup_ts(ark, now).await?;
 
-    enforce_retention(&backups_dir);
+    enforce_retention(data_dir, &backups_dir);
 
     eprintln!(
         "[db-backup] success → {dest:?} ({} ms, background-priority chunked copy)",
@@ -337,10 +350,16 @@ async fn list_snapshots(ark: &ArkHost) -> Result<serde_json::Value, String> {
 
 async fn validate_snapshot(
     ark: &ArkHost,
+    data_dir: &Path,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let id = snapshot_id(params)?;
-    core_snapshot_request(ark, "backup.check", json!({ "backup_id": id })).await
+    let (core_id, prepared) = compress::prepare_plain_for_core(data_dir, id).await?;
+    let result = core_snapshot_request(ark, "backup.check", json!({ "backup_id": core_id })).await;
+    if let Some(plain) = prepared {
+        let _ = std::fs::remove_file(plain);
+    }
+    result
 }
 
 /// Атомарный restore через Core. После успеха публикует `db_restored` всем
@@ -348,10 +367,18 @@ async fn validate_snapshot(
 /// они обязаны перечитать ARK.
 async fn restore_snapshot(
     ark: &ArkHost,
+    data_dir: &Path,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let id = snapshot_id(params)?;
-    let report = core_snapshot_request(ark, "backup.restore", json!({ "backup_id": id })).await?;
+    let (core_id, prepared) = compress::prepare_plain_for_core(data_dir, id).await?;
+    let report =
+        core_snapshot_request(ark, "backup.restore", json!({ "backup_id": core_id })).await;
+    // Распакованный plain-файл — временный: Core закончил, .gz остаётся.
+    if let Some(plain) = prepared {
+        let _ = std::fs::remove_file(plain);
+    }
+    let report = report?;
     let mut event = serde_json::Map::new();
     event.insert("event".to_string(), json!("db_restored"));
     if let Some(fields) = report.as_object() {
@@ -374,8 +401,8 @@ pub async fn handle_manager_op(
         "db_backups.create" => run_backup_now(ark, data_dir)
             .await
             .map(|path| json!({ "path": path })),
-        "db_backups.validate" => validate_snapshot(ark, params).await,
-        "db_backups.restore" => restore_snapshot(ark, params).await,
+        "db_backups.validate" => validate_snapshot(ark, data_dir, params).await,
+        "db_backups.restore" => restore_snapshot(ark, data_dir, params).await,
         _ => Err(format!("manager.{op}: unknown-operation")),
     }
 }
@@ -384,6 +411,16 @@ pub async fn handle_manager_op(
 /// сделать backup. Вызывается на старте backend (не как periodic timer —
 /// backend каждый restart дёргает; для long-running daemon процессов
 /// можно добавить отдельный tick'нутый scheduler позже).
+/// Применить retention прямо сейчас — после смены настройки «сколько копий
+/// держать» старые снимки должны уйти сразу, не дожидаясь следующего backup.
+pub fn enforce_retention_now(data_dir: &Path) {
+    match validated_backups_dir(data_dir, false) {
+        Ok(Some(backups_dir)) => enforce_retention(data_dir, &backups_dir),
+        Ok(None) => {}
+        Err(e) => eprintln!("[db-backup] retention after settings change skipped: {e}"),
+    }
+}
+
 pub async fn maybe_backup_on_startup(ark: Arc<ArkHost>, data_dir: PathBuf) {
     // Retention применяем на каждом старте, а не только когда backup due:
     // между интервалами orphan sidecar'ы и stale restore temps копились бы
@@ -396,7 +433,12 @@ pub async fn maybe_backup_on_startup(ark: Arc<ArkHost>, data_dir: PathBuf) {
                 .get_or_init(|| tokio::sync::Mutex::new(()))
                 .lock()
                 .await;
-            enforce_retention(&backups_dir);
+            enforce_retention(&data_dir, &backups_dir);
+            // Снимки, сделанные до появления сжатия, дожимаем один раз на старте.
+            let compressed = compress::compress_existing_backups(&data_dir).await;
+            if compressed > 0 {
+                eprintln!("[db-backup] compressed {compressed} existing plain backup(s)");
+            }
         }
         Ok(None) => {}
         Err(e) => eprintln!("[db-backup] startup retention skipped: {e}"),

@@ -31,18 +31,15 @@ use gpui::{
     canvas, div, prelude::*, px, Rgba, SharedString, TransformationMatrix, WindowControlArea,
 };
 
-/// The strip `setTitleBar` takes for the app's own bar; the pages' heading row
-/// is laid out inside it. Tall enough that the heading's title and the sidebar's
-/// search field keep air above them — at 36 they hugged the top edge, while the
-/// macOS build puts both in a 48-point band. `ui/chrome.ts` carries the same
-/// number; the two must agree or the caption buttons land in the pages' row.
-pub const TITLEBAR_HEIGHT: f32 = 44.;
-/// A caption button's width, and the three together are the `138` points
-/// `titleBar()` reserves while NSH owns the window.
-const BUTTON_WIDTH: f32 = 46.;
-/// The glyph's box: the SVGs' own 16-point viewBox, so their 6.5-point shapes
-/// land at the size Zeron's titlebar draws them.
-const GLYPH: f32 = 16.;
+/// Atlas uses the same inset from the top and right edges. Keep this in sync
+/// with ui/chrome.ts for the drag region and the page fade.
+const BUTTON_SIZE: f32 = 24.;
+const BUTTON_INSET: f32 = 16.;
+/// The plate's corner, the way Atlas draws its own controls.
+const BUTTON_RADIUS: f32 = 6.;
+/// The glyph's box: the SVGs' own 16-point viewBox, drawn at Atlas's 14 so the
+/// thin shapes of Zeron's titlebar read at the button's size.
+const GLYPH: f32 = 14.;
 
 /// Zeron's caption glyphs, verbatim (`assets/icons/README.md` says where they
 /// come from and under which licence).
@@ -136,13 +133,14 @@ fn button(
     div()
         .id(id)
         .absolute()
-        .top_0()
-        .right(px(area_right))
-        .w(px(BUTTON_WIDTH))
-        .h(px(TITLEBAR_HEIGHT))
+        .top(px(BUTTON_INSET))
+        .right(px(BUTTON_INSET + area_right))
+        .w(px(BUTTON_SIZE))
+        .h(px(BUTTON_SIZE))
         .flex()
         .items_center()
         .justify_center()
+        .rounded(px(BUTTON_RADIUS))
         .window_control_area(area)
         .hover(move |style| style.bg(colors.hover))
         .active(move |style| style.bg(colors.press))
@@ -166,14 +164,14 @@ pub fn controls(dark: bool) -> Option<impl IntoElement> {
                 "caption-min",
                 Control::Minimize,
                 WindowControlArea::Min,
-                BUTTON_WIDTH * 2.,
+                BUTTON_SIZE * 2.,
                 colors,
             ))
             .child(button(
                 "caption-max",
                 Control::Maximize,
                 WindowControlArea::Max,
-                BUTTON_WIDTH,
+                BUTTON_SIZE,
                 colors,
             ))
             .child(button(
@@ -213,6 +211,17 @@ pub fn start_move(window: &mut gpui::Window, cx: &mut gpui::App) {
     }
 }
 
+/// Pins the window's minimum size, in logical points: the pages are drawn for
+/// 800×600 and a smaller window would crush them. `WindowOptions.window_min_size`
+/// covers this on platforms that take it; on Windows the floor is pinned on
+/// `WM_GETMINMAXINFO` itself, so no host or scale can talk it out of it.
+pub fn enforce_min_size(window: &gpui::Window, width: f32, height: f32) {
+    #[cfg(target_os = "windows")]
+    native::enforce_min_size(window, width, height);
+    #[cfg(not(target_os = "windows"))]
+    let _ = (window, width, height);
+}
+
 /// Registers the caption buttons' presses. Painted with the shell, so it is
 /// registered once per frame, as input listeners are.
 #[cfg(target_os = "windows")]
@@ -234,8 +243,10 @@ mod native {
     use gpui::{px, DispatchPhase, MouseButton, MouseDownEvent, Pixels, Window};
     use std::cell::Cell;
     use std::rc::Rc;
+    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::Mutex;
 
-    use super::{Control, BUTTON_WIDTH, TITLEBAR_HEIGHT};
+    use super::{Control, BUTTON_INSET, BUTTON_SIZE};
 
     /// `HWND`, which is an opaque handle.
     type Hwnd = isize;
@@ -244,11 +255,87 @@ mod native {
     /// `SC_MOVE`, with `HTCAPTION` in the low word as Windows expects it.
     const SC_MOVE: usize = 0xf010;
     const HTCAPTION: usize = 2;
+    const WM_GETMINMAXINFO: u32 = 0x0024;
+    const GWLP_WNDPROC: i32 = -4;
 
     #[link(name = "user32")]
     extern "system" {
         fn ReleaseCapture() -> i32;
         fn PostMessageW(hwnd: Hwnd, message: u32, wparam: usize, lparam: isize) -> i32;
+        fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
+        fn CallWindowProcW(
+            original: Option<unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize>,
+            hwnd: Hwnd,
+            message: u32,
+            wparam: usize,
+            lparam: isize,
+        ) -> isize;
+    }
+
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+
+    #[repr(C)]
+    struct MinMaxInfo {
+        reserved: Point,
+        max_size: Point,
+        max_position: Point,
+        min_track_size: Point,
+        max_track_size: Point,
+    }
+
+    /// The one window's original procedure, and the floor it answers with.
+    static ORIGINAL_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+    static MIN_SIZE: Mutex<(i32, i32)> = Mutex::new((0, 0));
+
+    unsafe extern "system" fn wndproc(
+        hwnd: Hwnd,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+    ) -> isize {
+        if message == WM_GETMINMAXINFO && lparam != 0 {
+            let info = &mut *(lparam as *mut MinMaxInfo);
+            let (width, height) = *MIN_SIZE.lock().unwrap_or_else(|e| e.into_inner());
+            info.min_track_size = Point {
+                x: width,
+                y: height,
+            };
+        }
+        let original = ORIGINAL_WNDPROC.load(Ordering::Relaxed);
+        type WndProcFn = unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize;
+        let original: Option<WndProcFn> = if original == 0 {
+            None
+        } else {
+            Some(std::mem::transmute::<isize, WndProcFn>(original))
+        };
+        CallWindowProcW(original, hwnd, message, wparam, lparam)
+    }
+
+    /// Subclasses the window so `WM_GETMINMAXINFO` always answers with the
+    /// floor: the size the window opens at, in physical pixels.
+    pub(super) fn enforce_min_size(window: &Window, width: f32, height: f32) {
+        let Some(hwnd) = hwnd(window) else { return };
+        let scale = window.scale_factor();
+        let floor = (
+            (width * scale).round() as i32,
+            (height * scale).round() as i32,
+        );
+        unsafe {
+            let original = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+            if original != 0
+                && ORIGINAL_WNDPROC
+                    .compare_exchange(0, original, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+            {
+                *MIN_SIZE.lock().unwrap_or_else(|e| e.into_inner()) = floor;
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, wndproc as *const () as isize);
+            }
+        }
     }
 
     fn hwnd(window: &Window) -> Option<Hwnd> {
@@ -302,15 +389,19 @@ mod native {
     }
 
     /// Which caption button a point is on, from the layout the pages keep clear
-    /// for them: the strip is the rightmost `46 × 3` points of the band.
+    /// for them: three 24-point squares a card gap in from the band's edge.
     fn button_at(position: gpui::Point<Pixels>, window: &Window) -> Option<Control> {
         let width = window.viewport_size().width;
         let (x, y) = (position.x, position.y);
-        let strip = px(BUTTON_WIDTH * 3.);
-        if y < px(0.) || y >= px(TITLEBAR_HEIGHT) || x < width - strip {
+        let top = px(BUTTON_INSET);
+        if y < top || y >= top + px(BUTTON_SIZE) {
             return None;
         }
-        match ((width - x) / px(BUTTON_WIDTH)) as u32 {
+        let from_right = width - x - px(BUTTON_INSET);
+        if from_right < px(0.) || from_right >= px(BUTTON_SIZE * 3.) {
+            return None;
+        }
+        match (from_right / px(BUTTON_SIZE)) as u32 {
             0 => Some(Control::Close),
             1 => Some(Control::Maximize),
             _ => Some(Control::Minimize),

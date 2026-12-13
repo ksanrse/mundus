@@ -88,7 +88,7 @@ pub fn sweep(
 /// targets it:
 /// - `.<name>.tmp.<pid>` / `.<name>.tmp.<pid>.<nonce>` —
 ///   `lock_file::write_owner_only_json` (engine.lock.json,
-///   protocol-usage.json, …), `dictation::config`;
+///   protocol-usage.json, …);
 /// - `<name>.json.tmp` and `<name>.json.tmp.<pid>` — `engine_settings`.
 ///
 /// Both shapes are anchored on the `.tmp` infix those writers bake into the
@@ -160,7 +160,7 @@ mod tests {
         for name in [
             ".engine.lock.json.tmp.42",
             ".protocol-usage.json.tmp.42",
-            ".dictation-config.json.tmp.42.nonce",
+            ".manager-settings.json.tmp.42.nonce",
             "settings.json.tmp",
             "settings.json.tmp.42",
             "engine-manager-settings.json.tmp.42",

@@ -1,15 +1,30 @@
+use super::spans_and_title_totals::{later_instant, load_compact_spans};
 use super::summary_queries::{
-    append_usage_binding_where_clause, build_usage_binding_index,
-    find_usage_binding_for_tracked_row, map_usage_tracked_aggregate_row,
-    map_usage_tracked_daily_row,
+    build_usage_binding_index, load_legacy_app_totals, load_legacy_daily_seconds,
+    load_usage_binding_targets, UsageAppTotal,
 };
 use domain::types::{
     UsageTimeAggregate, UsageTimeBinding, UsageTimeDailyTotal, UsageTimeRangeTotal,
     UsageTimeSummary,
 };
-use rusqlite::{params_from_iter, Connection};
+use rusqlite::Connection;
 use std::collections::HashMap;
 
+#[cfg(test)]
+mod tests;
+
+fn empty_usage_time_summary() -> UsageTimeSummary {
+    UsageTimeSummary {
+        aggregates: Vec::new(),
+        daily_totals: Vec::new(),
+        per_binding_totals: Vec::new(),
+    }
+}
+
+/// Bound apps accumulate active time from both sources at once: compact spans
+/// for every device and day a `usage_days` row covers, sessions only where they
+/// do not. Idle spans add no time, so a total is time the user actually spent in
+/// the app.
 pub fn load_usage_summary(
     conn: &Connection,
     bindings: &[UsageTimeBinding],
@@ -17,69 +32,75 @@ pub fn load_usage_summary(
     range_end: Option<&str>,
 ) -> Result<UsageTimeSummary, String> {
     let index = build_usage_binding_index(bindings);
-    let mut aggregate_params = Vec::new();
-    let Some(aggregate_where_sql) =
-        append_usage_binding_where_clause(&index, &mut aggregate_params)
-    else {
-        return Ok(UsageTimeSummary {
-            aggregates: Vec::new(),
-            daily_totals: Vec::new(),
-            per_binding_totals: Vec::new(),
-        });
+    let targets = load_usage_binding_targets(conn, &index)?;
+    if targets.is_empty() {
+        return Ok(empty_usage_time_summary());
+    }
+    let range = match (range_start, range_end) {
+        (Some(start), Some(end)) => Some((start, end)),
+        _ => None,
     };
 
-    let aggregate_sql = format!(
-        "SELECT tracked_apps.normalized_exe_path AS normalized_path,
-                LOWER(COALESCE(tracked_apps.process_name, '')) AS normalized_process_name,
-                CAST(SUM(usage_sessions.foreground_ms) / 1000 AS INTEGER) AS total_seconds,
-                SUM(CASE WHEN usage_sessions.foreground_ms > 0 THEN 1 ELSE 0 END) AS \
-                session_count,
-                MAX(COALESCE(usage_sessions.ended_at, usage_sessions.started_at)) AS last_seen
-         FROM usage_sessions
-         JOIN tracked_apps ON tracked_apps.id = usage_sessions.tracked_app_id
-         {aggregate_where_sql}
-         GROUP BY tracked_apps.id, tracked_apps.normalized_exe_path, normalized_process_name"
-    );
-    let mut stmt = conn.prepare(&aggregate_sql).map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map(
-            params_from_iter(aggregate_params.iter()),
-            map_usage_tracked_aggregate_row,
-        )
-        .map_err(|e| e.to_string())?;
-    let tracked_rows = rows
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+    let mut totals_by_app: HashMap<String, UsageAppTotal> = HashMap::new();
+    for (tracked_app_id, total) in load_legacy_app_totals(conn)? {
+        if !targets.contains_key(&tracked_app_id) {
+            continue;
+        }
+        let entry = totals_by_app.entry(tracked_app_id).or_default();
+        entry.seconds += total.seconds;
+        entry.session_count += total.session_count;
+        entry.last_seen = later_instant(entry.last_seen.take(), total.last_seen);
+    }
+
+    let mut daily_by_app: HashMap<(String, String), i64> = HashMap::new();
+    for span in load_compact_spans(conn, false)? {
+        if !targets.contains_key(&span.app_id) {
+            continue;
+        }
+        let entry = totals_by_app.entry(span.app_id.clone()).or_default();
+        let active_seconds = span.active_seconds();
+        entry.seconds += active_seconds;
+        if !span.is_idle() {
+            entry.session_count += 1;
+        }
+        entry.last_seen = later_instant(entry.last_seen.take(), span.end_instant());
+        if let Some((range_start, range_end)) = range {
+            let day = span.day.as_str();
+            if day >= range_start && day <= range_end && active_seconds > 0 {
+                *daily_by_app
+                    .entry((span.app_id.clone(), span.day.clone()))
+                    .or_insert(0) += active_seconds;
+            }
+        }
+    }
+
+    if let Some((range_start, range_end)) = range {
+        for row in load_legacy_daily_seconds(conn, range_start, range_end)? {
+            if targets.contains_key(&row.tracked_app_id) {
+                *daily_by_app
+                    .entry((row.tracked_app_id, row.date))
+                    .or_insert(0) += row.seconds;
+            }
+        }
+    }
 
     let mut aggregates_by_game: HashMap<String, UsageTimeAggregate> = HashMap::new();
-    for row in tracked_rows {
-        let Some((binding_id, binding_name)) = find_usage_binding_for_tracked_row(
-            row.normalized_path.as_deref(),
-            row.normalized_process_name.as_deref(),
-            &index,
-        ) else {
+    for (tracked_app_id, total) in &totals_by_app {
+        let Some(target) = targets.get(tracked_app_id) else {
             continue;
         };
-
         let entry = aggregates_by_game
-            .entry(binding_id.clone())
-            .or_insert(UsageTimeAggregate {
-                binding_id,
-                binding_name,
+            .entry(target.binding_id.clone())
+            .or_insert_with(|| UsageTimeAggregate {
+                binding_id: target.binding_id.clone(),
+                binding_name: target.binding_name.clone(),
                 total_seconds: 0,
                 session_count: 0,
                 last_seen: None,
             });
-        entry.total_seconds += row.total_seconds;
-        entry.session_count += row.session_count;
-        let should_update_last_seen = match (&row.last_seen, &entry.last_seen) {
-            (Some(next), Some(current)) => next > current,
-            (Some(_), None) => true,
-            (None, _) => false,
-        };
-        if should_update_last_seen {
-            entry.last_seen = row.last_seen;
-        }
+        entry.total_seconds += total.seconds;
+        entry.session_count += total.session_count;
+        entry.last_seen = later_instant(entry.last_seen.take(), total.last_seen.clone());
     }
     let mut aggregates = aggregates_by_game.into_values().collect::<Vec<_>>();
     aggregates.sort_by(|left, right| {
@@ -91,71 +112,22 @@ pub fn load_usage_summary(
 
     let mut daily_totals = Vec::new();
     let mut per_binding_totals = Vec::new();
-    if let (Some(range_start), Some(range_end)) = (range_start, range_end) {
-        let mut daily_params = Vec::new();
-        let Some(mut daily_where_sql) =
-            append_usage_binding_where_clause(&index, &mut daily_params)
-        else {
-            return Ok(UsageTimeSummary {
-                aggregates,
-                daily_totals,
-                per_binding_totals,
-            });
-        };
-        let start_placeholder = daily_params.len() + 1;
-        let end_placeholder = daily_params.len() + 2;
-        daily_where_sql.push_str(&format!(
-            " AND SUBSTR(COALESCE(usage_sessions.ended_at, usage_sessions.started_at), 1, 10)
-                  BETWEEN ?{start_placeholder} AND ?{end_placeholder}"
-        ));
-        daily_params.push(range_start.to_string());
-        daily_params.push(range_end.to_string());
-
-        let daily_sql = format!(
-            "SELECT tracked_apps.normalized_exe_path AS normalized_path,
-                    LOWER(COALESCE(tracked_apps.process_name, '')) AS normalized_process_name,
-                    SUBSTR(COALESCE(usage_sessions.ended_at, usage_sessions.started_at), 1, \
-                    10) AS date,
-                    CAST(SUM(usage_sessions.foreground_ms) / 1000 AS INTEGER) AS seconds
-             FROM usage_sessions
-             JOIN tracked_apps ON tracked_apps.id = usage_sessions.tracked_app_id
-             {daily_where_sql}
-             GROUP BY tracked_apps.id, tracked_apps.normalized_exe_path, \
-             normalized_process_name, date
-             HAVING seconds > 0
-             ORDER BY date ASC, tracked_apps.id ASC"
-        );
-        let mut stmt = conn.prepare(&daily_sql).map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(
-                params_from_iter(daily_params.iter()),
-                map_usage_tracked_daily_row,
-            )
-            .map_err(|e| e.to_string())?;
-        let tracked_daily_rows = rows
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-
+    if range.is_some() {
         let mut daily_totals_by_date: HashMap<String, i64> = HashMap::new();
         let mut per_binding_totals_by_id: HashMap<String, UsageTimeRangeTotal> = HashMap::new();
-        for row in tracked_daily_rows {
-            let Some((binding_id, binding_name)) = find_usage_binding_for_tracked_row(
-                row.normalized_path.as_deref(),
-                row.normalized_process_name.as_deref(),
-                &index,
-            ) else {
+        for ((tracked_app_id, date), seconds) in &daily_by_app {
+            let Some(target) = targets.get(tracked_app_id) else {
                 continue;
             };
-
-            *daily_totals_by_date.entry(row.date.clone()).or_insert(0) += row.seconds;
+            *daily_totals_by_date.entry(date.clone()).or_insert(0) += seconds;
             let entry = per_binding_totals_by_id
-                .entry(binding_id.clone())
-                .or_insert(UsageTimeRangeTotal {
-                    binding_id,
-                    binding_name,
+                .entry(target.binding_id.clone())
+                .or_insert_with(|| UsageTimeRangeTotal {
+                    binding_id: target.binding_id.clone(),
+                    binding_name: target.binding_name.clone(),
                     seconds: 0,
                 });
-            entry.seconds += row.seconds;
+            entry.seconds += seconds;
         }
         daily_totals = daily_totals_by_date
             .into_iter()

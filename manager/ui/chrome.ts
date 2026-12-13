@@ -7,18 +7,29 @@ import { platform } from "os";
  * as a drag area would turn a press on those buttons into a titlebar press, and
  * the button would never click.
  */
-export const CAPTION_BUTTON_WIDTH = 46;
+export const CAPTION_BUTTON_SIZE = 24;
+/** The air between the caption buttons and the window's edge. */
+export const CAPTION_INSET = 16;
 
+/** The draggable band above the page content. */
+export const TITLEBAR_HEIGHT = 48;
 /**
- * The band the caption buttons sit in, which the page heading and the sidebar's
- * search field share with them: the first row of the window is the titlebar.
- *
- * 44, not the 36 a bare caption strip needs: at 36 a 32-point search field sits
- * one point off the window's edge and the heading's title two thirds of the way
- * up, which reads as "no titlebar" next to the macOS build, where the same two
- * sit in a 48-point band. Windows gets the same room for its own chrome.
+ * The sheet the page lies on: a gap to the window's edges, a radius of its own,
+ * a hairline border — the shell's tone shows in the gap around it. Atlas's own
+ * numbers, carried here so the Manager's window reads as the same app.
  */
-export const TITLEBAR_HEIGHT = 44;
+export const CARD_GAP = 8;
+export const CARD_RADIUS = 14;
+/**
+ * The page's rhythm inside the sheet: a gutter that keeps the column off the
+ * sheet's edge, air above the first line, the step between sections, and the
+ * gap between a section's heading and its card. Atlas's numbers.
+ */
+export const PAGE_GUTTER = 26;
+export const PAGE_TOP = CAPTION_INSET + CAPTION_BUTTON_SIZE;
+export const SECTION_GAP = 36;
+export const LABEL_GAP = 8;
+export const CARD_PADDING_X = 10;
 
 export function reservesCaptions(): boolean {
   const host = platform();
@@ -27,7 +38,7 @@ export function reservesCaptions(): boolean {
 
 /** The width of the strip the caption buttons take, in points. */
 export function captionStrip(): number {
-  return reservesCaptions() ? CAPTION_BUTTON_WIDTH * 3 : 0;
+  return reservesCaptions() ? CAPTION_BUTTON_SIZE * 3 + CAPTION_INSET : 0;
 }
 
 /**
@@ -54,17 +65,17 @@ export function headerHeight(): number {
 }
 
 /**
- * The space above the sidebar's search field.
+ * The space above the sidebar's first row.
  *
- * macOS draws the traffic lights over the field's own corner, so the field
- * starts below the band they sit in. Windows draws its caption buttons at the
- * far right, and the sidebar's first row (search) shares that band — centred in
- * it, which is what puts the field level with the window controls instead of
- * 2 pt under the top edge.
+ * macOS draws the traffic lights over that corner, so the first row starts
+ * below the band they sit in. On Windows the corner holds nothing but the
+ * caption buttons at the far right, so the sidebar begins where the page's
+ * sheet begins — `CARD_GAP`, the same margin the sheet takes from the window's
+ * edge — and the first row and the panel start on one line.
  */
-export function sidebarTopInset(searchHeight: number): number {
+export function sidebarTopInset(): number {
   const host = platform();
   if (host === "darwin" || host === "macos") return MAC_LIGHTS_INSET;
-  if (host === "win32" || host === "windows") return (TITLEBAR_HEIGHT - searchHeight) / 2;
+  if (host === "win32" || host === "windows") return CARD_GAP;
   return 16;
 }

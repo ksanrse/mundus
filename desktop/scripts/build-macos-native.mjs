@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// macOS product build: Swift dictation helpers, then the Engine and Manager
+// macOS product build: Swift tray helper, then the Engine and Manager
 // with the product version baked in (release-build-env.mjs). Off macOS this
 // is a no-op — the Windows installer never ships these binaries, and a
 // Windows host has no swiftc. The desktop `build` script still invokes this
@@ -29,46 +29,6 @@ const helpers = [
     out: "engine-menu-bar",
     sources: ["engine-menu-bar.swift"],
     frameworks: ["AppKit", "Foundation"],
-  },
-  {
-    out: "hotkey-hold-monitor",
-    sources: ["hotkey-hold-monitor.swift"],
-    frameworks: ["CoreGraphics", "AppKit", "Carbon"],
-  },
-  {
-    out: "capture-hotkey",
-    sources: ["capture-hotkey.swift"],
-    frameworks: ["CoreGraphics", "AppKit", "Carbon"],
-  },
-  {
-    out: "audio-capturer",
-    sources: ["audio-capturer.swift"],
-    frameworks: ["AVFoundation", "Foundation", "AppKit"],
-  },
-  {
-    out: "microphone-access",
-    sources: ["microphone-access.swift"],
-    frameworks: ["AVFoundation", "AppKit"],
-  },
-  {
-    out: "speech-recognizer",
-    sources: ["speech-recognizer.swift"],
-    frameworks: ["Speech", "AVFoundation", "AppKit"],
-  },
-  {
-    out: "input-monitoring-request",
-    sources: ["input-monitoring-request.swift"],
-    frameworks: ["CoreGraphics", "AppKit"],
-  },
-  {
-    out: "get-selected-text",
-    sources: ["get-selected-text.swift"],
-    frameworks: ["Foundation", "ApplicationServices", "AppKit"],
-  },
-  {
-    out: "paste-text",
-    sources: ["paste-text.swift"],
-    frameworks: ["AppKit", "ApplicationServices", "CoreGraphics"],
   },
 ];
 

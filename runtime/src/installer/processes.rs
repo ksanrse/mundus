@@ -39,14 +39,16 @@ const PRODUCT_PROCESS_NAMES: &[&str] = &[
     // for the same reason: a running leftover would keep its directory from
     // being deleted.
     "memoria-gpui.exe",
+    // Retired together with the local speech engines; killed for the same
+    // reason — a running leftover keeps its install dir from being deleted.
     "dictation-gpui.exe",
 ];
 
-/// whisper-server.exe — the local-STT sidecar the Engine spawns from
-/// `%APPDATA%\Mundus\tools\dictation\whisper.cpp*\Release\`. It outlives the
-/// Engine kill as an orphan and keeps its tools dir pinned. It is matched by
-/// name AND by image path: another application may ship a whisper-server
-/// too, so the bare name must never be killed.
+/// whisper-server.exe — the local-STT sidecar the Engine used to spawn from
+/// `%APPDATA%\Mundus\tools\dictation\whisper.cpp*\Release\`. The speech engines
+/// are gone; an orphaned sidecar outlives the Engine kill and still pins its
+/// tools dir. It is matched by name AND by image path: another application may
+/// ship a whisper-server too, so the bare name must never be killed.
 const WHISPER_SERVER_NAME: &str = "whisper-server.exe";
 
 /// One image name to kill, optionally constrained to processes whose exe
@@ -57,27 +59,22 @@ pub(crate) struct KillTarget<'a> {
 }
 
 /// The full target list for `kill-product-processes`: every product name
-/// unconditionally, plus whisper-server scoped to our own tools dirs.
-/// `local_stt_roots` mirrors `dictation::local_models::shared_assets_root`:
-/// `%APPDATA%\Mundus` by default, overridden by `MUNDUS_LOCAL_STT_DIR`.
+/// unconditionally, plus whisper-server scoped to our own tools dir
+/// (`%APPDATA%\Mundus`).
 fn kill_targets() -> Vec<KillTarget<'static>> {
     let mut targets: Vec<KillTarget> = PRODUCT_PROCESS_NAMES
         .iter()
         .map(|name| KillTarget { name, under: None })
         .collect();
-    let mut roots = Vec::new();
-    if let Ok(dir) = std::env::var("MUNDUS_LOCAL_STT_DIR") {
-        if !dir.trim().is_empty() {
-            roots.push(PathBuf::from(dir.trim()));
-        }
-    }
     if let Ok(appdata) = std::env::var("APPDATA") {
-        roots.push(PathBuf::from(appdata).join("Mundus"));
-    }
-    for root in roots {
         targets.push(KillTarget {
             name: WHISPER_SERVER_NAME,
-            under: Some(root.join("tools").join("dictation")),
+            under: Some(
+                PathBuf::from(appdata)
+                    .join("Mundus")
+                    .join("tools")
+                    .join("dictation"),
+            ),
         });
     }
     targets

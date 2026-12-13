@@ -36,7 +36,16 @@ test-rust:
     node runtime/scripts/test-lib.mjs --workspace
 
 # Every Node test that needs no compiler.
-test-static: test-source-size test-formatting test-package-manager test-check-plan test-release-bom test-desktop-contracts test-native-build test-db-writers test-kernel-storage test-toolchain
+test-static: test-source-size test-formatting test-package-manager test-check-plan test-release-bom test-desktop-contracts test-native-build test-db-writers test-kernel-storage test-toolchain test-hevy
+
+[private]
+test-hevy:
+    node --test scripts/hevy-import.test.mjs scripts/hevy/workout.test.mjs
+
+# Import workouts into a running Engine. Start with just hevy-import --help.
+[positional-arguments]
+hevy-import *args:
+    node scripts/hevy-import.mjs "$@"
 
 # The Manager is its own Cargo workspace with its own gate.
 check-manager:
@@ -47,6 +56,11 @@ check-manager:
 # Engine and Manager against one data dir; stops an installed Engine first.
 dev:
     node scripts/dev.mjs
+
+# A throwaway Manager on a demo database, apart from this machine's profile.
+[positional-arguments]
+demo *args:
+    node scripts/demo.mjs "$@"
 
 # Install the git hooks (`hk`). Run once per clone.
 hooks:
@@ -86,7 +100,7 @@ build-mac:
 build-backend:
     node desktop/scripts/build-backend.mjs
 
-# Manager, plugins and the committed icons under build/components.
+# Manager and the committed icons under build/components.
 build-package-components:
     node desktop/scripts/build-package-components.mjs
 

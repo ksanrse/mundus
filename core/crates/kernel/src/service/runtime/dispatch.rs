@@ -33,11 +33,20 @@ pub(crate) async fn handle_request(
         Request::GetUsageTitleTotal { query } => usage::get_usage_title_total(state, query).await,
         Request::GetUsageAnalytics {
             range_days,
+            from_ms,
+            to_ms,
             top_apps_limit,
             recent_sessions_limit,
         } => {
-            usage::get_usage_analytics(state, range_days, top_apps_limit, recent_sessions_limit)
-                .await
+            usage_analytics::get_usage_analytics(
+                state,
+                range_days,
+                from_ms,
+                to_ms,
+                top_apps_limit,
+                recent_sessions_limit,
+            )
+            .await
         }
         Request::ListRecentUsageProcesses { limit } => {
             usage::list_recent_usage_processes(state, limit).await
@@ -55,6 +64,14 @@ pub(crate) async fn handle_request(
             range_start,
             range_end,
         } => usage::get_usage_summary(state, bindings, range_start, range_end).await,
+        Request::UsageAppLabels { app_ids } => usage::get_usage_app_labels(state, app_ids).await,
+        Request::UsageTimeline {
+            day,
+            device_id,
+            offset,
+            limit,
+            include_titles,
+        } => usage::get_usage_timeline(state, day, device_id, offset, limit, include_titles).await,
 
         Request::ObjectsList {
             type_id,

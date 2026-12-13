@@ -1,0 +1,49 @@
+{
+  "kubai": {
+    "package": "kubai-icons-static",
+    "version": "0.23.1",
+    "folder": "svg-line",
+    "names": {
+      "about": "info",
+      "apps": "layout-grid",
+      "check": "check",
+      "chevron": "chevron-right",
+      "chip": "cpu",
+      "code": "code",
+      "database": "database",
+      "display": "sun-medium",
+      "external": "external-link",
+      "gear": "settings",
+      "globe": "globe",
+      "inbox": "inbox",
+      "info": "info",
+      "key": "key",
+      "logbook": "book-text",
+      "monitor": "monitor",
+      "more": "more-horizontal",
+      "nextWeek": "calendar-days",
+      "palette": "palette",
+      "plug": "plug",
+      "plus": "plus",
+      "power": "power",
+      "project": "folder",
+      "pulse": "activity",
+      "refresh": "rotate-cw",
+      "search": "search",
+      "server": "server",
+      "settings": "settings",
+      "shield": "shield",
+      "sidebar": "sidebar",
+      "someday": "calendar-clock",
+      "statistics": "chart-bar",
+      "trash": "trash",
+      "week": "calendar-week"
+    }
+  },
+  "local": {
+    "mundus": "mundus.svg",
+    "windowMin": "window-min.svg",
+    "windowMax": "window-max.svg",
+    "windowClose": "window-close.svg"
+  }
+}

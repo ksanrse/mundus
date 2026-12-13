@@ -34,7 +34,7 @@ pub fn spawn_detached(executable: &Path, args: &[&OsStr]) -> io::Result<()> {
 }
 
 /// Spawn with environment the child needs to find what belongs to it — a
-/// plugin is told where the Engine keeps its settings, so it never has to
+/// launched app is told where the Engine keeps its settings, so it never has to
 /// know the layout itself.
 pub fn spawn_detached_with(
     executable: &Path,

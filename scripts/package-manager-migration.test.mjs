@@ -56,7 +56,7 @@ test("no command, hook or workflow needs pnpm", () => {
     "AGENTS.md",
     "desktop/DEV.md",
     "docs/linux-dev.md",
-    "docs/dictation-dev.md",
+    "docs/product.md",
     "manager/README.md",
     "scripts/check-plan-commands.mjs",
     "scripts/check-format.mjs",

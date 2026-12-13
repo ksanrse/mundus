@@ -1,8 +1,14 @@
 use super::{dictionary_index, merge_usage_spans, payload_spans, payload_strings};
-use chrono::{Duration, Utc};
 use domain::types::{UsageDay, UsageSpanWrite, UsageTitleTotal};
 use rusqlite::Connection;
-use serde_json::{json, Value};
+use serde_json::json;
+
+mod compact_days;
+mod untitled_replay;
+pub(in crate::usage_queries) use compact_days::{
+    later_instant, load_compact_spans, CompactSpan, LEGACY_SESSIONS_ONLY,
+};
+use untitled_replay::uncovered_seconds;
 
 fn upsert_usage_day_fragment(
     conn: &Connection,
@@ -23,28 +29,50 @@ fn upsert_usage_day_fragment(
     let mut apps = payload_strings(&usage_day.payload_json, "a");
     let mut titles = payload_strings(&usage_day.payload_json, "t");
     let mut spans = payload_spans(&usage_day.payload_json);
-    let app_index = dictionary_index(&mut apps, &write.tracked_app_id);
-    let title_index = write
-        .window_title
-        .as_deref()
-        .map(|title| dictionary_index(&mut titles, title))
-        .unwrap_or(-1);
     let start_second = fragment_start.saturating_sub(day_start_unix);
     let duration_seconds = fragment_end.saturating_sub(fragment_start);
-    let replacement = vec![
-        start_second,
-        duration_seconds,
-        app_index,
-        title_index,
-        write.flags,
-    ];
-    if let Some(existing) = spans
-        .iter_mut()
-        .find(|span| span[0] == start_second && span[2] == app_index)
-    {
-        *existing = replacement;
+    if write.window_title.is_none() {
+        // A replayed range arrives without its title, so it adds only the
+        // seconds the day does not already hold — see `untitled_replay`.
+        let ranges = uncovered_seconds(
+            &spans,
+            start_second,
+            start_second.saturating_add(duration_seconds),
+        );
+        if !ranges.is_empty() {
+            let app_index = dictionary_index(&mut apps, &write.tracked_app_id);
+            for (from, to) in ranges {
+                spans.push(vec![
+                    from,
+                    to.saturating_sub(from),
+                    app_index,
+                    -1,
+                    write.flags,
+                ]);
+            }
+        }
     } else {
-        spans.push(replacement);
+        let app_index = dictionary_index(&mut apps, &write.tracked_app_id);
+        let title_index = write
+            .window_title
+            .as_deref()
+            .map(|title| dictionary_index(&mut titles, title))
+            .unwrap_or(-1);
+        let replacement = vec![
+            start_second,
+            duration_seconds,
+            app_index,
+            title_index,
+            write.flags,
+        ];
+        if let Some(existing) = spans
+            .iter_mut()
+            .find(|span| span[0] == start_second && span[2] == app_index)
+        {
+            *existing = replacement;
+        } else {
+            spans.push(replacement);
+        }
     }
     usage_day.payload_json = json!({
         "a": apps,
@@ -91,41 +119,29 @@ pub fn upsert_usage_span(
     Ok(days)
 }
 
+/// Time behind window titles that match `query`. Only compact days carry
+/// titles, so this reads spans. A private span resolves to no title at all, so
+/// its text can never be matched or measured through this query.
 pub fn get_usage_title_total(conn: &Connection, query: &str) -> Result<UsageTitleTotal, String> {
     let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return Ok(UsageTitleTotal {
-            active_seconds: 0,
-            idle_seconds: 0,
-        });
-    }
-    let mut statement = conn
-        .prepare("SELECT payload_json FROM usage_days ORDER BY day ASC")
-        .map_err(|error| error.to_string())?;
-    let payloads = statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|error| error.to_string())?;
     let mut total = UsageTitleTotal {
         active_seconds: 0,
         idle_seconds: 0,
     };
-    for payload in payloads {
-        let payload: Value = serde_json::from_str(&payload.map_err(|error| error.to_string())?)
-            .unwrap_or_else(|_| json!({}));
-        let titles = payload_strings(&payload, "t");
-        for span in payload_spans(&payload) {
-            let title_matches = usize::try_from(span[3])
-                .ok()
-                .and_then(|index| titles.get(index))
-                .is_some_and(|title| title.to_lowercase().contains(&query));
-            if !title_matches {
-                continue;
-            }
-            if span[4] & 1 == 1 {
-                total.idle_seconds = total.idle_seconds.saturating_add(span[1]);
-            } else {
-                total.active_seconds = total.active_seconds.saturating_add(span[1]);
-            }
+    if query.is_empty() {
+        return Ok(total);
+    }
+    for span in load_compact_spans(conn, true)? {
+        let Some(title) = span.title.as_deref() else {
+            continue;
+        };
+        if !title.to_lowercase().contains(&query) {
+            continue;
+        }
+        if span.is_idle() {
+            total.idle_seconds = total.idle_seconds.saturating_add(span.duration_seconds);
+        } else {
+            total.active_seconds = total.active_seconds.saturating_add(span.duration_seconds);
         }
     }
     Ok(total)
@@ -137,16 +153,4 @@ pub(super) fn clamp_positive_i64(value: i64, fallback: i64) -> i64 {
     } else {
         fallback
     }
-}
-
-pub(super) fn iso_date_days_ago(days_ago: i64) -> String {
-    (Utc::now().date_naive() - Duration::days(days_ago))
-        .format("%Y-%m-%d")
-        .to_string()
-}
-
-pub(super) fn enumerate_dates(range_days: i64) -> Vec<String> {
-    (0..range_days)
-        .map(|index| iso_date_days_ago(range_days - index - 1))
-        .collect()
 }

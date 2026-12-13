@@ -328,3 +328,7 @@ fn ingest_error(status: reqwest::StatusCode, detail: Option<&str>) -> String {
 #[cfg(test)]
 #[path = "report/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "report/retry_tests.rs"]
+mod retry_tests;

@@ -1,18 +1,15 @@
 # AGENTS.md — cortex
 
 Cortex — это Mundus Engine (`runtime/`), встроенное ядро данных ARK (`core/`),
-Manager (`manager/`) и упаковка/релизы (`desktop/`). Atlas — приложение продукта;
-из плагинов сейчас только Dictation (`makekosmos/dictation`), и он ставится
-Engine по каталогу (`plugins/catalog.json`) из GitHub Releases. Главная платформа — Windows; macOS собирается и проверяется в CI,
-Linux годится для разработки Engine (`docs/linux-dev.md`).
-Локальный диктовочный dev-цикл (watchers, lock-файл, файловый источник
-захвата, ловушки lefthook) — `docs/dictation-dev.md`.
+Manager (`manager/`) и упаковка/релизы (`desktop/`). Atlas получает данные через API Engine.
+Продуктовые границы описаны в `docs/product.md`. Основная платформа — Windows.
+macOS собирается и проверяется в CI, Linux годится для разработки Engine (docs/linux-dev.md).
 
 ## Карта
 
 - `runtime/` — крейт `engine` (бинарь `mundus-engine`): Engine API
-  (`/v1/rpc`, WebSocket), `focus.*`, диктовка, апдейтер, трей.
-  Подкрейты: `runtime/crates/{engine-base,engine-dictation,engine-indexes,
+  (`/v1/rpc`, WebSocket), `focus.*`, учёт активности, апдейтер, трей.
+  Подкрейты: `runtime/crates/{engine-base,engine-indexes,
   pe-version-info}`. ARK работает внутри процесса: `runtime/src/ark_host.rs`.
 - `core/crates/kernel/` — Rust + SQLite, контракт и инварианты в
   `core/crates/kernel/AGENTS.md` и `docs/{kernel,sync,write-boundary}.md`.
@@ -48,6 +45,24 @@ just dev                         # собрать Engine и запустить M
 node scripts/dev.mjs --engine-only    # только Engine
 node scripts/dev.mjs --data-dir DIR   # общий MUNDUS_DATA_DIR (по умолчанию <tmp>/mundus-dev)
 ```
+
+Для правок интерфейса запускай `just demo`: Manager и демо-Engine на своей папке
+данных (`%TEMP%\mundus-demo\<n>`), профиль установленного приложения
+(`%APPDATA%\Mundus`, `%LOCALAPPDATA%\Mundus`) не открывается, а несколько копий
+живут рядом — `node scripts/demo.mjs --instance 2`, `--reset`, `--no-seed`,
+`--help`. Страницы демо всегда живые: `nsh dev --server-only` отдаёт их по
+WebSocket (порт 8790), и сохранённый TSX перерисовывается сразу — та же схема, что
+в демо-цикле Atlas. Без тулчейна демо остаётся на вшитом бандле, а он пересобирается
+перед сборкой: Manager вшивает `manager/ui/bundle.js` в exe через `include_str!`,
+и именно устаревший вшитый бандл выглядит как «у меня ничего не изменилось».
+`just dev` вшитый бандл тоже пересобирает, но dev-сервер не поднимает — он нужен
+для работы против настоящего Engine на настоящих данных.
+
+Проверяя интерфейс, не трогай рабочий стол: окна не поднимай, фокус не отбирай,
+курсор не двигай — человек может быть в игре или в чужой работе. Смотреть
+страницу — оффскрин-харнессом `nsh test` или `PrintWindow` с содержимого окна;
+снимать экран (`CopyFromScreen`) и брать фокус нельзя. Запускать `just demo` /
+`just dev` (они открывают окно) — только когда человек за машиной не занят.
 
 Manager запускает Engine сам, но уже живой Engine в той же папке данных
 переиспользуется как есть, поэтому после правок в `runtime/` останови старый
@@ -94,7 +109,6 @@ CI на GitHub запускается на каждый PR и на push в `main
   Для `engine` добавляй
   `--features package-worker-fixture,markdown-bridge-fixture`. Manager:
   `just check-manager`. Полный гейт обязателен перед push.
-- Диктовка в `engine-dictation` работает через локальный HTTP API Hex (`runtime/crates/engine-dictation/src/hex.rs`, `docs/dictation-dev.md`).
 - Линкер и флаги кодогенерации держи в `.cargo/config.toml`, не в
   `RUSTFLAGS`: тогда кеш сборки общий у всех рабочих копий.
 
@@ -120,7 +134,7 @@ CI на GitHub запускается на каждый PR и на push в `main
   `scripts/check-dep-pins.mjs`; новые дубликаты версий ловит `deny.toml`
   (убрал дубликат — удали его `skip` в том же PR). `Cargo.lock` коммитится,
   CI собирает с `--locked`. Версии `gpui`/`gpui-component`/`gpui-base` в
-  Manager должны совпадать с Atlas и Dictation: две версии gpui в
+  Manager должны совпадать с Atlas: две версии gpui в
   одной сборке — ошибка типов, поднимай их вместе.
 - Схема данных ARK меняется добавлением по умолчанию; разовая перезапись
   объектов разрешается только по явному согласованию для конкретной задачи, в

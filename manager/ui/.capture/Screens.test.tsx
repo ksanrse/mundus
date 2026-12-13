@@ -2,16 +2,10 @@ import { open, test } from "nsh/test";
 
 const pages: Array<{ route: string; label: string }> = [
   { route: "server", label: "Сервер" },
-  { route: "appearance", label: "Внешний вид" },
-  { route: "about", label: "О приложении" },
-  { route: "apps", label: "Приложения" },
-  { route: "integrations", label: "Интеграции" },
+  { route: "sources", label: "Источники" },
   { route: "storage", label: "Хранилище" },
   { route: "activity", label: "Активность" },
   { route: "devices", label: "Девайсы" },
-  { route: "browser", label: "Браузер" },
-  { route: "keys", label: "Ключи" },
-  { route: "models", label: "Модели" },
   { route: "settings", label: "Настройки" },
 ];
 

@@ -20,33 +20,21 @@ pub(super) fn snapshot() -> Value {
         // never stands in for it.
         "product": { "bundleId": crate::identity::BUNDLE_ID },
         "sync": { "running": false, "incoming": [], "peers": [] },
-        // The global hotkey: the Engine's, reported by it, because the Engine is
-        // the process that outlives this window.
-        "hotkey": {
-            "running": false,
-            "listenAccess": true,
-            "capturing": false,
-            "held": [],
+        // The Activity page asks for its period itself, so this is a shape and
+        // not a number: the page draws its skeleton until `read.activity`
+        // arrives, and the bounds are the ones the read replaced.
+        "activity": {
+            "period": "today",
+            "fromMs": 0,
+            "toMs": 0,
+            "activeMs": 0,
+            "idleMs": 0,
+            "apps": [],
+            "warning": Value::Null,
+            "error": Value::Null,
         },
-        "hex": Value::Null,
-        "models": {
-            "root": "",
-            "totalBytes": 0,
-            "totalSize": "",
-            "formats": [],
-            "models": [],
-        },
-        "usage": { "todayMinutes": 0, "weekMinutes": 0, "top": [] },
-        "storage": { "dataDir": data_directory(), "size": "" },
+        "storage": { "size": "" },
         "backups": [],
-        "connectors": [],
-        // Until the Engine answers: nothing to install, nothing installed. The
-        // page reads these two as "не удалось получить список".
-        "plugins": {
-            "catalog": { "available": [], "stale": false, "url": "" },
-            "installed": [],
-            "current": null,
-        },
         "updates": {
             "state": "idle",
             "currentVersion": "",
@@ -62,6 +50,7 @@ pub(super) fn snapshot() -> Value {
             "telemetry": false,
             "autoCrashReport": true,
             "updateChannel": "stable",
+            "backupRetentionCount": 7,
         },
     })
 }
@@ -70,12 +59,4 @@ fn hostname() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "Этот компьютер".into())
-}
-
-/// Where the Engine keeps its data, resolved the way the Engine resolves it, so
-/// the storage page names the same directory a running Engine writes to.
-pub fn data_directory() -> String {
-    crate::engine::data_home()
-        .map(|dir| dir.display().to_string())
-        .unwrap_or_default()
 }

@@ -208,13 +208,23 @@ fn load_usage_analytics_dedups_version_dirs_on_stored_data() {
     crate::usage::upsert_tracked_app(&conn, &new_app).unwrap();
     crate::usage::upsert_tracked_app(&conn, &explorer).unwrap();
 
+    let labels =
+        crate::usage_queries::load_app_labels(&conn, &["app-old".into(), "missing".into()])
+            .unwrap();
+    assert_eq!(labels.len(), 1);
+    assert_eq!(labels["app-old"].canonical_id, "app-new");
+    assert_eq!(labels["app-old"].display_name, "Discord");
+
+    // Two version dirs, sessions ten days apart inside the window: still one app.
     let mut s_old = make_usage_session("s-old", "app-old");
     s_old.foreground_ms = 600_000;
+    stamp_session_days_ago(&mut s_old, 12);
     let mut s_new = make_usage_session("s-new", "app-new");
     s_new.foreground_ms = 300_000;
-    s_new.ended_at = Some("2026-02-01T00:10:00.000Z".to_string());
+    stamp_session_days_ago(&mut s_new, 2);
     let mut s_exp = make_usage_session("s-exp", "app-explorer");
     s_exp.foreground_ms = 1_000;
+    stamp_session_days_ago(&mut s_exp, 3);
 
     crate::usage::upsert_usage_session(&conn, &s_old).unwrap();
     crate::usage::upsert_usage_session(&conn, &s_new).unwrap();
@@ -227,6 +237,8 @@ fn load_usage_analytics_dedups_version_dirs_on_stored_data() {
     assert_eq!(discord.display_name, "Discord");
     assert_eq!(discord.foreground_ms, 900_000);
     assert_eq!(discord.sessions, 2);
+    // The freshest version row supplies both the label above and the stamp.
+    assert_eq!(discord.last_seen_at.as_deref(), s_new.ended_at.as_deref());
     assert!(!discord.is_system);
     assert_eq!(snapshot.top_apps[1].process_name, "explorer.exe");
     assert!(snapshot.top_apps[1].is_system);
@@ -244,6 +256,7 @@ fn summary_headline_is_active_time_not_visible_runtime() {
     session.runtime_ms = 10_000; // visible
     session.foreground_ms = 4_000; // active
     session.idle_ms = 1_000;
+    stamp_session_days_ago(&mut session, 2);
     crate::usage::upsert_usage_session(&conn, &session).unwrap();
 
     let snapshot = crate::usage_queries::load_usage_analytics(&conn, 21, 10, 24, None).unwrap();

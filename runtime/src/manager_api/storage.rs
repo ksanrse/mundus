@@ -8,10 +8,9 @@ use std::path::{Path, PathBuf};
 
 /// Fixed category ids — the Manager renders them in this order.
 #[derive(Clone, Copy)]
-enum Category {
+pub(super) enum Category {
     Database,
     Backups,
-    DictationModels,
     Packages,
     Updates,
     FileIndex,
@@ -24,7 +23,6 @@ enum Category {
     Logs,
     Settings,
     RuntimeState,
-    Recordings,
     Tools,
     Other,
 }
@@ -34,7 +32,6 @@ impl Category {
         match self {
             Category::Database => "База данных",
             Category::Backups => "Резервные копии",
-            Category::DictationModels => "Модели диктовки",
             Category::Packages => "Пакеты",
             Category::Updates => "Загруженные обновления",
             Category::FileIndex => "Индекс файлов",
@@ -45,8 +42,7 @@ impl Category {
             Category::Logs => "Журналы",
             Category::Settings => "Настройки приложений",
             Category::RuntimeState => "Состояние Engine",
-            Category::Recordings => "Записи диктовки",
-            Category::Tools => "Движки распознавания",
+            Category::Tools => "Инструменты",
             Category::Other => "Дополнительные файлы",
         }
     }
@@ -55,7 +51,6 @@ impl Category {
         match self {
             Category::Database => "database",
             Category::Backups => "backups",
-            Category::DictationModels => "dictation_models",
             Category::Packages => "packages",
             Category::Updates => "updates",
             Category::FileIndex => "file_index",
@@ -66,7 +61,6 @@ impl Category {
             Category::Logs => "logs",
             Category::Settings => "settings",
             Category::RuntimeState => "runtime_state",
-            Category::Recordings => "recordings",
             Category::Tools => "tools",
             Category::Other => "other",
         }
@@ -76,7 +70,6 @@ impl Category {
 const ALL_CATEGORIES: &[Category] = &[
     Category::Database,
     Category::Backups,
-    Category::DictationModels,
     Category::Packages,
     Category::Updates,
     Category::FileIndex,
@@ -87,7 +80,6 @@ const ALL_CATEGORIES: &[Category] = &[
     Category::Logs,
     Category::Settings,
     Category::RuntimeState,
-    Category::Recordings,
     Category::Tools,
     Category::Other,
 ];
@@ -95,7 +87,7 @@ const ALL_CATEGORIES: &[Category] = &[
 /// Classify one top-level entry of the data dir by its file name.
 /// `is_package_root` covers the case where the store does not sit at
 /// `<data_dir>/packages`.
-fn classify(name: &str, is_package_root: bool) -> Category {
+pub(super) fn classify(name: &str, is_package_root: bool) -> Category {
     match name {
         "ark.db" | "ark.db-wal" | "ark.db-shm" | "ark.db-journal" => Category::Database,
         "backups" => Category::Backups,
@@ -103,7 +95,6 @@ fn classify(name: &str, is_package_root: bool) -> Category {
         "Apps" | "Engine" => Category::Installations,
         "cache" | "icon-cache" | "app-icons" | "icons" => Category::Cache,
         "logs" => Category::Logs,
-        "dictation" => Category::Recordings,
         "tools" | "runtimes" => Category::Tools,
         "crashes" | "support-bundles" => Category::Logs,
         _ if name.contains("config")
@@ -127,15 +118,6 @@ fn classify(name: &str, is_package_root: bool) -> Category {
         _ if name.starts_with("ark.db.") => Category::Backups,
         _ if name.starts_with("file-index.db") => Category::FileIndex,
         _ if name.starts_with("app-index.db") => Category::AppIndex,
-        _ => Category::Other,
-    }
-}
-
-/// `models/` holds dictation assets (`dictation/`, legacy `whisper/`);
-/// anything else in there is still reported, under «Прочее».
-fn classify_models_entry(name: &str) -> Category {
-    match name {
-        "dictation" | "whisper" => Category::DictationModels,
         _ => Category::Other,
     }
 }
@@ -166,7 +148,7 @@ fn add_path(acc: &mut BTreeMap<usize, u64>, category: Category, bytes: u64) {
     *acc.entry(category as usize).or_default() += bytes;
 }
 
-fn storage_breakdown(data_dir: &Path, package_root: &Path) -> Value {
+pub(super) fn storage_breakdown(data_dir: &Path, package_root: &Path) -> Value {
     let package_root = std::fs::canonicalize(package_root).ok();
     let mut acc: BTreeMap<usize, u64> = BTreeMap::new();
     let mut details: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
@@ -177,22 +159,6 @@ fn storage_breakdown(data_dir: &Path, package_root: &Path) -> Value {
             let is_package_root = package_root
                 .as_deref()
                 .is_some_and(|root| std::fs::canonicalize(&path).is_ok_and(|p| p == *root));
-            let is_dir = entry.file_type().is_ok_and(|ft| ft.is_dir());
-            if name == "models" && is_dir {
-                if let Ok(models) = std::fs::read_dir(&path) {
-                    for model_entry in models.flatten() {
-                        let category =
-                            classify_models_entry(&model_entry.file_name().to_string_lossy());
-                        let bytes = entry_bytes(&model_entry);
-                        add_path(&mut acc, category, bytes);
-                        details
-                            .entry(category as usize)
-                            .or_default()
-                            .push(json!({"path": model_entry.path(), "bytes": bytes}));
-                    }
-                }
-                continue;
-            }
             let category = classify(&name, is_package_root);
             let bytes = entry_bytes(&entry);
             add_path(&mut acc, category, bytes);
@@ -265,14 +231,19 @@ impl ManagerState {
 }
 
 async fn installed_storage(data_dir: PathBuf, package_root: PathBuf) -> Result<Value, String> {
-    tokio::task::spawn_blocking(move || {
-        let mut value = storage_breakdown(&data_dir, &package_root);
-        external::add_external_storage(&mut value, &data_dir, &package_root);
-        presentation::describe(&mut value);
-        value
-    })
-    .await
-    .map_err(|e| e.to_string())
+    tokio::task::spawn_blocking(move || full_breakdown(&data_dir, &package_root))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The whole storage picture the Manager renders — inventory, external roots,
+/// labels. `storage_clean` resolves a row's id through the same pipeline, so
+/// the id the page shows always maps back to the paths it measured.
+pub(super) fn full_breakdown(data_dir: &Path, package_root: &Path) -> Value {
+    let mut value = storage_breakdown(data_dir, package_root);
+    external::add_external_storage(&mut value, data_dir, package_root);
+    presentation::describe(&mut value);
+    value
 }
 
 #[cfg(test)]

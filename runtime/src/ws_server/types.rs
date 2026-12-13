@@ -14,8 +14,9 @@ pub mod handshake_errors {
     pub const UPGRADE_REQUIRED: &str = "upgrade_required";
 }
 
-// WAV is sent as base64 JSON today. 16 MiB covers a five-minute 16 kHz mono
-// recording while keeping a bounded authenticated-local transport limit.
+// A request body arrives as one JSON frame. 16 MiB is the ceiling for a
+// legitimate payload (base64 attachments in an object upsert); the bound keeps
+// a rogue or runaway frame from exhausting Engine memory.
 // См. postmortems.md § 2026-08-19.
 pub(super) const MAX_WS_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 pub(super) const MAX_ACTIVE_WS_CONNECTIONS: usize = 128;

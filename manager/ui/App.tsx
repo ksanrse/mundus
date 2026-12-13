@@ -7,32 +7,29 @@ import { navigation } from "./navigation";
 import { currentRoute as route, go } from "./history";
 import { TITLEBAR_HEIGHT, sidebarTopInset } from "./chrome";
 import { Sidebar } from "./sidebar";
+import { PageBar, Sheet } from "./page";
 import { connectHost, dragBinding } from "./host";
-import { demoState } from "./state";
-import { hotkeyCaptured } from "./state";
-import type { ManagerState } from "./state";
+import { activityByPeriod, activityDetail, demoState } from "./state";
+import type { ActivityDetail, ActivityPeriod, ManagerState } from "./state";
+import { rangeFor } from "./pages/activity";
 import type { CommandArgs } from "./commands";
 import { Cancel, Confirm, Modal, note } from "./modal";
-import { UpdateBanner } from "./pages/updates";
 import { openReport, ReportDialog } from "./report";
 import { ServerPage } from "./pages/server";
-import { ActivityPage, PreferencesPage } from "./pages/system";
+import { PreferencesPage } from "./pages/system";
+import { ActivityPage } from "./pages/activity";
 import { StoragePage } from "./pages/storage";
-import { ModelsPage } from "./pages/models";
-import { PluginPage, PluginsPage } from "./pages/plugins";
-import { BrowserPage, DevicesPage, IntegrationsPage } from "./pages/network";
+import { DevicesPage, SourcesPage } from "./pages/network";
 
 const state = signal<ManagerState>(globalThis.__MUNDUS_MANAGER_INITIAL__ ?? demoState);
 // The history owns the route: the sidebar and the Engine's `navigate` push
 // onto it, and the header's anchors walk it (`history.ts`).
-const search = signal("");
 
 /// The two questions the Manager asks before doing something irreversible:
 /// stopping the Engine, and restoring a backup over the live database.
 const confirmStop = signal(false);
 const confirmInstall = signal(false);
 const restoreId = signal("");
-const deleteModel = signal<{ id: string; name: string } | null>(null);
 /// The pairing code the user types to reach another device.
 const connectOpen = signal(false);
 const connectCode = signal("");
@@ -42,12 +39,11 @@ const Bridge = nativeComponent<
   {
     state: ManagerState;
     navigate: { route: string };
-    hotkey: { accelerator?: string };
-    hotkeyState: { capturing: boolean; held: string[] };
+    activity: ActivityDetail;
   }
 >("manager.bridge", {
   props: ["route"],
-  events: ["state", "navigate", "hotkey", "hotkeyState"],
+  events: ["state", "navigate", "activity"],
 });
 
 let session: { command: (name: string, args?: CommandArgs) => void } | undefined;
@@ -85,12 +81,6 @@ function command(name: string, args: CommandArgs = {}) {
     case "backups.restore":
       restoreId.set(String(args.id ?? ""));
       return;
-    case "models.delete":
-      deleteModel.set({
-        id: String(args.id ?? ""),
-        name: String(args.name ?? args.id ?? ""),
-      });
-      return;
     case "connect.open":
       connectOpen.set(true);
       return;
@@ -125,35 +115,6 @@ function command(name: string, args: CommandArgs = {}) {
       });
       dispatch(name, args);
       return;
-    case "hex.setLaunchOnLogin":
-      if (state().hex) patch({ hex: { ...state().hex!, launchOnLogin: Boolean(args.value) } });
-      dispatch(name, args);
-      return;
-    case "hex.setShowMenuBarIcon":
-      if (state().hex) patch({ hex: { ...state().hex!, showMenuBarIcon: Boolean(args.value) } });
-      dispatch(name, args);
-      return;
-    case "hex.setShowDockIcon":
-      if (state().hex) patch({ hex: { ...state().hex!, showDockIcon: Boolean(args.value) } });
-      dispatch(name, args);
-      return;
-    case "plugins.install": {
-      // The press shows at once: an install downloads for minutes before the
-      // Engine answers, and a row that waits in silence reads as a press that
-      // did not land. The bridge keeps it true from there (`plugins.installs`).
-      const id = String(args.id ?? "");
-      patch({
-        plugins: {
-          ...state().plugins,
-          installs: {
-            ...(state().plugins.installs ?? {}),
-            [id]: { state: "running" },
-          },
-        },
-      });
-      dispatch(name, args);
-      return;
-    }
     case "route":
       go(String(args.route));
       return;
@@ -176,39 +137,26 @@ function useHiddenChrome() {
 function renderPage(page: string) {
   const props = { colors: colors(), state: () => state(), onCommand: command };
   switch (page) {
-    case "plugins":
-      return <PluginsPage {...props} />;
-    case "models":
-      return <ModelsPage {...props} />;
-    case "integrations":
-      return <IntegrationsPage {...props} />;
+    case "sources":
+      return <SourcesPage {...props} />;
     case "storage":
       return <StoragePage {...props} />;
     case "activity":
       return <ActivityPage {...props} />;
     case "devices":
       return <DevicesPage {...props} />;
-    case "browser":
-      return <BrowserPage {...props} />;
     case "settings":
       return <PreferencesPage {...props} />;
-    default: {
-      // A plugin's own page: `plugin/<id>` is the only route built from data.
-      const id = page.startsWith("plugin/") ? page.slice("plugin/".length) : "";
-      if (id) return <PluginPage {...props} id={id} />;
+    default:
       return <ServerPage {...props} />;
-    }
   }
 }
 
 /**
- * The sidebar: the product's own groups, then the plugins that are installed.
- * A plugin is not a page the Manager was built around — it sits below the
- * machine's settings because it is the person's addition, and it disappears
- * with the plugin.
+ * The sidebar: the product's own groups, and nothing built from data — every
+ * row is a page the Manager was built around.
  */
 function sidebarGroups(): NavGroup[] {
-  const installed = state().plugins.installed;
   const status = state().engine.status;
   const caption =
     status === "running"
@@ -218,26 +166,12 @@ function sidebarGroups(): NavGroup[] {
         : status === "stopping"
           ? "Останавливается"
           : "Не отвечает";
-  const groups = navigation.map((group) => ({
+  return navigation.map((group) => ({
     ...group,
     entries: group.entries.map((entry) =>
       entry.route === "server" ? { ...entry, caption } : entry,
     ),
   }));
-  if (!installed.length) return groups;
-  return [
-    ...groups,
-    {
-      id: "plugins-installed",
-      entries: installed.map((plugin) => ({
-        route: `plugin/${plugin.id}`,
-        label: plugin.name,
-        icon: "plug" as const,
-        accent: "#15b8a4",
-        accentTo: "#1784fc",
-      })),
-    },
-  ];
 }
 
 /**
@@ -283,8 +217,16 @@ function PairingModal(props: { colors: ApplicationTheme }) {
 
 function App() {
   useHiddenChrome();
+  // All four activity periods are read as the window opens, so switching the
+  // period later shows its cached answer while a fresh one loads behind it.
+  // No signal is read here: the prefetch fires once, at mount.
+  effect(() => {
+    for (const period of ["week", "month", "year", "all"] as ActivityPeriod[]) {
+      dispatch("activity.load", { period, ...rangeFor(period) });
+    }
+  });
   return (
-    <View class="h-full w-full" style={{ backgroundColor: colors().background }}>
+    <View class="h-full w-full" style={{ backgroundColor: colors().shell }}>
       <Bridge
         ref={(node) => {
           session = { command: (name, args) => node.command(name, args) };
@@ -298,27 +240,20 @@ function App() {
           // again.
           const before = state().engine.status;
           state.set(next);
+          activityByPeriod.set({ ...activityByPeriod(), [next.activity.period]: next.activity });
           if (before !== "running" && next.engine.status === "running") {
             dispatch("route.reload");
           }
         }}
         onNavigate={(event: { route: string }) => go(event.route)}
-        onHotkey={(event: { accelerator?: string }) => {
-          if (event.accelerator) hotkeyCaptured.set(event.accelerator);
-        }}
-        onHotkeyState={(event: { capturing: boolean; held: string[] }) => {
-          const now = state();
-          state.set({ ...now, hotkey: { ...now.hotkey, ...event } });
-        }}
+        onActivity={(event: ActivityDetail) => activityDetail.set(event)}
       />
 
-      {UpdateBanner({ colors: colors(), state: () => state(), onCommand: command })}
-
       <View class="min-h-0 flex-1 flex-row">
-        {/* The sidebar is the window's other titlebar: its search field sits in
-            the band, and an empty stretch of it drags — the drag is a
-            background of its own under the rows, because a handler on their
-            parent would fire for the rows' presses too. */}
+        {/* The sidebar is the window's other titlebar: the band above its rows
+            drags, and the drag is a background of its own under the rows,
+            because a handler on their parent would fire for the rows' presses
+            too. */}
         <View
           class="h-full relative overflow-hidden"
           style={{
@@ -332,13 +267,19 @@ function App() {
             colors={colors()}
             groups={sidebarGroups()}
             current={route()}
-            search={search()}
-            topInset={sidebarTopInset(settingsMetrics.searchHeight)}
-            onSearch={(value) => search.set(value)}
+            updates={state().updates}
+            topInset={sidebarTopInset()}
             onNavigate={(next) => go(next)}
+            onCommand={command}
           />
         </View>
-        {renderPage(route())}
+        {/* The band the window's title row lives in, then the sheet: Atlas rounds
+            its page off from the shell the same way, and Mundus keeps the bar
+            always open instead of hiding it behind a burger. */}
+        <View class="relative min-h-0 min-w-0 flex-1">
+          <Sheet colors={colors()}>{renderPage(route())}</Sheet>
+          <PageBar />
+        </View>
       </View>
 
       <PairingModal colors={colors()} />
@@ -367,7 +308,7 @@ function App() {
         >
           {note(
             colors(),
-            "Atlas и диктовка потеряют связь с этим компьютером до следующего запуска. Данные останутся на месте.",
+            "Atlas потеряет связь с этим компьютером до следующего запуска. Данные останутся на месте.",
           )}
         </Modal>
       ) : null}
@@ -423,31 +364,6 @@ function App() {
             colors(),
             `База заменится копией ${restoreId()}. Всё, что записано после неё, пропадёт.`,
           )}
-        </Modal>
-      ) : null}
-
-      {deleteModel() ? (
-        <Modal
-          title="Удалить модель?"
-          colors={colors()}
-          onDismiss={() => deleteModel.set(null)}
-          footer={
-            <>
-              <Cancel colors={colors()} onPress={() => deleteModel.set(null)} />
-              <Confirm
-                colors={colors()}
-                tone="danger"
-                label="Удалить"
-                onPress={() => {
-                  const target = deleteModel();
-                  deleteModel.set(null);
-                  if (target) dispatch("models.delete", { id: target.id });
-                }}
-              />
-            </>
-          }
-        >
-          {note(colors(), `Файл модели «${deleteModel()!.name}» будет удалён с диска.`)}
         </Modal>
       ) : null}
 

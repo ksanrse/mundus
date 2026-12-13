@@ -257,59 +257,6 @@ async fn post_surfaces_the_receiver_error_text() {
     assert!(error.contains("429"), "текст: {error}");
 }
 
-/// MNDS-36: серверный отказ (502 create_failed) повторяется один раз —
-/// приёмник на холодном старте отвечает 502, хотя сам жив.
-#[tokio::test]
-async fn server_error_is_retried_once() {
-    let server = MockServer::start_async().await;
-    let mock = server
-        .mock_async(|when, then| {
-            when.method(httpmock::Method::POST).path("/ingest");
-            then.status(502).json_body(json!({
-                "ok": false,
-                "error": "create_failed",
-                "detail": "Error: linear: 403",
-            }));
-        })
-        .await;
-
-    let error = post(
-        &engine_base::http::client(),
-        &format!("{}/ingest", server.base_url()),
-        &json!({ "app": "mundus" }),
-    )
-    .await
-    .unwrap_err();
-
-    mock.assert_hits_async(2).await;
-    assert!(error.contains("linear: 403"), "detail не дошёл до текста: {error}");
-    assert!(error.contains("502"), "текст: {error}");
-}
-
-/// Клиентский отказ (429) не повторяется: смысл в паузе есть только у 5xx.
-#[tokio::test]
-async fn client_error_is_not_retried() {
-    let server = MockServer::start_async().await;
-    let mock = server
-        .mock_async(|when, then| {
-            when.method(httpmock::Method::POST).path("/ingest");
-            then.status(429)
-                .json_body(json!({ "ok": false, "error": "rate limited" }));
-        })
-        .await;
-
-    let error = post(
-        &engine_base::http::client(),
-        &format!("{}/ingest", server.base_url()),
-        &json!({ "app": "mundus" }),
-    )
-    .await
-    .unwrap_err();
-
-    mock.assert_hits_async(1).await;
-    assert!(error.contains("rate limited"), "текст: {error}");
-}
-
 /// Причина отказа доходит до лога целиком: `detail` не попадает ни в диалог,
 /// ни в текст ошибки, и без этой строки 502 с `linear: 403` виден только curl.
 #[test]
@@ -406,6 +353,27 @@ fn pending_crashes_are_the_unmarked_ones() {
 
     let pending = auto_crash::pending(dir.path());
     assert_eq!(pending, vec![fresh]);
+}
+
+/// Файл, начатый не этой сборкой, оставлен прежней установкой: падения этого
+/// движка в нём нет, и тикета о нём не будет, а свежее падение рядом уходит
+/// (MNDS-39, MNDS-40).
+#[test]
+fn foreign_crash_files_are_not_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let crashes = dir.path().join("crashes");
+    panic_file(
+        &crashes,
+        "panic-2026-09-10T01-41-11.772Z.log",
+        "other-engine v0.1.0 crashed\nlocation: /rustc/std/src/io/stdio.rs:1165:9\n",
+    );
+    let fresh = panic_file(
+        &crashes,
+        "panic-2026-12-11T09-00-00.000Z.log",
+        "mundus-engine v0.11.0 crashed\nlocation: src/main.rs:1:1\n",
+    );
+
+    assert_eq!(auto_crash::pending(dir.path()), vec![fresh]);
 }
 
 /// Отчёт уходит один раз: после успешной отправки рядом лежит флаг, и

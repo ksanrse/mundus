@@ -4,27 +4,26 @@
 
 #![windows_subsystem = "windows"]
 
+mod activity;
 mod assets;
 mod boot;
 mod bridge;
 mod chrome;
 mod data;
 mod engine;
-mod hotkey_view;
+mod icon;
 mod identity;
 mod lifecycle;
 mod log;
 mod menu;
-mod plugins;
 mod report;
 
 use gpui::prelude::*;
 use gpui::{px, size, App, AppContext, Bounds, WindowBounds, WindowOptions};
 #[cfg(target_os = "windows")]
 use gpui_fast_backend as _;
-use manager_nsh::{AppView, Bundle, NshApp};
+use manager_nsh::{AppOptions, AppView, Bundle, NshApp};
 
-const WINDOW_TITLE: &str = identity::PRODUCT_NAME;
 // A control panel, not a workspace: a small window is enough, and the person
 // resizes it when a page wants more room.
 const WINDOW_WIDTH: f32 = 800.;
@@ -172,6 +171,10 @@ fn main() {
         };
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            // The pages are drawn for 800×600 (the sidebar plus a page); a
+            // smaller window would crush them, so the window never shrinks
+            // below its opening size.
+            window_min_size: Some(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT))),
             // Same as Atlas (KOS-368): a title at creation reaches AppKit's
             // `changeWindowsItem:` before the window is tracked, which leaves a
             // phantom Dock entry and turns the real window's close, minimize
@@ -193,20 +196,28 @@ fn main() {
             ..Default::default()
         };
         // A second launch (the tray's «Открыть интерфейс») belongs to the
-        // process already showing the window: reveal it and leave.
-        // `MUNDUS_TRACE_TITLE` only exists so a soak run can open its own window
-        // next to the running one instead of revealing it.
-        let title =
-            std::env::var("MUNDUS_TRACE_TITLE").unwrap_or_else(|_| WINDOW_TITLE.to_string());
+        // process already showing the window: reveal it and leave. A run that
+        // names its own title — a demo instance, a soak run — is a window of
+        // its own and neither reveals nor is revealed by that one.
+        let title = identity::window_title();
         if lifecycle::reveal_existing(&title) {
             std::process::exit(0);
         }
-        boot_trace(&boot, "hotkey mirror");
         let opening = cx.open_window(options, move |window, cx| {
             window.set_window_title(title.as_str());
+            // The window never shrinks below its opening size.
+            chrome::enforce_min_size(window, WINDOW_WIDTH, WINDOW_HEIGHT);
             boot_trace(&boot, "window object");
             let view = cx.new(|cx| {
-                let view = AppView::new(manager_nsh::AppOptions::default(), window, cx);
+                // The pages are the content of *this* window. Without
+                // `inline_root` NSH mounts the app root in a desktop window of
+                // its own, so the person gets two windows — ours and an empty
+                // black one the pages never draw in.
+                let options = AppOptions {
+                    inline_root: true,
+                    ..Default::default()
+                };
+                let view = AppView::new(options, window, cx);
                 view.register_component(
                     "manager.bridge",
                     std::rc::Rc::new(|context| Box::new(bridge::ManagerBridge::new(context))),
@@ -247,10 +258,13 @@ fn main() {
             };
             cx.update(|cx| {
                 // Closing hides the window instead of ending the process, so the tray's
-                // «Открыть интерфейс» is instant. Dictation does not depend on either:
-                // its hotkey and pill live outside this process.
+                // «Открыть интерфейс» is instant. The Engine is a process of its
+                // own, so the window is never what keeps it alive.
                 let _ = opened.update(cx, |_, window, cx| {
                     lifecycle::remember(window);
+                    // A run that brought its own icon wears it, so a demo window
+                    // is not mistaken for the installed app in the taskbar.
+                    icon::apply(window);
                     lifecycle::guard_close(window, cx);
                 });
                 boot_trace(&boot, "guard close");

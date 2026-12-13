@@ -1,4 +1,5 @@
 use super::process_projection::canonical_app_key;
+use super::spans_and_title_totals::{later_instant, load_compact_spans, LEGACY_SESSIONS_ONLY};
 use rusqlite::{params_from_iter, Connection};
 use std::collections::{HashMap, HashSet};
 
@@ -13,6 +14,10 @@ pub struct LinkedAppUsageSummary {
 /// may encode versioned executable paths, so include every tracked row with the
 /// same canonical executable identity. Dangling link IDs remain in the query
 /// to preserve historical behavior for usage rows that outlive tracked_apps.
+///
+/// Time comes from compact days, which hold current trackers' records, plus
+/// sessions from a device and day that no compact row covers yet. Idle spans add
+/// no seconds, so `seconds` is time the user spent in the linked apps.
 pub fn summarize_linked_app_usage(
     conn: &Connection,
     source_object_id: &str,
@@ -84,24 +89,39 @@ pub fn summarize_linked_app_usage(
     let sql = format!(
         "SELECT COALESCE(SUM(foreground_ms) / 1000, 0), COUNT(id),
                 MAX(COALESCE(ended_at, started_at))
-         FROM usage_sessions WHERE tracked_app_id IN ({placeholders})"
+         FROM usage_sessions
+         WHERE tracked_app_id IN ({placeholders})
+           AND {LEGACY_SESSIONS_ONLY}"
     );
-    conn.query_row(&sql, params_from_iter(app_ids.iter()), |row| {
-        Ok(LinkedAppUsageSummary {
-            seconds: row.get(0)?,
-            session_count: row.get(1)?,
-            last_seen_at: row.get(2)?,
+    let mut summary = conn
+        .query_row(&sql, params_from_iter(app_ids.iter()), |row| {
+            Ok(LinkedAppUsageSummary {
+                seconds: row.get(0)?,
+                session_count: row.get(1)?,
+                last_seen_at: row.get(2)?,
+            })
         })
-    })
-    .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+
+    let linked_app_ids: HashSet<&str> = app_ids.iter().map(String::as_str).collect();
+    for span in load_compact_spans(conn, false)? {
+        if !linked_app_ids.contains(span.app_id.as_str()) {
+            continue;
+        }
+        summary.seconds += span.active_seconds();
+        if !span.is_idle() {
+            summary.session_count += 1;
+        }
+        summary.last_seen_at = later_instant(summary.last_seen_at.take(), span.end_instant());
+    }
+    Ok(summary)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn linked_app_usage_includes_version_splits_and_dangling_ids() {
+    fn usage_db(batch: &str) -> Connection {
         let conn = Connection::open_in_memory().expect("database opens");
         conn.execute_batch(
             "CREATE TABLE object_links (
@@ -113,21 +133,33 @@ mod tests {
                 process_name TEXT NOT NULL
              );
              CREATE TABLE usage_sessions (
-                id TEXT PRIMARY KEY, tracked_app_id TEXT NOT NULL, foreground_ms INTEGER NOT NULL,
-                started_at TEXT NOT NULL, ended_at TEXT
+                id TEXT PRIMARY KEY, tracked_app_id TEXT NOT NULL, device_id TEXT NOT NULL,
+                foreground_ms INTEGER NOT NULL, started_at TEXT NOT NULL, ended_at TEXT
              );
-             INSERT INTO object_links VALUES
+             CREATE TABLE usage_days (
+                id TEXT PRIMARY KEY, device_id TEXT NOT NULL, day TEXT NOT NULL,
+                payload_json TEXT NOT NULL, updated_at TEXT NOT NULL
+             );",
+        )
+        .expect("fixture creates");
+        conn.execute_batch(batch).expect("fixture loads");
+        conn
+    }
+
+    #[test]
+    fn linked_app_usage_includes_version_splits_and_dangling_ids() {
+        let conn = usage_db(
+            "INSERT INTO object_links VALUES
                 ('game', 'old-id', 'game'), ('game', 'missing-id', 'game-usage'),
                 ('game', 'ignored-id', 'unrelated');
              INSERT INTO tracked_apps VALUES
                 ('old-id', 'c:\\games\\demo\\app-1.0.1\\game.exe', 'game.exe'),
                 ('new-id', 'c:\\games\\demo\\app-1.0.2\\game.exe', 'game.exe');
              INSERT INTO usage_sessions VALUES
-                ('s1', 'old-id', 1800000, '2026-01-01', '2026-01-02'),
-                ('s2', 'new-id', 600000, '2026-01-03', NULL),
-                ('s3', 'missing-id', 300000, '2026-01-04', NULL);",
-        )
-        .expect("fixture creates");
+                ('s1', 'old-id', 'device-a', 1800000, '2026-01-01', '2026-01-02'),
+                ('s2', 'new-id', 'device-a', 600000, '2026-01-03', NULL),
+                ('s3', 'missing-id', 'device-b', 300000, '2026-01-04', NULL);",
+        );
 
         let result = summarize_linked_app_usage(&conn, "game", &["game", "game-usage"])
             .expect("linked usage loads");
@@ -137,6 +169,35 @@ mod tests {
         assert_eq!(
             summarize_linked_app_usage(&conn, "game", &[]).expect("empty types load"),
             LinkedAppUsageSummary::default()
+        );
+    }
+
+    #[test]
+    fn covered_days_replace_their_sessions_and_idle_spans_add_no_time() {
+        let conn = usage_db(
+            "INSERT INTO object_links VALUES ('game', 'new-id', 'game');
+             INSERT INTO tracked_apps VALUES
+                ('new-id', 'c:\\games\\demo\\game.exe', 'game.exe');
+             INSERT INTO usage_sessions VALUES
+                ('s1', 'new-id', 'device-a', 1800000, '2026-01-05', '2026-01-05'),
+                ('s2', 'new-id', 'device-b', 60000, '2026-01-06', NULL);
+             INSERT INTO usage_days VALUES
+                ('usage-day:device-a:2026-01-05', 'device-a', '2026-01-05',
+                 '{\"a\":[\"new-id\"],\"t\":[\"Game\"],\"s\":[[0,600,0,0,0],[700,300,0,0,1]]}',
+                 '2026-01-05T00:20:00.000Z');",
+        );
+
+        let result =
+            summarize_linked_app_usage(&conn, "game", &["game"]).expect("linked usage loads");
+        // device-a's day is covered by spans: 600 active seconds, the 1800s
+        // session for the same day is the same wall clock and is not added.
+        // device-b has no compact row, so its 60s session still counts.
+        assert_eq!(result.seconds, 660);
+        assert_eq!(result.session_count, 2);
+        assert_eq!(
+            result.last_seen_at.as_deref(),
+            Some("2026-01-06"),
+            "the later of the span end and the uncovered session"
         );
     }
 }

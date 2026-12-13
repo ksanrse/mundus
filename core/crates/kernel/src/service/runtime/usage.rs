@@ -179,25 +179,6 @@ pub(super) async fn get_usage_title_total(
     usage_read(state, db::UsageReadQuery::TitleTotal(query)).await
 }
 
-pub(super) async fn get_usage_analytics(
-    state: &Arc<ServiceState>,
-    range_days: Option<i64>,
-    top_apps_limit: Option<i64>,
-    recent_sessions_limit: Option<i64>,
-) -> Result<Value, String> {
-    usage_read(
-        state,
-        db::UsageReadQuery::Analytics {
-            range_days: range_days.unwrap_or(21),
-            top_apps_limit: top_apps_limit.unwrap_or(8),
-            recent_sessions_limit: recent_sessions_limit.unwrap_or(24),
-            // Resolved by the Engine at service construction, not from request data.
-            windows_dir: state.windows_dir.clone(),
-        },
-    )
-    .await
-}
-
 pub(super) async fn list_recent_usage_processes(
     state: &Arc<ServiceState>,
     limit: Option<i64>,
@@ -241,9 +222,43 @@ pub(super) async fn get_usage_summary(
     .await
 }
 
-async fn usage_read(state: &ServiceState, query: db::UsageReadQuery) -> Result<Value, String> {
+pub(super) async fn get_usage_timeline(
+    state: &Arc<ServiceState>,
+    day: String,
+    device_id: Option<String>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+    include_titles: bool,
+) -> Result<Value, String> {
+    usage_read(
+        state,
+        db::UsageReadQuery::Timeline {
+            day,
+            device_id,
+            offset: offset.unwrap_or(0),
+            limit: limit.unwrap_or(::store::usage_queries::DEFAULT_USAGE_TIMELINE_LIMIT),
+            include_titles,
+        },
+    )
+    .await
+}
+
+pub(super) async fn usage_read(
+    state: &ServiceState,
+    query: db::UsageReadQuery,
+) -> Result<Value, String> {
     get_db_handle(state)?
         .query_with_store(db::CommandContext::engine(), query)
         .await
         .map_err(|error| error.to_string())
+}
+
+pub(super) async fn get_usage_app_labels(
+    state: &Arc<ServiceState>,
+    app_ids: Vec<String>,
+) -> Result<Value, String> {
+    if app_ids.len() > 1000 {
+        return Err("usage.apps.labels accepts at most 1000 ids".to_owned());
+    }
+    usage_read(state, db::UsageReadQuery::AppLabels(app_ids)).await
 }

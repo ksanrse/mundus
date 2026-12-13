@@ -27,7 +27,6 @@ path = "src/main.rs"
 kernel = { path = "../core/crates/kernel", package = "kernel" }
 domain = { path = "../core/crates/domain" }
 engine-base = { path = "crates/engine-base" }
-engine-dictation = { path = "crates/engine-dictation" }
 engine-indexes = { path = "crates/engine-indexes" }
 rusqlite.workspace = true
 tokio = { version = "1", features = [
@@ -91,8 +90,18 @@ windows = { version = "0.62", features = [
   "Win32_UI_Accessibility",
   "Win32_Storage_FileSystem",
   "Win32_UI_Shell",
-  # Index-only features (UWP/GDI/Firewall/Pipes/Media) moved to
-  # engine-indexes and engine-dictation (KOS-334/335).
+  # usage_tracker platform signals: the tracker's own message-only window
+  # (WNDCLASSW carries an HBRUSH, hence GDI), workstation lock/unlock
+  # notifications, and the audio session meter that backs the playback signal.
+  "Win32_Graphics_Gdi",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_StationsAndDesktops",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  # `IMMDevice::Activate` — how the tracker reaches the session manager.
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  # Index-only features (UWP/Firewall/Pipes) moved to engine-indexes (KOS-335).
 ] }
 
 [target.'cfg(unix)'.dependencies]
@@ -103,11 +112,9 @@ libc.workspace = true
 pe-version-info = { path = "crates/pe-version-info" }
 
 [dev-dependencies]
-# engine-base/engine-dictation test-support exposes shared test helpers
-# (CaptureBuf, DictationHost::new_for_test) to the engine test targets;
-# dev-dep features do not leak into normal builds.
+# engine-base test-support exposes shared test helpers (CaptureBuf) to the
+# engine test targets; dev-dep features do not leak into normal builds.
 engine-base = { path = "crates/engine-base", features = ["test-support"] }
-engine-dictation = { path = "crates/engine-dictation", features = ["test-support"] }
 tempfile.workspace = true
 httpmock.workspace = true
 
