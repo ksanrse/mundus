@@ -288,3 +288,40 @@ jobs:
           name: ark-dependency-graph-mobile-aarch64-linux-android
           path: target/ark-dependency-graph/mobile-aarch64-linux-android.json
           if-no-files-found: error
+
+  # The Manager embeds `manager/ui/bundle.js` at compile time (`include_str!`),
+  # so a page edit that nobody compiled into that file ships stale UI: the Rust
+  # build only needs the file to exist, and every check above stays green while
+  # the window wears last week's pages. This job compiles the pages with the nsh
+  # release that produced the committed bundle and refuses a byte of difference.
+  # Windows, because the committed file was built there and `nsh build` is only
+  # known to be byte-reproducible on one platform so far.
+  ui:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      # Exact version, not `stable`: the bundle is compared byte for byte, and a
+      # different nsh may compile different bytes. Bump this together with the
+      # committed `manager/ui/bundle.js`.
+      - uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1
+        with:
+          version: v0.9.0
+
+      - name: Type check the pages
+        working-directory: manager/ui
+        shell: bash
+        run: nsh check .
+
+      - name: The committed bundle is the pages'
+        working-directory: manager/ui
+        shell: bash
+        run: |
+          nsh build .
+          cp .nsh/out/bundle.js bundle.js
+          if ! git diff --quiet -- bundle.js; then
+            echo "::error::manager/ui/bundle.js is stale: run \`nsh build .\` in manager/ui and commit the result"
+            git diff --stat -- bundle.js
+            exit 1
+          fi
