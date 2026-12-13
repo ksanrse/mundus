@@ -32,7 +32,7 @@ const DAYS = 7;
 /// MUNDUS_NSH_DEV_SERVER and reloads a page the moment it is saved.
 const HOT_PORT = 8790;
 
-const HELP = `Usage: node scripts/demo.mjs [--instance N] [--reset] [--no-seed] [--hot]
+const HELP = `Usage: node scripts/demo.mjs [--instance N] [--reset] [--no-seed]
 
 A Mundus of its own: the debug Engine and Manager of this checkout on the directory
 ${DEMO_ROOT}/<n> — never %APPDATA%\\Mundus, never %LOCALAPPDATA%\\Mundus.
@@ -41,9 +41,10 @@ ${DEMO_ROOT}/<n> — never %APPDATA%\\Mundus, never %LOCALAPPDATA%\\Mundus.
                 live pid, which is what lets several demos run side by side.
   --reset       delete that directory first: a new, empty database.
   --no-seed     no demo content (6 apps, 7 days of usage); the Activity page is then empty.
-  --hot         serve the pages from \`nsh dev\` on port ${HOT_PORT} and reload them as they are saved;
-                without it the Manager wears the bundle compiled into it, so a page change needs a
-                restart.
+
+The pages come from \`nsh dev\` on port ${HOT_PORT}, as the Atlas demo loop does: saving a TSX
+redraws the window, no restart. Without the toolchain the Manager wears the bundle compiled into
+it, rebuilt from this tree first.
 
 The window is titled mundus-demo-<n> and wears the grey icon, so the taskbar tells it apart
 from the installed app. The Engine runs in test mode, so it records nothing of what really
@@ -233,6 +234,25 @@ async function seed(client, nowMs) {
   return { apps: APPS.length, spans: spans.length, today: todaySpans };
 }
 
+/**
+ * The pages, always live: `nsh dev --server-only` serves them on HOT_PORT and
+ * the Manager attaches to it, so a saved TSX redraws the window without a
+ * restart — the same loop the Atlas demo runs. A checkout without the
+ * toolchain still gets a demo, on the bundle compiled into the Manager, and
+ * that bundle is rebuilt first so it is at least this tree's own.
+ */
+async function startPages() {
+  try {
+    const child = await startDevServer({ root: ROOT, port: HOT_PORT });
+    console.error(`demo: pages hot reload from ws://127.0.0.1:${HOT_PORT}/ws`);
+    return child;
+  } catch (error) {
+    console.error(`demo: no hot reload (${error.message})`);
+    refreshBundle({ root: ROOT });
+    return null;
+  }
+}
+
 async function main() {
   let values;
   try {
@@ -242,7 +262,6 @@ async function main() {
         instance: { type: "string" },
         reset: { type: "boolean" },
         "no-seed": { type: "boolean" },
-        hot: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     }).values;
@@ -273,10 +292,10 @@ async function main() {
   const managerManifest = path.join("manager", "Cargo.toml");
   const managerTarget = targetDirectory(["--manifest-path", managerManifest]);
   run("cargo", ["build", "-p", "engine", "--bin", "mundus-engine"]);
-  // The Manager embeds bundle.js at compile time, so the pages are compiled
-  // first: a demo never wears pages older than the tree it was started from.
-  // With --hot the dev server owns the pages and the embedded copy is unused.
-  if (!values.hot) refreshBundle({ root: ROOT });
+  // Start the pages before building the Manager: the dev server needs nothing
+  // from it, and the fallback bundle has to be current before `include_str!`
+  // reads it.
+  const hot = await startPages();
   run("cargo", ["build", "--manifest-path", managerManifest]);
 
   const { client, pid } = await startEngine({ dataDir, engineExe });
@@ -287,16 +306,6 @@ async function main() {
       `seeded ${seeded.apps} apps and ${seeded.spans} usage spans over ${DAYS} days` +
         ` (${seeded.today} today) as "${DEMO_DEVICE}"`,
     );
-  }
-
-  let hot = null;
-  if (values.hot) {
-    try {
-      hot = await startDevServer({ root: ROOT, port: HOT_PORT });
-    } catch (error) {
-      fail(error.message);
-    }
-    console.error(`demo: pages hot reload from ws://127.0.0.1:${HOT_PORT}/ws`);
   }
 
   const env = { ...process.env, MUNDUS_DATA_DIR: dataDir, MUNDUS_ENGINE_PATH: engineExe };
@@ -314,10 +323,12 @@ async function main() {
     cwd: ROOT,
     env,
   });
+  // The pages server is this script's child, so it goes when the demo does —
+  // including a Ctrl+C that ends this process rather than the Manager.
+  process.on("exit", () => hot?.kill());
   const code = await new Promise((done) =>
     manager.on("exit", (exitCode, signal) => done(exitCode ?? (signal ? 1 : 0))),
   );
-  hot?.kill();
   process.exit(code ?? 0);
 }
 
