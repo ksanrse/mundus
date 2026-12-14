@@ -2548,7 +2548,7 @@ function Button(props) {
 			selected: !!props.selected,
 			disabled: !!props.disabled
 		}));
-		prop(__nsh_hv0, "class", "rounded-md border px-3 py-2");
+		bindProp(__nsh_hv0, "class", () => `rounded-md border px-3 py-2 ${props.className ?? ""}`);
 		bindProp(__nsh_hv0, "style", () => ({
 			backgroundColor: props.selected ? props.colors.card : props.colors.background,
 			borderColor: props.selected ? props.colors.accent : props.colors.border,
@@ -2743,6 +2743,55 @@ function Modal(props) {
 		return __nsh_hv0;
 	})();
 }
+/** A footer button with no box of its own, as Atlas's `ModalGhost`. */
+function ModalGhost(props) {
+	return component(Button, {
+		get label() {
+			return props.label;
+		},
+		get colors() {
+			return props.colors;
+		},
+		get onPress() {
+			return props.onPress;
+		},
+		get className() {
+			return `border-0 px-0 py-0 ${props.className ?? ""}`;
+		},
+		style: {
+			backgroundColor: "transparent",
+			borderColor: "transparent"
+		}
+	});
+}
+/** The footer's affirmative, as Atlas's `ModalPrimary`. */
+function ModalPrimary(props) {
+	return component(Button, {
+		get label() {
+			return props.label;
+		},
+		get colors() {
+			return props.colors;
+		},
+		get onPress() {
+			return props.onPress;
+		},
+		selected: true,
+		primary: true,
+		get className() {
+			return `h-9 items-center justify-center px-3 py-0 ${props.className ?? ""}`;
+		},
+		get style() {
+			return {
+				backgroundColor: props.colors.accent,
+				borderColor: "transparent"
+			};
+		},
+		get textColor() {
+			return props.colors.background;
+		}
+	});
+}
 /** A sentence in a modal: the question the user is answering. */
 function note(colors, text) {
 	return (() => {
@@ -2792,9 +2841,7 @@ function Confirm(props) {
 
 //#endregion
 //#region report.tsx
-/** How much log the report carries. The Engine reads the window itself, so the
-* page only names one of these. */
-const WINDOWS = [
+const windows = [
 	{
 		value: "1h",
 		label: "1 час"
@@ -2808,204 +2855,258 @@ const WINDOWS = [
 		label: "24 часа"
 	}
 ];
-/** The report being written. The window has one such dialog, so its fields
-* live beside it, like the other modals of the shell. */
-const kind = signal(null);
-const headline = signal("");
-const body = signal("");
-const logWindow = signal("3h");
-/** Whether the dialog is up. nsh re-runs only the JSX that reads a signal
-* where it stands, so the App renders `{reportOpen() ? <ReportDialog/> : null}`
-* at its own root — a conditional inside the dialog's component body never
-* re-runs and the dialog would never appear. */
-const reportOpen = signal(false);
-/** The last answer to a report, mirrored from the state event: nsh re-runs only
-* the JSX that reads a signal where it stands, so the dialog reads this here
-* instead of through a prop, which is read once at mount. */
+/** The ticket's title: the first line of what the person wrote stands in for
+* it, cut where a ticket list stops being readable. */
+function issueTitle(text) {
+	const line = text.split("\n").map((part) => part.trim()).find((part) => part.length > 0) ?? "";
+	return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+}
+/** Whether the dialog is open: the settings row opens it, and App.tsx draws the
+* dialog while it is open. */
+const composing = signal(false);
+let nextReport = 0;
+function reportComposing() {
+	return composing();
+}
+function openReport() {
+	composing.set(true);
+}
+function closeReport() {
+	composing.set(false);
+}
+/** The last answer to a report, mirrored from the state event (nsh re-runs
+* only the JSX that reads a signal where it stands, so the dialog reads this
+* through the ports, not through a prop read once at mount). */
 const reportResult = signal(null);
-/** Opens the dialog empty: nothing of the previous report survives it. */
-function openReport(next) {
-	kind.set(next);
-	headline.set("");
-	body.set("");
-	logWindow.set("3h");
-	reportOpen.set(true);
+/** The request id of the last submit, so a stale answer is not this one's. */
+let lastRequestId = null;
+function noteReportRequest(id) {
+	lastRequestId = id;
 }
-/** The dialog's title from the signals it reads — called inside the JSX, so it
-* re-runs when they change. */
-function dialogTitle() {
-	const result = reportResult();
-	if (result?.state === "done") return "Отчёт отправлен";
-	if (result?.state === "failed") return "Отчёт не отправился";
-	return kind() === "feature" ? "Предложить идею" : "Сообщить об ошибке";
+function lastReportRequestId() {
+	return lastRequestId;
 }
-/**
-* «Сообщить об ошибке» / «Предложить идею» — one entry point, the kind is picked
-* inside the dialog, as in Atlas. The page sends text only — the Engine
-* attaches the logs, the version and the system — and the answer comes back as
-* `state.report`: the ticket it filed, or why it could not.
-*
-* nsh tracks what the JSX reads, not what the body computes: every signal here
-* is read inside the JSX or in a function the JSX calls, so the dialog opens
-* when `kind` is set and follows the answer when it lands.
-*/
 function ReportDialog(props) {
-	const close = () => {
-		reportOpen.set(false);
-		kind.set(null);
-		props.onCommand("report.dismiss");
+	const colors = props.colors;
+	const ports = props.ports;
+	const description = signal("");
+	const span = signal("1h");
+	const sent = signal(false);
+	const requestId = signal(null);
+	const answer = () => {
+		const value = ports.result();
+		return value && value.requestId === requestId() ? value : null;
 	};
 	const send = () => {
-		const current = kind();
-		if (!current || reportResult()?.state === "sending" || !headline().trim()) return;
-		props.onCommand("report.submit", {
-			kind: current,
-			title: headline(),
-			description: body(),
-			window: logWindow()
+		if (sent() || description().trim().length === 0) return;
+		const id = `report-${nextReport++}`;
+		requestId.set(id);
+		sent.set(true);
+		ports.submit({
+			requestId: id,
+			kind: "bug",
+			title: issueTitle(description()),
+			description: description().trim(),
+			window: span()
 		});
 	};
+	const openTicket = () => {
+		const url = answer()?.url;
+		closeReport();
+		if (url) ports.open(url);
+	};
 	return component(Modal, {
-		get title() {
-			return dialogTitle();
-		},
-		get colors() {
-			return props.colors;
-		},
-		onDismiss: close,
+		title: "Сообщить об ошибке",
+		colors,
+		onDismiss: closeReport,
+		width: 460,
 		get footer() {
-			return dialogFooter(props.colors, close, send);
+			return (() => {
+				const __nsh_hv0 = element("view");
+				prop(__nsh_hv0, "class", "flex-1 flex-row items-center justify-between");
+				prop(__nsh_hv0, "style", { gap: 12 });
+				insert(__nsh_hv0, [component(ModalGhost, {
+					label: "Закрыть",
+					colors,
+					className: "items-center justify-center",
+					onPress: closeReport
+				}), () => answer() ? answer().ok ? component(ModalPrimary, {
+					label: "Открыть тикет",
+					colors,
+					className: "min-w-[112px]",
+					onPress: openTicket
+				}) : component(ModalPrimary, {
+					label: "Повторить",
+					colors,
+					className: "min-w-[112px]",
+					onPress: () => {
+						sent.set(false);
+						send();
+					}
+				}) : component(ModalPrimary, {
+					get label() {
+						return sent() ? "Отправляем…" : "Отправить";
+					},
+					colors,
+					className: "min-w-[112px]",
+					onPress: send
+				})]);
+				return __nsh_hv0;
+			})();
 		},
 		get children() {
-			return dialogBody(props.colors);
+			return answer() ? (() => {
+				const __nsh_hv1 = element("view");
+				const __nsh_hv2 = element("text");
+				bindProp(__nsh_hv2, "style", () => ({
+					color: colors.foreground,
+					fontSize: 13,
+					lineHeight: 19
+				}));
+				insert(__nsh_hv2, () => answer().ok ? answer().deduplicated ? `Этот отчёт уже отправляли: тикет ${answer().identifier}.` : `Готово: тикет ${answer().identifier}.` : answer().error);
+				append(__nsh_hv1, __nsh_hv2);
+				insert(__nsh_hv1, () => answer().ok && answer().url ? (() => {
+					const __nsh_hv3 = element("text");
+					bindProp(__nsh_hv3, "style", () => ({
+						marginTop: 8,
+						color: colors.muted,
+						fontSize: 12
+					}));
+					insert(__nsh_hv3, () => answer().url);
+					return __nsh_hv3;
+				})() : null);
+				return __nsh_hv1;
+			})() : (() => {
+				const __nsh_hv4 = element("view");
+				const __nsh_hv5 = element("input");
+				prop(__nsh_hv5, "multiline", true);
+				bindProp(__nsh_hv5, "value", () => description());
+				prop(__nsh_hv5, "onChange", (event) => description.set(typeof event === "string" ? event : event.value ?? ""));
+				prop(__nsh_hv5, "placeholder", "Что случилось и что вы делали перед этим");
+				prop(__nsh_hv5, "accessibilityLabel", "Описание");
+				prop(__nsh_hv5, "class", "mb-3 min-h-[92px] rounded-[10px] px-3 py-2");
+				bindProp(__nsh_hv5, "style", () => ({
+					backgroundColor: mixHex(colors.card, colors.foreground, .1),
+					color: colors.foreground,
+					fontSize: 13
+				}));
+				append(__nsh_hv4, __nsh_hv5);
+				insert(__nsh_hv4, [component(WindowSelect, {
+					colors,
+					get value() {
+						return span();
+					},
+					options: windows,
+					onSelect: (value) => span.set(value)
+				}), () => sent() ? (() => {
+					const __nsh_hv6 = element("text");
+					bindProp(__nsh_hv6, "style", () => ({
+						marginTop: 8,
+						color: colors.muted,
+						fontSize: 12
+					}));
+					const __nsh_hv7 = text("Отправляем отчёт…");
+					append(__nsh_hv6, __nsh_hv7);
+					return __nsh_hv6;
+				})() : null]);
+				return __nsh_hv4;
+			})();
 		}
 	});
 }
-/** The footer's buttons, from the answer's state — called inside the JSX. */
-function dialogFooter(colors, close, send) {
-	const result = reportResult();
-	const sending = result?.state === "sending";
-	const done = result?.state === "done";
-	const failed = result?.state === "failed";
-	if (sending) return component(PillButton, {
-		colors,
-		label: "Отправляем…",
-		disabled: true,
-		onPress: send
-	});
-	if (done) return component(Confirm, {
-		colors,
-		label: "Готово",
-		onPress: close
-	});
-	if (failed) return [component(Cancel, {
-		colors,
-		onPress: close
-	}), component(Confirm, {
-		colors,
-		label: "Повторить",
-		onPress: send
-	})];
-	return [component(Cancel, {
-		colors,
-		onPress: close
-	}), component(PillButton, {
-		colors,
-		tone: "accent",
-		label: "Отправить",
-		get disabled() {
-			return !headline().trim();
-		},
-		onPress: send
-	})];
-}
-/** The dialog's body: kind, words, log window — every read inside the JSX call. */
-function dialogBody(colors) {
-	const result = reportResult();
-	const done = result?.state === "done" ? result : null;
-	const failed = result?.state === "failed" ? result : null;
-	const sending = result?.state === "sending";
-	return [() => done ? [() => note(colors, `Заведён тикет ${done.identifier}.`), (() => {
-		const __nsh_hv0 = element("text");
-		prop(__nsh_hv0, "class", "text-[12px] leading-[18px]");
-		bindProp(__nsh_hv0, "style", () => ({ color: colors.accent }));
-		insert(__nsh_hv0, () => done.url);
-		return __nsh_hv0;
-	})()] : failed ? note(colors, failed.error) : sending ? note(colors, "Движок собирает логи и отправляет отчёт…") : [
-		(() => {
-			const __nsh_hv1 = element("view");
-			prop(__nsh_hv1, "class", "flex-row");
-			prop(__nsh_hv1, "style", { gap: 8 });
-			insert(__nsh_hv1, [component(PillButton, {
-				colors,
-				label: "Ошибка",
-				get tone() {
-					return kind() === "bug" ? "accent" : "neutral";
-				},
-				onPress: () => kind.set("bug")
-			}), component(PillButton, {
-				colors,
-				label: "Идея",
-				get tone() {
-					return kind() === "feature" ? "accent" : "neutral";
-				},
-				onPress: () => kind.set("feature")
-			})]);
-			return __nsh_hv1;
-		})(),
-		component(TextInput, {
-			colors,
-			get value() {
-				return headline();
-			},
-			get placeholder() {
-				return kind() === "bug" ? "Коротко: что случилось" : "Коротко: чего не хватает";
-			},
-			accessibilityLabel: "Заголовок",
-			onChange: (value) => headline.set(value)
-		}),
-		(() => {
-			const __nsh_hv2 = element("input");
-			bindProp(__nsh_hv2, "value", () => body());
-			prop(__nsh_hv2, "multiline", true);
-			prop(__nsh_hv2, "maxLength", 2e3);
-			prop(__nsh_hv2, "placeholder", "Что вы делали, что ожидали и что получилось");
-			prop(__nsh_hv2, "accessibilityLabel", "Описание");
-			prop(__nsh_hv2, "onChange", (event) => body.set(event.value));
-			prop(__nsh_hv2, "class", "h-20 rounded-[10px] px-2.5 py-2 text-[13px]");
-			bindProp(__nsh_hv2, "style", () => ({
-				backgroundColor: colors.input ?? colors.raised,
-				color: colors.foreground
+/** The log-window picker: Atlas's `SelectRow` row with its drop-down, on
+* Mundus' primitives (no Popover there, so the list hangs under the row). */
+const openWindowSelect = signal(false);
+function WindowSelect(props) {
+	const colors = props.colors;
+	const expanded = () => openWindowSelect();
+	return (() => {
+		const __nsh_hv8 = element("view");
+		prop(__nsh_hv8, "style", { position: "relative" });
+		const __nsh_hv9 = element("view");
+		prop(__nsh_hv9, "role", "button");
+		prop(__nsh_hv9, "accessibilityLabel", "Журнал за период");
+		prop(__nsh_hv9, "onPress", () => openWindowSelect.set(!expanded()));
+		prop(__nsh_hv9, "class", "flex-row items-center justify-between rounded-md border px-3");
+		bindProp(__nsh_hv9, "style", () => ({
+			height: 34,
+			borderColor: colors.border,
+			backgroundColor: expanded() ? mixHex(colors.card, colors.foreground, .06) : "transparent",
+			cursor: "pointer"
+		}));
+		const __nsh_hv10 = element("text");
+		bindProp(__nsh_hv10, "style", () => ({
+			color: colors.muted,
+			fontSize: 12
+		}));
+		const __nsh_hv11 = text("Журнал за период");
+		append(__nsh_hv10, __nsh_hv11);
+		const __nsh_hv12 = element("text");
+		bindProp(__nsh_hv12, "style", () => ({
+			color: colors.foreground,
+			fontWeight: 500,
+			fontSize: 13
+		}));
+		insert(__nsh_hv12, () => props.options.find((option) => option.value === props.value)?.label ?? props.value);
+		append(__nsh_hv9, __nsh_hv10);
+		append(__nsh_hv9, __nsh_hv12);
+		append(__nsh_hv8, __nsh_hv9);
+		insert(__nsh_hv8, () => expanded() ? (() => {
+			const __nsh_hv13 = element("view");
+			prop(__nsh_hv13, "class", "absolute");
+			bindProp(__nsh_hv13, "style", () => ({
+				top: 38,
+				right: 0,
+				zIndex: 40,
+				width: 164,
+				borderRadius: 8,
+				borderWidth: 1,
+				borderColor: colors.border,
+				backgroundColor: colors.card,
+				padding: 4,
+				boxShadow: "0 5px 14px rgba(0,0,0,0.42)"
 			}));
-			return __nsh_hv2;
-		})(),
-		(() => {
-			const __nsh_hv3 = element("view");
-			prop(__nsh_hv3, "class", "flex-row items-center");
-			prop(__nsh_hv3, "style", { gap: 8 });
-			const __nsh_hv4 = element("text");
-			prop(__nsh_hv4, "class", "text-[12px]");
-			bindProp(__nsh_hv4, "style", () => ({ color: colors.muted }));
-			const __nsh_hv5 = text("Логи за");
-			append(__nsh_hv4, __nsh_hv5);
-			append(__nsh_hv3, __nsh_hv4);
-			insert(__nsh_hv3, () => WINDOWS.map((option) => component(PillButton, {
-				get key() {
-					return option.value;
-				},
-				colors,
-				get label() {
-					return option.label;
-				},
-				get tone() {
-					return logWindow() === option.value ? "accent" : "neutral";
-				},
-				onPress: () => logWindow.set(option.value)
-			})));
-			return __nsh_hv3;
-		})(),
-		() => note(colors, "Движок приложит логи за это время, версию и систему. Ни имени, ни путей в отчёте нет.")
-	]];
+			insert(__nsh_hv13, () => props.options.map((option) => (() => {
+				const __nsh_hv14 = element("view");
+				bindProp(__nsh_hv14, "key", () => option.value);
+				prop(__nsh_hv14, "onPress", () => {
+					openWindowSelect.set(false);
+					props.onSelect(option.value);
+				});
+				prop(__nsh_hv14, "role", "option");
+				bindProp(__nsh_hv14, "accessibilityState", () => ({ selected: option.value === props.value }));
+				prop(__nsh_hv14, "class", "flex-row items-center rounded-md px-2");
+				bindProp(__nsh_hv14, "hoverStyle", () => ({ backgroundColor: mixHex(colors.card, colors.foreground, .08) }));
+				bindProp(__nsh_hv14, "style", () => ({
+					height: 28,
+					backgroundColor: option.value === props.value ? mixHex(colors.card, colors.foreground, .08) : "transparent",
+					cursor: "pointer"
+				}));
+				const __nsh_hv15 = element("text");
+				bindProp(__nsh_hv15, "style", () => ({
+					color: colors.foreground,
+					fontSize: 13
+				}));
+				insert(__nsh_hv15, () => option.label);
+				append(__nsh_hv14, __nsh_hv15);
+				return __nsh_hv14;
+			})()));
+			return __nsh_hv13;
+		})() : null);
+		return __nsh_hv8;
+	})();
+}
+/** `mixHex` from Atlas's chrome: one colour over another at a share. */
+function mixHex(base, over, share) {
+	const parse = (hex) => [
+		parseInt(hex.slice(1, 3), 16),
+		parseInt(hex.slice(3, 5), 16),
+		parseInt(hex.slice(5, 7), 16)
+	];
+	const [br, bg, bb] = parse(base);
+	const [or, og, ob] = parse(over);
+	const mix = (a, b) => Math.round(a + (b - a) * share);
+	return `rgb(${mix(br, or)}, ${mix(bg, og)}, ${mix(bb, ob)})`;
 }
 
 //#endregion
@@ -3338,9 +3439,9 @@ function PreferencesPage(props) {
 							return props.colors;
 						},
 						first: true,
-						title: "Сообщить об ошибке или предложить идею",
+						title: "Сообщить об ошибке",
 						description: "Откроется окно: движок приложит свои логи за выбранное время и заведёт тикет",
-						onPress: () => props.onCommand("report.open", { kind: "bug" })
+						onPress: () => props.onCommand("report.open", {})
 					});
 				}
 			})];
@@ -4261,7 +4362,7 @@ function command(name, args = {}) {
 			connectOpen.set(true);
 			return;
 		case "report.open":
-			openReport(args.kind === "feature" ? "feature" : "bug");
+			openReport();
 			dispatch("report.dismiss");
 			return;
 		case "pairing.hide":
@@ -4397,6 +4498,40 @@ function PairingModal(props) {
 		}
 	});
 }
+/** The report dialog's ports, filled from the bridge and the state: the dialog
+* itself is Atlas's, verbatim. */
+function reportPortsOf() {
+	return {
+		submit: (request) => {
+			noteReportRequest(request.requestId);
+			command("report.submit", {
+				kind: request.kind,
+				title: request.title,
+				description: request.description,
+				window: request.window
+			});
+		},
+		result: () => {
+			const result = reportResult();
+			if (!result) return null;
+			const requestId = lastReportRequestId();
+			if (result.state === "done") return {
+				requestId,
+				ok: true,
+				identifier: result.identifier,
+				url: result.url
+			};
+			if (result.state === "failed") return {
+				requestId,
+				ok: false,
+				error: result.error
+			};
+			return null;
+		},
+		open: () => {}
+	};
+}
+const reportPorts = reportPortsOf();
 function App() {
 	useHiddenChrome();
 	effect(() => {
@@ -4484,11 +4619,11 @@ function App() {
 			component(PairingModal, { get colors() {
 				return colors();
 			} }),
-			() => reportOpen() ? component(ReportDialog, {
+			() => reportComposing() ? component(ReportDialog, {
 				get colors() {
 					return colors();
 				},
-				onCommand: command
+				ports: reportPorts
 			}) : null,
 			() => confirmStop() ? component(Modal, {
 				title: "Остановить Mundus?",

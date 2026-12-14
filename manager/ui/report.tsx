@@ -1,211 +1,312 @@
+// «Сообщить об ошибке»: one row of the settings page and one dialog, copied
+// one-to-one from Atlas (`ui/report-issue.tsx`) — a bug and an idea are the same
+// door there, so the dialog asks one question and files what was written. Only
+// the palette type and the primitives differ: Mundus' `ApplicationTheme` and its
+// own `Modal`/`Button`, with the same markup.
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { PillButton, TextInput } from "./nsh-ui";
+import { Button } from "./kit";
+import { Modal, ModalGhost, ModalPrimary } from "./modal";
 import type { ApplicationTheme } from "./nsh-ui";
-import { Cancel, Confirm, Modal, note } from "./modal";
 import type { Command } from "./commands";
 import type { ReportResult } from "./state";
 
-export type ReportKind = "bug" | "feature";
+export type ReportWindow = "1h" | "3h" | "24h";
 
-type ReportWindow = "1h" | "3h" | "24h";
+/// What a report carries, exactly as the bridge's `report.submit` takes it.
+export interface ReportRequest {
+  requestId: string;
+  kind: "bug";
+  title: string;
+  description: string;
+  window: ReportWindow;
+}
 
-/** How much log the report carries. The Engine reads the window itself, so the
- * page only names one of these. */
-const WINDOWS: { value: ReportWindow; label: string }[] = [
+/// The ingest's answer as the host relays it: the ticket it filed, or why there
+/// is none.
+export interface ReportResultAnswer {
+  requestId: string | null;
+  ok: boolean;
+  deduplicated?: boolean;
+  identifier?: string;
+  url?: string;
+  error?: string;
+}
+
+/// Everything the dialog does outside itself, filled by the App from the
+/// bridge and the state.
+export interface ReportPorts {
+  submit: (request: ReportRequest) => void;
+  /// The last answer of the host, `null` before the first report.
+  result: () => ReportResultAnswer | null;
+  open: (url: string) => void;
+}
+
+const windows: { value: ReportWindow; label: string }[] = [
   { value: "1h", label: "1 час" },
   { value: "3h", label: "3 часа" },
   { value: "24h", label: "24 часа" },
 ];
 
-/** The report being written. The window has one such dialog, so its fields
- * live beside it, like the other modals of the shell. */
-const kind = signal<ReportKind | null>(null);
-const headline = signal("");
-const body = signal("");
-const logWindow = signal<ReportWindow>("3h");
+/** The ticket's title: the first line of what the person wrote stands in for
+ * it, cut where a ticket list stops being readable. */
+export function issueTitle(text: string) {
+  const line =
+    text
+      .split("\n")
+      .map((part) => part.trim())
+      .find((part) => part.length > 0) ?? "";
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+}
 
-/** Whether the dialog is up. nsh re-runs only the JSX that reads a signal
- * where it stands, so the App renders `{reportOpen() ? <ReportDialog/> : null}`
- * at its own root — a conditional inside the dialog's component body never
- * re-runs and the dialog would never appear. */
-export const reportOpen = signal(false);
+/** Whether the dialog is open: the settings row opens it, and App.tsx draws the
+ * dialog while it is open. */
+const composing = signal(false);
 
-/** The last answer to a report, mirrored from the state event: nsh re-runs only
- * the JSX that reads a signal where it stands, so the dialog reads this here
- * instead of through a prop, which is read once at mount. */
+/// A dialog's attempt gets an id of its own: an answer to a previous report
+/// must not read as this one's.
+let nextReport = 0;
+
+export function reportComposing() {
+  return composing();
+}
+
+export function openReport() {
+  composing.set(true);
+}
+
+export function closeReport() {
+  composing.set(false);
+}
+
+/** The last answer to a report, mirrored from the state event (nsh re-runs
+ * only the JSX that reads a signal where it stands, so the dialog reads this
+ * through the ports, not through a prop read once at mount). */
 export const reportResult = signal<ReportResult | null>(null);
 
-/** Opens the dialog empty: nothing of the previous report survives it. */
-export function openReport(next: ReportKind) {
-  kind.set(next);
-  headline.set("");
-  body.set("");
-  logWindow.set("3h");
-  reportOpen.set(true);
+/** The request id of the last submit, so a stale answer is not this one's. */
+let lastRequestId: string | null = null;
+
+export function noteReportRequest(id: string) {
+  lastRequestId = id;
 }
 
-/** The dialog's title from the signals it reads — called inside the JSX, so it
- * re-runs when they change. */
-function dialogTitle(): string {
-  const result = reportResult();
-  if (result?.state === "done") return "Отчёт отправлен";
-  if (result?.state === "failed") return "Отчёт не отправился";
-  return kind() === "feature" ? "Предложить идею" : "Сообщить об ошибке";
+export function lastReportRequestId() {
+  return lastRequestId;
 }
 
-/**
- * «Сообщить об ошибке» / «Предложить идею» — one entry point, the kind is picked
- * inside the dialog, as in Atlas. The page sends text only — the Engine
- * attaches the logs, the version and the system — and the answer comes back as
- * `state.report`: the ticket it filed, or why it could not.
- *
- * nsh tracks what the JSX reads, not what the body computes: every signal here
- * is read inside the JSX or in a function the JSX calls, so the dialog opens
- * when `kind` is set and follows the answer when it lands.
- */
-export function ReportDialog(props: { colors: ApplicationTheme; onCommand: Command }) {
-  // Mounted only while `reportOpen()` is true — the App owns that conditional.
-  const close = () => {
-    reportOpen.set(false);
-    kind.set(null);
-    props.onCommand("report.dismiss");
+export function ReportDialog(props: { colors: ApplicationTheme; ports: ReportPorts }) {
+  const colors = props.colors;
+  const ports = props.ports;
+  const description = signal("");
+  const span = signal<ReportWindow>("1h");
+  const sent = signal(false);
+  const requestId = signal<string | null>(null);
+
+  /// The answer to this dialog's own attempt, not one left over from before.
+  const answer = () => {
+    const value = ports.result();
+    return value && value.requestId === requestId() ? value : null;
   };
+
   const send = () => {
-    const current = kind();
-    if (!current || reportResult()?.state === "sending" || !headline().trim()) return;
-    props.onCommand("report.submit", {
-      kind: current,
-      title: headline(),
-      description: body(),
-      window: logWindow(),
+    if (sent() || description().trim().length === 0) return;
+    const id = `report-${nextReport++}`;
+    requestId.set(id);
+    sent.set(true);
+    ports.submit({
+      requestId: id,
+      kind: "bug",
+      title: issueTitle(description()),
+      description: description().trim(),
+      window: span(),
     });
   };
+
+  const openTicket = () => {
+    const url = answer()?.url;
+    closeReport();
+    if (url) ports.open(url);
+  };
+
   return (
     <Modal
-      title={dialogTitle()}
-      colors={props.colors}
-      onDismiss={close}
-      footer={dialogFooter(props.colors, close, send)}
+      title="Сообщить об ошибке"
+      colors={colors}
+      onDismiss={closeReport}
+      width={460}
+      footer={
+        <View class="flex-1 flex-row items-center justify-between" style={{ gap: 12 }}>
+          <ModalGhost
+            label="Закрыть"
+            colors={colors}
+            className="items-center justify-center"
+            onPress={closeReport}
+          />
+          {answer() ? (
+            answer()!.ok ? (
+              <ModalPrimary
+                label="Открыть тикет"
+                colors={colors}
+                className="min-w-[112px]"
+                onPress={openTicket}
+              />
+            ) : (
+              <ModalPrimary
+                label="Повторить"
+                colors={colors}
+                className="min-w-[112px]"
+                onPress={() => {
+                  sent.set(false);
+                  send();
+                }}
+              />
+            )
+          ) : (
+            <ModalPrimary
+              label={sent() ? "Отправляем…" : "Отправить"}
+              colors={colors}
+              className="min-w-[112px]"
+              onPress={send}
+            />
+          )}
+        </View>
+      }
     >
-      {dialogBody(props.colors)}
+      {answer() ? (
+        <View>
+          <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 19 }}>
+            {answer()!.ok
+              ? answer()!.deduplicated
+                ? `Этот отчёт уже отправляли: тикет ${answer()!.identifier}.`
+                : `Готово: тикет ${answer()!.identifier}.`
+              : answer()!.error}
+          </Text>
+          {answer()!.ok && answer()!.url ? (
+            <Text style={{ marginTop: 8, color: colors.muted, fontSize: 12 }}>
+              {answer()!.url}
+            </Text>
+          ) : null}
+        </View>
+      ) : (
+        <View>
+          <Input
+            multiline
+            value={description()}
+            onChange={(event: { value?: string } | string) =>
+              description.set(typeof event === "string" ? event : (event.value ?? ""))
+            }
+            placeholder="Что случилось и что вы делали перед этим"
+            accessibilityLabel="Описание"
+            class="mb-3 min-h-[92px] rounded-[10px] px-3 py-2"
+            style={{
+              backgroundColor: mixHex(colors.card, colors.foreground, 0.1),
+              color: colors.foreground,
+              fontSize: 13,
+            }}
+          />
+          <WindowSelect
+            colors={colors}
+            value={span()}
+            options={windows}
+            onSelect={(value) => span.set(value as ReportWindow)}
+          />
+          {sent() ? (
+            <Text style={{ marginTop: 8, color: colors.muted, fontSize: 12 }}>
+              Отправляем отчёт…
+            </Text>
+          ) : null}
+        </View>
+      )}
     </Modal>
   );
 }
 
-/** The footer's buttons, from the answer's state — called inside the JSX. */
-function dialogFooter(
-  colors: ApplicationTheme,
-  close: () => void,
-  send: () => void,
-): any {
-  const result = reportResult();
-  const sending = result?.state === "sending";
-  const done = result?.state === "done";
-  const failed = result?.state === "failed";
-  if (sending) {
-    return <PillButton colors={colors} label="Отправляем…" disabled onPress={send} />;
-  }
-  if (done) {
-    return <Confirm colors={colors} label="Готово" onPress={close} />;
-  }
-  if (failed) {
-    return (
-      <>
-        <Cancel colors={colors} onPress={close} />
-        <Confirm colors={colors} label="Повторить" onPress={send} />
-      </>
-    );
-  }
+/** The log-window picker: Atlas's `SelectRow` row with its drop-down, on
+ * Mundus' primitives (no Popover there, so the list hangs under the row). */
+const openWindowSelect = signal(false);
+
+function WindowSelect(props: {
+  colors: ApplicationTheme;
+  value: ReportWindow;
+  options: { value: ReportWindow; label: string }[];
+  onSelect: (value: ReportWindow) => void;
+}) {
+  const colors = props.colors;
+  const expanded = () => openWindowSelect();
   return (
-    <>
-      <Cancel colors={colors} onPress={close} />
-      <PillButton
-        colors={colors}
-        tone="accent"
-        label="Отправить"
-        disabled={!headline().trim()}
-        onPress={send}
-      />
-    </>
+    <View style={{ position: "relative" }}>
+      <View
+        role="button"
+        accessibilityLabel="Журнал за период"
+        onPress={() => openWindowSelect.set(!expanded())}
+        class="flex-row items-center justify-between rounded-md border px-3"
+        style={{
+          height: 34,
+          borderColor: colors.border,
+          backgroundColor: expanded() ? mixHex(colors.card, colors.foreground, 0.06) : "transparent",
+          cursor: "pointer",
+        }}
+      >
+        <Text style={{ color: colors.muted, fontSize: 12 }}>Журнал за период</Text>
+        <Text style={{ color: colors.foreground, fontWeight: 500, fontSize: 13 }}>
+          {props.options.find((option) => option.value === props.value)?.label ?? props.value}
+        </Text>
+      </View>
+      {expanded() ? (
+        <View
+          class="absolute"
+          style={{
+            top: 38,
+            right: 0,
+            zIndex: 40,
+            width: 164,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.card,
+            padding: 4,
+            boxShadow: "0 5px 14px rgba(0,0,0,0.42)",
+          }}
+        >
+          {props.options.map((option) => (
+            <View
+              key={option.value}
+              onPress={() => {
+                openWindowSelect.set(false);
+                props.onSelect(option.value);
+              }}
+              role="option"
+              accessibilityState={{ selected: option.value === props.value }}
+              class="flex-row items-center rounded-md px-2"
+              hoverStyle={{ backgroundColor: mixHex(colors.card, colors.foreground, 0.08) }}
+              style={{
+                height: 28,
+                backgroundColor:
+                  option.value === props.value
+                    ? mixHex(colors.card, colors.foreground, 0.08)
+                    : "transparent",
+                cursor: "pointer",
+              }}
+            >
+              <Text style={{ color: colors.foreground, fontSize: 13 }}>{option.label}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
-/** The dialog's body: kind, words, log window — every read inside the JSX call. */
-function dialogBody(colors: ApplicationTheme): any {
-  const result = reportResult();
-  const done = result?.state === "done" ? result : null;
-  const failed = result?.state === "failed" ? result : null;
-  const sending = result?.state === "sending";
-  return (
-    <>
-      {done ? (
-        <>
-          {note(colors, `Заведён тикет ${done.identifier}.`)}
-          <Text class="text-[12px] leading-[18px]" style={{ color: colors.accent }}>
-            {done.url}
-          </Text>
-        </>
-      ) : failed ? (
-        note(colors, failed.error)
-      ) : sending ? (
-        note(colors, "Движок собирает логи и отправляет отчёт…")
-      ) : (
-        <>
-          <View class="flex-row" style={{ gap: 8 }}>
-            <PillButton
-              colors={colors}
-              label="Ошибка"
-              tone={kind() === "bug" ? "accent" : "neutral"}
-              onPress={() => kind.set("bug")}
-            />
-            <PillButton
-              colors={colors}
-              label="Идея"
-              tone={kind() === "feature" ? "accent" : "neutral"}
-              onPress={() => kind.set("feature")}
-            />
-          </View>
-          <TextInput
-            colors={colors}
-            value={headline()}
-            placeholder={kind() === "bug" ? "Коротко: что случилось" : "Коротко: чего не хватает"}
-            accessibilityLabel="Заголовок"
-            onChange={(value) => headline.set(value)}
-          />
-          <Input
-            value={body()}
-            multiline
-            maxLength={2000}
-            placeholder="Что вы делали, что ожидали и что получилось"
-            accessibilityLabel="Описание"
-            onChange={(event: { value: string }) => body.set(event.value)}
-            class="h-20 rounded-[10px] px-2.5 py-2 text-[13px]"
-            style={{
-              backgroundColor: colors.input ?? colors.raised,
-              color: colors.foreground,
-            }}
-          />
-          <View class="flex-row items-center" style={{ gap: 8 }}>
-            <Text class="text-[12px]" style={{ color: colors.muted }}>
-              Логи за
-            </Text>
-            {WINDOWS.map((option) => (
-              <PillButton
-                key={option.value}
-                colors={colors}
-                label={option.label}
-                tone={logWindow() === option.value ? "accent" : "neutral"}
-                onPress={() => logWindow.set(option.value)}
-              />
-            ))}
-          </View>
-          {note(
-            colors,
-            "Движок приложит логи за это время, версию и систему. Ни имени, ни путей в отчёте нет.",
-          )}
-        </>
-      )}
-    </>
-  );
+/** `mixHex` from Atlas's chrome: one colour over another at a share. */
+function mixHex(base: string, over: string, share: number): string {
+  const parse = (hex: string) => [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
+  const [br, bg, bb] = parse(base);
+  const [or, og, ob] = parse(over);
+  const mix = (a: number, b: number) => Math.round(a + (b - a) * share);
+  return `rgb(${mix(br, or)}, ${mix(bg, og)}, ${mix(bb, ob)})`;
 }

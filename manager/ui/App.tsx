@@ -14,7 +14,15 @@ import type { ActivityDetail, ActivityPeriod, ManagerState } from "./state";
 import { rangeFor } from "./pages/activity";
 import type { CommandArgs } from "./commands";
 import { Cancel, Confirm, Modal, note } from "./modal";
-import { openReport, ReportDialog, reportOpen, reportResult } from "./report";
+import {
+  lastReportRequestId,
+  noteReportRequest,
+  openReport,
+  ReportDialog,
+  reportComposing,
+  reportResult,
+} from "./report";
+import type { ReportPorts } from "./report";
 import { ServerPage } from "./pages/server";
 import { PreferencesPage } from "./pages/system";
 import { ActivityPage } from "./pages/activity";
@@ -85,7 +93,7 @@ function command(name: string, args: CommandArgs = {}) {
       connectOpen.set(true);
       return;
     case "report.open":
-      openReport(args.kind === "feature" ? "feature" : "bug");
+      openReport();
       // Прошлый ответ больше не нужен: диалог открывается пустым.
       dispatch("report.dismiss");
       return;
@@ -215,6 +223,40 @@ function PairingModal(props: { colors: ApplicationTheme }) {
   );
 }
 
+/** The report dialog's ports, filled from the bridge and the state: the dialog
+ * itself is Atlas's, verbatim. */
+function reportPortsOf(): ReportPorts {
+  return {
+    submit: (request) => {
+      noteReportRequest(request.requestId);
+      command("report.submit", {
+        kind: request.kind,
+        title: request.title,
+        description: request.description,
+        window: request.window,
+      });
+    },
+    result: () => {
+      const result = reportResult();
+      if (!result) return null;
+      const requestId = lastReportRequestId();
+      if (result.state === "done") {
+        return { requestId, ok: true, identifier: result.identifier, url: result.url };
+      }
+      if (result.state === "failed") {
+        return { requestId, ok: false, error: result.error };
+      }
+      return null;
+    },
+    open: () => {
+      // The ticket's URL is shown in the dialog; the bridge has no external
+      // opener, so there is nothing to hand it to.
+    },
+  };
+}
+
+const reportPorts = reportPortsOf();
+
 function App() {
   useHiddenChrome();
   // All four activity periods are read as the window opens, so switching the
@@ -285,7 +327,7 @@ function App() {
 
       <PairingModal colors={colors()} />
 
-      {reportOpen() ? <ReportDialog colors={colors()} onCommand={command} /> : null}
+      {reportComposing() ? <ReportDialog colors={colors()} ports={reportPorts} /> : null}
 
       {confirmStop() ? (
         <Modal

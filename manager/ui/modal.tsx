@@ -45,6 +45,45 @@ export function Modal(props: {
   );
 }
 
+/** A footer button with no box of its own, as Atlas's `ModalGhost`. */
+export function ModalGhost(props: {
+  label: string;
+  colors: ApplicationTheme;
+  onPress: () => void;
+  className?: string;
+}) {
+  return (
+    <Button
+      label={props.label}
+      colors={props.colors}
+      onPress={props.onPress}
+      className={`border-0 px-0 py-0 ${props.className ?? ""}`}
+      style={{ backgroundColor: "transparent", borderColor: "transparent" }}
+    />
+  );
+}
+
+/** The footer's affirmative, as Atlas's `ModalPrimary`. */
+export function ModalPrimary(props: {
+  label: string;
+  colors: ApplicationTheme;
+  onPress: () => void;
+  className?: string;
+}) {
+  return (
+    <Button
+      label={props.label}
+      colors={props.colors}
+      onPress={props.onPress}
+      selected
+      primary
+      className={`h-9 items-center justify-center px-3 py-0 ${props.className ?? ""}`}
+      style={{ backgroundColor: props.colors.accent, borderColor: "transparent" }}
+      textColor={props.colors.background}
+    />
+  );
+}
+
 /** A sentence in a modal: the question the user is answering. */
 export function note(colors: ApplicationTheme, text: string) {
   return (
