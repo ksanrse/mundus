@@ -127,7 +127,7 @@ thread_local! {
     static UI_AUTOMATION: RefCell<Option<IUIAutomation>> = const { RefCell::new(None) };
 }
 
-fn is_supported_browser(process_name: &str) -> bool {
+pub(super) fn is_supported_browser(process_name: &str) -> bool {
     matches!(
         process_name.to_ascii_lowercase().as_str(),
         "chrome.exe"
