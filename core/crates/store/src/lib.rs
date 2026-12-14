@@ -61,6 +61,8 @@ mod pending_objects_and_integrity_tests;
 #[cfg(test)]
 mod query_contract_tests;
 #[cfg(test)]
+mod registry_foreign_version_tests;
+#[cfg(test)]
 mod schema_migration_contract_tests;
 #[cfg(test)]
 mod schema_tests;
