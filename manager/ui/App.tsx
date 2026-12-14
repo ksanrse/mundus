@@ -14,7 +14,7 @@ import type { ActivityDetail, ActivityPeriod, ManagerState } from "./state";
 import { rangeFor } from "./pages/activity";
 import type { CommandArgs } from "./commands";
 import { Cancel, Confirm, Modal, note } from "./modal";
-import { openReport, ReportDialog } from "./report";
+import { openReport, ReportDialog, reportOpen, reportResult } from "./report";
 import { ServerPage } from "./pages/server";
 import { PreferencesPage } from "./pages/system";
 import { ActivityPage } from "./pages/activity";
@@ -240,6 +240,7 @@ function App() {
           // again.
           const before = state().engine.status;
           state.set(next);
+          reportResult.set(next.report ?? null);
           activityByPeriod.set({ ...activityByPeriod(), [next.activity.period]: next.activity });
           if (before !== "running" && next.engine.status === "running") {
             dispatch("route.reload");
@@ -284,7 +285,7 @@ function App() {
 
       <PairingModal colors={colors()} />
 
-      <ReportDialog colors={colors()} report={state().report ?? null} onCommand={command} />
+      {reportOpen() ? <ReportDialog colors={colors()} onCommand={command} /> : null}
 
       {confirmStop() ? (
         <Modal

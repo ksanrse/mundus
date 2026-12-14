@@ -53,15 +53,9 @@ export function PreferencesPage(props: PageProps) {
         <SettingsRow
           colors={props.colors}
           first
-          title="Сообщить об ошибке"
-          description="Движок приложит свои логи за последние часы и заведёт тикет"
+          title="Сообщить об ошибке или предложить идею"
+          description="Откроется окно: движок приложит свои логи за выбранное время и заведёт тикет"
           onPress={() => props.onCommand("report.open", { kind: "bug" })}
-        />
-        <SettingsRow
-          colors={props.colors}
-          title="Предложить идею"
-          description="Чего не хватает — с логами за выбранное окно"
-          onPress={() => props.onCommand("report.open", { kind: "feature" })}
         />
       </SettingsSection>
     </Page>
