@@ -224,49 +224,72 @@ fn device_key(data_dir: &Path) -> String {
     key
 }
 
+/// Сколько раз пытаемся отправить отчёт: первая попытка + один повтор на
+/// серверную ошибку приёмника. Клиентские отказы (4xx) не повторяются.
+const MAX_ATTEMPTS: usize = 2;
+/// Пауза между попытками: приёмник на холодном старте отвечает 502.
+const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// POST на приёмник. Успех — номер и адрес тикета, любой другой ответ —
-/// текст, который человек увидит в диалоге.
+/// текст, который человек увидит в диалоге. Серверная ошибка (5xx) или
+/// `create_failed` — один повтор после паузы (MNDS-36: 11 декабря тикет не
+/// создался из-за холодного 502, хотя сам сервис был жив).
 async fn post(client: &reqwest::Client, url: &str, body: &Value) -> Result<Value, String> {
-    let response = client
-        .post(url)
-        .header("authorization", format!("Bearer {INGEST_TOKEN}"))
-        .json(body)
-        .send()
-        .await
-        .map_err(|error| format!("Сервис отчётов недоступен: {error}"))?;
-    let status = response.status();
-    let answer: Value = response.json().await.unwrap_or(Value::Null);
-    if status.is_success() && answer.get("ok").and_then(Value::as_bool) == Some(true) {
-        let issue = json!({
-            "identifier": answer
-                .pointer("/issue/identifier")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-            "url": answer.pointer("/issue/url").and_then(Value::as_str).unwrap_or_default(),
-        });
-        if issue["identifier"]
-            .as_str()
-            .is_some_and(|id| !id.is_empty())
-        {
-            return Ok(json!({ "issue": issue }));
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let response = client
+            .post(url)
+            .header("authorization", format!("Bearer {INGEST_TOKEN}"))
+            .json(body)
+            .send()
+            .await
+            .map_err(|error| format!("Сервис отчётов недоступен: {error}"))?;
+        let status = response.status();
+        let answer: Value = response.json().await.unwrap_or(Value::Null);
+        if status.is_success() && answer.get("ok").and_then(Value::as_bool) == Some(true) {
+            let issue = json!({
+                "identifier": answer
+                    .pointer("/issue/identifier")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                "url": answer.pointer("/issue/url").and_then(Value::as_str).unwrap_or_default(),
+            });
+            if issue["identifier"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty())
+            {
+                return Ok(json!({ "issue": issue }));
+            }
+            return Err("Сервис отчётов ответил без тикета".to_owned());
         }
-        return Err("Сервис отчётов ответил без тикета".to_owned());
+        // Диалог показывает человеку `error`/`detail`, полный ответ идёт в лог.
+        tracing::warn!(
+            status = status.as_u16(),
+            attempt,
+            answer = %ingest_log_line(status, &answer),
+            "ingest refused the report"
+        );
+        let retryable = status.is_server_error()
+            || answer.get("error").and_then(Value::as_str) == Some("create_failed");
+        if retryable && attempt < MAX_ATTEMPTS {
+            tokio::time::sleep(RETRY_DELAY).await;
+            continue;
+        }
+        return Err(ingest_error(
+            status,
+            answer
+                .get("detail")
+                .and_then(Value::as_str)
+                .or_else(|| answer.get("error").and_then(Value::as_str)),
+        ));
     }
-    // Диалог показывает только `error`; полный ответ с `detail` идёт в лог.
-    tracing::warn!(
-        status = status.as_u16(),
-        answer = %ingest_log_line(status, &answer),
-        "ingest refused the report"
-    );
-    Err(ingest_error(
-        status,
-        answer.get("error").and_then(Value::as_str),
-    ))
 }
 
 /// Строка в лог для отказа приёмника: HTTP-код и его собственный ответ целиком.
-/// Настоящая причина (11 дек 2026 — `linear: 403`) приходит в `detail`, а он
-/// до диалога не доходит — без этой строки её добывает только curl.
+/// Настоящая причина (11 дек 2026 — `linear: 403`) приходит в `detail`; она же
+/// теперь уходит и в текст ошибки для диалога — без этой строки её добывает
+/// только curl.
 fn ingest_log_line(status: reqwest::StatusCode, answer: &Value) -> String {
     let field = |key: &str| {
         answer
@@ -305,3 +328,7 @@ fn ingest_error(status: reqwest::StatusCode, detail: Option<&str>) -> String {
 #[cfg(test)]
 #[path = "report/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "report/retry_tests.rs"]
+mod retry_tests;
