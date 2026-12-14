@@ -193,46 +193,12 @@ pub fn preflight_registry(conn: &Connection) -> Result<RegistryPlan, RegistryErr
                     type_id: registration.type_id.clone(),
                 });
             }
-            let version = registration_version(registration)?;
-            let existing: Option<(String, String, String, String, String, String)> = conn
-                .query_row(
-                    concat!(
-                        "SELECT schema_json,ui_schema_json,content_contract_json,relations_json,",
-                        concat!(
-                            "sync_policy_json,schema_hash FROM object_type_versions WHERE ",
-                            "type_id=?1 AND ",
-                        ),
-                        "version=?2",
-                    ),
-                    params![registration.type_id, registration.version],
-                    |row| {
-                        Ok((
-                            row.get(0)?,
-                            row.get(1)?,
-                            row.get(2)?,
-                            row.get(3)?,
-                            row.get(4)?,
-                            row.get(5)?,
-                        ))
-                    },
-                )
-                .optional()
-                .map_err(storage)?;
-            // A missing version row is installable, not a conflict: a schema
-            // bump lands as a new version row without rewriting existing ones.
-            let conflicts = existing.is_some_and(|row| {
-                !(row.0 == version.0
-                    && row.1 == version.1
-                    && row.2 == version.2
-                    && row.3 == version.3
-                    && row.4 == version.4
-                    && row.5 == registration.schema_hash)
-            });
-            if conflicts {
-                return Err(RegistryError::CanonicalConflict {
-                    type_id: registration.type_id.clone(),
-                });
-            }
+            // A version row is never a reason to refuse the database. A
+            // missing one is a schema bump landing as a new row; one whose
+            // content differs from the shipped definition was written by an
+            // application's `types.register` under a label this release later
+            // adopted, and `install_definition` parks it in the legacy archive
+            // before the canonical row lands.
         }
         for alias in &registration.aliases {
             let target: Option<String> = conn
@@ -317,6 +283,7 @@ pub(crate) fn install_definition(
     conn: &Connection,
     registration: &TypeRegistration,
 ) -> Result<(), RegistryError> {
+    super::foreign_version::replace_foreign_live_version(conn, registration)?;
     let type_row = if !canonical_exists(conn, registration)? {
         TypeRowWrite::InsertIfMissing {
             system_locked: true,
