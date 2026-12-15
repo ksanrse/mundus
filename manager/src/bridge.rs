@@ -62,6 +62,8 @@ impl ManagerBridge {
                 loader.open(other);
             }
         }
+        // Which connectors hold a key — never the keys themselves.
+        loader.call("connectors", "connectors.auth.status", json!({}), None);
         if route != "server" {
             // The pages start on the Server and follow their own history, so
             // they are told to open this one — after their handlers are
@@ -416,6 +418,20 @@ impl NativeComponent for ManagerBridge {
             }
             "window.close" => crate::lifecycle::request_close(window, cx),
             "app.quit" => crate::lifecycle::quit_gui(cx),
+            // The connector store's «Подключить»: the key goes to the Engine's
+            // local store and the status is read back (never the key).
+            "connector.auth" => {
+                loader.call(
+                    "connectors",
+                    "connectors.auth.set",
+                    json!({
+                        "id": Self::id(args),
+                        "key": args.get("key").and_then(Value::as_str).unwrap_or(""),
+                    }),
+                    None,
+                );
+                loader.call("connectors", "connectors.auth.status", json!({}), None);
+            }
             _ => {}
         }
     }

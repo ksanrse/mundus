@@ -1606,6 +1606,7 @@ const demoState = {
 		size: "1.8 ГБ",
 		parts: []
 	},
+	connectors: { hevy: { connected: true } },
 	backups: [{
 		id: "ark.db.backup-2026-11-07-201738",
 		size: "3.9 МБ",
@@ -4218,6 +4219,207 @@ function StoragePage(props) {
 }
 
 //#endregion
+//#region ../../connectors/registry.json
+var connectors = [{
+	"id": "hevy",
+	"name": "Hevy",
+	"description": "Журнал тренировок: импорт в core.workout через Engine.",
+	"icon": "pulse",
+	"homepage": "https://hevyapp.com",
+	"connection": [{
+		"type": "api",
+		"label": "API-ключ",
+		"hint": "Ключ из Hevy (Settings → API). Хранится локально в data dir, наружу не уходит.",
+		"keyEnv": "HEVY_API_KEY",
+		"keyFile": "hevy.api_key",
+		"run": "just hevy-import --live"
+	}, {
+		"type": "csv",
+		"label": "CSV-экспорт",
+		"hint": "Экспорт из Hevy (одна строка на подход) импортируется командой.",
+		"run": "just hevy-import --csv <файл>"
+	}]
+}];
+
+//#endregion
+//#region pages/connectors.tsx
+const CONNECTORS = connectors;
+/** The connector whose connect dialog is open, and the key being typed. */
+const connectFor = signal(null);
+const keyDraft = signal("");
+/** Whether the Engine holds a credential for `id` (never the credential). */
+function connected(props, id) {
+	return props.state().connectors?.[id]?.connected === true;
+}
+/** The store's section, called inline in the page's JSX (nsh tracks what the JSX
+* reads). */
+function ConnectorStore(props) {
+	const colors = props.colors;
+	return (() => {
+		const __nsh_hv0 = element("view");
+		insert(__nsh_hv0, [component(SectionLabel, {
+			colors,
+			get children() {
+				return "Внешние сервисы";
+			}
+		}), component(Card, {
+			colors,
+			get children() {
+				return CONNECTORS.map((connector, index) => component(CardRow, {
+					get key() {
+						return connector.id;
+					},
+					colors,
+					get icon() {
+						return connector.icon ?? "plug";
+					},
+					get iconFill() {
+						return colors.raised;
+					},
+					get accent() {
+						return connected(props, connector.id) ? colors.accent : colors.muted;
+					},
+					get title() {
+						return connector.name;
+					},
+					get subtitle() {
+						return connector.description;
+					},
+					get last() {
+						return index === CONNECTORS.length - 1;
+					},
+					get right() {
+						return (() => {
+							const __nsh_hv1 = element("view");
+							prop(__nsh_hv1, "class", "flex-row items-center");
+							prop(__nsh_hv1, "style", { gap: 8 });
+							insert(__nsh_hv1, [() => connector.connection.map((way) => (() => {
+								const __nsh_hv2 = element("text");
+								bindProp(__nsh_hv2, "key", () => way.type);
+								prop(__nsh_hv2, "class", "rounded-full border px-2");
+								bindProp(__nsh_hv2, "style", () => ({
+									fontSize: 11,
+									lineHeight: 18,
+									color: colors.muted,
+									borderColor: colors.border
+								}));
+								insert(__nsh_hv2, () => way.label);
+								return __nsh_hv2;
+							})()), component(PillButton, {
+								colors,
+								get tone() {
+									return connected(props, connector.id) ? "neutral" : "accent";
+								},
+								get label() {
+									return connected(props, connector.id) ? "Подключено" : "Подключить";
+								},
+								onPress: () => {
+									keyDraft.set("");
+									connectFor.set(connector.id);
+								}
+							})]);
+							return __nsh_hv1;
+						})();
+					}
+				}));
+			}
+		})]);
+		return __nsh_hv0;
+	})();
+}
+/** The connect dialog for one connector, called inline while `connectFor` names
+* it: the connection type decides the body — an API key field, or the command
+* for a file/offline type. */
+function ConnectorDialog(props) {
+	const colors = props.colors;
+	const connector = CONNECTORS.find((entry) => entry.id === connectFor());
+	if (!connector) return null;
+	const api = connector.connection.find((way) => way.type === "api");
+	const other = connector.connection.find((way) => way.type !== "api");
+	const close = () => connectFor.set(null);
+	const save = () => {
+		const key = keyDraft().trim();
+		if (!key) return;
+		props.onCommand("connector.auth", {
+			id: connector.id,
+			key
+		});
+		close();
+	};
+	return component(Modal, {
+		get title() {
+			return `Подключить ${connector.name}`;
+		},
+		colors,
+		onDismiss: close,
+		get footer() {
+			return api ? [component(PillButton, {
+				colors,
+				label: "Отмена",
+				onPress: close
+			}), component(PillButton, {
+				colors,
+				tone: "accent",
+				label: "Сохранить ключ",
+				get disabled() {
+					return !keyDraft().trim();
+				},
+				onPress: save
+			})] : component(PillButton, {
+				colors,
+				label: "Готово",
+				onPress: close
+			});
+		},
+		get children() {
+			return api ? (() => {
+				const __nsh_hv3 = element("view");
+				prop(__nsh_hv3, "style", { gap: 8 });
+				insert(__nsh_hv3, [
+					component(TextInput, {
+						colors,
+						get value() {
+							return keyDraft();
+						},
+						get placeholder() {
+							return `${api.keyEnv ?? "API key"} — хранится локально`;
+						},
+						accessibilityLabel: "API-ключ",
+						onChange: (value) => keyDraft.set(value)
+					}),
+					() => note(colors, api.hint ?? "Ключ хранится в data dir движка и наружу не уходит."),
+					() => api.run ? (() => {
+						const __nsh_hv4 = element("text");
+						prop(__nsh_hv4, "class", "font-mono");
+						bindProp(__nsh_hv4, "style", () => ({
+							fontSize: 11,
+							color: colors.muted
+						}));
+						insert(__nsh_hv4, () => api.run);
+						return __nsh_hv4;
+					})() : null
+				]);
+				return __nsh_hv3;
+			})() : other ? (() => {
+				const __nsh_hv5 = element("view");
+				prop(__nsh_hv5, "style", { gap: 8 });
+				insert(__nsh_hv5, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
+					const __nsh_hv6 = element("text");
+					prop(__nsh_hv6, "class", "font-mono");
+					bindProp(__nsh_hv6, "style", () => ({
+						fontSize: 11,
+						color: colors.muted
+					}));
+					insert(__nsh_hv6, () => other.run);
+					return __nsh_hv6;
+				})() : null]);
+				return __nsh_hv5;
+			})() : null;
+		}
+	});
+}
+
+//#endregion
 //#region pages/network.tsx
 function DevicesPage(props) {
 	const state = () => props.state();
@@ -4396,80 +4598,52 @@ function SourcesPage(props) {
 		title: "Источники",
 		hint: "Откуда Mundus берёт данные на этом компьютере",
 		get children() {
-			return [(() => {
-				const __nsh_hv4 = element("view");
-				insert(__nsh_hv4, [component(SectionLabel, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return "На этом компьютере";
-					}
-				}), component(Card, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							icon: "pulse",
-							get iconFill() {
-								return props.colors.raised;
-							},
-							get accent() {
-								return props.colors.accent;
-							},
-							title: "Активность",
-							subtitle: "Время работы в приложениях",
-							last: true,
-							get right() {
-								return component(PillButton, {
-									get colors() {
-										return props.colors;
-									},
-									label: "Открыть",
-									onPress: () => props.onCommand("route", { route: "activity" })
-								});
-							}
-						});
-					}
-				})]);
-				return __nsh_hv4;
-			})(), (() => {
-				const __nsh_hv5 = element("view");
-				insert(__nsh_hv5, [component(SectionLabel, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return "Внешние сервисы";
-					}
-				}), component(Card, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							icon: "globe",
-							get iconFill() {
-								return props.colors.raised;
-							},
-							get accent() {
-								return props.colors.muted;
-							},
-							title: "Hevy",
-							subtitle: "Тренировки из CSV · just hevy-import --csv <файл>",
-							last: true
-						});
-					}
-				})]);
-				return __nsh_hv5;
-			})()];
+			return [
+				(() => {
+					const __nsh_hv4 = element("view");
+					insert(__nsh_hv4, [component(SectionLabel, {
+						get colors() {
+							return props.colors;
+						},
+						get children() {
+							return "На этом компьютере";
+						}
+					}), component(Card, {
+						get colors() {
+							return props.colors;
+						},
+						get children() {
+							return component(CardRow, {
+								get colors() {
+									return props.colors;
+								},
+								icon: "pulse",
+								get iconFill() {
+									return props.colors.raised;
+								},
+								get accent() {
+									return props.colors.accent;
+								},
+								title: "Активность",
+								subtitle: "Время работы в приложениях",
+								last: true,
+								get right() {
+									return component(PillButton, {
+										get colors() {
+											return props.colors;
+										},
+										label: "Открыть",
+										onPress: () => props.onCommand("route", { route: "activity" })
+									});
+								}
+							});
+						}
+					})]);
+					return __nsh_hv4;
+				})(),
+				() => ConnectorStore(props),
+				() => connectFor() ? ConnectorDialog(props) : null
+			];
 		}
 	});
 }

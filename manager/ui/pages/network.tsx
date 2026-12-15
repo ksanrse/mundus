@@ -3,6 +3,7 @@ import { CardRow, PillButton, StatusDot } from "../nsh-ui";
 import { Card, SectionLabel } from "../page";
 import type { PageProps } from "../commands";
 import { Page } from "../page";
+import { ConnectorDialog, ConnectorStore, connectFor } from "./connectors";
 
 export function DevicesPage(props: PageProps) {
   const state = () => props.state();
@@ -131,20 +132,8 @@ export function SourcesPage(props: PageProps) {
           />
         </Card>
       </View>
-      <View>
-        <SectionLabel colors={props.colors}>Внешние сервисы</SectionLabel>
-        <Card colors={props.colors}>
-          <CardRow
-            colors={props.colors}
-            icon="globe"
-            iconFill={props.colors.raised}
-            accent={props.colors.muted}
-            title="Hevy"
-            subtitle="Тренировки из CSV · just hevy-import --csv <файл>"
-            last
-          />
-        </Card>
-      </View>
+      {ConnectorStore(props)}
+      {connectFor() ? ConnectorDialog(props) : null}
     </Page>
   );
 }

@@ -108,6 +108,9 @@ export type ManagerState = {
   };
   /** What the Activity page last read, for the period it last asked for. */
   activity: ActivityState;
+  /** Which connectors hold a local credential (never the credential itself):
+   * `{ [id]: { connected: true } }`. */
+  connectors?: Record<string, { connected: boolean }>;
   /** `parts` is the Engine's own list of what the data folder holds. */
   storage: { size: string; parts: StoragePart[] };
   backups: BackupRow[];
@@ -210,6 +213,7 @@ export const demoState: ManagerState = {
     size: "1.8 ГБ",
     parts: [],
   },
+  connectors: { hevy: { connected: true } },
   // The Engine's database is `ark.db`, so its backups carry that name.
   backups: [
     { id: "ark.db.backup-2026-11-07-201738", size: "3.9 МБ", modified: 1_794_082_659_398 },
