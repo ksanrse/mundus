@@ -2,7 +2,7 @@
 // opens the window's own menu, drawn in the app like Atlas's burger
 // (`ui/chrome.tsx`'s `WindowMenuRows`): a header, hairlines and items, the same
 // system commands the macOS menu binds (`manager/src/menu.rs`).
-import { signal, Text, View } from "nsh";
+import { Image, signal, Text, View } from "nsh";
 import type { ApplicationTheme } from "./nsh-ui";
 import { Icon } from "./nsh-ui";
 import type { Command } from "./commands";
@@ -15,6 +15,8 @@ const TOGGLE_SIZE = 24;
 const CONTROL_RADIUS = 6;
 const CLUSTER_START = 16;
 const MENU_OFFSET = 4;
+/** The glyph's box, the caption buttons' own (`manager/src/chrome.rs`). */
+const GLYPH = 14;
 
 /** Whether the burger's menu is open. The App draws the menu while this is true,
  * at its own root — nsh re-runs only the JSX that reads a signal where it
@@ -43,7 +45,12 @@ function hoverWash(colors: ApplicationTheme): string {
   return dark ? "rgba(235,235,235,0.11)" : "rgba(26,26,26,0.06)";
 }
 
-/** The burger button itself, drawn as three bars — Mundus has no menu glyph. */
+/** The burger button itself. Its glyph is Atlas's own (`ui/icons.ts`'s `menu`:
+ * three round-capped bars in a 24-point box), drawn at the chrome's 14 like
+ * every other control — three Views at that width read a size heavier. */
+const BURGER_GLYPH =
+  "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M4%207h16M4%2012h16M4%2017h16%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+
 export function BurgerButton(props: { colors: ApplicationTheme }) {
   return (
     <View
@@ -59,18 +66,10 @@ export function BurgerButton(props: { colors: ApplicationTheme }) {
         cursor: "pointer",
       }}
     >
-      {[0, 1, 2].map((line) => (
-        <View
-          key={line}
-          style={{
-            width: 14,
-            height: 2,
-            marginTop: line === 0 ? 0 : 2,
-            backgroundColor: props.colors.muted,
-            borderRadius: 1,
-          }}
-        />
-      ))}
+      <Image
+        src={BURGER_GLYPH}
+        style={{ width: GLYPH, height: GLYPH, tintColor: props.colors.muted }}
+      />
     </View>
   );
 }
@@ -97,7 +96,7 @@ export function BackButton(props: { colors: ApplicationTheme; onPress: () => voi
       }}
     >
       <View style={{ transform: "scaleX(-1)" }}>
-        <Icon name="chevron" size={16} color={props.colors.muted} />
+        <Icon name="chevron" size={GLYPH} color={props.colors.muted} />
       </View>
     </View>
   );

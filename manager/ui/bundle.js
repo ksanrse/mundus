@@ -813,7 +813,7 @@ const GAP = {
 	tileLabel: 10
 };
 /** The glyph's column: a bare icon at the size Atlas draws in its sidebar. */
-const GLYPH = 16;
+const GLYPH$1 = 16;
 /**
 * The film a sidebar button takes under the pointer — Atlas' own wash, not a
 * second colour invented here: a light film on a dark shell, a dark one on a
@@ -871,14 +871,14 @@ function SidebarGlyph(props) {
 		const __nsh_hv1 = element("view");
 		prop(__nsh_hv1, "class", "items-center justify-center");
 		prop(__nsh_hv1, "style", {
-			width: GLYPH,
-			height: GLYPH
+			width: GLYPH$1,
+			height: GLYPH$1
 		});
 		insert(__nsh_hv1, component(Icon, {
 			get name() {
 				return props.icon;
 			},
-			size: GLYPH,
+			size: GLYPH$1,
 			get color() {
 				return props.colors.foreground;
 			}
@@ -3226,6 +3226,8 @@ const TOGGLE_SIZE = 24;
 const CONTROL_RADIUS = 6;
 const CLUSTER_START = 16;
 const MENU_OFFSET = 4;
+/** The glyph's box, the caption buttons' own (`manager/src/chrome.rs`). */
+const GLYPH = 14;
 /** Whether the burger's menu is open. The App draws the menu while this is true,
 * at its own root — nsh re-runs only the JSX that reads a signal where it
 * stands, so a conditional inside a child component would never re-run. */
@@ -3263,7 +3265,10 @@ function hoverWash(colors) {
 	].map((index) => parseInt(hex.slice(index, index + 2), 16));
 	return (.299 * r + .587 * g + .114 * b) / 255 < .5 ? "rgba(235,235,235,0.11)" : "rgba(26,26,26,0.06)";
 }
-/** The burger button itself, drawn as three bars — Mundus has no menu glyph. */
+/** The burger button itself. Its glyph is Atlas's own (`ui/icons.ts`'s `menu`:
+* three round-capped bars in a 24-point box), drawn at the chrome's 14 like
+* every other control — three Views at that width read a size heavier. */
+const BURGER_GLYPH = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M4%207h16M4%2012h16M4%2017h16%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 function BurgerButton(props) {
 	return (() => {
 		const __nsh_hv0 = element("view");
@@ -3278,22 +3283,14 @@ function BurgerButton(props) {
 			borderRadius: CONTROL_RADIUS,
 			cursor: "pointer"
 		});
-		insert(__nsh_hv0, () => [
-			0,
-			1,
-			2
-		].map((line) => (() => {
-			const __nsh_hv1 = element("view");
-			prop(__nsh_hv1, "key", line);
-			bindProp(__nsh_hv1, "style", () => ({
-				width: 14,
-				height: 2,
-				marginTop: line === 0 ? 0 : 2,
-				backgroundColor: props.colors.muted,
-				borderRadius: 1
-			}));
-			return __nsh_hv1;
-		})()));
+		const __nsh_hv1 = element("image");
+		prop(__nsh_hv1, "src", BURGER_GLYPH);
+		bindProp(__nsh_hv1, "style", () => ({
+			width: GLYPH,
+			height: GLYPH,
+			tintColor: props.colors.muted
+		}));
+		append(__nsh_hv0, __nsh_hv1);
 		return __nsh_hv0;
 	})();
 }
@@ -3321,7 +3318,7 @@ function BackButton(props) {
 		prop(__nsh_hv3, "style", { transform: "scaleX(-1)" });
 		insert(__nsh_hv3, component(Icon, {
 			name: "chevron",
-			size: 16,
+			size: GLYPH,
 			get color() {
 				return props.colors.muted;
 			}
