@@ -28,7 +28,7 @@ import { BackButton, burgerOpen, BurgerButton, WindowMenu } from "./windowMenu";
 import { ServerPage } from "./pages/server";
 import { PreferencesPage } from "./pages/system";
 import { ActivityPage } from "./pages/activity";
-import { ConnectorStorePage } from "./pages/connectors";
+import { ConnectorDialog, ConnectorStorePage, connectFor } from "./pages/connectors";
 import { StoragePage } from "./pages/storage";
 import { DevicesPage, SourcesPage } from "./pages/network";
 
@@ -360,6 +360,11 @@ function App() {
       <PairingModal colors={colors()} />
 
       {reportComposing() ? <ReportDialog colors={colors()} ports={reportPorts} /> : null}
+      {/* The connect dialog lives here, not on its page: a modal drawn inside
+          the sheet is centered on the sheet and dims only it. */}
+      {connectFor()
+        ? ConnectorDialog({ colors: colors(), state: () => state(), onCommand: command })
+        : null}
       {burgerOpen() ? <WindowMenu colors={colors()} onCommand={command} /> : null}
 
       {confirmStop() ? (

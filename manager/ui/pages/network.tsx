@@ -3,7 +3,7 @@ import { CardRow, PillButton, StatusDot } from "../nsh-ui";
 import { Card, SectionLabel } from "../page";
 import type { PageProps } from "../commands";
 import { Page } from "../page";
-import { ConnectorDialog, ConnectorStore, connectFor } from "./connectors";
+import { ConnectorStore } from "./connectors";
 
 export function DevicesPage(props: PageProps) {
   const state = () => props.state();
@@ -159,7 +159,6 @@ export function SourcesPage(props: PageProps) {
         </Card>
       </View>
       {ConnectorStore(props)}
-      {connectFor() ? ConnectorDialog(props) : null}
     </Page>
   );
 }

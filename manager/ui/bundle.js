@@ -3841,30 +3841,32 @@ function ConnectorStore(props) {
 		return __nsh_hv0;
 	})();
 }
-/** The store's grid: four tiles to a row, the last one asking for the service
-* that is not there yet. */
+/** The store's grid: four columns to a row. A row that is not full shares them
+* out — one tile takes all four, two take two each, three take one, one and
+* two — so the block always reaches the card's edge. */
 const GRID_COLUMNS = 4;
 const CELL_HEIGHT = 56;
-/** The tiles in rows of `GRID_COLUMNS`, the last row padded so every tile keeps
-* the same width — the grid reads as one block rather than a row that stretches
-* when a service is added. */
-function rows(cells) {
+/** How many of the row's four columns a tile takes, by how many tiles the row
+* holds: `[4]`, `[2, 2]`, `[1, 1, 2]`, `[1, 1, 1, 1]`. */
+function columnSpans(count) {
+	if (count <= 1) return [GRID_COLUMNS];
+	if (count === 2) return [2, 2];
+	if (count === 3) return [
+		1,
+		1,
+		2
+	];
+	return Array.from({ length: count }, () => 1);
+}
+function rows(connectors) {
 	const out = [];
-	for (let i = 0; i < cells.length; i += GRID_COLUMNS) {
-		const row = cells.slice(i, i + GRID_COLUMNS);
-		while (row.length < GRID_COLUMNS) row.push(null);
-		out.push(row);
-	}
+	for (let i = 0; i < connectors.length; i += GRID_COLUMNS) out.push(connectors.slice(i, i + GRID_COLUMNS));
 	return out;
 }
 /** The store page: the connectors as a grid of tiles. The sidebar is slid away
 * on this route (`App.tsx`), and the page starts below the window's own chrome. */
 function ConnectorStorePage(props) {
 	const colors = props.colors;
-	const cells = [...CONNECTORS.map((connector) => ({
-		kind: "connector",
-		connector
-	})), { kind: "missing" }];
 	const open = (connector) => {
 		keyDraft.set("");
 		connectFor.set(connector.id);
@@ -3874,96 +3876,61 @@ function ConnectorStorePage(props) {
 		title: "Магазин коннекторов",
 		top: 48,
 		get children() {
-			return [component(Card, {
+			return component(Card, {
 				colors,
 				get children() {
-					return rows(cells).map((row, rowIndex, all) => (() => {
-						const __nsh_hv1 = element("view");
-						prop(__nsh_hv1, "key", rowIndex);
-						prop(__nsh_hv1, "class", "flex-row");
-						bindProp(__nsh_hv1, "style", () => ({
-							height: CELL_HEIGHT,
-							borderBottomWidth: rowIndex === all.length - 1 ? 0 : 1,
-							borderColor: colors.border
-						}));
-						insert(__nsh_hv1, () => row.map((cell, cellIndex) => (() => {
-							const __nsh_hv2 = element("view");
-							prop(__nsh_hv2, "key", cellIndex);
-							prop(__nsh_hv2, "class", cell ? "flex-1 flex-row items-center" : "flex-1");
-							bindProp(__nsh_hv2, "role", () => cell?.kind === "connector" ? "button" : void 0);
-							bindProp(__nsh_hv2, "accessibilityLabel", () => cell?.kind === "connector" ? cell.connector.name : void 0);
-							bindProp(__nsh_hv2, "onPress", () => cell?.kind === "connector" ? () => open(cell.connector) : void 0);
-							bindProp(__nsh_hv2, "hoverStyle", () => cell ? { backgroundColor: colors.raised } : void 0);
-							bindProp(__nsh_hv2, "style", () => ({
-								gap: 10,
-								paddingLeft: 14,
-								paddingRight: 14,
-								cursor: cell?.kind === "connector" ? "pointer" : void 0,
-								borderRightWidth: cellIndex === 3 ? 0 : 1,
+					return rows(CONNECTORS).map((row, rowIndex, all) => {
+						const spans = columnSpans(row.length);
+						return (() => {
+							const __nsh_hv1 = element("view");
+							prop(__nsh_hv1, "key", rowIndex);
+							prop(__nsh_hv1, "class", "flex-row");
+							bindProp(__nsh_hv1, "style", () => ({
+								height: CELL_HEIGHT,
+								borderBottomWidth: rowIndex === all.length - 1 ? 0 : 1,
 								borderColor: colors.border
 							}));
-							insert(__nsh_hv2, () => cell?.kind === "connector" ? [component(Icon, {
-								get name() {
-									return cell.connector.icon ?? "plug";
-								},
-								size: 16,
-								get color() {
-									return connected(props, cell.connector.id) ? colors.accent : colors.muted;
-								}
-							}), (() => {
+							insert(__nsh_hv1, () => row.map((connector, cellIndex) => (() => {
+								const __nsh_hv2 = element("view");
+								bindProp(__nsh_hv2, "key", () => connector.id);
+								prop(__nsh_hv2, "class", "flex-row items-center");
+								prop(__nsh_hv2, "role", "button");
+								bindProp(__nsh_hv2, "accessibilityLabel", () => connector.name);
+								prop(__nsh_hv2, "onPress", () => open(connector));
+								bindProp(__nsh_hv2, "hoverStyle", () => ({ backgroundColor: colors.raised }));
+								bindProp(__nsh_hv2, "style", () => ({
+									flexGrow: spans[cellIndex],
+									flexBasis: 0,
+									gap: 10,
+									paddingLeft: 14,
+									paddingRight: 14,
+									cursor: "pointer",
+									borderRightWidth: cellIndex === row.length - 1 ? 0 : 1,
+									borderColor: colors.border
+								}));
 								const __nsh_hv3 = element("text");
 								bindProp(__nsh_hv3, "style", () => ({
 									fontSize: 13,
 									color: colors.foreground
 								}));
-								insert(__nsh_hv3, () => cell.connector.name);
-								return __nsh_hv3;
-							})()] : cell?.kind === "missing" ? [(() => {
-								const __nsh_hv4 = element("view");
-								prop(__nsh_hv4, "class", "items-center justify-center rounded-md");
-								bindProp(__nsh_hv4, "style", () => ({
-									width: 24,
-									height: 24,
-									borderWidth: 1,
-									borderStyle: "dashed",
-									borderColor: colors.border
-								}));
-								insert(__nsh_hv4, component(Icon, {
-									name: "plus",
-									size: 12,
+								insert(__nsh_hv3, () => connector.name);
+								append(__nsh_hv2, __nsh_hv3);
+								insert(__nsh_hv2, component(Icon, {
+									get name() {
+										return connector.icon ?? "plug";
+									},
+									size: 16,
 									get color() {
-										return colors.muted;
+										return connected(props, connector.id) ? colors.accent : colors.muted;
 									}
-								}));
-								return __nsh_hv4;
-							})(), (() => {
-								const __nsh_hv5 = element("view");
-								prop(__nsh_hv5, "style", { gap: 1 });
-								const __nsh_hv6 = element("text");
-								bindProp(__nsh_hv6, "style", () => ({
-									fontSize: 13,
-									color: colors.foreground
-								}));
-								const __nsh_hv7 = text("Чего-то не хватает?");
-								append(__nsh_hv6, __nsh_hv7);
-								const __nsh_hv8 = element("text");
-								bindProp(__nsh_hv8, "style", () => ({
-									fontSize: 11,
-									lineHeight: 14,
-									color: colors.muted
-								}));
-								const __nsh_hv9 = text("Попроси агента добавить");
-								append(__nsh_hv8, __nsh_hv9);
-								append(__nsh_hv5, __nsh_hv6);
-								append(__nsh_hv5, __nsh_hv8);
-								return __nsh_hv5;
-							})()] : null);
-							return __nsh_hv2;
-						})()));
-						return __nsh_hv1;
-					})());
+								}), __nsh_hv3);
+								return __nsh_hv2;
+							})()));
+							return __nsh_hv1;
+						})();
+					});
 				}
-			}), () => connectFor() ? ConnectorDialog(props) : null];
+			});
 		}
 	});
 }
@@ -4013,9 +3980,9 @@ function ConnectorDialog(props) {
 		},
 		get children() {
 			return api ? (() => {
-				const __nsh_hv10 = element("view");
-				prop(__nsh_hv10, "style", { gap: 8 });
-				insert(__nsh_hv10, [
+				const __nsh_hv4 = element("view");
+				prop(__nsh_hv4, "style", { gap: 8 });
+				insert(__nsh_hv4, [
 					component(TextInput, {
 						colors,
 						get value() {
@@ -4029,31 +3996,31 @@ function ConnectorDialog(props) {
 					}),
 					() => note(colors, api.hint ?? "Ключ хранится в data dir движка и наружу не уходит."),
 					() => api.run ? (() => {
-						const __nsh_hv11 = element("text");
-						prop(__nsh_hv11, "class", "font-mono");
-						bindProp(__nsh_hv11, "style", () => ({
+						const __nsh_hv5 = element("text");
+						prop(__nsh_hv5, "class", "font-mono");
+						bindProp(__nsh_hv5, "style", () => ({
 							fontSize: 11,
 							color: colors.muted
 						}));
-						insert(__nsh_hv11, () => api.run);
-						return __nsh_hv11;
+						insert(__nsh_hv5, () => api.run);
+						return __nsh_hv5;
 					})() : null
 				]);
-				return __nsh_hv10;
+				return __nsh_hv4;
 			})() : other ? (() => {
-				const __nsh_hv12 = element("view");
-				prop(__nsh_hv12, "style", { gap: 8 });
-				insert(__nsh_hv12, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
-					const __nsh_hv13 = element("text");
-					prop(__nsh_hv13, "class", "font-mono");
-					bindProp(__nsh_hv13, "style", () => ({
+				const __nsh_hv6 = element("view");
+				prop(__nsh_hv6, "style", { gap: 8 });
+				insert(__nsh_hv6, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
+					const __nsh_hv7 = element("text");
+					prop(__nsh_hv7, "class", "font-mono");
+					bindProp(__nsh_hv7, "style", () => ({
 						fontSize: 11,
 						color: colors.muted
 					}));
-					insert(__nsh_hv13, () => other.run);
-					return __nsh_hv13;
+					insert(__nsh_hv7, () => other.run);
+					return __nsh_hv7;
 				})() : null]);
-				return __nsh_hv12;
+				return __nsh_hv6;
 			})() : null;
 		}
 	});
@@ -4869,52 +4836,48 @@ function SourcesPage(props) {
 			})();
 		},
 		get children() {
-			return [
-				(() => {
-					const __nsh_hv7 = element("view");
-					insert(__nsh_hv7, [component(SectionLabel, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return "На этом компьютере";
-						}
-					}), component(Card, {
-						get colors() {
-							return props.colors;
-						},
-						get children() {
-							return component(CardRow, {
-								get colors() {
-									return props.colors;
-								},
-								icon: "pulse",
-								get iconFill() {
-									return props.colors.raised;
-								},
-								get accent() {
-									return props.colors.accent;
-								},
-								title: "Активность",
-								subtitle: "Время работы в приложениях",
-								last: true,
-								get right() {
-									return component(PillButton, {
-										get colors() {
-											return props.colors;
-										},
-										label: "Открыть",
-										onPress: () => props.onCommand("route", { route: "activity" })
-									});
-								}
-							});
-						}
-					})]);
-					return __nsh_hv7;
-				})(),
-				() => ConnectorStore(props),
-				() => connectFor() ? ConnectorDialog(props) : null
-			];
+			return [(() => {
+				const __nsh_hv7 = element("view");
+				insert(__nsh_hv7, [component(SectionLabel, {
+					get colors() {
+						return props.colors;
+					},
+					get children() {
+						return "На этом компьютере";
+					}
+				}), component(Card, {
+					get colors() {
+						return props.colors;
+					},
+					get children() {
+						return component(CardRow, {
+							get colors() {
+								return props.colors;
+							},
+							icon: "pulse",
+							get iconFill() {
+								return props.colors.raised;
+							},
+							get accent() {
+								return props.colors.accent;
+							},
+							title: "Активность",
+							subtitle: "Время работы в приложениях",
+							last: true,
+							get right() {
+								return component(PillButton, {
+									get colors() {
+										return props.colors;
+									},
+									label: "Открыть",
+									onPress: () => props.onCommand("route", { route: "activity" })
+								});
+							}
+						});
+					}
+				})]);
+				return __nsh_hv7;
+			})(), () => ConnectorStore(props)];
 		}
 	});
 }
@@ -5255,6 +5218,11 @@ function App() {
 					return colors();
 				},
 				ports: reportPorts
+			}) : null,
+			() => connectFor() ? ConnectorDialog({
+				colors: colors(),
+				state: () => state(),
+				onCommand: command
 			}) : null,
 			() => burgerOpen() ? component(WindowMenu, {
 				get colors() {

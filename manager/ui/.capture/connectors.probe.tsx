@@ -3,7 +3,7 @@ import { Window } from "nsh/desktop";
 import { cobaltFoundry, settingsMetrics } from "../nsh-ui";
 import { demoState } from "../state";
 import { SourcesPage } from "../pages/network";
-import { ConnectorStorePage } from "../pages/connectors";
+import { ConnectorDialog, ConnectorStorePage, connectFor } from "../pages/connectors";
 import { BackButton, BurgerButton } from "../windowMenu";
 import { TITLEBAR_HEIGHT, sidebarTopInset } from "../chrome";
 import { back, currentRoute as route, go } from "../history";
@@ -51,6 +51,14 @@ function Probe() {
           <BackButton colors={cobaltFoundry} onPress={() => back()} />
         ) : null}
       </View>
+      {/* The App draws the connect dialog at its own root; so does the probe. */}
+      {connectFor()
+        ? ConnectorDialog({
+            colors: cobaltFoundry,
+            state: () => state,
+            onCommand: () => {},
+          })
+        : null}
     </View>
   );
 }

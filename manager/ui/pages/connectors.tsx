@@ -90,22 +90,25 @@ export function ConnectorStore(props: PageProps) {
   );
 }
 
-/** The store's grid: four tiles to a row, the last one asking for the service
- * that is not there yet. */
+/** The store's grid: four columns to a row. A row that is not full shares them
+ * out — one tile takes all four, two take two each, three take one, one and
+ * two — so the block always reaches the card's edge. */
 const GRID_COLUMNS = 4;
 const CELL_HEIGHT = 56;
 
-type Cell = { kind: "connector"; connector: Connector } | { kind: "missing" } | null;
+/** How many of the row's four columns a tile takes, by how many tiles the row
+ * holds: `[4]`, `[2, 2]`, `[1, 1, 2]`, `[1, 1, 1, 1]`. */
+function columnSpans(count: number): number[] {
+  if (count <= 1) return [GRID_COLUMNS];
+  if (count === 2) return [2, 2];
+  if (count === 3) return [1, 1, 2];
+  return Array.from({ length: count }, () => 1);
+}
 
-/** The tiles in rows of `GRID_COLUMNS`, the last row padded so every tile keeps
- * the same width — the grid reads as one block rather than a row that stretches
- * when a service is added. */
-function rows(cells: Cell[]): Cell[][] {
-  const out: Cell[][] = [];
-  for (let i = 0; i < cells.length; i += GRID_COLUMNS) {
-    const row: Cell[] = cells.slice(i, i + GRID_COLUMNS);
-    while (row.length < GRID_COLUMNS) row.push(null);
-    out.push(row);
+function rows(connectors: Connector[]): Connector[][] {
+  const out: Connector[][] = [];
+  for (let i = 0; i < connectors.length; i += GRID_COLUMNS) {
+    out.push(connectors.slice(i, i + GRID_COLUMNS));
   }
   return out;
 }
@@ -114,10 +117,6 @@ function rows(cells: Cell[]): Cell[][] {
  * on this route (`App.tsx`), and the page starts below the window's own chrome. */
 export function ConnectorStorePage(props: PageProps) {
   const colors = props.colors;
-  const cells: Cell[] = [
-    ...CONNECTORS.map((connector) => ({ kind: "connector", connector }) as Cell),
-    { kind: "missing" },
-  ];
   const open = (connector: Connector) => {
     keyDraft.set("");
     connectFor.set(connector.id);
@@ -125,74 +124,49 @@ export function ConnectorStorePage(props: PageProps) {
   return (
     <Page colors={colors} title="Магазин коннекторов" top={TITLEBAR_HEIGHT}>
       <Card colors={colors}>
-        {rows(cells).map((row, rowIndex, all) => (
-          <View
-            key={rowIndex}
-            class="flex-row"
-            style={{
-              height: CELL_HEIGHT,
-              borderBottomWidth: rowIndex === all.length - 1 ? 0 : 1,
-              borderColor: colors.border,
-            }}
-          >
-            {row.map((cell, cellIndex) => (
-              <View
-                key={cellIndex}
-                class={cell ? "flex-1 flex-row items-center" : "flex-1"}
-                role={cell?.kind === "connector" ? "button" : undefined}
-                accessibilityLabel={cell?.kind === "connector" ? cell.connector.name : undefined}
-                onPress={cell?.kind === "connector" ? () => open(cell.connector) : undefined}
-                hoverStyle={cell ? { backgroundColor: colors.raised } : undefined}
-                style={{
-                  gap: 10,
-                  paddingLeft: 14,
-                  paddingRight: 14,
-                  cursor: cell?.kind === "connector" ? "pointer" : undefined,
-                  borderRightWidth: cellIndex === GRID_COLUMNS - 1 ? 0 : 1,
-                  borderColor: colors.border,
-                }}
-              >
-                {cell?.kind === "connector" ? (
-                  <>
-                    <Icon
-                      name={(cell.connector.icon ?? "plug") as never}
-                      size={16}
-                      color={connected(props, cell.connector.id) ? colors.accent : colors.muted}
-                    />
-                    <Text style={{ fontSize: 13, color: colors.foreground }}>
-                      {cell.connector.name}
-                    </Text>
-                  </>
-                ) : cell?.kind === "missing" ? (
-                  <>
-                    <View
-                      class="items-center justify-center rounded-md"
-                      style={{
-                        width: 24,
-                        height: 24,
-                        borderWidth: 1,
-                        borderStyle: "dashed",
-                        borderColor: colors.border,
-                      }}
-                    >
-                      <Icon name="plus" size={12} color={colors.muted} />
-                    </View>
-                    <View style={{ gap: 1 }}>
-                      <Text style={{ fontSize: 13, color: colors.foreground }}>
-                        Чего-то не хватает?
-                      </Text>
-                      <Text style={{ fontSize: 11, lineHeight: 14, color: colors.muted }}>
-                        Попроси агента добавить
-                      </Text>
-                    </View>
-                  </>
-                ) : null}
-              </View>
-            ))}
-          </View>
-        ))}
+        {rows(CONNECTORS).map((row, rowIndex, all) => {
+          const spans = columnSpans(row.length);
+          return (
+            <View
+              key={rowIndex}
+              class="flex-row"
+              style={{
+                height: CELL_HEIGHT,
+                borderBottomWidth: rowIndex === all.length - 1 ? 0 : 1,
+                borderColor: colors.border,
+              }}
+            >
+              {row.map((connector, cellIndex) => (
+                <View
+                  key={connector.id}
+                  class="flex-row items-center"
+                  role="button"
+                  accessibilityLabel={connector.name}
+                  onPress={() => open(connector)}
+                  hoverStyle={{ backgroundColor: colors.raised }}
+                  style={{
+                    flexGrow: spans[cellIndex],
+                    flexBasis: 0,
+                    gap: 10,
+                    paddingLeft: 14,
+                    paddingRight: 14,
+                    cursor: "pointer",
+                    borderRightWidth: cellIndex === row.length - 1 ? 0 : 1,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Icon
+                    name={(connector.icon ?? "plug") as never}
+                    size={16}
+                    color={connected(props, connector.id) ? colors.accent : colors.muted}
+                  />
+                  <Text style={{ fontSize: 13, color: colors.foreground }}>{connector.name}</Text>
+                </View>
+              ))}
+            </View>
+          );
+        })}
       </Card>
-      {connectFor() ? ConnectorDialog(props) : null}
     </Page>
   );
 }

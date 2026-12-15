@@ -13,9 +13,9 @@ test("sources lists enabled connectors and leads to the store", async () => {
   // stays — the burger never leaves, and the way back stands beside it.
   await app.waitFor("Меню");
   await app.waitFor("Назад");
-  // The tiles: the connectors, and the one asking for what is missing.
+  // The tiles: one connector, filling the row.
   await app.waitFor("Hevy");
-  await app.waitFor("Чего-то не хватает?");
+
   await app.wait(400);
   await app.screenshot("connectors-store.png");
 
