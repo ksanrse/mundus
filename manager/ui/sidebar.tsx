@@ -3,6 +3,7 @@ import { Icon, settingsMetrics as M } from "./nsh-ui";
 import type { ApplicationTheme, IconName, NavGroup } from "./nsh-ui";
 import type { ManagerState } from "./state";
 import { BurgerButton } from "./windowMenu";
+import { TITLEBAR_HEIGHT } from "./chrome";
 
 /**
  * A colour moved toward black or white.
@@ -304,9 +305,13 @@ export function Sidebar(props: {
         paddingRight: GAP.padX,
       }}
     >
-      {/* The burger where the traffic lights sit on macOS: it opens the
-          window's own menu, drawn at the App's root (windowMenu.tsx). */}
-      <View class="flex-row items-center" style={{ height: 40 }}>
+      {/* The burger where the traffic lights sit on macOS: a 24-point square
+          at the bar's left end (16 in), in a 48-point row — Atlas's own
+          chrome sizes. It opens the window's own menu at the App's root. */}
+      <View
+        class="flex-row items-center"
+        style={{ height: TITLEBAR_HEIGHT, paddingLeft: 4 }}
+      >
         <BurgerButton colors={props.colors} />
       </View>
       <Scroll scrollbar={false} class="min-h-0 flex-1">

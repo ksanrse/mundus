@@ -7,7 +7,7 @@ function Probe() {
   Window.setFrame({ origin: { x: -20000, y: -20000 } });
   return (
     <View class="w-full h-full" style={{ backgroundColor: cobaltFoundry.shell }}>
-      <View class="flex-row items-center" style={{ height: 40, paddingLeft: 12 }}>
+      <View class="flex-row items-center" style={{ height: 48, paddingLeft: 16 }}>
         <BurgerButton colors={cobaltFoundry} />
       </View>
       {burgerOpen() ? (

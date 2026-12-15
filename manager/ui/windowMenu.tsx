@@ -5,6 +5,15 @@
 import { signal, Text, View } from "nsh";
 import type { ApplicationTheme } from "./nsh-ui";
 import type { Command } from "./commands";
+import { sidebarTopInset } from "./chrome";
+
+// Atlas's own chrome sizes (`ui/chrome.tsx`): the burger is a 24-point square
+// of radius 6 at the bar's left end (16 in), the glyph 14, and the menu hangs 4
+// points under it, 164 wide, rounded 8, padded 4, with 28-point rows.
+const TOGGLE_SIZE = 24;
+const CONTROL_RADIUS = 6;
+const CLUSTER_START = 16;
+const MENU_OFFSET = 4;
 
 /** Whether the burger's menu is open. The App draws the menu while this is true,
  * at its own root — nsh re-runs only the JSX that reads a signal where it
@@ -42,7 +51,12 @@ export function BurgerButton(props: { colors: ApplicationTheme }) {
       onPress={() => burgerOpen.set(!burgerOpen())}
       class="items-center justify-center"
       hoverStyle={{ backgroundColor: hoverWash(props.colors) }}
-      style={{ width: 28, height: 28, borderRadius: 8, cursor: "pointer" }}
+      style={{
+        width: TOGGLE_SIZE,
+        height: TOGGLE_SIZE,
+        borderRadius: CONTROL_RADIUS,
+        cursor: "pointer",
+      }}
     >
       {[0, 1, 2].map((line) => (
         <View
@@ -50,8 +64,7 @@ export function BurgerButton(props: { colors: ApplicationTheme }) {
           style={{
             width: 14,
             height: 2,
-            marginVertical: line === 1 ? 2 : 0,
-            marginTop: line === 0 ? 0 : undefined,
+            marginTop: line === 0 ? 0 : 2,
             backgroundColor: props.colors.muted,
             borderRadius: 1,
           }}
@@ -79,10 +92,10 @@ export function WindowMenu(props: { colors: ApplicationTheme; onCommand: Command
       <View
         class="absolute flex-col"
         style={{
-          top: 52,
-          left: 12,
-          minWidth: 200,
-          borderRadius: 10,
+          top: sidebarTopInset() + CLUSTER_START + TOGGLE_SIZE + MENU_OFFSET,
+          left: CLUSTER_START,
+          width: 164,
+          borderRadius: 8,
           borderWidth: 1,
           borderColor: colors.border,
           backgroundColor: colors.card,
@@ -94,8 +107,8 @@ export function WindowMenu(props: { colors: ApplicationTheme; onCommand: Command
           item.type === "header" ? (
             <Text
               key={index}
-              class="px-2 pb-1 pt-1 text-[11px]"
-              style={{ color: colors.muted, fontWeight: 500 }}
+              class="px-2 pb-1 pt-1 text-[11px] font-medium"
+              style={{ color: colors.muted }}
             >
               {item.label}
             </Text>
@@ -116,7 +129,7 @@ export function WindowMenu(props: { colors: ApplicationTheme; onCommand: Command
               accessibilityLabel={item.label}
               class="flex-row items-center rounded-md px-2"
               hoverStyle={{ backgroundColor: wash }}
-              style={{ height: 30, cursor: "pointer" }}
+              style={{ height: 28, cursor: "pointer", gap: 8 }}
             >
               <Text class="flex-1" style={{ color: colors.foreground, fontSize: 13 }}>
                 {item.label}

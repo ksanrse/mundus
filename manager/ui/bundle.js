@@ -753,6 +753,10 @@ function sidebarTopInset() {
 
 //#endregion
 //#region windowMenu.tsx
+const TOGGLE_SIZE = 24;
+const CONTROL_RADIUS = 6;
+const CLUSTER_START = 16;
+const MENU_OFFSET = 4;
 /** Whether the burger's menu is open. The App draws the menu while this is true,
 * at its own root — nsh re-runs only the JSX that reads a signal where it
 * stands, so a conditional inside a child component would never re-run. */
@@ -800,9 +804,9 @@ function BurgerButton(props) {
 		prop(__nsh_hv0, "class", "items-center justify-center");
 		bindProp(__nsh_hv0, "hoverStyle", () => ({ backgroundColor: hoverWash$1(props.colors) }));
 		prop(__nsh_hv0, "style", {
-			width: 28,
-			height: 28,
-			borderRadius: 8,
+			width: TOGGLE_SIZE,
+			height: TOGGLE_SIZE,
+			borderRadius: CONTROL_RADIUS,
 			cursor: "pointer"
 		});
 		insert(__nsh_hv0, () => [
@@ -815,8 +819,7 @@ function BurgerButton(props) {
 			bindProp(__nsh_hv1, "style", () => ({
 				width: 14,
 				height: 2,
-				marginVertical: line === 1 ? 2 : 0,
-				marginTop: line === 0 ? 0 : void 0,
+				marginTop: line === 0 ? 0 : 2,
 				backgroundColor: props.colors.muted,
 				borderRadius: 1
 			}));
@@ -844,10 +847,10 @@ function WindowMenu(props) {
 		const __nsh_hv4 = element("view");
 		prop(__nsh_hv4, "class", "absolute flex-col");
 		bindProp(__nsh_hv4, "style", () => ({
-			top: 52,
-			left: 12,
-			minWidth: 200,
-			borderRadius: 10,
+			top: sidebarTopInset() + CLUSTER_START + TOGGLE_SIZE + MENU_OFFSET,
+			left: CLUSTER_START,
+			width: 164,
+			borderRadius: 8,
 			borderWidth: 1,
 			borderColor: colors.border,
 			backgroundColor: colors.card,
@@ -857,11 +860,8 @@ function WindowMenu(props) {
 		insert(__nsh_hv4, () => ITEMS.map((item, index) => item.type === "header" ? (() => {
 			const __nsh_hv5 = element("text");
 			prop(__nsh_hv5, "key", index);
-			prop(__nsh_hv5, "class", "px-2 pb-1 pt-1 text-[11px]");
-			bindProp(__nsh_hv5, "style", () => ({
-				color: colors.muted,
-				fontWeight: 500
-			}));
+			prop(__nsh_hv5, "class", "px-2 pb-1 pt-1 text-[11px] font-medium");
+			bindProp(__nsh_hv5, "style", () => ({ color: colors.muted }));
 			insert(__nsh_hv5, () => item.label);
 			return __nsh_hv5;
 		})() : item.type === "separator" ? (() => {
@@ -885,8 +885,9 @@ function WindowMenu(props) {
 			prop(__nsh_hv7, "class", "flex-row items-center rounded-md px-2");
 			prop(__nsh_hv7, "hoverStyle", { backgroundColor: wash });
 			prop(__nsh_hv7, "style", {
-				height: 30,
-				cursor: "pointer"
+				height: 28,
+				cursor: "pointer",
+				gap: 8
 			});
 			const __nsh_hv8 = element("text");
 			prop(__nsh_hv8, "class", "flex-1");
@@ -1235,7 +1236,10 @@ function Sidebar(props) {
 		}));
 		const __nsh_hv19 = element("view");
 		prop(__nsh_hv19, "class", "flex-row items-center");
-		prop(__nsh_hv19, "style", { height: 40 });
+		prop(__nsh_hv19, "style", {
+			height: 48,
+			paddingLeft: 4
+		});
 		insert(__nsh_hv19, component(BurgerButton, { get colors() {
 			return props.colors;
 		} }));
