@@ -99,6 +99,9 @@ export function Page(props: {
   hint?: string;
   actions?: any;
   footer?: any;
+  /** The air above the heading; a page under the window's own chrome asks for
+   * more than `PAGE_TOP`, which is what the sheet's band already leaves. */
+  top?: number;
   children: any;
 }) {
   return (
@@ -113,7 +116,7 @@ export function Page(props: {
           style={{
             paddingLeft: PAGE_GUTTER,
             paddingRight: PAGE_GUTTER,
-            paddingTop: PAGE_TOP,
+            paddingTop: props.top ?? PAGE_TOP,
             paddingBottom: M.pageBottom,
           }}
         >

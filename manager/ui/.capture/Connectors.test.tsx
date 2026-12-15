@@ -6,11 +6,25 @@ test("sources lists enabled connectors and leads to the store", async () => {
   await app.waitFor("Внешние сервисы");
   await app.waitFor("Hevy");
   await app.screenshot("sources-connectors.png");
+
   await app.press("Перейти в магазин коннекторов");
   await app.waitFor("Магазин коннекторов");
   await app.waitFor("Все коннекторы");
+  // The store's frame: the column has slid away, and the window's chrome
+  // stays — the burger never leaves, and the way back stands beside it.
+  await app.waitFor("Меню");
+  await app.waitFor("Назад");
+  await app.wait(400);
   await app.screenshot("connectors-store.png");
+
   await app.press("Подключено");
   await app.waitFor("Сохранить ключ");
   await app.screenshot("connector-dialog.png");
+  await app.press("Отмена");
+  await app.waitFor("Магазин коннекторов");
+
+  await app.press("Назад");
+  await app.waitFor("Внешние сервисы");
+  await app.wait(400);
+  await app.screenshot("sources-back.png");
 });

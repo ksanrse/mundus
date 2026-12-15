@@ -4,6 +4,7 @@
 // system commands the macOS menu binds (`manager/src/menu.rs`).
 import { signal, Text, View } from "nsh";
 import type { ApplicationTheme } from "./nsh-ui";
+import { Icon } from "./nsh-ui";
 import type { Command } from "./commands";
 import { sidebarTopInset } from "./chrome";
 
@@ -70,6 +71,34 @@ export function BurgerButton(props: { colors: ApplicationTheme }) {
           }}
         />
       ))}
+    </View>
+  );
+}
+
+/**
+ * The way back beside the burger: the store has no sidebar to walk out of, so
+ * the window's own chrome carries the press that returns to the page the
+ * store was opened from. The glyph is the kit's right chevron mirrored — the
+ * set has no left one.
+ */
+export function BackButton(props: { colors: ApplicationTheme; onPress: () => void }) {
+  return (
+    <View
+      role="button"
+      accessibilityLabel="Назад"
+      onPress={props.onPress}
+      class="items-center justify-center"
+      hoverStyle={{ backgroundColor: hoverWash(props.colors) }}
+      style={{
+        width: TOGGLE_SIZE,
+        height: TOGGLE_SIZE,
+        borderRadius: CONTROL_RADIUS,
+        cursor: "pointer",
+      }}
+    >
+      <View style={{ transform: "scaleX(-1)" }}>
+        <Icon name="chevron" size={16} color={props.colors.muted} />
+      </View>
     </View>
   );
 }

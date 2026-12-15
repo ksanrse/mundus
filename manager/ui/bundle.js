@@ -705,11 +705,15 @@ const initial = globalThis.__MUNDUS_MANAGER_ROUTE__ ?? "server";
 const stack = signal([initial]);
 const at = signal(0);
 const currentRoute = () => stack()[at()];
+const canBack = () => at() > 0;
 function go(route) {
 	if (route === currentRoute()) return;
 	const kept = stack().slice(0, at() + 1);
 	stack.set([...kept, route]);
 	at.set(kept.length);
+}
+function back() {
+	if (canBack()) at.set(at() - 1);
 }
 
 //#endregion
@@ -756,160 +760,6 @@ function sidebarTopInset() {
 	if (host === "darwin" || host === "macos") return MAC_LIGHTS_INSET;
 	if (host === "win32" || host === "windows") return 8;
 	return 16;
-}
-
-//#endregion
-//#region windowMenu.tsx
-const TOGGLE_SIZE = 24;
-const CONTROL_RADIUS = 6;
-const CLUSTER_START = 16;
-const MENU_OFFSET = 4;
-/** Whether the burger's menu is open. The App draws the menu while this is true,
-* at its own root — nsh re-runs only the JSX that reads a signal where it
-* stands, so a conditional inside a child component would never re-run. */
-const burgerOpen = signal(false);
-/** The system commands of the window, as the macOS menu names them. */
-const ITEMS = [
-	{
-		type: "header",
-		label: "Mundus"
-	},
-	{
-		type: "item",
-		label: "Свернуть",
-		action: "window.minimize"
-	},
-	{
-		type: "item",
-		label: "Закрыть окно",
-		action: "window.close"
-	},
-	{ type: "separator" },
-	{
-		type: "item",
-		label: "Завершить Mundus",
-		action: "app.quit"
-	}
-];
-/** The film a menu row takes under the pointer — the sidebar's own wash. */
-function hoverWash$1(colors) {
-	const hex = colors.shell.replace("#", "");
-	const [r, g, b] = [
-		0,
-		2,
-		4
-	].map((index) => parseInt(hex.slice(index, index + 2), 16));
-	return (.299 * r + .587 * g + .114 * b) / 255 < .5 ? "rgba(235,235,235,0.11)" : "rgba(26,26,26,0.06)";
-}
-/** The burger button itself, drawn as three bars — Mundus has no menu glyph. */
-function BurgerButton(props) {
-	return (() => {
-		const __nsh_hv0 = element("view");
-		prop(__nsh_hv0, "role", "button");
-		prop(__nsh_hv0, "accessibilityLabel", "Меню");
-		prop(__nsh_hv0, "onPress", () => burgerOpen.set(!burgerOpen()));
-		prop(__nsh_hv0, "class", "items-center justify-center");
-		bindProp(__nsh_hv0, "hoverStyle", () => ({ backgroundColor: hoverWash$1(props.colors) }));
-		prop(__nsh_hv0, "style", {
-			width: TOGGLE_SIZE,
-			height: TOGGLE_SIZE,
-			borderRadius: CONTROL_RADIUS,
-			cursor: "pointer"
-		});
-		insert(__nsh_hv0, () => [
-			0,
-			1,
-			2
-		].map((line) => (() => {
-			const __nsh_hv1 = element("view");
-			prop(__nsh_hv1, "key", line);
-			bindProp(__nsh_hv1, "style", () => ({
-				width: 14,
-				height: 2,
-				marginTop: line === 0 ? 0 : 2,
-				backgroundColor: props.colors.muted,
-				borderRadius: 1
-			}));
-			return __nsh_hv1;
-		})()));
-		return __nsh_hv0;
-	})();
-}
-/**
-* The burger's drop-down, drawn at the App's root under the button. The backdrop
-* closes it; an item runs its command and closes.
-*/
-function WindowMenu(props) {
-	const colors = props.colors;
-	const wash = hoverWash$1(colors);
-	return (() => {
-		const __nsh_hv2 = element("view");
-		prop(__nsh_hv2, "class", "absolute inset-0");
-		prop(__nsh_hv2, "style", { zIndex: 40 });
-		const __nsh_hv3 = element("view");
-		prop(__nsh_hv3, "class", "absolute inset-0");
-		prop(__nsh_hv3, "accessibilityLabel", "Закрыть меню");
-		prop(__nsh_hv3, "role", "button");
-		prop(__nsh_hv3, "onPress", () => burgerOpen.set(false));
-		const __nsh_hv4 = element("view");
-		prop(__nsh_hv4, "class", "absolute flex-col");
-		bindProp(__nsh_hv4, "style", () => ({
-			top: sidebarTopInset() + CLUSTER_START + TOGGLE_SIZE + MENU_OFFSET,
-			left: CLUSTER_START,
-			width: 164,
-			borderRadius: 8,
-			borderWidth: 1,
-			borderColor: colors.border,
-			backgroundColor: colors.card,
-			padding: 4,
-			boxShadow: "0 5px 14px rgba(0,0,0,0.42)"
-		}));
-		insert(__nsh_hv4, () => ITEMS.map((item, index) => item.type === "header" ? (() => {
-			const __nsh_hv5 = element("text");
-			prop(__nsh_hv5, "key", index);
-			prop(__nsh_hv5, "class", "px-2 pb-1 pt-1 text-[11px] font-medium");
-			bindProp(__nsh_hv5, "style", () => ({ color: colors.muted }));
-			insert(__nsh_hv5, () => item.label);
-			return __nsh_hv5;
-		})() : item.type === "separator" ? (() => {
-			const __nsh_hv6 = element("view");
-			prop(__nsh_hv6, "key", index);
-			prop(__nsh_hv6, "class", "mx-1 my-1");
-			bindProp(__nsh_hv6, "style", () => ({
-				height: 1,
-				backgroundColor: colors.border
-			}));
-			return __nsh_hv6;
-		})() : (() => {
-			const __nsh_hv7 = element("view");
-			prop(__nsh_hv7, "key", index);
-			prop(__nsh_hv7, "onPress", () => {
-				burgerOpen.set(false);
-				props.onCommand(item.action);
-			});
-			prop(__nsh_hv7, "role", "menuitem");
-			bindProp(__nsh_hv7, "accessibilityLabel", () => item.label);
-			prop(__nsh_hv7, "class", "flex-row items-center rounded-md px-2");
-			prop(__nsh_hv7, "hoverStyle", { backgroundColor: wash });
-			prop(__nsh_hv7, "style", {
-				height: 28,
-				cursor: "pointer",
-				gap: 8
-			});
-			const __nsh_hv8 = element("text");
-			prop(__nsh_hv8, "class", "flex-1");
-			bindProp(__nsh_hv8, "style", () => ({
-				color: colors.foreground,
-				fontSize: 13
-			}));
-			insert(__nsh_hv8, () => item.label);
-			append(__nsh_hv7, __nsh_hv8);
-			return __nsh_hv7;
-		})()));
-		append(__nsh_hv2, __nsh_hv3);
-		append(__nsh_hv2, __nsh_hv4);
-		return __nsh_hv2;
-	})();
 }
 
 //#endregion
@@ -970,7 +820,7 @@ const GLYPH = 16;
 * light shell. Eleven percent is enough for the row to answer the pointer
 * without a border or a shadow, which a flat list cannot afford.
 */
-function hoverWash(colors) {
+function hoverWash$1(colors) {
 	const hex = colors.shell.replace("#", "");
 	const [r, g, b] = [
 		0,
@@ -1043,7 +893,7 @@ function SidebarRow(props) {
 		prop(__nsh_hv2, "role", "button");
 		bindProp(__nsh_hv2, "accessibilityLabel", () => props.label);
 		bindProp(__nsh_hv2, "accessibilityState", () => ({ selected: props.selected }));
-		bindProp(__nsh_hv2, "hoverStyle", () => ({ backgroundColor: hoverWash(props.colors) }));
+		bindProp(__nsh_hv2, "hoverStyle", () => ({ backgroundColor: hoverWash$1(props.colors) }));
 		prop(__nsh_hv2, "class", "flex-row items-center rounded-[10px]");
 		bindProp(__nsh_hv2, "style", () => ({
 			height: props.caption ? GAP.logoRowHeight : GAP.rowHeight,
@@ -1243,13 +1093,7 @@ function Sidebar(props) {
 		}));
 		const __nsh_hv19 = element("view");
 		prop(__nsh_hv19, "class", "flex-row items-center");
-		prop(__nsh_hv19, "style", {
-			height: 48,
-			paddingLeft: 4
-		});
-		insert(__nsh_hv19, component(BurgerButton, { get colors() {
-			return props.colors;
-		} }));
+		prop(__nsh_hv19, "style", { height: 48 });
 		const __nsh_hv20 = element("scroll");
 		prop(__nsh_hv20, "scrollbar", false);
 		prop(__nsh_hv20, "class", "min-h-0 flex-1");
@@ -1298,6 +1142,55 @@ function Sidebar(props) {
 		}));
 		return __nsh_hv18;
 	})();
+}
+
+//#endregion
+//#region sidebarSlide.ts
+/**
+* The sidebar's drawn width, walked over a couple of hundred milliseconds so
+* the store can slide the column away the way Atlas's sidebar-less layouts do.
+*
+* A CSS transition cannot do this: nsh animates paint — opacity, colours,
+* transforms, filters, clips — and a width is a frame, which the layout engine
+* owns. So the width is a signal here, and a timer steps it; each step dirties
+* the layout, which is what draws the frame. A display-frame callback would
+* stop arriving on a window that is not drawing, and the column would freeze
+* halfway.
+*/
+const sidebarWidth = signal(settingsMetrics.sidebarWidth);
+const DURATION = 200;
+const STEP_MS = 16;
+/** `ease-in-out`, the curve Atlas's own slide uses. */
+function easeInOut(t) {
+	return t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+}
+let timer = null;
+let generation = 0;
+/** Slides the column to `to` points wide, or lands there at once when there is
+* nowhere to slide from. */
+function slideSidebar(to) {
+	generation += 1;
+	const mine = generation;
+	if (timer !== null) {
+		clearInterval(timer);
+		timer = null;
+	}
+	const from = sidebarWidth();
+	if (from === to) {
+		sidebarWidth.set(to);
+		return;
+	}
+	const started = Date.now();
+	const step = () => {
+		if (mine !== generation) return;
+		const t = Math.min(1, (Date.now() - started) / DURATION);
+		sidebarWidth.set(from + (to - from) * easeInOut(t));
+		if (t >= 1 && timer !== null) {
+			clearInterval(timer);
+			timer = null;
+		}
+	};
+	timer = setInterval(step, STEP_MS);
 }
 
 //#endregion
@@ -1409,7 +1302,7 @@ function Page(props) {
 		bindProp(__nsh_hv5, "style", () => ({
 			paddingLeft: 26,
 			paddingRight: 26,
-			paddingTop: 40,
+			paddingTop: props.top ?? 40,
 			paddingBottom: settingsMetrics.pageBottom
 		}));
 		const __nsh_hv6 = element("view");
@@ -3296,6 +3189,193 @@ function mixHex(base, over, share) {
 }
 
 //#endregion
+//#region windowMenu.tsx
+const TOGGLE_SIZE = 24;
+const CONTROL_RADIUS = 6;
+const CLUSTER_START = 16;
+const MENU_OFFSET = 4;
+/** Whether the burger's menu is open. The App draws the menu while this is true,
+* at its own root — nsh re-runs only the JSX that reads a signal where it
+* stands, so a conditional inside a child component would never re-run. */
+const burgerOpen = signal(false);
+/** The system commands of the window, as the macOS menu names them. */
+const ITEMS = [
+	{
+		type: "header",
+		label: "Mundus"
+	},
+	{
+		type: "item",
+		label: "Свернуть",
+		action: "window.minimize"
+	},
+	{
+		type: "item",
+		label: "Закрыть окно",
+		action: "window.close"
+	},
+	{ type: "separator" },
+	{
+		type: "item",
+		label: "Завершить Mundus",
+		action: "app.quit"
+	}
+];
+/** The film a menu row takes under the pointer — the sidebar's own wash. */
+function hoverWash(colors) {
+	const hex = colors.shell.replace("#", "");
+	const [r, g, b] = [
+		0,
+		2,
+		4
+	].map((index) => parseInt(hex.slice(index, index + 2), 16));
+	return (.299 * r + .587 * g + .114 * b) / 255 < .5 ? "rgba(235,235,235,0.11)" : "rgba(26,26,26,0.06)";
+}
+/** The burger button itself, drawn as three bars — Mundus has no menu glyph. */
+function BurgerButton(props) {
+	return (() => {
+		const __nsh_hv0 = element("view");
+		prop(__nsh_hv0, "role", "button");
+		prop(__nsh_hv0, "accessibilityLabel", "Меню");
+		prop(__nsh_hv0, "onPress", () => burgerOpen.set(!burgerOpen()));
+		prop(__nsh_hv0, "class", "items-center justify-center");
+		bindProp(__nsh_hv0, "hoverStyle", () => ({ backgroundColor: hoverWash(props.colors) }));
+		prop(__nsh_hv0, "style", {
+			width: TOGGLE_SIZE,
+			height: TOGGLE_SIZE,
+			borderRadius: CONTROL_RADIUS,
+			cursor: "pointer"
+		});
+		insert(__nsh_hv0, () => [
+			0,
+			1,
+			2
+		].map((line) => (() => {
+			const __nsh_hv1 = element("view");
+			prop(__nsh_hv1, "key", line);
+			bindProp(__nsh_hv1, "style", () => ({
+				width: 14,
+				height: 2,
+				marginTop: line === 0 ? 0 : 2,
+				backgroundColor: props.colors.muted,
+				borderRadius: 1
+			}));
+			return __nsh_hv1;
+		})()));
+		return __nsh_hv0;
+	})();
+}
+/**
+* The way back beside the burger: the store has no sidebar to walk out of, so
+* the window's own chrome carries the press that returns to the page the
+* store was opened from. The glyph is the kit's right chevron mirrored — the
+* set has no left one.
+*/
+function BackButton(props) {
+	return (() => {
+		const __nsh_hv2 = element("view");
+		prop(__nsh_hv2, "role", "button");
+		prop(__nsh_hv2, "accessibilityLabel", "Назад");
+		bindProp(__nsh_hv2, "onPress", () => props.onPress);
+		prop(__nsh_hv2, "class", "items-center justify-center");
+		bindProp(__nsh_hv2, "hoverStyle", () => ({ backgroundColor: hoverWash(props.colors) }));
+		prop(__nsh_hv2, "style", {
+			width: TOGGLE_SIZE,
+			height: TOGGLE_SIZE,
+			borderRadius: CONTROL_RADIUS,
+			cursor: "pointer"
+		});
+		const __nsh_hv3 = element("view");
+		prop(__nsh_hv3, "style", { transform: "scaleX(-1)" });
+		insert(__nsh_hv3, component(Icon, {
+			name: "chevron",
+			size: 16,
+			get color() {
+				return props.colors.muted;
+			}
+		}));
+		append(__nsh_hv2, __nsh_hv3);
+		return __nsh_hv2;
+	})();
+}
+/**
+* The burger's drop-down, drawn at the App's root under the button. The backdrop
+* closes it; an item runs its command and closes.
+*/
+function WindowMenu(props) {
+	const colors = props.colors;
+	const wash = hoverWash(colors);
+	return (() => {
+		const __nsh_hv4 = element("view");
+		prop(__nsh_hv4, "class", "absolute inset-0");
+		prop(__nsh_hv4, "style", { zIndex: 40 });
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "class", "absolute inset-0");
+		prop(__nsh_hv5, "accessibilityLabel", "Закрыть меню");
+		prop(__nsh_hv5, "role", "button");
+		prop(__nsh_hv5, "onPress", () => burgerOpen.set(false));
+		const __nsh_hv6 = element("view");
+		prop(__nsh_hv6, "class", "absolute flex-col");
+		bindProp(__nsh_hv6, "style", () => ({
+			top: sidebarTopInset() + CLUSTER_START + TOGGLE_SIZE + MENU_OFFSET,
+			left: CLUSTER_START,
+			width: 164,
+			borderRadius: 8,
+			borderWidth: 1,
+			borderColor: colors.border,
+			backgroundColor: colors.card,
+			padding: 4,
+			boxShadow: "0 5px 14px rgba(0,0,0,0.42)"
+		}));
+		insert(__nsh_hv6, () => ITEMS.map((item, index) => item.type === "header" ? (() => {
+			const __nsh_hv7 = element("text");
+			prop(__nsh_hv7, "key", index);
+			prop(__nsh_hv7, "class", "px-2 pb-1 pt-1 text-[11px] font-medium");
+			bindProp(__nsh_hv7, "style", () => ({ color: colors.muted }));
+			insert(__nsh_hv7, () => item.label);
+			return __nsh_hv7;
+		})() : item.type === "separator" ? (() => {
+			const __nsh_hv8 = element("view");
+			prop(__nsh_hv8, "key", index);
+			prop(__nsh_hv8, "class", "mx-1 my-1");
+			bindProp(__nsh_hv8, "style", () => ({
+				height: 1,
+				backgroundColor: colors.border
+			}));
+			return __nsh_hv8;
+		})() : (() => {
+			const __nsh_hv9 = element("view");
+			prop(__nsh_hv9, "key", index);
+			prop(__nsh_hv9, "onPress", () => {
+				burgerOpen.set(false);
+				props.onCommand(item.action);
+			});
+			prop(__nsh_hv9, "role", "menuitem");
+			bindProp(__nsh_hv9, "accessibilityLabel", () => item.label);
+			prop(__nsh_hv9, "class", "flex-row items-center rounded-md px-2");
+			prop(__nsh_hv9, "hoverStyle", { backgroundColor: wash });
+			prop(__nsh_hv9, "style", {
+				height: 28,
+				cursor: "pointer",
+				gap: 8
+			});
+			const __nsh_hv10 = element("text");
+			prop(__nsh_hv10, "class", "flex-1");
+			bindProp(__nsh_hv10, "style", () => ({
+				color: colors.foreground,
+				fontSize: 13
+			}));
+			insert(__nsh_hv10, () => item.label);
+			append(__nsh_hv9, __nsh_hv10);
+			return __nsh_hv9;
+		})()));
+		append(__nsh_hv4, __nsh_hv5);
+		append(__nsh_hv4, __nsh_hv6);
+		return __nsh_hv4;
+	})();
+}
+
+//#endregion
 //#region pages/updates.tsx
 /** The update card's one button: check, download, or install. Nothing is
 * downloaded without this press.
@@ -3740,6 +3820,7 @@ function ConnectorStorePage(props) {
 		colors,
 		title: "Магазин коннекторов",
 		hint: "Внешние сервисы, которые Mundus умеет подключать",
+		top: 48,
 		get children() {
 			return [(() => {
 				const __nsh_hv1 = element("view");
@@ -5003,6 +5084,9 @@ function App() {
 			...rangeFor(period)
 		});
 	});
+	effect(() => {
+		slideSidebar(currentRoute() === "connectors" ? 0 : settingsMetrics.sidebarWidth);
+	});
 	return (() => {
 		const __nsh_hv1 = element("view");
 		prop(__nsh_hv1, "class", "h-full w-full");
@@ -5012,10 +5096,7 @@ function App() {
 		const __nsh_hv3 = element("view");
 		prop(__nsh_hv3, "class", "h-full relative overflow-hidden");
 		bindProp(__nsh_hv3, "style", () => ({
-			width: currentRoute() === "connectors" ? 0 : settingsMetrics.sidebarWidth,
-			transitionProperty: "all",
-			transitionDuration: 150,
-			transitionTimingFunction: "ease-in-out",
+			width: sidebarWidth(),
 			backgroundColor: colors().shell
 		}));
 		spread(__nsh_hv3, dragBinding());
@@ -5054,7 +5135,25 @@ function App() {
 		}), component(PageBar, {})]);
 		append(__nsh_hv2, __nsh_hv3);
 		append(__nsh_hv2, __nsh_hv5);
+		const __nsh_hv6 = element("view");
+		prop(__nsh_hv6, "class", "absolute flex-row items-center");
+		bindProp(__nsh_hv6, "style", () => ({
+			left: 16,
+			top: sidebarTopInset(),
+			height: 48,
+			gap: 6,
+			zIndex: 20
+		}));
+		insert(__nsh_hv6, [component(BurgerButton, { get colors() {
+			return colors();
+		} }), () => currentRoute() === "connectors" ? component(BackButton, {
+			get colors() {
+				return colors();
+			},
+			onPress: () => canBack() ? back() : go("sources")
+		}) : null]);
 		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv1, __nsh_hv6);
 		insert(__nsh_hv1, component(Bridge, {
 			ref: (node) => {
 				session = { command: (name, args) => node.command(name, args) };

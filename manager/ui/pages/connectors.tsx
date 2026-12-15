@@ -3,6 +3,7 @@ import { CardRow, PillButton, TextInput } from "../nsh-ui";
 import { Card, Page, SectionLabel } from "../page";
 import { Modal, note } from "../modal";
 import type { PageProps } from "../commands";
+import { TITLEBAR_HEIGHT } from "../chrome";
 import registry from "../../../connectors/registry.json";
 
 /**
@@ -98,6 +99,7 @@ export function ConnectorStorePage(props: PageProps) {
       colors={colors}
       title="Магазин коннекторов"
       hint="Внешние сервисы, которые Mundus умеет подключать"
+      top={TITLEBAR_HEIGHT}
     >
       <View>
         <SectionLabel colors={colors}>Все коннекторы</SectionLabel>

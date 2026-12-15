@@ -4,9 +4,10 @@ import { Window as DesktopWindow } from "nsh/desktop";
 import { TextInput, cobaltFoundry, settingsMetrics } from "./nsh-ui";
 import type { ApplicationTheme, NavGroup } from "./nsh-ui";
 import { navigation } from "./navigation";
-import { currentRoute as route, go } from "./history";
+import { currentRoute as route, back, canBack, go } from "./history";
 import { TITLEBAR_HEIGHT, sidebarTopInset } from "./chrome";
 import { Sidebar } from "./sidebar";
+import { sidebarWidth, slideSidebar } from "./sidebarSlide";
 import { PageBar, Sheet } from "./page";
 import { connectHost, dragBinding } from "./host";
 import { activityByPeriod, activityDetail, demoState } from "./state";
@@ -23,7 +24,7 @@ import {
   reportResult,
 } from "./report";
 import type { ReportPorts } from "./report";
-import { burgerOpen, WindowMenu } from "./windowMenu";
+import { BackButton, burgerOpen, BurgerButton, WindowMenu } from "./windowMenu";
 import { ServerPage } from "./pages/server";
 import { PreferencesPage } from "./pages/system";
 import { ActivityPage } from "./pages/activity";
@@ -272,6 +273,11 @@ function App() {
       dispatch("activity.load", { period, ...rangeFor(period) });
     }
   });
+  // The store is the one page without a sidebar: the column slides away as
+  // Atlas's sidebar-less layouts do, and back when another page arrives.
+  effect(() => {
+    slideSidebar(route() === "connectors" ? 0 : settingsMetrics.sidebarWidth);
+  });
   return (
     <View class="h-full w-full" style={{ backgroundColor: colors().shell }}>
       <Bridge
@@ -305,12 +311,10 @@ function App() {
         <View
           class="h-full relative overflow-hidden"
           style={{
-            // The store slides the sidebar away, as Atlas does on its
-            // sidebar-less layouts: the width animates, the content is clipped.
-            width: route() === "connectors" ? 0 : settingsMetrics.sidebarWidth,
-            transitionProperty: "all",
-            transitionDuration: 150,
-            transitionTimingFunction: "ease-in-out",
+            // The store takes the sidebar's place, as Atlas's sidebar-less
+            // layouts do: the content is clipped, and the column's width walks
+            // to zero frame by frame (`sidebarSlide.ts`).
+            width: sidebarWidth(),
             backgroundColor: colors().shell,
           }}
           {...dragBinding()}
@@ -333,6 +337,24 @@ function App() {
           <Sheet colors={colors()}>{renderPage(route())}</Sheet>
           <PageBar />
         </View>
+      </View>
+
+      {/* The burger, and on the store the way back: the window's own chrome,
+          drawn over the shell, so it stays put when the sidebar goes. */}
+      <View
+        class="absolute flex-row items-center"
+        style={{
+          left: 16,
+          top: sidebarTopInset(),
+          height: TITLEBAR_HEIGHT,
+          gap: 6,
+          zIndex: 20,
+        }}
+      >
+        <BurgerButton colors={colors()} />
+        {route() === "connectors" ? (
+          <BackButton colors={colors()} onPress={() => (canBack() ? back() : go("sources"))} />
+        ) : null}
       </View>
 
       <PairingModal colors={colors()} />
