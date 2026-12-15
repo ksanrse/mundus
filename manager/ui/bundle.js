@@ -1397,58 +1397,72 @@ function Sheet(props) {
 }
 function Page(props) {
 	return (() => {
-		const __nsh_hv3 = element("scroll");
-		prop(__nsh_hv3, "scrollbar", false);
-		prop(__nsh_hv3, "class", "min-h-0 flex-1");
+		const __nsh_hv3 = element("view");
+		prop(__nsh_hv3, "class", "min-h-0 flex-1 flex-col");
 		bindProp(__nsh_hv3, "style", () => ({ backgroundColor: props.colors.background }));
-		const __nsh_hv4 = element("view");
-		prop(__nsh_hv4, "class", "w-full");
-		bindProp(__nsh_hv4, "style", () => ({
+		const __nsh_hv4 = element("scroll");
+		prop(__nsh_hv4, "scrollbar", false);
+		prop(__nsh_hv4, "class", "min-h-0 flex-1");
+		bindProp(__nsh_hv4, "style", () => ({ backgroundColor: props.colors.background }));
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "class", "w-full");
+		bindProp(__nsh_hv5, "style", () => ({
 			paddingLeft: 26,
 			paddingRight: 26,
 			paddingTop: 40,
 			paddingBottom: settingsMetrics.pageBottom
 		}));
-		const __nsh_hv5 = element("view");
-		prop(__nsh_hv5, "class", "flex-row items-center");
-		prop(__nsh_hv5, "style", {
+		const __nsh_hv6 = element("view");
+		prop(__nsh_hv6, "class", "flex-row items-center");
+		prop(__nsh_hv6, "style", {
 			marginBottom: 8 * 2,
 			gap: 12
 		});
-		const __nsh_hv6 = element("view");
-		prop(__nsh_hv6, "class", "min-w-0 flex-col");
-		prop(__nsh_hv6, "style", { gap: 4 });
-		insert(__nsh_hv6, [() => props.title ? (() => {
-			const __nsh_hv7 = element("text");
-			bindProp(__nsh_hv7, "style", () => ({
+		const __nsh_hv7 = element("view");
+		prop(__nsh_hv7, "class", "min-w-0 flex-col");
+		prop(__nsh_hv7, "style", { gap: 4 });
+		insert(__nsh_hv7, [() => props.title ? (() => {
+			const __nsh_hv8 = element("text");
+			bindProp(__nsh_hv8, "style", () => ({
 				fontSize: 24,
 				lineHeight: 30,
 				fontWeight: "700",
 				color: props.colors.foreground
 			}));
-			insert(__nsh_hv7, () => props.title);
-			return __nsh_hv7;
+			insert(__nsh_hv8, () => props.title);
+			return __nsh_hv8;
 		})() : null, () => props.hint ? (() => {
-			const __nsh_hv8 = element("text");
-			bindProp(__nsh_hv8, "style", () => ({
+			const __nsh_hv9 = element("text");
+			bindProp(__nsh_hv9, "style", () => ({
 				fontSize: 13,
 				lineHeight: 19,
 				color: props.colors.muted
 			}));
-			insert(__nsh_hv8, () => props.hint);
-			return __nsh_hv8;
+			insert(__nsh_hv9, () => props.hint);
+			return __nsh_hv9;
 		})() : null]);
-		const __nsh_hv9 = element("view");
-		prop(__nsh_hv9, "class", "flex-1");
-		append(__nsh_hv5, __nsh_hv6);
-		append(__nsh_hv5, __nsh_hv9);
-		insert(__nsh_hv5, () => props.actions ?? null);
 		const __nsh_hv10 = element("view");
-		prop(__nsh_hv10, "style", { gap: 36 });
-		insert(__nsh_hv10, () => props.children);
+		prop(__nsh_hv10, "class", "flex-1");
+		append(__nsh_hv6, __nsh_hv7);
+		append(__nsh_hv6, __nsh_hv10);
+		insert(__nsh_hv6, () => props.actions ?? null);
+		const __nsh_hv11 = element("view");
+		prop(__nsh_hv11, "style", { gap: 36 });
+		insert(__nsh_hv11, () => props.children);
+		append(__nsh_hv5, __nsh_hv6);
+		append(__nsh_hv5, __nsh_hv11);
 		append(__nsh_hv4, __nsh_hv5);
-		append(__nsh_hv4, __nsh_hv10);
 		append(__nsh_hv3, __nsh_hv4);
+		insert(__nsh_hv3, () => props.footer ? (() => {
+			const __nsh_hv12 = element("view");
+			bindProp(__nsh_hv12, "style", () => ({
+				paddingLeft: 26,
+				paddingRight: 26,
+				paddingBottom: settingsMetrics.pageBottom
+			}));
+			insert(__nsh_hv12, () => props.footer);
+			return __nsh_hv12;
+		})() : null);
 		return __nsh_hv3;
 	})();
 }
@@ -1459,37 +1473,37 @@ function Page(props) {
 */
 function SectionLabel(props) {
 	return (() => {
-		const __nsh_hv11 = element("view");
-		prop(__nsh_hv11, "class", "flex-row items-center justify-between");
-		prop(__nsh_hv11, "style", {
+		const __nsh_hv13 = element("view");
+		prop(__nsh_hv13, "class", "flex-row items-center justify-between");
+		prop(__nsh_hv13, "style", {
 			marginBottom: 12,
 			paddingLeft: 10
 		});
-		const __nsh_hv12 = element("text");
-		bindProp(__nsh_hv12, "style", () => ({
+		const __nsh_hv14 = element("text");
+		bindProp(__nsh_hv14, "style", () => ({
 			fontSize: 12,
 			lineHeight: 19,
 			fontWeight: "600",
 			color: props.colors.foreground
 		}));
-		insert(__nsh_hv12, () => props.children);
-		append(__nsh_hv11, __nsh_hv12);
-		insert(__nsh_hv11, () => props.right ?? null);
-		return __nsh_hv11;
+		insert(__nsh_hv14, () => props.children);
+		append(__nsh_hv13, __nsh_hv14);
+		insert(__nsh_hv13, () => props.right ?? null);
+		return __nsh_hv13;
 	})();
 }
 /** A card's fill and its Atlas radius, so every block on a page agrees. */
 function Card(props) {
 	return (() => {
-		const __nsh_hv13 = element("view");
-		prop(__nsh_hv13, "class", "rounded-xl border overflow-hidden");
-		bindProp(__nsh_hv13, "style", () => ({
+		const __nsh_hv15 = element("view");
+		prop(__nsh_hv15, "class", "rounded-xl border overflow-hidden");
+		bindProp(__nsh_hv15, "style", () => ({
 			backgroundColor: props.colors.card,
 			borderColor: props.colors.border,
 			padding: props.padded ? 12 : 0
 		}));
-		insert(__nsh_hv13, () => props.children);
-		return __nsh_hv13;
+		insert(__nsh_hv15, () => props.children);
+		return __nsh_hv15;
 	})();
 }
 
@@ -4675,11 +4689,38 @@ function SourcesPage(props) {
 		},
 		title: "Источники",
 		hint: "Откуда Mundus берёт данные на этом компьютере",
+		get footer() {
+			return (() => {
+				const __nsh_hv4 = element("view");
+				prop(__nsh_hv4, "onPress", () => props.onCommand("route", { route: "connectors" }));
+				prop(__nsh_hv4, "role", "button");
+				prop(__nsh_hv4, "accessibilityLabel", "Перейти в магазин коннекторов");
+				prop(__nsh_hv4, "hoverStyle", { opacity: .9 });
+				prop(__nsh_hv4, "class", "items-center justify-center rounded-full");
+				bindProp(__nsh_hv4, "style", () => ({
+					paddingTop: 10,
+					paddingBottom: 10,
+					backgroundColor: props.colors.accent,
+					cursor: "pointer"
+				}));
+				const __nsh_hv5 = element("text");
+				bindProp(__nsh_hv5, "style", () => ({
+					fontSize: 14,
+					lineHeight: 16,
+					fontWeight: "500",
+					color: props.colors.accentText
+				}));
+				const __nsh_hv6 = text("Перейти в магазин коннекторов");
+				append(__nsh_hv5, __nsh_hv6);
+				append(__nsh_hv4, __nsh_hv5);
+				return __nsh_hv4;
+			})();
+		},
 		get children() {
 			return [
 				(() => {
-					const __nsh_hv4 = element("view");
-					insert(__nsh_hv4, [component(SectionLabel, {
+					const __nsh_hv7 = element("view");
+					insert(__nsh_hv7, [component(SectionLabel, {
 						get colors() {
 							return props.colors;
 						},
@@ -4717,35 +4758,10 @@ function SourcesPage(props) {
 							});
 						}
 					})]);
-					return __nsh_hv4;
+					return __nsh_hv7;
 				})(),
 				() => ConnectorStore(props),
-				() => connectFor() ? ConnectorDialog(props) : null,
-				(() => {
-					const __nsh_hv5 = element("view");
-					prop(__nsh_hv5, "onPress", () => props.onCommand("route", { route: "connectors" }));
-					prop(__nsh_hv5, "role", "button");
-					prop(__nsh_hv5, "accessibilityLabel", "Перейти в магазин коннекторов");
-					prop(__nsh_hv5, "hoverStyle", { opacity: .9 });
-					prop(__nsh_hv5, "class", "items-center justify-center rounded-full");
-					bindProp(__nsh_hv5, "style", () => ({
-						paddingTop: 10,
-						paddingBottom: 10,
-						backgroundColor: props.colors.accent,
-						cursor: "pointer"
-					}));
-					const __nsh_hv6 = element("text");
-					bindProp(__nsh_hv6, "style", () => ({
-						fontSize: 14,
-						lineHeight: 16,
-						fontWeight: "500",
-						color: props.colors.accentText
-					}));
-					const __nsh_hv7 = text("Перейти в магазин коннекторов");
-					append(__nsh_hv6, __nsh_hv7);
-					append(__nsh_hv5, __nsh_hv6);
-					return __nsh_hv5;
-				})()
+				() => connectFor() ? ConnectorDialog(props) : null
 			];
 		}
 	});
