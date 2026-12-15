@@ -21,7 +21,13 @@ use snapshot::snapshot;
 
 /// Which page the sidebar is on. The pages ask for it and mirror what we say.
 const ROUTES: &[&str] = &[
-    "server", "sources", "storage", "activity", "devices", "settings", "connectors",
+    "server",
+    "sources",
+    "storage",
+    "activity",
+    "devices",
+    "settings",
+    "connectors",
 ];
 
 /// Routes whose data keeps moving while a job runs (a download, an update):
