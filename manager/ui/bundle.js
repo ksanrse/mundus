@@ -3297,9 +3297,11 @@ function BurgerButton(props) {
 /**
 * The way back beside the burger: the store has no sidebar to walk out of, so
 * the window's own chrome carries the press that returns to the page the
-* store was opened from. The glyph is the kit's right chevron mirrored — the
-* set has no left one.
+* store was opened from. The glyph is the kit's chevron with its points
+* mirrored (the set has no left one) — a mirrored `transform` on the image is
+* not applied, so the left arrow is drawn as its own path.
 */
+const BACK_GLYPH = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M14.5%2018L8.5%2012L14.5%206%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 function BackButton(props) {
 	return (() => {
 		const __nsh_hv2 = element("view");
@@ -3314,14 +3316,12 @@ function BackButton(props) {
 			borderRadius: CONTROL_RADIUS,
 			cursor: "pointer"
 		});
-		const __nsh_hv3 = element("view");
-		prop(__nsh_hv3, "style", { transform: "scaleX(-1)" });
-		insert(__nsh_hv3, component(Icon, {
-			name: "chevron",
-			size: GLYPH,
-			get color() {
-				return props.colors.muted;
-			}
+		const __nsh_hv3 = element("image");
+		prop(__nsh_hv3, "src", BACK_GLYPH);
+		bindProp(__nsh_hv3, "style", () => ({
+			width: GLYPH,
+			height: GLYPH,
+			tintColor: props.colors.muted
 		}));
 		append(__nsh_hv2, __nsh_hv3);
 		return __nsh_hv2;
