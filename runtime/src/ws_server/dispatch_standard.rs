@@ -114,6 +114,11 @@ pub(super) async fn dispatch_standard(
         crate::connectors_auth::set(manager_state.data_dir(), &params)
             .map(LocalResponse::ok)
             .unwrap_or_else(LocalResponse::err)
+    } else if operation == "connectors.auth.check" {
+        match crate::connectors_auth::check(&params).await {
+            Ok(answer) => LocalResponse::ok(answer),
+            Err(error) => LocalResponse::err(error),
+        }
     } else if operation == "connectors.auth.status" {
         crate::connectors_auth::status(manager_state.data_dir())
             .map(LocalResponse::ok)

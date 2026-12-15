@@ -28,7 +28,7 @@ import { BackButton, burgerOpen, BurgerButton, WindowMenu } from "./windowMenu";
 import { ServerPage } from "./pages/server";
 import { PreferencesPage } from "./pages/system";
 import { ActivityPage } from "./pages/activity";
-import { ConnectorDialog, ConnectorStorePage, connectFor } from "./pages/connectors";
+import { checkAnswer, ConnectorDialog, ConnectorStorePage, connectFor } from "./pages/connectors";
 import { StoragePage } from "./pages/storage";
 import { DevicesPage, SourcesPage } from "./pages/network";
 
@@ -294,6 +294,7 @@ function App() {
           const before = state().engine.status;
           state.set(next);
           reportResult.set(next.report ?? null);
+          checkAnswer.set(next.connectors?.check ?? null);
           activityByPeriod.set({ ...activityByPeriod(), [next.activity.period]: next.activity });
           if (before !== "running" && next.engine.status === "running") {
             dispatch("route.reload");
@@ -361,10 +362,12 @@ function App() {
 
       {reportComposing() ? <ReportDialog colors={colors()} ports={reportPorts} /> : null}
       {/* The connect dialog lives here, not on its page: a modal drawn inside
-          the sheet is centered on the sheet and dims only it. */}
-      {connectFor()
-        ? ConnectorDialog({ colors: colors(), state: () => state(), onCommand: command })
-        : null}
+          the sheet is centered on the sheet and dims only it. A component,
+          not a call: its body reads the key and check signals, and a plain call
+          would freeze them at the App's last render. */}
+      {connectFor() ? (
+        <ConnectorDialog colors={colors()} state={() => state()} onCommand={command} />
+      ) : null}
       {burgerOpen() ? <WindowMenu colors={colors()} onCommand={command} /> : null}
 
       {confirmStop() ? (

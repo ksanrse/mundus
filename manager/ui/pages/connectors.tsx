@@ -1,6 +1,7 @@
 import { Image, signal, Text, View } from "nsh";
+import { Input } from "nsh/base";
 import type { ImageAsset } from "nsh";
-import { CardRow, Icon, PillButton, TextInput } from "../nsh-ui";
+import { CardRow, Icon, PillButton } from "../nsh-ui";
 import { Card, Page, SectionLabel } from "../page";
 import { Modal, note } from "../modal";
 import type { PageProps } from "../commands";
@@ -21,6 +22,8 @@ export type ConnectorConnection = {
   hint?: string;
   keyEnv?: string;
   keyFile?: string;
+  /** Where the service hands out its API key, opened by the dialog's link. */
+  keyHelp?: string;
   run?: string;
 };
 
@@ -47,6 +50,15 @@ const LOGOS: Record<string, ImageAsset> = {
 /** The connector whose connect dialog is open, and the key being typed. */
 export const connectFor = signal<string | null>(null);
 export const keyDraft = signal("");
+/** The nonce of the «Проверить» press the current answer belongs to, so a slow
+ * answer to an old key is never read as the key being typed now. */
+export const checkNonce = signal(0);
+/** Set once «Сохранить ключ» went out: the dialog then only says it worked. */
+export const checkSaved = signal(false);
+/** The Engine's answer to the last «Проверить», written by the App's state
+ * handler: a signal of its own, because a child component's body does not
+ * re-run on a state read through its props. */
+export const checkAnswer = signal<{ id: string; ok: boolean; nonce: number } | null>(null);
 
 /** Whether the Engine holds a credential for `id` (never the credential). */
 function connected(props: PageProps, id: string): boolean {
@@ -77,10 +89,7 @@ export function ConnectorStore(props: PageProps) {
                   colors={colors}
                   tone="neutral"
                   label="Подключено"
-                  onPress={() => {
-                    keyDraft.set("");
-                    connectFor.set(connector.id);
-                  }}
+                  onPress={() => openConnector(connector.id)}
                 />
               }
             />
@@ -135,10 +144,7 @@ function rows(connectors: Connector[]): Connector[][] {
  * on this route (`App.tsx`), and the page starts below the window's own chrome. */
 export function ConnectorStorePage(props: PageProps) {
   const colors = props.colors;
-  const open = (connector: Connector) => {
-    keyDraft.set("");
-    connectFor.set(connector.id);
-  };
+  const open = (connector: Connector) => openConnector(connector.id);
   return (
     <Page colors={colors} title="Магазин коннекторов" top={TITLEBAR_HEIGHT}>
       <Card colors={colors}>
@@ -157,7 +163,7 @@ export function ConnectorStorePage(props: PageProps) {
               {row.map((connector, cellIndex) => (
                 <View
                   key={connector.id}
-                  class="flex-col items-center justify-center"
+                  class="relative flex-col items-center justify-center"
                   role="button"
                   accessibilityLabel={connector.name}
                   onPress={() => open(connector)}
@@ -171,6 +177,31 @@ export function ConnectorStorePage(props: PageProps) {
                     borderColor: colors.border,
                   }}
                 >
+                  {connected(props, connector.id) ? (
+                    <View
+                      class="absolute items-center justify-center rounded-full"
+                      style={{
+                        top: 6,
+                        right: 8,
+                        paddingLeft: 8,
+                        paddingRight: 8,
+                        paddingTop: 2,
+                        paddingBottom: 2,
+                        backgroundColor: colors.success,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          lineHeight: 12,
+                          fontWeight: "600",
+                          color: colors.background,
+                        }}
+                      >
+                        Подключено
+                      </Text>
+                    </View>
+                  ) : null}
                   {LOGO_OF(connector) ? (
                     <Image
                       src={LOGO_OF(connector)}
@@ -194,9 +225,88 @@ export function ConnectorStorePage(props: PageProps) {
   );
 }
 
-/** The connect dialog for one connector, called inline while `connectFor` names
- * it: the connection type decides the body — an API key field, or the command
- * for a file/offline type. */
+/** Opens the connect dialog for `id` with a clean slate. */
+export function openConnector(id: string) {
+  keyDraft.set("");
+  checkNonce.set(0);
+  checkSaved.set(false);
+  checkAnswer.set(null);
+  connectFor.set(id);
+}
+
+/** A dialog footer button, squared off on the left's request: «Отмена» wears
+ * no radius. No hover while disabled — a disabled button that still answers
+ * the pointer reads as pressable. */
+function dialogButton(
+  colors: PageProps["colors"],
+  label: string,
+  onPress: () => void,
+  opts: { accent?: boolean; disabled?: boolean; square?: boolean } = {},
+) {
+  const disabled = opts.disabled ?? false;
+  return (
+    <View
+      onPress={disabled ? undefined : onPress}
+      role="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      hoverStyle={disabled ? undefined : { opacity: 0.9 }}
+      class={
+        opts.square
+          ? "items-center justify-center rounded-none"
+          : "items-center justify-center rounded-md"
+      }
+      style={{
+        paddingLeft: 12,
+        paddingRight: 12,
+        paddingTop: 7,
+        paddingBottom: 7,
+        backgroundColor: opts.accent ? colors.accent : colors.raised,
+        opacity: disabled ? 0.5 : 1,
+        cursor: disabled ? "default" : "pointer",
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 13,
+          lineHeight: 15,
+          fontWeight: "500",
+          color: opts.accent ? colors.accentText : colors.foreground,
+        }}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+/** The connect dialog for one connector, called from the App's root while
+ * `connectFor` names it: the connection type decides the body — an API key
+ * field for an api type, the command for a file/offline one. */
+/** The dialog's right-hand button: «Проверить» until the Engine's answer for
+ * the nonce just sent says the key is valid, then «Сохранить ключ». The reads
+ * stand in the JSX, where nsh tracks them — a `const` in the body would
+ * freeze at the first render. */
+function verifyAction(props: {
+  colors: PageProps["colors"];
+  connector: Connector;
+  onVerify: () => void;
+  onSave: () => void;
+}) {
+  const answer = checkAnswer();
+  const verified =
+    answer !== null &&
+    answer.id === props.connector.id &&
+    answer.nonce === checkNonce() &&
+    answer.ok === true;
+  return verified
+    ? dialogButton(props.colors, "Сохранить ключ", props.onSave, { accent: true })
+    : dialogButton(props.colors, "Проверить", props.onVerify, {
+        accent: true,
+        disabled: !keyDraft().trim(),
+      });
+}
+
 export function ConnectorDialog(props: PageProps) {
   const colors = props.colors;
   const connector = CONNECTORS.find((entry) => entry.id === connectFor());
@@ -204,47 +314,81 @@ export function ConnectorDialog(props: PageProps) {
   const api = connector.connection.find((way) => way.type === "api");
   const other = connector.connection.find((way) => way.type !== "api");
   const close = () => connectFor.set(null);
+  const verify = () => {
+    const key = keyDraft().trim();
+    if (!key) return;
+    checkNonce.set(Date.now());
+    props.onCommand("connector.auth.check", { id: connector.id, key, nonce: checkNonce() });
+  };
   const save = () => {
     const key = keyDraft().trim();
     if (!key) return;
     props.onCommand("connector.auth", { id: connector.id, key });
-    close();
+    checkSaved.set(true);
   };
   return (
     <Modal
       title={`Подключить ${connector.name}`}
+      titleRight={
+        api?.keyHelp ? (
+          <View
+            role="button"
+            accessibilityLabel="Где взять API-ключ"
+            onPress={() => props.onCommand("link.open", { url: api.keyHelp })}
+            class="items-center justify-center rounded-md"
+            hoverStyle={{ backgroundColor: colors.raised }}
+            style={{ width: 24, height: 24, cursor: "pointer" }}
+          >
+            <Icon name="external" size={14} color={colors.muted} />
+          </View>
+        ) : null
+      }
       colors={colors}
       onDismiss={close}
       footer={
-        api ? (
-          <>
-            <PillButton colors={colors} label="Отмена" onPress={close} />
-            <PillButton
-              colors={colors}
-              tone="accent"
-              label="Сохранить ключ"
-              disabled={!keyDraft().trim()}
-              onPress={save}
-            />
-          </>
-        ) : (
-          <PillButton colors={colors} label="Готово" onPress={close} />
-        )
+        <>
+          <View class="flex-1" />
+          {api ? (
+            checkSaved() ? (
+              dialogButton(colors, "Готово", close, { square: true })
+            ) : (
+              <>
+                {dialogButton(colors, "Отмена", close, { square: true })}
+                {verifyAction({ colors, connector, onVerify: verify, onSave: save })}
+              </>
+            )
+          ) : (
+            dialogButton(colors, "Готово", close, { square: true })
+          )}
+        </>
       }
     >
       {api ? (
         <View style={{ gap: 8 }}>
-          <TextInput
-            colors={colors}
+          <Input
             value={keyDraft()}
-            placeholder={`${api.keyEnv ?? "API key"} — хранится локально`}
+            onChange={(event: { value?: string } | string) =>
+              keyDraft.set(typeof event === "string" ? event : (event.value ?? ""))
+            }
+            placeholder={api.keyEnv ?? "API key"}
+            masked
             accessibilityLabel="API-ключ"
-            onChange={(value) => keyDraft.set(value)}
+            class="h-8 rounded-[10px] px-2.5 text-[13px]"
+            style={{
+              backgroundColor: colors.input ?? colors.raised,
+              color: colors.foreground,
+            }}
           />
-          {note(colors, api.hint ?? "Ключ хранится в data dir движка и наружу не уходит.")}
-          {api.run ? (
-            <Text class="font-mono" style={{ fontSize: 11, color: colors.muted }}>
-              {api.run}
+          {checkSaved() ? (
+            <Text class="text-[12px] leading-[18px]" style={{ color: colors.success }}>
+              Ключ сохранён — {connector.name} подключён.
+            </Text>
+          ) : checkAnswer() !== null &&
+            checkAnswer()!.id === connector.id &&
+            checkAnswer()!.nonce === checkNonce() &&
+            checkAnswer()!.ok === false ? (
+            <Text class="text-[12px] leading-[18px]" style={{ color: colors.danger }}>
+              Ключ не подошёл — проверь его на странице сервиса.
             </Text>
           ) : null}
         </View>

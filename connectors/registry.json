@@ -11,6 +11,7 @@
         {
           "type": "api",
           "label": "API-ключ",
+          "keyHelp": "https://developers.hevy.com/api-key",
           "hint": "Ключ из Hevy (Settings → API). Хранится локально в data dir, наружу не уходит.",
           "keyEnv": "HEVY_API_KEY",
           "keyFile": "hevy.api_key",

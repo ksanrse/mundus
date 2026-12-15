@@ -39,6 +39,10 @@ export type CommandArgs = {
   period?: ActivityPeriod;
   fromMs?: number;
   toMs?: number;
+  /** Which «Проверить» press an answer belongs to. */
+  nonce?: number;
+  /** An external link for `link.open` to hand to the OS. */
+  url?: string;
 };
 
 export type Command = (name: string, args?: CommandArgs) => void;

@@ -67,6 +67,48 @@ pub fn set(data_dir: &Path, params: &Value) -> Result<Value, String> {
     Ok(json!({ "connected": true }))
 }
 
+/// `connectors.auth.check { id, key, nonce }`: asks the service whether the key
+/// is valid, without storing it. The answer carries the `nonce` back, so a slow
+/// answer to an old key is never mistaken for the key being typed now; the key
+/// itself never comes back.
+pub async fn check(params: &Value) -> Result<Value, String> {
+    let id = params.get("id").and_then(Value::as_str).unwrap_or("");
+    let key = params
+        .get("key")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let nonce = params.get("nonce").cloned().unwrap_or(Value::Null);
+    let ok = match id {
+        "hevy" => hevy_key_valid(key).await,
+        other => return Err(format!("no verifier for connector {other:?}")),
+    };
+    Ok(json!({ "id": id, "ok": ok, "nonce": nonce }))
+}
+
+/// One cheap Hevy call with the key: any 2xx means it is accepted.
+async fn hevy_key_valid(key: &str) -> bool {
+    if key.is_empty() {
+        return false;
+    }
+    let Ok(client) = engine_base::http::client_builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+    else {
+        return false;
+    };
+    match client
+        .get("https://api.hevyapp.com/v1/workouts?page=1&pageSize=1")
+        .header("api-key", key)
+        .header("accept", "application/json")
+        .send()
+        .await
+    {
+        Ok(response) => response.status().is_success(),
+        Err(_) => false,
+    }
+}
+
 /// `connectors.auth.status`: which connectors hold a key — never the key itself.
 pub fn status(data_dir: &Path) -> Result<Value, String> {
     let dir = data_dir.join("connectors");

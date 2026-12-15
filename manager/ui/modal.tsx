@@ -14,6 +14,8 @@ export function Modal(props: {
   children: any;
   footer?: any;
   width?: number;
+  /** A control at the title's right end — a link out of the app, say. */
+  titleRight?: any;
 }) {
   return (
     <View class="absolute inset-0 items-center justify-center bg-[#00000080] px-4">
@@ -31,9 +33,12 @@ export function Modal(props: {
           backgroundColor: props.colors.card,
         }}
       >
-        <Text class="mb-3 text-[14px]" style={{ color: props.colors.foreground }}>
-          {props.title}
-        </Text>
+        <View class="mb-3 flex-row items-center">
+          <Text class="flex-1 text-[14px]" style={{ color: props.colors.foreground }}>
+            {props.title}
+          </Text>
+          {props.titleRight ?? null}
+        </View>
         <View style={{ gap: 10 }}>{props.children}</View>
         {props.footer ? (
           <View class="mt-4 flex-row items-center justify-end" style={{ gap: 12 }}>

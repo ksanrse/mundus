@@ -13,16 +13,22 @@ test("sources lists enabled connectors and leads to the store", async () => {
   // stays — the burger never leaves, and the way back stands beside it.
   await app.waitFor("Меню");
   await app.waitFor("Назад");
-  // The tiles: one connector, filling the row.
+  // The tiles: one connector, filling the row, with its «Подключено» chip.
   await app.waitFor("Hevy");
-
+  await app.waitFor("Подключено");
   await app.wait(400);
   await app.screenshot("connectors-store.png");
 
   await app.press("Hevy");
+  await app.waitFor("Подключить Hevy");
+  await app.waitFor("Где взять API-ключ");
+  await app.type("API-ключ", "demo-key");
+  await app.press("Проверить");
   await app.waitFor("Сохранить ключ");
+  await app.press("Сохранить ключ");
+  await app.waitFor("Готово");
   await app.screenshot("connector-dialog.png");
-  await app.press("Отмена");
+  await app.press("Готово");
   await app.waitFor("Магазин коннекторов");
 
   await app.press("Назад");

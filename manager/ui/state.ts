@@ -110,7 +110,10 @@ export type ManagerState = {
   activity: ActivityState;
   /** Which connectors hold a local credential (never the credential itself):
    * `{ [id]: { connected: true } }`. */
-  connectors?: Record<string, { connected: boolean }>;
+  connectors?: Record<string, { connected: boolean }> & {
+    /** The answer to the last `connectors.auth.check`, with its nonce. */
+    check?: { id: string; ok: boolean; nonce: number };
+  };
   /** `parts` is the Engine's own list of what the data folder holds. */
   storage: { size: string; parts: StoragePart[] };
   backups: BackupRow[];

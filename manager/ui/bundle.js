@@ -2833,21 +2833,25 @@ function Modal(props) {
 			borderColor: props.colors.border,
 			backgroundColor: props.colors.card
 		}));
-		const __nsh_hv3 = element("text");
-		prop(__nsh_hv3, "class", "mb-3 text-[14px]");
-		bindProp(__nsh_hv3, "style", () => ({ color: props.colors.foreground }));
-		insert(__nsh_hv3, () => props.title);
-		const __nsh_hv4 = element("view");
-		prop(__nsh_hv4, "style", { gap: 10 });
-		insert(__nsh_hv4, () => props.children);
+		const __nsh_hv3 = element("view");
+		prop(__nsh_hv3, "class", "mb-3 flex-row items-center");
+		const __nsh_hv4 = element("text");
+		prop(__nsh_hv4, "class", "flex-1 text-[14px]");
+		bindProp(__nsh_hv4, "style", () => ({ color: props.colors.foreground }));
+		insert(__nsh_hv4, () => props.title);
+		append(__nsh_hv3, __nsh_hv4);
+		insert(__nsh_hv3, () => props.titleRight ?? null);
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "style", { gap: 10 });
+		insert(__nsh_hv5, () => props.children);
 		append(__nsh_hv2, __nsh_hv3);
-		append(__nsh_hv2, __nsh_hv4);
+		append(__nsh_hv2, __nsh_hv5);
 		insert(__nsh_hv2, () => props.footer ? (() => {
-			const __nsh_hv5 = element("view");
-			prop(__nsh_hv5, "class", "mt-4 flex-row items-center justify-end");
-			prop(__nsh_hv5, "style", { gap: 12 });
-			insert(__nsh_hv5, () => props.footer);
-			return __nsh_hv5;
+			const __nsh_hv6 = element("view");
+			prop(__nsh_hv6, "class", "mt-4 flex-row items-center justify-end");
+			prop(__nsh_hv6, "style", { gap: 12 });
+			insert(__nsh_hv6, () => props.footer);
+			return __nsh_hv6;
 		})() : null);
 		append(__nsh_hv0, __nsh_hv1);
 		append(__nsh_hv0, __nsh_hv2);
@@ -2906,11 +2910,11 @@ function ModalPrimary(props) {
 /** A sentence in a modal: the question the user is answering. */
 function note(colors, text) {
 	return (() => {
-		const __nsh_hv6 = element("text");
-		prop(__nsh_hv6, "class", "text-[12px] leading-[18px]");
-		bindProp(__nsh_hv6, "style", () => ({ color: colors.muted }));
-		insert(__nsh_hv6, text);
-		return __nsh_hv6;
+		const __nsh_hv7 = element("text");
+		prop(__nsh_hv7, "class", "text-[12px] leading-[18px]");
+		bindProp(__nsh_hv7, "style", () => ({ color: colors.muted }));
+		insert(__nsh_hv7, text);
+		return __nsh_hv7;
 	})();
 }
 function Cancel(props) {
@@ -3766,6 +3770,7 @@ var connectors = [{
 	"connection": [{
 		"type": "api",
 		"label": "API-ключ",
+		"keyHelp": "https://developers.hevy.com/api-key",
 		"hint": "Ключ из Hevy (Settings → API). Хранится локально в data dir, наружу не уходит.",
 		"keyEnv": "HEVY_API_KEY",
 		"keyFile": "hevy.api_key",
@@ -3787,6 +3792,15 @@ const LOGOS = { "connectors/hevy/icon.png": hevy_default };
 /** The connector whose connect dialog is open, and the key being typed. */
 const connectFor = signal(null);
 const keyDraft = signal("");
+/** The nonce of the «Проверить» press the current answer belongs to, so a slow
+* answer to an old key is never read as the key being typed now. */
+const checkNonce = signal(0);
+/** Set once «Сохранить ключ» went out: the dialog then only says it worked. */
+const checkSaved = signal(false);
+/** The Engine's answer to the last «Проверить», written by the App's state
+* handler: a signal of its own, because a child component's body does not
+* re-run on a state read through its props. */
+const checkAnswer = signal(null);
 /** Whether the Engine holds a credential for `id` (never the credential). */
 function connected(props, id) {
 	return props.state().connectors?.[id]?.connected === true;
@@ -3831,10 +3845,7 @@ function ConnectorStore(props) {
 							colors,
 							tone: "neutral",
 							label: "Подключено",
-							onPress: () => {
-								keyDraft.set("");
-								connectFor.set(connector.id);
-							}
+							onPress: () => openConnector(connector.id)
 						});
 					}
 				})) : component(CardRow, {
@@ -3887,10 +3898,7 @@ function rows(connectors) {
 * on this route (`App.tsx`), and the page starts below the window's own chrome. */
 function ConnectorStorePage(props) {
 	const colors = props.colors;
-	const open = (connector) => {
-		keyDraft.set("");
-		connectFor.set(connector.id);
-	};
+	const open = (connector) => openConnector(connector.id);
 	return component(Page, {
 		colors,
 		title: "Магазин коннекторов",
@@ -3913,7 +3921,7 @@ function ConnectorStorePage(props) {
 							insert(__nsh_hv1, () => row.map((connector, cellIndex) => (() => {
 								const __nsh_hv2 = element("view");
 								bindProp(__nsh_hv2, "key", () => connector.id);
-								prop(__nsh_hv2, "class", "flex-col items-center justify-center");
+								prop(__nsh_hv2, "class", "relative flex-col items-center justify-center");
 								prop(__nsh_hv2, "role", "button");
 								bindProp(__nsh_hv2, "accessibilityLabel", () => connector.name);
 								prop(__nsh_hv2, "onPress", () => open(connector));
@@ -3926,22 +3934,45 @@ function ConnectorStorePage(props) {
 									borderRightWidth: cellIndex === row.length - 1 ? 0 : 1,
 									borderColor: colors.border
 								}));
-								const __nsh_hv4 = element("text");
-								bindProp(__nsh_hv4, "style", () => ({
+								const __nsh_hv7 = element("text");
+								bindProp(__nsh_hv7, "style", () => ({
 									fontSize: 13,
 									color: colors.foreground
 								}));
-								insert(__nsh_hv4, () => connector.name);
-								append(__nsh_hv2, __nsh_hv4);
-								insert(__nsh_hv2, () => LOGO_OF(connector) ? (() => {
-									const __nsh_hv3 = element("image");
-									bindProp(__nsh_hv3, "src", () => LOGO_OF(connector));
-									prop(__nsh_hv3, "style", {
+								insert(__nsh_hv7, () => connector.name);
+								append(__nsh_hv2, __nsh_hv7);
+								insert(__nsh_hv2, [() => connected(props, connector.id) ? (() => {
+									const __nsh_hv3 = element("view");
+									prop(__nsh_hv3, "class", "absolute items-center justify-center rounded-full");
+									bindProp(__nsh_hv3, "style", () => ({
+										top: 6,
+										right: 8,
+										paddingLeft: 8,
+										paddingRight: 8,
+										paddingTop: 2,
+										paddingBottom: 2,
+										backgroundColor: colors.success
+									}));
+									const __nsh_hv4 = element("text");
+									bindProp(__nsh_hv4, "style", () => ({
+										fontSize: 10,
+										lineHeight: 12,
+										fontWeight: "600",
+										color: colors.background
+									}));
+									const __nsh_hv5 = text("Подключено");
+									append(__nsh_hv4, __nsh_hv5);
+									append(__nsh_hv3, __nsh_hv4);
+									return __nsh_hv3;
+								})() : null, () => LOGO_OF(connector) ? (() => {
+									const __nsh_hv6 = element("image");
+									bindProp(__nsh_hv6, "src", () => LOGO_OF(connector));
+									prop(__nsh_hv6, "style", {
 										width: LOGO_SIZE,
 										height: LOGO_SIZE,
 										borderRadius: 6
 									});
-									return __nsh_hv3;
+									return __nsh_hv6;
 								})() : component(Icon, {
 									get name() {
 										return connector.icon ?? "plug";
@@ -3950,7 +3981,7 @@ function ConnectorStorePage(props) {
 									get color() {
 										return connected(props, connector.id) ? colors.accent : colors.muted;
 									}
-								}), __nsh_hv4);
+								})], __nsh_hv7);
 								return __nsh_hv2;
 							})()));
 							return __nsh_hv1;
@@ -3961,9 +3992,62 @@ function ConnectorStorePage(props) {
 		}
 	});
 }
-/** The connect dialog for one connector, called inline while `connectFor` names
-* it: the connection type decides the body — an API key field, or the command
-* for a file/offline type. */
+/** Opens the connect dialog for `id` with a clean slate. */
+function openConnector(id) {
+	keyDraft.set("");
+	checkNonce.set(0);
+	checkSaved.set(false);
+	checkAnswer.set(null);
+	connectFor.set(id);
+}
+/** A dialog footer button, squared off on the left's request: «Отмена» wears
+* no radius. No hover while disabled — a disabled button that still answers
+* the pointer reads as pressable. */
+function dialogButton(colors, label, onPress, opts = {}) {
+	const disabled = opts.disabled ?? false;
+	return (() => {
+		const __nsh_hv8 = element("view");
+		bindProp(__nsh_hv8, "onPress", () => disabled ? void 0 : onPress);
+		prop(__nsh_hv8, "role", "button");
+		prop(__nsh_hv8, "accessibilityLabel", label);
+		prop(__nsh_hv8, "accessibilityState", { disabled });
+		prop(__nsh_hv8, "hoverStyle", disabled ? void 0 : { opacity: .9 });
+		bindProp(__nsh_hv8, "class", () => opts.square ? "items-center justify-center rounded-none" : "items-center justify-center rounded-md");
+		bindProp(__nsh_hv8, "style", () => ({
+			paddingLeft: 12,
+			paddingRight: 12,
+			paddingTop: 7,
+			paddingBottom: 7,
+			backgroundColor: opts.accent ? colors.accent : colors.raised,
+			opacity: disabled ? .5 : 1,
+			cursor: disabled ? "default" : "pointer"
+		}));
+		const __nsh_hv9 = element("text");
+		bindProp(__nsh_hv9, "style", () => ({
+			fontSize: 13,
+			lineHeight: 15,
+			fontWeight: "500",
+			color: opts.accent ? colors.accentText : colors.foreground
+		}));
+		insert(__nsh_hv9, label);
+		append(__nsh_hv8, __nsh_hv9);
+		return __nsh_hv8;
+	})();
+}
+/** The connect dialog for one connector, called from the App's root while
+* `connectFor` names it: the connection type decides the body — an API key
+* field for an api type, the command for a file/offline one. */
+/** The dialog's right-hand button: «Проверить» until the Engine's answer for
+* the nonce just sent says the key is valid, then «Сохранить ключ». The reads
+* stand in the JSX, where nsh tracks them — a `const` in the body would
+* freeze at the first render. */
+function verifyAction(props) {
+	const answer = checkAnswer();
+	return answer !== null && answer.id === props.connector.id && answer.nonce === checkNonce() && answer.ok === true ? dialogButton(props.colors, "Сохранить ключ", props.onSave, { accent: true }) : dialogButton(props.colors, "Проверить", props.onVerify, {
+		accent: true,
+		disabled: !keyDraft().trim()
+	});
+}
 function ConnectorDialog(props) {
 	const colors = props.colors;
 	const connector = CONNECTORS.find((entry) => entry.id === connectFor());
@@ -3971,6 +4055,16 @@ function ConnectorDialog(props) {
 	const api = connector.connection.find((way) => way.type === "api");
 	const other = connector.connection.find((way) => way.type !== "api");
 	const close = () => connectFor.set(null);
+	const verify = () => {
+		const key = keyDraft().trim();
+		if (!key) return;
+		checkNonce.set(Date.now());
+		props.onCommand("connector.auth.check", {
+			id: connector.id,
+			key,
+			nonce: checkNonce()
+		});
+	};
 	const save = () => {
 		const key = keyDraft().trim();
 		if (!key) return;
@@ -3978,76 +4072,98 @@ function ConnectorDialog(props) {
 			id: connector.id,
 			key
 		});
-		close();
+		checkSaved.set(true);
 	};
 	return component(Modal, {
 		get title() {
 			return `Подключить ${connector.name}`;
 		},
+		get titleRight() {
+			return api?.keyHelp ? (() => {
+				const __nsh_hv10 = element("view");
+				prop(__nsh_hv10, "role", "button");
+				prop(__nsh_hv10, "accessibilityLabel", "Где взять API-ключ");
+				prop(__nsh_hv10, "onPress", () => props.onCommand("link.open", { url: api.keyHelp }));
+				prop(__nsh_hv10, "class", "items-center justify-center rounded-md");
+				bindProp(__nsh_hv10, "hoverStyle", () => ({ backgroundColor: colors.raised }));
+				prop(__nsh_hv10, "style", {
+					width: 24,
+					height: 24,
+					cursor: "pointer"
+				});
+				insert(__nsh_hv10, component(Icon, {
+					name: "external",
+					size: 14,
+					get color() {
+						return colors.muted;
+					}
+				}));
+				return __nsh_hv10;
+			})() : null;
+		},
 		colors,
 		onDismiss: close,
 		get footer() {
-			return api ? [component(PillButton, {
+			return [(() => {
+				const __nsh_hv11 = element("view");
+				prop(__nsh_hv11, "class", "flex-1");
+				return __nsh_hv11;
+			})(), () => api ? checkSaved() ? dialogButton(colors, "Готово", close, { square: true }) : [() => dialogButton(colors, "Отмена", close, { square: true }), () => verifyAction({
 				colors,
-				label: "Отмена",
-				onPress: close
-			}), component(PillButton, {
-				colors,
-				tone: "accent",
-				label: "Сохранить ключ",
-				get disabled() {
-					return !keyDraft().trim();
-				},
-				onPress: save
-			})] : component(PillButton, {
-				colors,
-				label: "Готово",
-				onPress: close
-			});
+				connector,
+				onVerify: verify,
+				onSave: save
+			})] : dialogButton(colors, "Готово", close, { square: true })];
 		},
 		get children() {
 			return api ? (() => {
-				const __nsh_hv5 = element("view");
-				prop(__nsh_hv5, "style", { gap: 8 });
-				insert(__nsh_hv5, [
-					component(TextInput, {
-						colors,
-						get value() {
-							return keyDraft();
-						},
-						get placeholder() {
-							return `${api.keyEnv ?? "API key"} — хранится локально`;
-						},
-						accessibilityLabel: "API-ключ",
-						onChange: (value) => keyDraft.set(value)
-					}),
-					() => note(colors, api.hint ?? "Ключ хранится в data dir движка и наружу не уходит."),
-					() => api.run ? (() => {
-						const __nsh_hv6 = element("text");
-						prop(__nsh_hv6, "class", "font-mono");
-						bindProp(__nsh_hv6, "style", () => ({
-							fontSize: 11,
-							color: colors.muted
-						}));
-						insert(__nsh_hv6, () => api.run);
-						return __nsh_hv6;
-					})() : null
-				]);
-				return __nsh_hv5;
+				const __nsh_hv12 = element("view");
+				prop(__nsh_hv12, "style", { gap: 8 });
+				const __nsh_hv13 = element("input");
+				bindProp(__nsh_hv13, "value", () => keyDraft());
+				prop(__nsh_hv13, "onChange", (event) => keyDraft.set(typeof event === "string" ? event : event.value ?? ""));
+				bindProp(__nsh_hv13, "placeholder", () => api.keyEnv ?? "API key");
+				prop(__nsh_hv13, "masked", true);
+				prop(__nsh_hv13, "accessibilityLabel", "API-ключ");
+				prop(__nsh_hv13, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
+				bindProp(__nsh_hv13, "style", () => ({
+					backgroundColor: colors.input ?? colors.raised,
+					color: colors.foreground
+				}));
+				append(__nsh_hv12, __nsh_hv13);
+				insert(__nsh_hv12, () => checkSaved() ? (() => {
+					const __nsh_hv14 = element("text");
+					prop(__nsh_hv14, "class", "text-[12px] leading-[18px]");
+					bindProp(__nsh_hv14, "style", () => ({ color: colors.success }));
+					const __nsh_hv15 = text("Ключ сохранён — ");
+					const __nsh_hv16 = text(" подключён.");
+					append(__nsh_hv14, __nsh_hv15);
+					append(__nsh_hv14, __nsh_hv16);
+					insert(__nsh_hv14, () => connector.name, __nsh_hv16);
+					return __nsh_hv14;
+				})() : checkAnswer() !== null && checkAnswer().id === connector.id && checkAnswer().nonce === checkNonce() && checkAnswer().ok === false ? (() => {
+					const __nsh_hv17 = element("text");
+					prop(__nsh_hv17, "class", "text-[12px] leading-[18px]");
+					bindProp(__nsh_hv17, "style", () => ({ color: colors.danger }));
+					const __nsh_hv18 = text("Ключ не подошёл — проверь его на странице сервиса.");
+					append(__nsh_hv17, __nsh_hv18);
+					return __nsh_hv17;
+				})() : null);
+				return __nsh_hv12;
 			})() : other ? (() => {
-				const __nsh_hv7 = element("view");
-				prop(__nsh_hv7, "style", { gap: 8 });
-				insert(__nsh_hv7, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
-					const __nsh_hv8 = element("text");
-					prop(__nsh_hv8, "class", "font-mono");
-					bindProp(__nsh_hv8, "style", () => ({
+				const __nsh_hv19 = element("view");
+				prop(__nsh_hv19, "style", { gap: 8 });
+				insert(__nsh_hv19, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
+					const __nsh_hv20 = element("text");
+					prop(__nsh_hv20, "class", "font-mono");
+					bindProp(__nsh_hv20, "style", () => ({
 						fontSize: 11,
 						color: colors.muted
 					}));
-					insert(__nsh_hv8, () => other.run);
-					return __nsh_hv8;
+					insert(__nsh_hv20, () => other.run);
+					return __nsh_hv20;
 				})() : null]);
-				return __nsh_hv7;
+				return __nsh_hv19;
 			})() : null;
 		}
 	});
@@ -5227,6 +5343,7 @@ function App() {
 				const before = state().engine.status;
 				state.set(next);
 				reportResult.set(next.report ?? null);
+				checkAnswer.set(next.connectors?.check ?? null);
 				activityByPeriod.set({
 					...activityByPeriod(),
 					[next.activity.period]: next.activity
@@ -5246,8 +5363,10 @@ function App() {
 				},
 				ports: reportPorts
 			}) : null,
-			() => connectFor() ? ConnectorDialog({
-				colors: colors(),
+			() => connectFor() ? component(ConnectorDialog, {
+				get colors() {
+					return colors();
+				},
 				state: () => state(),
 				onCommand: command
 			}) : null,

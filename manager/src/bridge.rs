@@ -148,6 +148,22 @@ impl ManagerBridge {
             .to_owned()
     }
 
+    /// Opens a link outside the app, with the OS's own handler.
+    fn open_link(url: &str) {
+        #[cfg(target_os = "windows")]
+        {
+            let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(url).spawn();
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        }
+    }
+
     /// Re-reads a page every couple of seconds for as long as the job runs, so
     /// a download shows progress instead of a frozen row.
     fn follow(&self, route: &str, loader: Loader, state: Arc<Mutex<Value>>) {
@@ -431,6 +447,30 @@ impl NativeComponent for ManagerBridge {
                     None,
                 );
                 loader.call("connectors", "connectors.auth.status", json!({}), None);
+            }
+            // The dialog's «Проверить»: the key goes to the Engine, which asks the
+            // service; the answer lands in the state as `connectors.check` and
+            // carries the nonce back, never the key.
+            "connector.auth.check" => {
+                loader.call(
+                    "connectors.check",
+                    "connectors.auth.check",
+                    json!({
+                        "id": Self::id(args),
+                        "key": args.get("key").and_then(Value::as_str).unwrap_or(""),
+                        "nonce": args.get("nonce").cloned().unwrap_or(Value::Null),
+                    }),
+                    None,
+                );
+            }
+            // A link out of the app (where a service's key is taken): the OS
+            // opens it, the app never embeds a browser.
+            "link.open" => {
+                if let Some(url) = args.get("url").and_then(Value::as_str) {
+                    if url.starts_with("https://") || url.starts_with("http://") {
+                        Self::open_link(url);
+                    }
+                }
             }
             _ => {}
         }
