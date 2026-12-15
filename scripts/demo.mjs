@@ -14,7 +14,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { createEngineClient, readEngineLock } from "./hevy/rpc.mjs";
+import { createEngineClient, readEngineLock } from "../connectors/hevy/rpc.mjs";
 import { refreshBundle, startDevServer } from "./ui-bundle.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

@@ -40,7 +40,7 @@ test-static: test-source-size test-formatting test-package-manager test-check-pl
 
 [private]
 test-hevy:
-    node --test scripts/hevy-import.test.mjs scripts/hevy/workout.test.mjs
+    node --test scripts/hevy-import.test.mjs connectors/hevy/workout.test.mjs
 
 # Import workouts into a running Engine. Start with just hevy-import --help.
 [positional-arguments]
