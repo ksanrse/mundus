@@ -4696,7 +4696,7 @@ function SourcesPage(props) {
 				prop(__nsh_hv4, "role", "button");
 				prop(__nsh_hv4, "accessibilityLabel", "Перейти в магазин коннекторов");
 				prop(__nsh_hv4, "hoverStyle", { opacity: .9 });
-				prop(__nsh_hv4, "class", "items-center justify-center rounded-full");
+				prop(__nsh_hv4, "class", "items-center justify-center rounded-[10px]");
 				bindProp(__nsh_hv4, "style", () => ({
 					paddingTop: 10,
 					paddingBottom: 10,

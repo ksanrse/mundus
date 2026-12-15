@@ -116,7 +116,7 @@ export function SourcesPage(props: PageProps) {
           role="button"
           accessibilityLabel="Перейти в магазин коннекторов"
           hoverStyle={{ opacity: 0.9 }}
-          class="items-center justify-center rounded-full"
+          class="items-center justify-center rounded-[10px]"
           style={{
             paddingTop: 10,
             paddingBottom: 10,
