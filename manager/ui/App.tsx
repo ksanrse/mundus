@@ -27,6 +27,7 @@ import { burgerOpen, WindowMenu } from "./windowMenu";
 import { ServerPage } from "./pages/server";
 import { PreferencesPage } from "./pages/system";
 import { ActivityPage } from "./pages/activity";
+import { ConnectorStorePage } from "./pages/connectors";
 import { StoragePage } from "./pages/storage";
 import { DevicesPage, SourcesPage } from "./pages/network";
 
@@ -150,6 +151,8 @@ function renderPage(page: string) {
       return <SourcesPage {...props} />;
     case "storage":
       return <StoragePage {...props} />;
+    case "connectors":
+      return <ConnectorStorePage {...props} />;
     case "activity":
       return <ActivityPage {...props} />;
     case "devices":
@@ -177,9 +180,10 @@ function sidebarGroups(): NavGroup[] {
           : "Не отвечает";
   return navigation.map((group) => ({
     ...group,
-    entries: group.entries.map((entry) =>
-      entry.route === "server" ? { ...entry, caption } : entry,
-    ),
+    // The store has no sidebar row: it is reached from the Sources page.
+    entries: group.entries
+      .filter((entry) => entry.route !== "connectors")
+      .map((entry) => (entry.route === "server" ? { ...entry, caption } : entry)),
   }));
 }
 
@@ -301,7 +305,12 @@ function App() {
         <View
           class="h-full relative overflow-hidden"
           style={{
-            width: settingsMetrics.sidebarWidth,
+            // The store slides the sidebar away, as Atlas does on its
+            // sidebar-less layouts: the width animates, the content is clipped.
+            width: route() === "connectors" ? 0 : settingsMetrics.sidebarWidth,
+            transitionProperty: "all",
+            transitionDuration: 150,
+            transitionTimingFunction: "ease-in-out",
             backgroundColor: colors().shell,
           }}
           {...dragBinding()}

@@ -134,6 +134,12 @@ export function SourcesPage(props: PageProps) {
       </View>
       {ConnectorStore(props)}
       {connectFor() ? ConnectorDialog(props) : null}
+      <PillButton
+        colors={props.colors}
+        tone="accent"
+        label="Перейти в магазин коннекторов"
+        onPress={() => props.onCommand("route", { route: "connectors" })}
+      />
     </Page>
   );
 }

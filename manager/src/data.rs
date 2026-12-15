@@ -44,6 +44,7 @@ fn calls(route: &str) -> Vec<Call> {
             ("settings", "engine.settings.get", json!({})),
             ("settings.autostart", "engine.autostart.get", json!({})),
         ],
+        "connectors" | "sources" => vec![("connectors", "connectors.auth.status", json!({}))],
         _ => Vec::new(),
     }
 }
