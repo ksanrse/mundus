@@ -4721,14 +4721,31 @@ function SourcesPage(props) {
 				})(),
 				() => ConnectorStore(props),
 				() => connectFor() ? ConnectorDialog(props) : null,
-				component(PillButton, {
-					get colors() {
-						return props.colors;
-					},
-					tone: "accent",
-					label: "Перейти в магазин коннекторов",
-					onPress: () => props.onCommand("route", { route: "connectors" })
-				})
+				(() => {
+					const __nsh_hv5 = element("view");
+					prop(__nsh_hv5, "onPress", () => props.onCommand("route", { route: "connectors" }));
+					prop(__nsh_hv5, "role", "button");
+					prop(__nsh_hv5, "accessibilityLabel", "Перейти в магазин коннекторов");
+					prop(__nsh_hv5, "hoverStyle", { opacity: .9 });
+					prop(__nsh_hv5, "class", "items-center justify-center rounded-full");
+					bindProp(__nsh_hv5, "style", () => ({
+						paddingTop: 10,
+						paddingBottom: 10,
+						backgroundColor: props.colors.accent,
+						cursor: "pointer"
+					}));
+					const __nsh_hv6 = element("text");
+					bindProp(__nsh_hv6, "style", () => ({
+						fontSize: 14,
+						lineHeight: 16,
+						fontWeight: "500",
+						color: props.colors.accentText
+					}));
+					const __nsh_hv7 = text("Перейти в магазин коннекторов");
+					append(__nsh_hv6, __nsh_hv7);
+					append(__nsh_hv5, __nsh_hv6);
+					return __nsh_hv5;
+				})()
 			];
 		}
 	});

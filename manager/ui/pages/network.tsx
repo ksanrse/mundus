@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { Text, View } from "nsh";
 import { CardRow, PillButton, StatusDot } from "../nsh-ui";
 import { Card, SectionLabel } from "../page";
 import type { PageProps } from "../commands";
@@ -134,12 +134,30 @@ export function SourcesPage(props: PageProps) {
       </View>
       {ConnectorStore(props)}
       {connectFor() ? ConnectorDialog(props) : null}
-      <PillButton
-        colors={props.colors}
-        tone="accent"
-        label="Перейти в магазин коннекторов"
+      <View
         onPress={() => props.onCommand("route", { route: "connectors" })}
-      />
+        role="button"
+        accessibilityLabel="Перейти в магазин коннекторов"
+        hoverStyle={{ opacity: 0.9 }}
+        class="items-center justify-center rounded-full"
+        style={{
+          paddingTop: 10,
+          paddingBottom: 10,
+          backgroundColor: props.colors.accent,
+          cursor: "pointer",
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 14,
+            lineHeight: 16,
+            fontWeight: "500",
+            color: props.colors.accentText,
+          }}
+        >
+          Перейти в магазин коннекторов
+        </Text>
+      </View>
     </Page>
   );
 }
