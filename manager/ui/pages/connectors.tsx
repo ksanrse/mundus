@@ -1,5 +1,5 @@
 import { signal, Text, View } from "nsh";
-import { CardRow, PillButton, TextInput } from "../nsh-ui";
+import { CardRow, Icon, PillButton, TextInput } from "../nsh-ui";
 import { Card, Page, SectionLabel } from "../page";
 import { Modal, note } from "../modal";
 import type { PageProps } from "../commands";
@@ -90,61 +90,108 @@ export function ConnectorStore(props: PageProps) {
   );
 }
 
-/** The store page: every connector of the registry, with what it is and the
- * ways to connect it. The sidebar is slid away on this route (App.tsx). */
+/** The store's grid: four tiles to a row, the last one asking for the service
+ * that is not there yet. */
+const GRID_COLUMNS = 4;
+const CELL_HEIGHT = 56;
+
+type Cell = { kind: "connector"; connector: Connector } | { kind: "missing" } | null;
+
+/** The tiles in rows of `GRID_COLUMNS`, the last row padded so every tile keeps
+ * the same width — the grid reads as one block rather than a row that stretches
+ * when a service is added. */
+function rows(cells: Cell[]): Cell[][] {
+  const out: Cell[][] = [];
+  for (let i = 0; i < cells.length; i += GRID_COLUMNS) {
+    const row: Cell[] = cells.slice(i, i + GRID_COLUMNS);
+    while (row.length < GRID_COLUMNS) row.push(null);
+    out.push(row);
+  }
+  return out;
+}
+
+/** The store page: the connectors as a grid of tiles. The sidebar is slid away
+ * on this route (`App.tsx`), and the page starts below the window's own chrome. */
 export function ConnectorStorePage(props: PageProps) {
   const colors = props.colors;
+  const cells: Cell[] = [
+    ...CONNECTORS.map((connector) => ({ kind: "connector", connector }) as Cell),
+    { kind: "missing" },
+  ];
+  const open = (connector: Connector) => {
+    keyDraft.set("");
+    connectFor.set(connector.id);
+  };
   return (
-    <Page
-      colors={colors}
-      title="Магазин коннекторов"
-      hint="Внешние сервисы, которые Mundus умеет подключать"
-      top={TITLEBAR_HEIGHT}
-    >
-      <View>
-        <SectionLabel colors={colors}>Все коннекторы</SectionLabel>
-        <Card colors={colors}>
-          {CONNECTORS.map((connector, index) => (
-            <CardRow
-              key={connector.id}
-              colors={colors}
-              icon={(connector.icon ?? "plug") as never}
-              iconFill={colors.raised}
-              accent={connected(props, connector.id) ? colors.accent : colors.muted}
-              title={connector.name}
-              subtitle={connector.description}
-              last={index === CONNECTORS.length - 1}
-              right={
-                <View class="flex-row items-center" style={{ gap: 8 }}>
-                  {connector.connection.map((way) => (
-                    <Text
-                      key={way.type}
-                      class="rounded-full border px-2"
+    <Page colors={colors} title="Магазин коннекторов" top={TITLEBAR_HEIGHT}>
+      <Card colors={colors}>
+        {rows(cells).map((row, rowIndex, all) => (
+          <View
+            key={rowIndex}
+            class="flex-row"
+            style={{
+              height: CELL_HEIGHT,
+              borderBottomWidth: rowIndex === all.length - 1 ? 0 : 1,
+              borderColor: colors.border,
+            }}
+          >
+            {row.map((cell, cellIndex) => (
+              <View
+                key={cellIndex}
+                class={cell ? "flex-1 flex-row items-center" : "flex-1"}
+                role={cell?.kind === "connector" ? "button" : undefined}
+                accessibilityLabel={cell?.kind === "connector" ? cell.connector.name : undefined}
+                onPress={cell?.kind === "connector" ? () => open(cell.connector) : undefined}
+                hoverStyle={cell ? { backgroundColor: colors.raised } : undefined}
+                style={{
+                  gap: 10,
+                  paddingLeft: 14,
+                  paddingRight: 14,
+                  cursor: cell?.kind === "connector" ? "pointer" : undefined,
+                  borderRightWidth: cellIndex === GRID_COLUMNS - 1 ? 0 : 1,
+                  borderColor: colors.border,
+                }}
+              >
+                {cell?.kind === "connector" ? (
+                  <>
+                    <Icon
+                      name={(cell.connector.icon ?? "plug") as never}
+                      size={16}
+                      color={connected(props, cell.connector.id) ? colors.accent : colors.muted}
+                    />
+                    <Text style={{ fontSize: 13, color: colors.foreground }}>
+                      {cell.connector.name}
+                    </Text>
+                  </>
+                ) : cell?.kind === "missing" ? (
+                  <>
+                    <View
+                      class="items-center justify-center rounded-md"
                       style={{
-                        fontSize: 11,
-                        lineHeight: 18,
-                        color: colors.muted,
+                        width: 24,
+                        height: 24,
+                        borderWidth: 1,
+                        borderStyle: "dashed",
                         borderColor: colors.border,
                       }}
                     >
-                      {way.label}
-                    </Text>
-                  ))}
-                  <PillButton
-                    colors={colors}
-                    tone={connected(props, connector.id) ? "neutral" : "accent"}
-                    label={connected(props, connector.id) ? "Подключено" : "Подключить"}
-                    onPress={() => {
-                      keyDraft.set("");
-                      connectFor.set(connector.id);
-                    }}
-                  />
-                </View>
-              }
-            />
-          ))}
-        </Card>
-      </View>
+                      <Icon name="plus" size={12} color={colors.muted} />
+                    </View>
+                    <View style={{ gap: 1 }}>
+                      <Text style={{ fontSize: 13, color: colors.foreground }}>
+                        Чего-то не хватает?
+                      </Text>
+                      <Text style={{ fontSize: 11, lineHeight: 14, color: colors.muted }}>
+                        Попроси агента добавить
+                      </Text>
+                    </View>
+                  </>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        ))}
+      </Card>
       {connectFor() ? ConnectorDialog(props) : null}
     </Page>
   );
