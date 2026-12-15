@@ -1458,7 +1458,7 @@ function Page(props) {
 			bindProp(__nsh_hv12, "style", () => ({
 				paddingLeft: 26,
 				paddingRight: 26,
-				paddingBottom: settingsMetrics.pageBottom
+				paddingBottom: settingsMetrics.sidebarTop
 			}));
 			insert(__nsh_hv12, () => props.footer);
 			return __nsh_hv12;

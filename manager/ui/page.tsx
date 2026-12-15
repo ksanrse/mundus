@@ -154,7 +154,7 @@ export function Page(props: {
           style={{
             paddingLeft: PAGE_GUTTER,
             paddingRight: PAGE_GUTTER,
-            paddingBottom: M.pageBottom,
+            paddingBottom: M.sidebarTop,
           }}
         >
           {props.footer}
