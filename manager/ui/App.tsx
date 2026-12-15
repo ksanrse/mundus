@@ -23,6 +23,7 @@ import {
   reportResult,
 } from "./report";
 import type { ReportPorts } from "./report";
+import { burgerOpen, WindowMenu } from "./windowMenu";
 import { ServerPage } from "./pages/server";
 import { PreferencesPage } from "./pages/system";
 import { ActivityPage } from "./pages/activity";
@@ -328,6 +329,7 @@ function App() {
       <PairingModal colors={colors()} />
 
       {reportComposing() ? <ReportDialog colors={colors()} ports={reportPorts} /> : null}
+      {burgerOpen() ? <WindowMenu colors={colors()} onCommand={command} /> : null}
 
       {confirmStop() ? (
         <Modal

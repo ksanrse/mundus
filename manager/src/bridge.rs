@@ -409,6 +409,13 @@ impl NativeComponent for ManagerBridge {
             // The window's bar and its sidebar: a press there moves the window,
             // which the host has to start itself (`chrome::start_move`).
             "window.drag" => crate::chrome::start_move(window, cx),
+            // The burger's system commands: the window's own controls, the same
+            // ones the macOS menu binds (menu.rs).
+            "window.minimize" => {
+                let _ = window.minimize_window();
+            }
+            "window.close" => crate::lifecycle::request_close(window, cx),
+            "app.quit" => crate::lifecycle::quit_gui(cx),
             _ => {}
         }
     }

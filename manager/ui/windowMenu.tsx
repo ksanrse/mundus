@@ -1,0 +1,130 @@
+// The burger at the sidebar's top-left — where the traffic lights sit on macOS —
+// opens the window's own menu, drawn in the app like Atlas's burger
+// (`ui/chrome.tsx`'s `WindowMenuRows`): a header, hairlines and items, the same
+// system commands the macOS menu binds (`manager/src/menu.rs`).
+import { signal, Text, View } from "nsh";
+import type { ApplicationTheme } from "./nsh-ui";
+import type { Command } from "./commands";
+
+/** Whether the burger's menu is open. The App draws the menu while this is true,
+ * at its own root — nsh re-runs only the JSX that reads a signal where it
+ * stands, so a conditional inside a child component would never re-run. */
+export const burgerOpen = signal(false);
+
+type MenuItem =
+  | { type: "header"; label: string }
+  | { type: "separator" }
+  | { type: "item"; label: string; action: string };
+
+/** The system commands of the window, as the macOS menu names them. */
+const ITEMS: MenuItem[] = [
+  { type: "header", label: "Mundus" },
+  { type: "item", label: "Свернуть", action: "window.minimize" },
+  { type: "item", label: "Закрыть окно", action: "window.close" },
+  { type: "separator" },
+  { type: "item", label: "Завершить Mundus", action: "app.quit" },
+];
+
+/** The film a menu row takes under the pointer — the sidebar's own wash. */
+function hoverWash(colors: ApplicationTheme): string {
+  const hex = colors.shell.replace("#", "");
+  const [r, g, b] = [0, 2, 4].map((index) => parseInt(hex.slice(index, index + 2), 16));
+  const dark = (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5;
+  return dark ? "rgba(235,235,235,0.11)" : "rgba(26,26,26,0.06)";
+}
+
+/** The burger button itself, drawn as three bars — Mundus has no menu glyph. */
+export function BurgerButton(props: { colors: ApplicationTheme }) {
+  return (
+    <View
+      role="button"
+      accessibilityLabel="Меню"
+      onPress={() => burgerOpen.set(!burgerOpen())}
+      class="items-center justify-center"
+      hoverStyle={{ backgroundColor: hoverWash(props.colors) }}
+      style={{ width: 28, height: 28, borderRadius: 8, cursor: "pointer" }}
+    >
+      {[0, 1, 2].map((line) => (
+        <View
+          key={line}
+          style={{
+            width: 14,
+            height: 2,
+            marginVertical: line === 1 ? 2 : 0,
+            marginTop: line === 0 ? 0 : undefined,
+            backgroundColor: props.colors.muted,
+            borderRadius: 1,
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+/**
+ * The burger's drop-down, drawn at the App's root under the button. The backdrop
+ * closes it; an item runs its command and closes.
+ */
+export function WindowMenu(props: { colors: ApplicationTheme; onCommand: Command }) {
+  const colors = props.colors;
+  const wash = hoverWash(colors);
+  return (
+    <View class="absolute inset-0" style={{ zIndex: 40 }}>
+      <View
+        class="absolute inset-0"
+        accessibilityLabel="Закрыть меню"
+        role="button"
+        onPress={() => burgerOpen.set(false)}
+      />
+      <View
+        class="absolute flex-col"
+        style={{
+          top: 52,
+          left: 12,
+          minWidth: 200,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.card,
+          padding: 4,
+          boxShadow: "0 5px 14px rgba(0,0,0,0.42)",
+        }}
+      >
+        {ITEMS.map((item, index) =>
+          item.type === "header" ? (
+            <Text
+              key={index}
+              class="px-2 pb-1 pt-1 text-[11px]"
+              style={{ color: colors.muted, fontWeight: 500 }}
+            >
+              {item.label}
+            </Text>
+          ) : item.type === "separator" ? (
+            <View
+              key={index}
+              class="mx-1 my-1"
+              style={{ height: 1, backgroundColor: colors.border }}
+            />
+          ) : (
+            <View
+              key={index}
+              onPress={() => {
+                burgerOpen.set(false);
+                props.onCommand(item.action);
+              }}
+              role="menuitem"
+              accessibilityLabel={item.label}
+              class="flex-row items-center rounded-md px-2"
+              hoverStyle={{ backgroundColor: wash }}
+              style={{ height: 30, cursor: "pointer" }}
+            >
+              <Text class="flex-1" style={{ color: colors.foreground, fontSize: 13 }}>
+                {item.label}
+              </Text>
+            </View>
+          ),
+        )}
+      </View>
+    </View>
+  );
+}

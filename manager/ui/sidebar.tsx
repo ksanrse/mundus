@@ -2,6 +2,7 @@ import { Scroll, Text, View } from "nsh";
 import { Icon, settingsMetrics as M } from "./nsh-ui";
 import type { ApplicationTheme, IconName, NavGroup } from "./nsh-ui";
 import type { ManagerState } from "./state";
+import { BurgerButton } from "./windowMenu";
 
 /**
  * A colour moved toward black or white.
@@ -303,6 +304,11 @@ export function Sidebar(props: {
         paddingRight: GAP.padX,
       }}
     >
+      {/* The burger where the traffic lights sit on macOS: it opens the
+          window's own menu, drawn at the App's root (windowMenu.tsx). */}
+      <View class="flex-row items-center" style={{ height: 40 }}>
+        <BurgerButton colors={props.colors} />
+      </View>
       <Scroll scrollbar={false} class="min-h-0 flex-1">
         <View style={{ gap: GAP.groupGap }}>
           {props.groups.map((group, index) => (
