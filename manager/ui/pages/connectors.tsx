@@ -1,9 +1,11 @@
-import { signal, Text, View } from "nsh";
+import { Image, signal, Text, View } from "nsh";
+import type { ImageAsset } from "nsh";
 import { CardRow, Icon, PillButton, TextInput } from "../nsh-ui";
 import { Card, Page, SectionLabel } from "../page";
 import { Modal, note } from "../modal";
 import type { PageProps } from "../commands";
 import { TITLEBAR_HEIGHT } from "../chrome";
+import hevyLogo from "../assets/connectors/hevy.png";
 import registry from "../../../connectors/registry.json";
 
 /**
@@ -27,11 +29,20 @@ export type Connector = {
   name: string;
   description: string;
   icon?: string;
+  /** The service's own mark, relative to the repository root; the kit's glyph
+   * (`icon`) is what a page that has no logo of its own falls back to. */
+  logo?: string;
   homepage?: string;
   connection: ConnectorConnection[];
 };
 
 export const CONNECTORS = registry.connectors as Connector[];
+
+/** The marks the registry names, bundled by a static import apiece — the
+ * bundler resolves an asset at build time, not from a path in JSON. */
+const LOGOS: Record<string, ImageAsset> = {
+  "connectors/hevy/icon.png": hevyLogo,
+};
 
 /** The connector whose connect dialog is open, and the key being typed. */
 export const connectFor = signal<string | null>(null);
@@ -94,7 +105,14 @@ export function ConnectorStore(props: PageProps) {
  * out — one tile takes all four, two take two each, three take one, one and
  * two — so the block always reaches the card's edge. */
 const GRID_COLUMNS = 4;
-const CELL_HEIGHT = 56;
+const CELL_HEIGHT = 76;
+/** A service's own mark, at the size of an app tile's. */
+const LOGO_SIZE = 28;
+
+/** The bundled mark of `connector`, when the registry names one. */
+function LOGO_OF(connector: Connector): ImageAsset | undefined {
+  return connector.logo ? LOGOS[connector.logo] : undefined;
+}
 
 /** How many of the row's four columns a tile takes, by how many tiles the row
  * holds: `[4]`, `[2, 2]`, `[1, 1, 2]`, `[1, 1, 1, 1]`. */
@@ -139,7 +157,7 @@ export function ConnectorStorePage(props: PageProps) {
               {row.map((connector, cellIndex) => (
                 <View
                   key={connector.id}
-                  class="flex-row items-center"
+                  class="flex-col items-center justify-center"
                   role="button"
                   accessibilityLabel={connector.name}
                   onPress={() => open(connector)}
@@ -147,19 +165,24 @@ export function ConnectorStorePage(props: PageProps) {
                   style={{
                     flexGrow: spans[cellIndex],
                     flexBasis: 0,
-                    gap: 10,
-                    paddingLeft: 14,
-                    paddingRight: 14,
+                    gap: 6,
                     cursor: "pointer",
                     borderRightWidth: cellIndex === row.length - 1 ? 0 : 1,
                     borderColor: colors.border,
                   }}
                 >
-                  <Icon
-                    name={(connector.icon ?? "plug") as never}
-                    size={16}
-                    color={connected(props, connector.id) ? colors.accent : colors.muted}
-                  />
+                  {LOGO_OF(connector) ? (
+                    <Image
+                      src={LOGO_OF(connector)}
+                      style={{ width: LOGO_SIZE, height: LOGO_SIZE, borderRadius: 6 }}
+                    />
+                  ) : (
+                    <Icon
+                      name={(connector.icon ?? "plug") as never}
+                      size={16}
+                      color={connected(props, connector.id) ? colors.accent : colors.muted}
+                    />
+                  )}
                   <Text style={{ fontSize: 13, color: colors.foreground }}>{connector.name}</Text>
                 </View>
               ))}

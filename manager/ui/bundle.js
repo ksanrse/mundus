@@ -3745,12 +3745,23 @@ function PreferencesPage(props) {
 }
 
 //#endregion
+//#region assets/connectors/hevy.png
+var hevy_default = {
+	url: "asset:/assets/connectors/hevy.png",
+	size: {
+		width: 128,
+		height: 128
+	}
+};
+
+//#endregion
 //#region ../../connectors/registry.json
 var connectors = [{
 	"id": "hevy",
 	"name": "Hevy",
 	"description": "Журнал тренировок: импорт в core.workout через Engine.",
 	"icon": "pulse",
+	"logo": "connectors/hevy/icon.png",
 	"homepage": "https://hevyapp.com",
 	"connection": [{
 		"type": "api",
@@ -3770,6 +3781,9 @@ var connectors = [{
 //#endregion
 //#region pages/connectors.tsx
 const CONNECTORS = connectors;
+/** The marks the registry names, bundled by a static import apiece — the
+* bundler resolves an asset at build time, not from a path in JSON. */
+const LOGOS = { "connectors/hevy/icon.png": hevy_default };
 /** The connector whose connect dialog is open, and the key being typed. */
 const connectFor = signal(null);
 const keyDraft = signal("");
@@ -3845,7 +3859,13 @@ function ConnectorStore(props) {
 * out — one tile takes all four, two take two each, three take one, one and
 * two — so the block always reaches the card's edge. */
 const GRID_COLUMNS = 4;
-const CELL_HEIGHT = 56;
+const CELL_HEIGHT = 76;
+/** A service's own mark, at the size of an app tile's. */
+const LOGO_SIZE = 28;
+/** The bundled mark of `connector`, when the registry names one. */
+function LOGO_OF(connector) {
+	return connector.logo ? LOGOS[connector.logo] : void 0;
+}
 /** How many of the row's four columns a tile takes, by how many tiles the row
 * holds: `[4]`, `[2, 2]`, `[1, 1, 2]`, `[1, 1, 1, 1]`. */
 function columnSpans(count) {
@@ -3893,7 +3913,7 @@ function ConnectorStorePage(props) {
 							insert(__nsh_hv1, () => row.map((connector, cellIndex) => (() => {
 								const __nsh_hv2 = element("view");
 								bindProp(__nsh_hv2, "key", () => connector.id);
-								prop(__nsh_hv2, "class", "flex-row items-center");
+								prop(__nsh_hv2, "class", "flex-col items-center justify-center");
 								prop(__nsh_hv2, "role", "button");
 								bindProp(__nsh_hv2, "accessibilityLabel", () => connector.name);
 								prop(__nsh_hv2, "onPress", () => open(connector));
@@ -3901,21 +3921,28 @@ function ConnectorStorePage(props) {
 								bindProp(__nsh_hv2, "style", () => ({
 									flexGrow: spans[cellIndex],
 									flexBasis: 0,
-									gap: 10,
-									paddingLeft: 14,
-									paddingRight: 14,
+									gap: 6,
 									cursor: "pointer",
 									borderRightWidth: cellIndex === row.length - 1 ? 0 : 1,
 									borderColor: colors.border
 								}));
-								const __nsh_hv3 = element("text");
-								bindProp(__nsh_hv3, "style", () => ({
+								const __nsh_hv4 = element("text");
+								bindProp(__nsh_hv4, "style", () => ({
 									fontSize: 13,
 									color: colors.foreground
 								}));
-								insert(__nsh_hv3, () => connector.name);
-								append(__nsh_hv2, __nsh_hv3);
-								insert(__nsh_hv2, component(Icon, {
+								insert(__nsh_hv4, () => connector.name);
+								append(__nsh_hv2, __nsh_hv4);
+								insert(__nsh_hv2, () => LOGO_OF(connector) ? (() => {
+									const __nsh_hv3 = element("image");
+									bindProp(__nsh_hv3, "src", () => LOGO_OF(connector));
+									prop(__nsh_hv3, "style", {
+										width: LOGO_SIZE,
+										height: LOGO_SIZE,
+										borderRadius: 6
+									});
+									return __nsh_hv3;
+								})() : component(Icon, {
 									get name() {
 										return connector.icon ?? "plug";
 									},
@@ -3923,7 +3950,7 @@ function ConnectorStorePage(props) {
 									get color() {
 										return connected(props, connector.id) ? colors.accent : colors.muted;
 									}
-								}), __nsh_hv3);
+								}), __nsh_hv4);
 								return __nsh_hv2;
 							})()));
 							return __nsh_hv1;
@@ -3980,9 +4007,9 @@ function ConnectorDialog(props) {
 		},
 		get children() {
 			return api ? (() => {
-				const __nsh_hv4 = element("view");
-				prop(__nsh_hv4, "style", { gap: 8 });
-				insert(__nsh_hv4, [
+				const __nsh_hv5 = element("view");
+				prop(__nsh_hv5, "style", { gap: 8 });
+				insert(__nsh_hv5, [
 					component(TextInput, {
 						colors,
 						get value() {
@@ -3996,31 +4023,31 @@ function ConnectorDialog(props) {
 					}),
 					() => note(colors, api.hint ?? "Ключ хранится в data dir движка и наружу не уходит."),
 					() => api.run ? (() => {
-						const __nsh_hv5 = element("text");
-						prop(__nsh_hv5, "class", "font-mono");
-						bindProp(__nsh_hv5, "style", () => ({
+						const __nsh_hv6 = element("text");
+						prop(__nsh_hv6, "class", "font-mono");
+						bindProp(__nsh_hv6, "style", () => ({
 							fontSize: 11,
 							color: colors.muted
 						}));
-						insert(__nsh_hv5, () => api.run);
-						return __nsh_hv5;
+						insert(__nsh_hv6, () => api.run);
+						return __nsh_hv6;
 					})() : null
 				]);
-				return __nsh_hv4;
+				return __nsh_hv5;
 			})() : other ? (() => {
-				const __nsh_hv6 = element("view");
-				prop(__nsh_hv6, "style", { gap: 8 });
-				insert(__nsh_hv6, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
-					const __nsh_hv7 = element("text");
-					prop(__nsh_hv7, "class", "font-mono");
-					bindProp(__nsh_hv7, "style", () => ({
+				const __nsh_hv7 = element("view");
+				prop(__nsh_hv7, "style", { gap: 8 });
+				insert(__nsh_hv7, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
+					const __nsh_hv8 = element("text");
+					prop(__nsh_hv8, "class", "font-mono");
+					bindProp(__nsh_hv8, "style", () => ({
 						fontSize: 11,
 						color: colors.muted
 					}));
-					insert(__nsh_hv7, () => other.run);
-					return __nsh_hv7;
+					insert(__nsh_hv8, () => other.run);
+					return __nsh_hv8;
 				})() : null]);
-				return __nsh_hv6;
+				return __nsh_hv7;
 			})() : null;
 		}
 	});

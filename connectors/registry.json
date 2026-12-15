@@ -5,6 +5,7 @@
       "name": "Hevy",
       "description": "Журнал тренировок: импорт в core.workout через Engine.",
       "icon": "pulse",
+      "logo": "connectors/hevy/icon.png",
       "homepage": "https://hevyapp.com",
       "connection": [
         {
