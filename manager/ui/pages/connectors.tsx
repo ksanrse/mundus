@@ -1,5 +1,5 @@
 import { Image, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { Input, Tooltip } from "nsh/base";
 import type { ImageAsset } from "nsh";
 import { CardRow, Icon, PillButton } from "../nsh-ui";
 import { Card, Page, SectionLabel } from "../page";
@@ -35,6 +35,9 @@ export type Connector = {
   /** The service's own mark, relative to the repository root; the kit's glyph
    * (`icon`) is what a page that has no logo of its own falls back to. */
   logo?: string;
+  /** Which way data flows: `"in"` — Mundus pulls from the service, `"out"` —
+   * it also pushes to it. */
+  sync?: string[];
   homepage?: string;
   connection: ConnectorConnection[];
 };
@@ -122,6 +125,12 @@ const LOGO_SIZE = 28;
 function LOGO_OF(connector: Connector): ImageAsset | undefined {
   return connector.logo ? LOGOS[connector.logo] : undefined;
 }
+
+/** An arrow glyph of the store's own: the kit has no arrows, only chevrons. */
+const ARROW_DOWN =
+  "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%204v14M6%2012l6%206%206-6%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+const ARROW_UP =
+  "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%2020V6M6%2012l6-6%206%206%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 
 /** How many of the row's four columns a tile takes, by how many tiles the row
  * holds: `[4]`, `[2, 2]`, `[1, 1, 2]`, `[1, 1, 1, 1]`. */
@@ -215,6 +224,31 @@ export function ConnectorStorePage(props: PageProps) {
                     />
                   )}
                   <Text style={{ fontSize: 13, color: colors.foreground }}>{connector.name}</Text>
+                  {/* The tile's right end: the key when a credential is stored,
+                      and the arrows of the data's direction. */}
+                  <View class="absolute flex-row items-center" style={{ right: 12, gap: 8 }}>
+                    {connected(props, connector.id) ? (
+                      <View tooltip={<Tooltip>Ключ подключён</Tooltip>}>
+                        <Icon name="key" size={14} color={colors.accent} />
+                      </View>
+                    ) : null}
+                    {(connector.sync ?? []).includes("in") ? (
+                      <View tooltip={<Tooltip>Мы принимаем данные от сервиса</Tooltip>}>
+                        <Image
+                          src={ARROW_DOWN}
+                          style={{ width: 14, height: 14, tintColor: colors.muted }}
+                        />
+                      </View>
+                    ) : null}
+                    {(connector.sync ?? []).includes("out") ? (
+                      <View tooltip={<Tooltip>Мы отдаём сервису данные</Tooltip>}>
+                        <Image
+                          src={ARROW_UP}
+                          style={{ width: 14, height: 14, tintColor: colors.muted }}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
                 </View>
               ))}
             </View>

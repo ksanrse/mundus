@@ -3,6 +3,7 @@ import { append, bindProp, component, element, insert, prop, setup, spread, text
 import { effect, mount, nativeComponent, signal } from "nsh";
 import { currentWindow, titleBar } from "nsh/desktop";
 import { platform } from "os";
+import { Tooltip } from "nsh/base";
 
 //#region \0nsh-app
 (0, rt.target)?.("0.9.0");
@@ -3766,6 +3767,7 @@ var connectors = [{
 	"description": "Журнал тренировок: импорт в core.workout через Engine.",
 	"icon": "pulse",
 	"logo": "connectors/hevy/icon.png",
+	"sync": ["in"],
 	"homepage": "https://hevyapp.com",
 	"connection": [{
 		"type": "api",
@@ -3877,6 +3879,9 @@ const LOGO_SIZE = 28;
 function LOGO_OF(connector) {
 	return connector.logo ? LOGOS[connector.logo] : void 0;
 }
+/** An arrow glyph of the store's own: the kit has no arrows, only chevrons. */
+const ARROW_DOWN = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%204v14M6%2012l6%206%206-6%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+const ARROW_UP = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%2020V6M6%2012l6-6%206%206%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 /** How many of the row's four columns a tile takes, by how many tiles the row
 * holds: `[4]`, `[2, 2]`, `[1, 1, 2]`, `[1, 1, 1, 1]`. */
 function columnSpans(count) {
@@ -3940,7 +3945,60 @@ function ConnectorStorePage(props) {
 									color: colors.foreground
 								}));
 								insert(__nsh_hv7, () => connector.name);
+								const __nsh_hv8 = element("view");
+								prop(__nsh_hv8, "class", "absolute flex-row items-center");
+								prop(__nsh_hv8, "style", {
+									right: 12,
+									gap: 8
+								});
+								insert(__nsh_hv8, [
+									() => connected(props, connector.id) ? (() => {
+										const __nsh_hv9 = element("view");
+										bindProp(__nsh_hv9, "tooltip", () => component(Tooltip, { get children() {
+											return "Ключ подключён";
+										} }));
+										insert(__nsh_hv9, component(Icon, {
+											name: "key",
+											size: 14,
+											get color() {
+												return colors.accent;
+											}
+										}));
+										return __nsh_hv9;
+									})() : null,
+									() => (connector.sync ?? []).includes("in") ? (() => {
+										const __nsh_hv10 = element("view");
+										bindProp(__nsh_hv10, "tooltip", () => component(Tooltip, { get children() {
+											return "Мы принимаем данные от сервиса";
+										} }));
+										const __nsh_hv11 = element("image");
+										prop(__nsh_hv11, "src", ARROW_DOWN);
+										bindProp(__nsh_hv11, "style", () => ({
+											width: 14,
+											height: 14,
+											tintColor: colors.muted
+										}));
+										append(__nsh_hv10, __nsh_hv11);
+										return __nsh_hv10;
+									})() : null,
+									() => (connector.sync ?? []).includes("out") ? (() => {
+										const __nsh_hv12 = element("view");
+										bindProp(__nsh_hv12, "tooltip", () => component(Tooltip, { get children() {
+											return "Мы отдаём сервису данные";
+										} }));
+										const __nsh_hv13 = element("image");
+										prop(__nsh_hv13, "src", ARROW_UP);
+										bindProp(__nsh_hv13, "style", () => ({
+											width: 14,
+											height: 14,
+											tintColor: colors.muted
+										}));
+										append(__nsh_hv12, __nsh_hv13);
+										return __nsh_hv12;
+									})() : null
+								]);
 								append(__nsh_hv2, __nsh_hv7);
+								append(__nsh_hv2, __nsh_hv8);
 								insert(__nsh_hv2, [() => connected(props, connector.id) ? (() => {
 									const __nsh_hv3 = element("view");
 									prop(__nsh_hv3, "class", "absolute items-center justify-center rounded-full");
@@ -4006,14 +4064,14 @@ function openConnector(id) {
 function dialogButton(colors, label, onPress, opts = {}) {
 	const disabled = opts.disabled ?? false;
 	return (() => {
-		const __nsh_hv8 = element("view");
-		bindProp(__nsh_hv8, "onPress", () => disabled ? void 0 : onPress);
-		prop(__nsh_hv8, "role", "button");
-		prop(__nsh_hv8, "accessibilityLabel", label);
-		prop(__nsh_hv8, "accessibilityState", { disabled });
-		prop(__nsh_hv8, "hoverStyle", disabled ? void 0 : { opacity: .9 });
-		bindProp(__nsh_hv8, "class", () => opts.square ? "items-center justify-center rounded-none" : "items-center justify-center rounded-md");
-		bindProp(__nsh_hv8, "style", () => ({
+		const __nsh_hv14 = element("view");
+		bindProp(__nsh_hv14, "onPress", () => disabled ? void 0 : onPress);
+		prop(__nsh_hv14, "role", "button");
+		prop(__nsh_hv14, "accessibilityLabel", label);
+		prop(__nsh_hv14, "accessibilityState", { disabled });
+		prop(__nsh_hv14, "hoverStyle", disabled ? void 0 : { opacity: .9 });
+		bindProp(__nsh_hv14, "class", () => opts.square ? "items-center justify-center rounded-none" : "items-center justify-center rounded-md");
+		bindProp(__nsh_hv14, "style", () => ({
 			paddingLeft: 12,
 			paddingRight: 12,
 			paddingTop: 7,
@@ -4022,16 +4080,16 @@ function dialogButton(colors, label, onPress, opts = {}) {
 			opacity: disabled ? .5 : 1,
 			cursor: disabled ? "default" : "pointer"
 		}));
-		const __nsh_hv9 = element("text");
-		bindProp(__nsh_hv9, "style", () => ({
+		const __nsh_hv15 = element("text");
+		bindProp(__nsh_hv15, "style", () => ({
 			fontSize: 13,
 			lineHeight: 15,
 			fontWeight: "500",
 			color: opts.accent ? colors.accentText : colors.foreground
 		}));
-		insert(__nsh_hv9, label);
-		append(__nsh_hv8, __nsh_hv9);
-		return __nsh_hv8;
+		insert(__nsh_hv15, label);
+		append(__nsh_hv14, __nsh_hv15);
+		return __nsh_hv14;
 	})();
 }
 /** The connect dialog for one connector, called from the App's root while
@@ -4080,34 +4138,34 @@ function ConnectorDialog(props) {
 		},
 		get titleRight() {
 			return api?.keyHelp ? (() => {
-				const __nsh_hv10 = element("view");
-				prop(__nsh_hv10, "role", "button");
-				prop(__nsh_hv10, "accessibilityLabel", "Где взять API-ключ");
-				prop(__nsh_hv10, "onPress", () => props.onCommand("link.open", { url: api.keyHelp }));
-				prop(__nsh_hv10, "class", "items-center justify-center rounded-md");
-				bindProp(__nsh_hv10, "hoverStyle", () => ({ backgroundColor: colors.raised }));
-				prop(__nsh_hv10, "style", {
+				const __nsh_hv16 = element("view");
+				prop(__nsh_hv16, "role", "button");
+				prop(__nsh_hv16, "accessibilityLabel", "Где взять API-ключ");
+				prop(__nsh_hv16, "onPress", () => props.onCommand("link.open", { url: api.keyHelp }));
+				prop(__nsh_hv16, "class", "items-center justify-center rounded-md");
+				bindProp(__nsh_hv16, "hoverStyle", () => ({ backgroundColor: colors.raised }));
+				prop(__nsh_hv16, "style", {
 					width: 24,
 					height: 24,
 					cursor: "pointer"
 				});
-				insert(__nsh_hv10, component(Icon, {
+				insert(__nsh_hv16, component(Icon, {
 					name: "external",
 					size: 14,
 					get color() {
 						return colors.muted;
 					}
 				}));
-				return __nsh_hv10;
+				return __nsh_hv16;
 			})() : null;
 		},
 		colors,
 		onDismiss: close,
 		get footer() {
 			return [(() => {
-				const __nsh_hv11 = element("view");
-				prop(__nsh_hv11, "class", "flex-1");
-				return __nsh_hv11;
+				const __nsh_hv17 = element("view");
+				prop(__nsh_hv17, "class", "flex-1");
+				return __nsh_hv17;
 			})(), () => api ? checkSaved() ? dialogButton(colors, "Готово", close, { square: true }) : [() => dialogButton(colors, "Отмена", close, { square: true }), () => verifyAction({
 				colors,
 				connector,
@@ -4117,53 +4175,53 @@ function ConnectorDialog(props) {
 		},
 		get children() {
 			return api ? (() => {
-				const __nsh_hv12 = element("view");
-				prop(__nsh_hv12, "style", { gap: 8 });
-				const __nsh_hv13 = element("input");
-				bindProp(__nsh_hv13, "value", () => keyDraft());
-				prop(__nsh_hv13, "onChange", (event) => keyDraft.set(typeof event === "string" ? event : event.value ?? ""));
-				bindProp(__nsh_hv13, "placeholder", () => api.keyEnv ?? "API key");
-				prop(__nsh_hv13, "masked", true);
-				prop(__nsh_hv13, "accessibilityLabel", "API-ключ");
-				prop(__nsh_hv13, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
-				bindProp(__nsh_hv13, "style", () => ({
+				const __nsh_hv18 = element("view");
+				prop(__nsh_hv18, "style", { gap: 8 });
+				const __nsh_hv19 = element("input");
+				bindProp(__nsh_hv19, "value", () => keyDraft());
+				prop(__nsh_hv19, "onChange", (event) => keyDraft.set(typeof event === "string" ? event : event.value ?? ""));
+				bindProp(__nsh_hv19, "placeholder", () => api.keyEnv ?? "API key");
+				prop(__nsh_hv19, "masked", true);
+				prop(__nsh_hv19, "accessibilityLabel", "API-ключ");
+				prop(__nsh_hv19, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
+				bindProp(__nsh_hv19, "style", () => ({
 					backgroundColor: colors.input ?? colors.raised,
 					color: colors.foreground
 				}));
-				append(__nsh_hv12, __nsh_hv13);
-				insert(__nsh_hv12, () => checkSaved() ? (() => {
-					const __nsh_hv14 = element("text");
-					prop(__nsh_hv14, "class", "text-[12px] leading-[18px]");
-					bindProp(__nsh_hv14, "style", () => ({ color: colors.success }));
-					const __nsh_hv15 = text("Ключ сохранён — ");
-					const __nsh_hv16 = text(" подключён.");
-					append(__nsh_hv14, __nsh_hv15);
-					append(__nsh_hv14, __nsh_hv16);
-					insert(__nsh_hv14, () => connector.name, __nsh_hv16);
-					return __nsh_hv14;
-				})() : checkAnswer() !== null && checkAnswer().id === connector.id && checkAnswer().nonce === checkNonce() && checkAnswer().ok === false ? (() => {
-					const __nsh_hv17 = element("text");
-					prop(__nsh_hv17, "class", "text-[12px] leading-[18px]");
-					bindProp(__nsh_hv17, "style", () => ({ color: colors.danger }));
-					const __nsh_hv18 = text("Ключ не подошёл — проверь его на странице сервиса.");
-					append(__nsh_hv17, __nsh_hv18);
-					return __nsh_hv17;
-				})() : null);
-				return __nsh_hv12;
-			})() : other ? (() => {
-				const __nsh_hv19 = element("view");
-				prop(__nsh_hv19, "style", { gap: 8 });
-				insert(__nsh_hv19, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
+				append(__nsh_hv18, __nsh_hv19);
+				insert(__nsh_hv18, () => checkSaved() ? (() => {
 					const __nsh_hv20 = element("text");
-					prop(__nsh_hv20, "class", "font-mono");
-					bindProp(__nsh_hv20, "style", () => ({
+					prop(__nsh_hv20, "class", "text-[12px] leading-[18px]");
+					bindProp(__nsh_hv20, "style", () => ({ color: colors.success }));
+					const __nsh_hv21 = text("Ключ сохранён — ");
+					const __nsh_hv22 = text(" подключён.");
+					append(__nsh_hv20, __nsh_hv21);
+					append(__nsh_hv20, __nsh_hv22);
+					insert(__nsh_hv20, () => connector.name, __nsh_hv22);
+					return __nsh_hv20;
+				})() : checkAnswer() !== null && checkAnswer().id === connector.id && checkAnswer().nonce === checkNonce() && checkAnswer().ok === false ? (() => {
+					const __nsh_hv23 = element("text");
+					prop(__nsh_hv23, "class", "text-[12px] leading-[18px]");
+					bindProp(__nsh_hv23, "style", () => ({ color: colors.danger }));
+					const __nsh_hv24 = text("Ключ не подошёл — проверь его на странице сервиса.");
+					append(__nsh_hv23, __nsh_hv24);
+					return __nsh_hv23;
+				})() : null);
+				return __nsh_hv18;
+			})() : other ? (() => {
+				const __nsh_hv25 = element("view");
+				prop(__nsh_hv25, "style", { gap: 8 });
+				insert(__nsh_hv25, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
+					const __nsh_hv26 = element("text");
+					prop(__nsh_hv26, "class", "font-mono");
+					bindProp(__nsh_hv26, "style", () => ({
 						fontSize: 11,
 						color: colors.muted
 					}));
-					insert(__nsh_hv20, () => other.run);
-					return __nsh_hv20;
+					insert(__nsh_hv26, () => other.run);
+					return __nsh_hv26;
 				})() : null]);
-				return __nsh_hv19;
+				return __nsh_hv25;
 			})() : null;
 		}
 	});

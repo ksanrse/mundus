@@ -6,6 +6,7 @@
       "description": "Журнал тренировок: импорт в core.workout через Engine.",
       "icon": "pulse",
       "logo": "connectors/hevy/icon.png",
+      "sync": ["in"],
       "homepage": "https://hevyapp.com",
       "connection": [
         {
