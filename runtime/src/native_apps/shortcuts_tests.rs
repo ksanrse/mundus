@@ -2,13 +2,13 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use tempfile::TempDir;
-use zip::{write::FileOptions, ZipWriter};
+use zip::{write::SimpleFileOptions, ZipWriter};
 
 fn install_fixture(store: &NativeAppStore, dir: &TempDir, version: &str) -> NativeAppInstall {
     let archive = dir.path().join(format!("app-{version}.zip"));
     let file = fs::File::create(&archive).unwrap();
     let mut zip = ZipWriter::new(file);
-    zip.start_file("test-app.exe", FileOptions::default())
+    zip.start_file("test-app.exe", SimpleFileOptions::default())
         .unwrap();
     zip.write_all(b"MZ fixture").unwrap();
     zip.finish().unwrap();

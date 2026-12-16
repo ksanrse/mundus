@@ -4,7 +4,6 @@
 // процесс существует и принадлежит тому же user. Полностью реализовано для Windows;
 // на Unix используем kill(pid, 0) — EPERM сигнализирует foreign-user.
 
-use rand::RngCore;
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -20,7 +19,7 @@ pub enum AuthError {
 /// Генерация 256-битного random token, hex-encoded (64 ASCII chars).
 pub fn generate_token() -> String {
     let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::fill(&mut bytes);
     hex_encode(&bytes)
 }
 

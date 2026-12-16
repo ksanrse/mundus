@@ -70,10 +70,9 @@ skip = [
     { name = "universal-hash" },
 
     # --- rand family ----------------------------------------------------------
-    # rand 0.8 is our workspace dep; 0.9/0.10 come from transitive deps.
-    { name = "rand" },
+    # rand is the workspace's own (0.10); the rest of the family is still split
+    # by transitive deps that pin older majors.
     { name = "rand_chacha" },
-    { name = "rand_core" },
     { name = "getrandom" },
 
     # --- http / TLS roots -----------------------------------------------------
@@ -100,4 +99,14 @@ skip = [
     # toml 1.x is pinned by embed-resource. Not controllable until uniffi
     # moves off toml 0.5.
     { name = "toml" },
+    # iroh 1.7's own crates split lru: iroh-dns pins 0.18 (via
+    # n0-dns-resolver), iroh-relay 0.19. Not ours to align.
+    { name = "lru" },
+    # png 0.18 and flate2 1.1 want different miniz_oxide majors.
+    { name = "miniz_oxide" },
+    # The windows crate chains again, now also behind windows-link/windows-result
+    # majors that iroh/netdev and gpui pick separately.
+    { name = "windows-link" },
+    { name = "windows-result" },
+    { name = "windows-strings" },
 ]

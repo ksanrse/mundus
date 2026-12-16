@@ -272,15 +272,15 @@ pub fn message_origin_device_id(msg: &LanSyncMessage) -> Option<String> {
 // ---------------------------------------------------------------------------
 
 pub fn generate_id() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let random: String = (0..6)
         .map(|_| {
-            let idx = rng.gen_range(0..36);
+            let idx = rng.random_range(0..36);
             if idx < 10 {
                 (b'0' + idx) as char
             } else {

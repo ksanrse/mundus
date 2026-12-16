@@ -103,23 +103,25 @@ fn health_ready() -> bool {
     if lock["format_version"] != 1 || lock["api_version"]["major"] != 1 {
         return false;
     }
-    let response = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(1))
-        .redirects(0)
+    let mut response = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(1)))
+        .max_redirects(0)
         .build()
+        .new_agent()
         .get(&format!("http://127.0.0.1:{port}/v1/health"))
-        .set("Authorization", &format!("Bearer {token}"))
-        .set("X-Kosmos-Api-Version", "1.0.0")
-        .set(
+        .header("Authorization", &format!("Bearer {token}"))
+        .header("X-Kosmos-Api-Version", "1.0.0")
+        .header(
             crate::identity::CLIENT_CLASS_HEADER,
             crate::identity::CLIENT_CLASS,
         )
-        .set("X-Kosmos-Client-Version", env!("CARGO_PKG_VERSION"))
-        .set("X-Kosmos-Client-Pid", &std::process::id().to_string())
+        .header("X-Kosmos-Client-Version", env!("CARGO_PKG_VERSION"))
+        .header("X-Kosmos-Client-Pid", &std::process::id().to_string())
         .call();
     response
+        .as_mut()
         .ok()
-        .and_then(|response| response.into_json::<Value>().ok())
+        .and_then(|response| response.body_mut().read_json::<Value>().ok())
         .is_some_and(|value| value["ok"] == true && value["status"] == "ready")
 }
 
