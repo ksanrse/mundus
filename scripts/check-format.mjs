@@ -37,7 +37,13 @@ for (const key of [
 const changed = spawnSync("git", args, { encoding: "utf8", env: gitEnv });
 if (changed.error || changed.status !== 0) process.exit(changed.status ?? 1);
 
-const allChanged = changed.stdout.split(/\r?\n/).filter(Boolean);
+// Vendored third-party crate sources are not our code: their formatting is
+// the release's, and reindenting them would make a later diff against the
+// registry unreadable.
+const allChanged = changed.stdout
+  .split(/\r?\n/)
+  .filter(Boolean)
+  .filter((file) => !file.startsWith("vendor/"));
 const files = allChanged.filter((file) => extensions.test(file));
 
 let failed = false;

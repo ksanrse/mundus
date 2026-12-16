@@ -55,3 +55,13 @@ debug-assertions = true
 
 [profile.dev.package.gpui-fast-macros]
 debug-assertions = true
+
+# 0.1.23's frame worker drops a request for a window that is not presentable yet
+# and leaves it latched; `FrameRequest::request` only wakes the worker when the
+# flag was clear, so every later request coalesces into nothing and the window
+# draws only when Windows sends it a paint of its own (a move or a resize). The
+# Manager opened black and ignored clicks until it was dragged. The vendored
+# copy takes that request and draws once the window becomes presentable; drop
+# the patch when a published release carries the fix.
+[patch.crates-io]
+gpui-fast-windows = { path = "../vendor/gpui-fast-windows" }
