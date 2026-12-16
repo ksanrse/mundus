@@ -22,6 +22,9 @@ test("sources lists enabled connectors and leads to the store", async () => {
   await app.press("Hevy");
   await app.waitFor("Подключить Hevy");
   await app.waitFor("Где взять API-ключ");
+  // A stored key shows masked and read-only; the pencil unlocks the field.
+  await app.waitFor("••••••••");
+  await app.press("Изменить ключ");
   await app.type("API-ключ", "demo-key");
   await app.press("Проверить");
   await app.waitFor("Сохранить ключ");

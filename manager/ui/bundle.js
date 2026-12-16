@@ -3798,6 +3798,11 @@ const keyDraft = signal("");
 const checkNonce = signal(0);
 /** Set once «Сохранить ключ» went out: the dialog then only says it worked. */
 const checkSaved = signal(false);
+/** Whether the key field is editable: a stored key shows masked and read-only
+* until the pencil beside it asks for a change. */
+const keyEditing = signal(false);
+/** A «Проверить» press is in flight. */
+const checking = signal(false);
 /** The Engine's answer to the last «Проверить», written by the App's state
 * handler: a signal of its own, because a child component's body does not
 * re-run on a state read through its props. */
@@ -3881,6 +3886,8 @@ function LOGO_OF(connector) {
 /** An arrow glyph of the store's own: the kit has no arrows, only chevrons. */
 const ARROW_DOWN = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%204v14M6%2012l6%206%206-6%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 const ARROW_UP = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%2020V6M6%2012l6-6%206%206%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+/** The pencil that unlocks the stored key's field. */
+const PENCIL = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M4%2020l1.2-4.2L16.5%204.5a2.1%202.1%200%200%201%203%203L8.2%2018.8 4%2020z%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 /** How many of the row's four columns a tile takes, by how many tiles the row
 * holds: `[4]`, `[2, 2]`, `[1, 1, 2]`, `[1, 1, 1, 1]`. */
 function columnSpans(count) {
@@ -4048,6 +4055,8 @@ function openConnector(id) {
 	keyDraft.set("");
 	checkNonce.set(0);
 	checkSaved.set(false);
+	keyEditing.set(false);
+	checking.set(false);
 	checkAnswer.set(null);
 	connectFor.set(id);
 }
@@ -4056,6 +4065,8 @@ function openConnector(id) {
 * the pointer reads as pressable. */
 function dialogButton(colors, label, onPress, opts = {}) {
 	const disabled = opts.disabled ?? false;
+	const background = opts.success ? colors.success : opts.accent ? colors.accent : colors.raised;
+	const ink = opts.success || opts.accent ? opts.success ? colors.background : colors.accentText : colors.foreground;
 	return (() => {
 		const __nsh_hv14 = element("view");
 		bindProp(__nsh_hv14, "onPress", () => disabled ? void 0 : onPress);
@@ -4063,40 +4074,58 @@ function dialogButton(colors, label, onPress, opts = {}) {
 		prop(__nsh_hv14, "accessibilityLabel", label);
 		prop(__nsh_hv14, "accessibilityState", { disabled });
 		prop(__nsh_hv14, "hoverStyle", disabled ? void 0 : { opacity: .9 });
-		bindProp(__nsh_hv14, "class", () => opts.square ? "items-center justify-center rounded-none" : "items-center justify-center rounded-md");
-		bindProp(__nsh_hv14, "style", () => ({
+		prop(__nsh_hv14, "class", "flex-row items-center justify-center rounded-md");
+		prop(__nsh_hv14, "style", {
+			gap: 6,
 			paddingLeft: 12,
 			paddingRight: 12,
 			paddingTop: 7,
 			paddingBottom: 7,
-			backgroundColor: opts.accent ? colors.accent : colors.raised,
+			backgroundColor: background,
 			opacity: disabled ? .5 : 1,
 			cursor: disabled ? "default" : "pointer"
-		}));
+		});
 		const __nsh_hv15 = element("text");
-		bindProp(__nsh_hv15, "style", () => ({
+		prop(__nsh_hv15, "style", {
 			fontSize: 13,
 			lineHeight: 15,
 			fontWeight: "500",
-			color: opts.accent ? colors.accentText : colors.foreground
-		}));
+			color: ink
+		});
 		insert(__nsh_hv15, label);
 		append(__nsh_hv14, __nsh_hv15);
+		insert(__nsh_hv14, () => opts.icon ?? null, __nsh_hv15);
 		return __nsh_hv14;
 	})();
 }
 /** The connect dialog for one connector, called from the App's root while
 * `connectFor` names it: the connection type decides the body — an API key
 * field for an api type, the command for a file/offline one. */
-/** The dialog's right-hand button: «Проверить» until the Engine's answer for
-* the nonce just sent says the key is valid, then «Сохранить ключ». The reads
-* stand in the JSX, where nsh tracks them — a `const` in the body would
-* freeze at the first render. */
+/** The dialog's right-hand button: «Проверить» — with a spinner while the
+* Engine is asking the service — until its answer for the nonce just sent
+* says the key is valid, then a green «Сохранить ключ». The reads stand in the
+* returned JSX, where nsh tracks them. */
 function verifyAction(props) {
 	const answer = checkAnswer();
-	return answer !== null && answer.id === props.connector.id && answer.nonce === checkNonce() && answer.ok === true ? dialogButton(props.colors, "Сохранить ключ", props.onSave, { accent: true }) : dialogButton(props.colors, "Проверить", props.onVerify, {
+	const mine = answer !== null && answer.id === props.connector.id && answer.nonce === checkNonce();
+	const busy = checking() && !mine;
+	if (mine && answer.ok === true) return dialogButton(props.colors, "Сохранить ключ", props.onSave, { success: true });
+	return dialogButton(props.colors, busy ? "Проверка…" : "Проверить", props.onVerify, {
 		accent: true,
-		disabled: !keyDraft().trim()
+		disabled: busy || !keyDraft().trim(),
+		icon: busy ? (() => {
+			const __nsh_hv16 = element("view");
+			bindProp(__nsh_hv16, "style", () => ({
+				width: 12,
+				height: 12,
+				borderRadius: 6,
+				borderWidth: 2,
+				borderColor: props.colors.accentText,
+				borderTopColor: "transparent",
+				animationName: "spin"
+			}));
+			return __nsh_hv16;
+		})() : null
 	});
 }
 function ConnectorDialog(props) {
@@ -4109,6 +4138,7 @@ function ConnectorDialog(props) {
 	const verify = () => {
 		const key = keyDraft().trim();
 		if (!key) return;
+		checking.set(true);
 		checkNonce.set(Date.now());
 		props.onCommand("connector.auth.check", {
 			id: connector.id,
@@ -4131,90 +4161,131 @@ function ConnectorDialog(props) {
 		},
 		get titleRight() {
 			return api?.keyHelp ? (() => {
-				const __nsh_hv16 = element("view");
-				prop(__nsh_hv16, "role", "button");
-				prop(__nsh_hv16, "accessibilityLabel", "Где взять API-ключ");
-				prop(__nsh_hv16, "onPress", () => props.onCommand("link.open", { url: api.keyHelp }));
-				prop(__nsh_hv16, "class", "items-center justify-center rounded-md");
-				bindProp(__nsh_hv16, "hoverStyle", () => ({ backgroundColor: colors.raised }));
-				prop(__nsh_hv16, "style", {
+				const __nsh_hv17 = element("view");
+				prop(__nsh_hv17, "role", "button");
+				prop(__nsh_hv17, "accessibilityLabel", "Где взять API-ключ");
+				prop(__nsh_hv17, "onPress", () => props.onCommand("link.open", { url: api.keyHelp }));
+				prop(__nsh_hv17, "class", "items-center justify-center rounded-md");
+				bindProp(__nsh_hv17, "hoverStyle", () => ({ backgroundColor: colors.raised }));
+				prop(__nsh_hv17, "style", {
 					width: 24,
 					height: 24,
 					cursor: "pointer"
 				});
-				insert(__nsh_hv16, component(Icon, {
+				insert(__nsh_hv17, component(Icon, {
 					name: "external",
 					size: 14,
 					get color() {
 						return colors.muted;
 					}
 				}));
-				return __nsh_hv16;
+				return __nsh_hv17;
 			})() : null;
 		},
 		colors,
 		onDismiss: close,
 		get footer() {
 			return [(() => {
-				const __nsh_hv17 = element("view");
-				prop(__nsh_hv17, "class", "flex-1");
-				return __nsh_hv17;
-			})(), () => api ? checkSaved() ? dialogButton(colors, "Готово", close, { square: true }) : [() => dialogButton(colors, "Отмена", close, { square: true }), () => verifyAction({
+				const __nsh_hv18 = element("view");
+				prop(__nsh_hv18, "class", "flex-1");
+				return __nsh_hv18;
+			})(), () => api ? checkSaved() ? dialogButton(colors, "Готово", close) : [() => dialogButton(colors, "Отмена", close), () => verifyAction({
 				colors,
 				connector,
 				onVerify: verify,
 				onSave: save
-			})] : dialogButton(colors, "Готово", close, { square: true })];
+			})] : dialogButton(colors, "Готово", close)];
 		},
 		get children() {
 			return api ? (() => {
-				const __nsh_hv18 = element("view");
-				prop(__nsh_hv18, "style", { gap: 8 });
-				const __nsh_hv19 = element("input");
-				bindProp(__nsh_hv19, "value", () => keyDraft());
-				prop(__nsh_hv19, "onChange", (event) => keyDraft.set(typeof event === "string" ? event : event.value ?? ""));
-				bindProp(__nsh_hv19, "placeholder", () => api.keyEnv ?? "API key");
-				prop(__nsh_hv19, "masked", true);
-				prop(__nsh_hv19, "accessibilityLabel", "API-ключ");
-				prop(__nsh_hv19, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
-				bindProp(__nsh_hv19, "style", () => ({
-					backgroundColor: colors.input ?? colors.raised,
-					color: colors.foreground
-				}));
-				append(__nsh_hv18, __nsh_hv19);
-				insert(__nsh_hv18, () => checkSaved() ? (() => {
-					const __nsh_hv20 = element("text");
-					prop(__nsh_hv20, "class", "text-[12px] leading-[18px]");
-					bindProp(__nsh_hv20, "style", () => ({ color: colors.success }));
-					const __nsh_hv21 = text("Ключ сохранён — ");
-					const __nsh_hv22 = text(" подключён.");
+				const __nsh_hv19 = element("view");
+				prop(__nsh_hv19, "style", { gap: 8 });
+				insert(__nsh_hv19, [() => connected(props, connector.id) && !keyEditing() ? (() => {
+					const __nsh_hv20 = element("view");
+					prop(__nsh_hv20, "class", "h-8 flex-1 flex-row items-center rounded-[10px] px-2.5");
+					bindProp(__nsh_hv20, "style", () => ({ backgroundColor: colors.input ?? colors.raised }));
+					const __nsh_hv21 = element("text");
+					bindProp(__nsh_hv21, "style", () => ({
+						fontSize: 13,
+						letterSpacing: 3,
+						color: colors.muted
+					}));
+					const __nsh_hv22 = text("••••••••");
+					append(__nsh_hv21, __nsh_hv22);
+					const __nsh_hv23 = element("view");
+					prop(__nsh_hv23, "class", "flex-1");
+					const __nsh_hv24 = element("view");
+					prop(__nsh_hv24, "role", "button");
+					prop(__nsh_hv24, "accessibilityLabel", "Изменить ключ");
+					prop(__nsh_hv24, "onPress", () => {
+						keyDraft.set("");
+						keyEditing.set(true);
+					});
+					prop(__nsh_hv24, "class", "items-center justify-center rounded-md");
+					bindProp(__nsh_hv24, "hoverStyle", () => ({ backgroundColor: colors.raised }));
+					prop(__nsh_hv24, "style", {
+						width: 24,
+						height: 24,
+						cursor: "pointer"
+					});
+					const __nsh_hv25 = element("image");
+					prop(__nsh_hv25, "src", PENCIL);
+					bindProp(__nsh_hv25, "style", () => ({
+						width: 13,
+						height: 13,
+						tintColor: colors.muted
+					}));
+					append(__nsh_hv24, __nsh_hv25);
 					append(__nsh_hv20, __nsh_hv21);
-					append(__nsh_hv20, __nsh_hv22);
-					insert(__nsh_hv20, () => connector.name, __nsh_hv22);
+					append(__nsh_hv20, __nsh_hv23);
+					append(__nsh_hv20, __nsh_hv24);
 					return __nsh_hv20;
-				})() : checkAnswer() !== null && checkAnswer().id === connector.id && checkAnswer().nonce === checkNonce() && checkAnswer().ok === false ? (() => {
-					const __nsh_hv23 = element("text");
-					prop(__nsh_hv23, "class", "text-[12px] leading-[18px]");
-					bindProp(__nsh_hv23, "style", () => ({ color: colors.danger }));
-					const __nsh_hv24 = text("Ключ не подошёл — проверь его на странице сервиса.");
-					append(__nsh_hv23, __nsh_hv24);
-					return __nsh_hv23;
-				})() : null);
-				return __nsh_hv18;
-			})() : other ? (() => {
-				const __nsh_hv25 = element("view");
-				prop(__nsh_hv25, "style", { gap: 8 });
-				insert(__nsh_hv25, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
-					const __nsh_hv26 = element("text");
-					prop(__nsh_hv26, "class", "font-mono");
+				})() : (() => {
+					const __nsh_hv26 = element("input");
+					bindProp(__nsh_hv26, "value", () => keyDraft());
+					prop(__nsh_hv26, "onChange", (event) => keyDraft.set(typeof event === "string" ? event : event.value ?? ""));
+					bindProp(__nsh_hv26, "placeholder", () => api.keyEnv ?? "API key");
+					prop(__nsh_hv26, "masked", true);
+					prop(__nsh_hv26, "accessibilityLabel", "API-ключ");
+					prop(__nsh_hv26, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
 					bindProp(__nsh_hv26, "style", () => ({
+						backgroundColor: colors.input ?? colors.raised,
+						color: colors.foreground
+					}));
+					return __nsh_hv26;
+				})(), () => checkSaved() ? (() => {
+					const __nsh_hv27 = element("text");
+					prop(__nsh_hv27, "class", "text-[12px] leading-[18px]");
+					bindProp(__nsh_hv27, "style", () => ({ color: colors.success }));
+					const __nsh_hv28 = text("Ключ сохранён — ");
+					const __nsh_hv29 = text(" подключён.");
+					append(__nsh_hv27, __nsh_hv28);
+					append(__nsh_hv27, __nsh_hv29);
+					insert(__nsh_hv27, () => connector.name, __nsh_hv29);
+					return __nsh_hv27;
+				})() : checkAnswer() !== null && checkAnswer().id === connector.id && checkAnswer().nonce === checkNonce() && checkAnswer().ok === false ? (() => {
+					const __nsh_hv30 = element("text");
+					prop(__nsh_hv30, "class", "text-[12px] leading-[18px]");
+					bindProp(__nsh_hv30, "style", () => ({ color: colors.danger }));
+					const __nsh_hv31 = text("Ключ не подошёл — проверь его на странице сервиса.");
+					append(__nsh_hv30, __nsh_hv31);
+					return __nsh_hv30;
+				})() : null]);
+				return __nsh_hv19;
+			})() : other ? (() => {
+				const __nsh_hv32 = element("view");
+				prop(__nsh_hv32, "style", { gap: 8 });
+				insert(__nsh_hv32, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
+					const __nsh_hv33 = element("text");
+					prop(__nsh_hv33, "class", "font-mono");
+					bindProp(__nsh_hv33, "style", () => ({
 						fontSize: 11,
 						color: colors.muted
 					}));
-					insert(__nsh_hv26, () => other.run);
-					return __nsh_hv26;
+					insert(__nsh_hv33, () => other.run);
+					return __nsh_hv33;
 				})() : null]);
-				return __nsh_hv25;
+				return __nsh_hv32;
 			})() : null;
 		}
 	});

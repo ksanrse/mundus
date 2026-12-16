@@ -58,6 +58,11 @@ export const keyDraft = signal("");
 export const checkNonce = signal(0);
 /** Set once «Сохранить ключ» went out: the dialog then only says it worked. */
 export const checkSaved = signal(false);
+/** Whether the key field is editable: a stored key shows masked and read-only
+ * until the pencil beside it asks for a change. */
+export const keyEditing = signal(false);
+/** A «Проверить» press is in flight. */
+export const checking = signal(false);
 /** The Engine's answer to the last «Проверить», written by the App's state
  * handler: a signal of its own, because a child component's body does not
  * re-run on a state read through its props. */
@@ -131,6 +136,9 @@ const ARROW_DOWN =
   "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%204v14M6%2012l6%206%206-6%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 const ARROW_UP =
   "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%2020V6M6%2012l6-6%206%206%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+/** The pencil that unlocks the stored key's field. */
+const PENCIL =
+  "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M4%2020l1.2-4.2L16.5%204.5a2.1%202.1%200%200%201%203%203L8.2%2018.8 4%2020z%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 
 /** How many of the row's four columns a tile takes, by how many tiles the row
  * holds: `[4]`, `[2, 2]`, `[1, 1, 2]`, `[1, 1, 1, 1]`. */
@@ -264,6 +272,8 @@ export function openConnector(id: string) {
   keyDraft.set("");
   checkNonce.set(0);
   checkSaved.set(false);
+  keyEditing.set(false);
+  checking.set(false);
   checkAnswer.set(null);
   connectFor.set(id);
 }
@@ -275,9 +285,16 @@ function dialogButton(
   colors: PageProps["colors"],
   label: string,
   onPress: () => void,
-  opts: { accent?: boolean; disabled?: boolean; square?: boolean } = {},
+  opts: { accent?: boolean; success?: boolean; disabled?: boolean; icon?: any } = {},
 ) {
   const disabled = opts.disabled ?? false;
+  const background = opts.success ? colors.success : opts.accent ? colors.accent : colors.raised;
+  const ink =
+    opts.success || opts.accent
+      ? opts.success
+        ? colors.background
+        : colors.accentText
+      : colors.foreground;
   return (
     <View
       onPress={disabled ? undefined : onPress}
@@ -285,27 +302,25 @@ function dialogButton(
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
       hoverStyle={disabled ? undefined : { opacity: 0.9 }}
-      class={
-        opts.square
-          ? "items-center justify-center rounded-none"
-          : "items-center justify-center rounded-md"
-      }
+      class="flex-row items-center justify-center rounded-md"
       style={{
+        gap: 6,
         paddingLeft: 12,
         paddingRight: 12,
         paddingTop: 7,
         paddingBottom: 7,
-        backgroundColor: opts.accent ? colors.accent : colors.raised,
+        backgroundColor: background,
         opacity: disabled ? 0.5 : 1,
         cursor: disabled ? "default" : "pointer",
       }}
     >
+      {opts.icon ?? null}
       <Text
         style={{
           fontSize: 13,
           lineHeight: 15,
           fontWeight: "500",
-          color: opts.accent ? colors.accentText : colors.foreground,
+          color: ink,
         }}
       >
         {label}
@@ -317,10 +332,10 @@ function dialogButton(
 /** The connect dialog for one connector, called from the App's root while
  * `connectFor` names it: the connection type decides the body — an API key
  * field for an api type, the command for a file/offline one. */
-/** The dialog's right-hand button: «Проверить» until the Engine's answer for
- * the nonce just sent says the key is valid, then «Сохранить ключ». The reads
- * stand in the JSX, where nsh tracks them — a `const` in the body would
- * freeze at the first render. */
+/** The dialog's right-hand button: «Проверить» — with a spinner while the
+ * Engine is asking the service — until its answer for the nonce just sent
+ * says the key is valid, then a green «Сохранить ключ». The reads stand in the
+ * returned JSX, where nsh tracks them. */
 function verifyAction(props: {
   colors: PageProps["colors"];
   connector: Connector;
@@ -328,17 +343,29 @@ function verifyAction(props: {
   onSave: () => void;
 }) {
   const answer = checkAnswer();
-  const verified =
-    answer !== null &&
-    answer.id === props.connector.id &&
-    answer.nonce === checkNonce() &&
-    answer.ok === true;
-  return verified
-    ? dialogButton(props.colors, "Сохранить ключ", props.onSave, { accent: true })
-    : dialogButton(props.colors, "Проверить", props.onVerify, {
-        accent: true,
-        disabled: !keyDraft().trim(),
-      });
+  const mine = answer !== null && answer.id === props.connector.id && answer.nonce === checkNonce();
+  const busy = checking() && !mine;
+  const verified = mine && answer!.ok === true;
+  if (verified) {
+    return dialogButton(props.colors, "Сохранить ключ", props.onSave, { success: true });
+  }
+  return dialogButton(props.colors, busy ? "Проверка…" : "Проверить", props.onVerify, {
+    accent: true,
+    disabled: busy || !keyDraft().trim(),
+    icon: busy ? (
+      <View
+        style={{
+          width: 12,
+          height: 12,
+          borderRadius: 6,
+          borderWidth: 2,
+          borderColor: props.colors.accentText,
+          borderTopColor: "transparent",
+          animationName: "spin",
+        }}
+      />
+    ) : null,
+  });
 }
 
 export function ConnectorDialog(props: PageProps) {
@@ -351,6 +378,7 @@ export function ConnectorDialog(props: PageProps) {
   const verify = () => {
     const key = keyDraft().trim();
     if (!key) return;
+    checking.set(true);
     checkNonce.set(Date.now());
     props.onCommand("connector.auth.check", { id: connector.id, key, nonce: checkNonce() });
   };
@@ -384,35 +412,59 @@ export function ConnectorDialog(props: PageProps) {
           <View class="flex-1" />
           {api ? (
             checkSaved() ? (
-              dialogButton(colors, "Готово", close, { square: true })
+              dialogButton(colors, "Готово", close)
             ) : (
               <>
-                {dialogButton(colors, "Отмена", close, { square: true })}
+                {dialogButton(colors, "Отмена", close)}
                 {verifyAction({ colors, connector, onVerify: verify, onSave: save })}
               </>
             )
           ) : (
-            dialogButton(colors, "Готово", close, { square: true })
+            dialogButton(colors, "Готово", close)
           )}
         </>
       }
     >
       {api ? (
         <View style={{ gap: 8 }}>
-          <Input
-            value={keyDraft()}
-            onChange={(event: { value?: string } | string) =>
-              keyDraft.set(typeof event === "string" ? event : (event.value ?? ""))
-            }
-            placeholder={api.keyEnv ?? "API key"}
-            masked
-            accessibilityLabel="API-ключ"
-            class="h-8 rounded-[10px] px-2.5 text-[13px]"
-            style={{
-              backgroundColor: colors.input ?? colors.raised,
-              color: colors.foreground,
-            }}
-          />
+          {connected(props, connector.id) && !keyEditing() ? (
+            /* A stored key: masked and read-only, with the pencil to change it. */
+            <View
+              class="h-8 flex-1 flex-row items-center rounded-[10px] px-2.5"
+              style={{ backgroundColor: colors.input ?? colors.raised }}
+            >
+              <Text style={{ fontSize: 13, letterSpacing: 3, color: colors.muted }}>••••••••</Text>
+              <View class="flex-1" />
+              <View
+                role="button"
+                accessibilityLabel="Изменить ключ"
+                onPress={() => {
+                  keyDraft.set("");
+                  keyEditing.set(true);
+                }}
+                class="items-center justify-center rounded-md"
+                hoverStyle={{ backgroundColor: colors.raised }}
+                style={{ width: 24, height: 24, cursor: "pointer" }}
+              >
+                <Image src={PENCIL} style={{ width: 13, height: 13, tintColor: colors.muted }} />
+              </View>
+            </View>
+          ) : (
+            <Input
+              value={keyDraft()}
+              onChange={(event: { value?: string } | string) =>
+                keyDraft.set(typeof event === "string" ? event : (event.value ?? ""))
+              }
+              placeholder={api.keyEnv ?? "API key"}
+              masked
+              accessibilityLabel="API-ключ"
+              class="h-8 rounded-[10px] px-2.5 text-[13px]"
+              style={{
+                backgroundColor: colors.input ?? colors.raised,
+                color: colors.foreground,
+              }}
+            />
+          )}
           {checkSaved() ? (
             <Text class="text-[12px] leading-[18px]" style={{ color: colors.success }}>
               Ключ сохранён — {connector.name} подключён.
