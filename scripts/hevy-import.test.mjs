@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { SOURCE } from "./hevy/canonical.mjs";
-import { readCsvRecords } from "./hevy/csv.mjs";
-import { classify, runImport, stableJson } from "./hevy/import.mjs";
-import { fetchHevySetRows } from "./hevy/live.mjs";
-import { createEngineClient, readEngineLock, resolveDataDir } from "./hevy/rpc.mjs";
-import { EXPORT_COLUMNS, buildWorkoutDrafts, readSetRows } from "./hevy/workout.mjs";
+import { SOURCE } from "../connectors/hevy/canonical.mjs";
+import { readCsvRecords } from "../connectors/hevy/csv.mjs";
+import { classify, runImport, stableJson } from "../connectors/hevy/import.mjs";
+import { fetchHevySetRows } from "../connectors/hevy/live.mjs";
+import { createEngineClient, readEngineLock, resolveDataDir } from "../connectors/hevy/rpc.mjs";
+import { EXPORT_COLUMNS, buildWorkoutDrafts, readSetRows } from "../connectors/hevy/workout.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const HEADER = EXPORT_COLUMNS.join(",");

@@ -4,9 +4,10 @@ import { Window as DesktopWindow } from "nsh/desktop";
 import { TextInput, cobaltFoundry, settingsMetrics } from "./nsh-ui";
 import type { ApplicationTheme, NavGroup } from "./nsh-ui";
 import { navigation } from "./navigation";
-import { currentRoute as route, go } from "./history";
+import { currentRoute as route, back, canBack, go } from "./history";
 import { TITLEBAR_HEIGHT, sidebarTopInset } from "./chrome";
 import { Sidebar } from "./sidebar";
+import { sidebarWidth, slideSidebar } from "./sidebarSlide";
 import { PageBar, Sheet } from "./page";
 import { connectHost, dragBinding } from "./host";
 import { activityByPeriod, activityDetail, demoState } from "./state";
@@ -14,10 +15,20 @@ import type { ActivityDetail, ActivityPeriod, ManagerState } from "./state";
 import { rangeFor } from "./pages/activity";
 import type { CommandArgs } from "./commands";
 import { Cancel, Confirm, Modal, note } from "./modal";
-import { openReport, ReportDialog } from "./report";
+import {
+  lastReportRequestId,
+  noteReportRequest,
+  openReport,
+  ReportDialog,
+  reportComposing,
+  reportResult,
+} from "./report";
+import type { ReportPorts } from "./report";
+import { BackButton, burgerOpen, BurgerButton, WindowMenu } from "./windowMenu";
 import { ServerPage } from "./pages/server";
 import { PreferencesPage } from "./pages/system";
 import { ActivityPage } from "./pages/activity";
+import { checkAnswer, ConnectorDialog, ConnectorStorePage, connectFor } from "./pages/connectors";
 import { StoragePage } from "./pages/storage";
 import { DevicesPage, SourcesPage } from "./pages/network";
 
@@ -85,7 +96,7 @@ function command(name: string, args: CommandArgs = {}) {
       connectOpen.set(true);
       return;
     case "report.open":
-      openReport(args.kind === "feature" ? "feature" : "bug");
+      openReport();
       // Прошлый ответ больше не нужен: диалог открывается пустым.
       dispatch("report.dismiss");
       return;
@@ -141,6 +152,8 @@ function renderPage(page: string) {
       return <SourcesPage {...props} />;
     case "storage":
       return <StoragePage {...props} />;
+    case "connectors":
+      return <ConnectorStorePage {...props} />;
     case "activity":
       return <ActivityPage {...props} />;
     case "devices":
@@ -168,9 +181,10 @@ function sidebarGroups(): NavGroup[] {
           : "Не отвечает";
   return navigation.map((group) => ({
     ...group,
-    entries: group.entries.map((entry) =>
-      entry.route === "server" ? { ...entry, caption } : entry,
-    ),
+    // The store has no sidebar row: it is reached from the Sources page.
+    entries: group.entries
+      .filter((entry) => entry.route !== "connectors")
+      .map((entry) => (entry.route === "server" ? { ...entry, caption } : entry)),
   }));
 }
 
@@ -215,6 +229,40 @@ function PairingModal(props: { colors: ApplicationTheme }) {
   );
 }
 
+/** The report dialog's ports, filled from the bridge and the state: the dialog
+ * itself is Atlas's, verbatim. */
+function reportPortsOf(): ReportPorts {
+  return {
+    submit: (request) => {
+      noteReportRequest(request.requestId);
+      command("report.submit", {
+        kind: request.kind,
+        title: request.title,
+        description: request.description,
+        window: request.window,
+      });
+    },
+    result: () => {
+      const result = reportResult();
+      if (!result) return null;
+      const requestId = lastReportRequestId();
+      if (result.state === "done") {
+        return { requestId, ok: true, identifier: result.identifier, url: result.url };
+      }
+      if (result.state === "failed") {
+        return { requestId, ok: false, error: result.error };
+      }
+      return null;
+    },
+    open: () => {
+      // The ticket's URL is shown in the dialog; the bridge has no external
+      // opener, so there is nothing to hand it to.
+    },
+  };
+}
+
+const reportPorts = reportPortsOf();
+
 function App() {
   useHiddenChrome();
   // All four activity periods are read as the window opens, so switching the
@@ -224,6 +272,11 @@ function App() {
     for (const period of ["week", "month", "year", "all"] as ActivityPeriod[]) {
       dispatch("activity.load", { period, ...rangeFor(period) });
     }
+  });
+  // The store is the one page without a sidebar: the column slides away as
+  // Atlas's sidebar-less layouts do, and back when another page arrives.
+  effect(() => {
+    slideSidebar(route() === "connectors" ? 0 : settingsMetrics.sidebarWidth);
   });
   return (
     <View class="h-full w-full" style={{ backgroundColor: colors().shell }}>
@@ -240,6 +293,8 @@ function App() {
           // again.
           const before = state().engine.status;
           state.set(next);
+          reportResult.set(next.report ?? null);
+          checkAnswer.set(next.connectors?.check ?? null);
           activityByPeriod.set({ ...activityByPeriod(), [next.activity.period]: next.activity });
           if (before !== "running" && next.engine.status === "running") {
             dispatch("route.reload");
@@ -257,7 +312,10 @@ function App() {
         <View
           class="h-full relative overflow-hidden"
           style={{
-            width: settingsMetrics.sidebarWidth,
+            // The store takes the sidebar's place, as Atlas's sidebar-less
+            // layouts do: the content is clipped, and the column's width walks
+            // to zero frame by frame (`sidebarSlide.ts`).
+            width: sidebarWidth(),
             backgroundColor: colors().shell,
           }}
           {...dragBinding()}
@@ -282,9 +340,35 @@ function App() {
         </View>
       </View>
 
+      {/* The burger, and on the store the way back: the window's own chrome,
+          drawn over the shell, so it stays put when the sidebar goes. */}
+      <View
+        class="absolute flex-row items-center"
+        style={{
+          left: 16,
+          top: sidebarTopInset(),
+          height: TITLEBAR_HEIGHT,
+          gap: 6,
+          zIndex: 20,
+        }}
+      >
+        <BurgerButton colors={colors()} />
+        {route() === "connectors" ? (
+          <BackButton colors={colors()} onPress={() => (canBack() ? back() : go("sources"))} />
+        ) : null}
+      </View>
+
       <PairingModal colors={colors()} />
 
-      <ReportDialog colors={colors()} report={state().report ?? null} onCommand={command} />
+      {reportComposing() ? <ReportDialog colors={colors()} ports={reportPorts} /> : null}
+      {/* The connect dialog lives here, not on its page: a modal drawn inside
+          the sheet is centered on the sheet and dims only it. A component,
+          not a call: its body reads the key and check signals, and a plain call
+          would freeze them at the App's last render. */}
+      {connectFor() ? (
+        <ConnectorDialog colors={colors()} state={() => state()} onCommand={command} />
+      ) : null}
+      {burgerOpen() ? <WindowMenu colors={colors()} onCommand={command} /> : null}
 
       {confirmStop() ? (
         <Modal

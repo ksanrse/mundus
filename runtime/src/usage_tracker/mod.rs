@@ -256,6 +256,47 @@ impl UsageTrackerOpts {
     }
 }
 
+/// System processes never belong in the activity list: the shell, service and
+/// terminal hosts read as junk rows («Microsoft Windows Operating System» is
+/// the kernel image's own ProductName, «Windows Terminal Host» is the console
+/// host). An exe under `C:\Windows\` is system by path; the rest are known
+/// system process names. UWP apps live under `WindowsApps`, not `C:\Windows`,
+/// so they keep their rows.
+fn is_system_sample(process_name: &str, exe_path: &str) -> bool {
+    const SYSTEM_PROCESSES: &[&str] = &[
+        "svchost.exe",
+        "csrss.exe",
+        "wininit.exe",
+        "winlogon.exe",
+        "services.exe",
+        "lsass.exe",
+        "smss.exe",
+        "dwm.exe",
+        "conhost.exe",
+        "openconsole.exe",
+        "sihost.exe",
+        "ctfmon.exe",
+        "runtimebroker.exe",
+        "shellexperiencehost.exe",
+        "startmenuexperiencehost.exe",
+        "searchhost.exe",
+        "searchindexer.exe",
+        "textinputhost.exe",
+        "taskhostw.exe",
+        "dllhost.exe",
+        "ntoskrnl.exe",
+        "system",
+        "registry",
+        "memory compression",
+    ];
+    let name = process_name.trim().to_ascii_lowercase();
+    if SYSTEM_PROCESSES.contains(&name.as_str()) {
+        return true;
+    }
+    let path = exe_path.trim().replace('/', "\\").to_ascii_lowercase();
+    path.starts_with("c:\\windows\\")
+}
+
 /// Запустить usage-tracker в фоне. Возвращает JoinHandle, который никогда не
 /// resolve'ится при штатной работе (loop бесконечный). Caller может drop'нуть
 /// handle если хочет fire-and-forget.
@@ -418,11 +459,14 @@ impl Tracker {
         };
         let media_playing = self.media_playing(probe.media);
         // Privacy filter — password manager'ы и подобные не пишем в БД. Такой
-        // sample ведёт себя как «нет foreground окна».
+        // sample ведёт себя как «нет foreground окна». Системные процессы —
+        // туда же: shell, service и console hosts не являются приложениями
+        // пользователя и не должны занимать строки в активности.
         let sample = probe.sample.filter(|sample| {
             !self
                 .opts
                 .matches_exclude(&sample.process_name, sample.window_title.as_deref())
+                && !is_system_sample(&sample.process_name, &sample.exe_path)
         });
 
         if paused {
@@ -573,7 +617,12 @@ impl Tracker {
             exe_path: sample.exe_path.clone(),
             normalized_exe_path: sample.normalized_exe_path.clone(),
             process_name: sample.process_name.clone(),
-            display_name: resolve_display_name(&sample.exe_path, &sample.process_name).await,
+            display_name: resolve_display_name(
+                &sample.exe_path,
+                &sample.process_name,
+                sample.window_title.as_deref(),
+            )
+            .await,
             icon_ref: resolve_icon_ref(&sample, self.opts.icon_cache_dir.clone()).await,
             first_seen_at,
             last_seen_at: captured_at.clone(),
@@ -972,22 +1021,38 @@ fn resolve_device_name() -> String {
 }
 
 /// Display name comes from the exe version resource (FileDescription →
-/// ProductName → file stem) — never the window title, or a browser would be
-/// labelled with whatever tab happened to be open last.
+/// ProductName → file stem). When the exe carries no version resource at all —
+/// game clients like `Client-Win64-Shipping.exe` often do — the window title
+/// is the product's own name, and for a non-browser it is not private (the
+/// privacy filter above only rewrites browser titles). A browser never gets
+/// here: its exe always has a version resource.
 #[cfg(target_os = "windows")]
-async fn resolve_display_name(exe_path: &str, process_name: &str) -> Option<String> {
+async fn resolve_display_name(
+    exe_path: &str,
+    process_name: &str,
+    window_title: Option<&str>,
+) -> Option<String> {
     let path = exe_path.to_string();
-    let name =
-        tokio::task::spawn_blocking(move || crate::app_index::exe_info::exe_display_name(&path))
+    let versioned =
+        tokio::task::spawn_blocking(move || crate::app_index::exe_info::exe_version_name(&path))
             .await
             .ok()
             .flatten();
-    name.or_else(|| {
-        std::path::Path::new(process_name)
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .map(|value| value.to_string())
-    })
+    if versioned.is_some() {
+        return versioned;
+    }
+    let from_title = window_title.map(str::trim).filter(|title| {
+        !title.is_empty()
+            && title.chars().count() <= 64
+            && !windows_capture::is_supported_browser(process_name)
+    });
+    if from_title.is_some() {
+        return from_title.map(str::to_string);
+    }
+    std::path::Path::new(process_name)
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .map(|value| value.to_string())
 }
 
 fn new_uuid_simple() -> String {
@@ -1068,6 +1133,40 @@ mod tests {
         assert!(!effective_idle(false, false));
         // Silence restores the input reading.
         assert!(effective_idle(true, false));
+    }
+
+    #[test]
+    fn system_processes_are_not_user_apps() {
+        assert!(is_system_sample(
+            "svchost.exe",
+            r"C:\Windows\System32\svchost.exe"
+        ));
+        assert!(is_system_sample(
+            "System",
+            r"C:\Windows\System32\ntoskrnl.exe"
+        ));
+        assert!(is_system_sample(
+            "conhost.exe",
+            r"C:\Windows\System32\conhost.exe"
+        ));
+        assert!(is_system_sample(
+            "OpenConsole.exe",
+            r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.0\OpenConsole.exe"
+        ));
+        assert!(is_system_sample("explorer.exe", r"c:\windows\explorer.exe"));
+        // Real apps stay: a game client and a UWP app are not system.
+        assert!(!is_system_sample(
+            "Client-Win64-Shipping.exe",
+            r"D:\Games\Wuthering Waves\Wuthering Waves Game\Client-Win64-Shipping.exe"
+        ));
+        assert!(!is_system_sample(
+            "Microsoft.Start.exe",
+            r"C:\Program Files\WindowsApps\Microsoft.Windows.StartMenuExperienceHost_1.0\Microsoft.Start.exe"
+        ));
+        assert!(!is_system_sample(
+            "Code.exe",
+            r"C:\Users\kirill\AppData\Local\Programs\Microsoft VS Code\Code.exe"
+        ));
     }
 
     #[test]

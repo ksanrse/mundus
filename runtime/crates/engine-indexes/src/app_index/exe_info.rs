@@ -18,6 +18,16 @@ pub fn exe_display_name(exe_path: &str) -> Option<String> {
         .or_else(|| file_stem(exe_path))
 }
 
+/// The version resource's own name only (FileDescription, then ProductName),
+/// `None` when the exe carries no version info — the caller then knows the
+/// file stem would be the whole story and may look elsewhere for a name.
+pub fn exe_version_name(exe_path: &str) -> Option<String> {
+    if exe_path.trim().is_empty() || !std::path::Path::new(exe_path).is_file() {
+        return None;
+    }
+    version_string(exe_path, "FileDescription").or_else(|| version_string(exe_path, "ProductName"))
+}
+
 fn file_stem(exe_path: &str) -> Option<String> {
     std::path::Path::new(exe_path)
         .file_stem()

@@ -41,6 +41,7 @@ pub mod diagnostics;
 // `engine-indexes` crate (one crate keeps the file_index<->privileged NTFS
 // cycle internal); re-exported so `crate::<module>` paths keep working.
 pub use engine_indexes::{app_index, file_index, privileged};
+pub mod connectors_auth;
 pub mod engine_api;
 pub mod engine_control;
 pub mod engine_settings;

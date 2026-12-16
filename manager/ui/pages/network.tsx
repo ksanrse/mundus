@@ -1,8 +1,9 @@
-import { View } from "nsh";
+import { Text, View } from "nsh";
 import { CardRow, PillButton, StatusDot } from "../nsh-ui";
 import { Card, SectionLabel } from "../page";
 import type { PageProps } from "../commands";
 import { Page } from "../page";
+import { ConnectorStore } from "./connectors";
 
 export function DevicesPage(props: PageProps) {
   const state = () => props.state();
@@ -109,6 +110,32 @@ export function SourcesPage(props: PageProps) {
       colors={props.colors}
       title="Источники"
       hint="Откуда Mundus берёт данные на этом компьютере"
+      footer={
+        <View
+          onPress={() => props.onCommand("route", { route: "connectors" })}
+          role="button"
+          accessibilityLabel="Перейти в магазин коннекторов"
+          hoverStyle={{ opacity: 0.9 }}
+          class="items-center justify-center rounded-[10px]"
+          style={{
+            paddingTop: 10,
+            paddingBottom: 10,
+            backgroundColor: props.colors.accent,
+            cursor: "pointer",
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 14,
+              lineHeight: 16,
+              fontWeight: "500",
+              color: props.colors.accentText,
+            }}
+          >
+            Перейти в магазин коннекторов
+          </Text>
+        </View>
+      }
     >
       <View>
         <SectionLabel colors={props.colors}>На этом компьютере</SectionLabel>
@@ -131,20 +158,7 @@ export function SourcesPage(props: PageProps) {
           />
         </Card>
       </View>
-      <View>
-        <SectionLabel colors={props.colors}>Внешние сервисы</SectionLabel>
-        <Card colors={props.colors}>
-          <CardRow
-            colors={props.colors}
-            icon="globe"
-            iconFill={props.colors.raised}
-            accent={props.colors.muted}
-            title="Hevy"
-            subtitle="Тренировки из CSV · just hevy-import --csv <файл>"
-            last
-          />
-        </Card>
-      </View>
+      {ConnectorStore(props)}
     </Page>
   );
 }

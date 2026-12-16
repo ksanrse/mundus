@@ -98,55 +98,72 @@ export function Page(props: {
   title?: string;
   hint?: string;
   actions?: any;
+  footer?: any;
+  /** The air above the heading; a page under the window's own chrome asks for
+   * more than `PAGE_TOP`, which is what the sheet's band already leaves. */
+  top?: number;
   children: any;
 }) {
   return (
-    <Scroll
-      scrollbar={false}
-      class="min-h-0 flex-1"
-      style={{ backgroundColor: props.colors.background }}
-    >
-      <View
-        class="w-full"
-        style={{
-          paddingLeft: PAGE_GUTTER,
-          paddingRight: PAGE_GUTTER,
-          paddingTop: PAGE_TOP,
-          paddingBottom: M.pageBottom,
-        }}
+    <View class="min-h-0 flex-1 flex-col" style={{ backgroundColor: props.colors.background }}>
+      <Scroll
+        scrollbar={false}
+        class="min-h-0 flex-1"
+        style={{ backgroundColor: props.colors.background }}
       >
-        <View class="flex-row items-center" style={{ marginBottom: LABEL_GAP * 2, gap: 12 }}>
-          <View class="min-w-0 flex-col" style={{ gap: 4 }}>
-            {props.title ? (
-              <Text
-                style={{
-                  fontSize: 24,
-                  lineHeight: 30,
-                  fontWeight: "700",
-                  color: props.colors.foreground,
-                }}
-              >
-                {props.title}
-              </Text>
-            ) : null}
-            {props.hint ? (
-              <Text
-                style={{
-                  fontSize: 13,
-                  lineHeight: 19,
-                  color: props.colors.muted,
-                }}
-              >
-                {props.hint}
-              </Text>
-            ) : null}
+        <View
+          class="w-full"
+          style={{
+            paddingLeft: PAGE_GUTTER,
+            paddingRight: PAGE_GUTTER,
+            paddingTop: props.top ?? PAGE_TOP,
+            paddingBottom: M.pageBottom,
+          }}
+        >
+          <View class="flex-row items-center" style={{ marginBottom: LABEL_GAP * 2, gap: 12 }}>
+            <View class="min-w-0 flex-col" style={{ gap: 4 }}>
+              {props.title ? (
+                <Text
+                  style={{
+                    fontSize: 24,
+                    lineHeight: 30,
+                    fontWeight: "700",
+                    color: props.colors.foreground,
+                  }}
+                >
+                  {props.title}
+                </Text>
+              ) : null}
+              {props.hint ? (
+                <Text
+                  style={{
+                    fontSize: 13,
+                    lineHeight: 19,
+                    color: props.colors.muted,
+                  }}
+                >
+                  {props.hint}
+                </Text>
+              ) : null}
+            </View>
+            <View class="flex-1" />
+            {props.actions ?? null}
           </View>
-          <View class="flex-1" />
-          {props.actions ?? null}
+          <View style={{ gap: SECTION_GAP }}>{props.children}</View>
         </View>
-        <View style={{ gap: SECTION_GAP }}>{props.children}</View>
-      </View>
-    </Scroll>
+      </Scroll>
+      {props.footer ? (
+        <View
+          style={{
+            paddingLeft: PAGE_GUTTER,
+            paddingRight: PAGE_GUTTER,
+            paddingBottom: M.sidebarTop,
+          }}
+        >
+          {props.footer}
+        </View>
+      ) : null}
+    </View>
   );
 }
 

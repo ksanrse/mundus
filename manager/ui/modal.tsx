@@ -14,6 +14,8 @@ export function Modal(props: {
   children: any;
   footer?: any;
   width?: number;
+  /** A control at the title's right end — a link out of the app, say. */
+  titleRight?: any;
 }) {
   return (
     <View class="absolute inset-0 items-center justify-center bg-[#00000080] px-4">
@@ -31,9 +33,12 @@ export function Modal(props: {
           backgroundColor: props.colors.card,
         }}
       >
-        <Text class="mb-3 text-[14px]" style={{ color: props.colors.foreground }}>
-          {props.title}
-        </Text>
+        <View class="mb-3 flex-row items-center">
+          <Text class="flex-1 text-[14px]" style={{ color: props.colors.foreground }}>
+            {props.title}
+          </Text>
+          {props.titleRight ?? null}
+        </View>
         <View style={{ gap: 10 }}>{props.children}</View>
         {props.footer ? (
           <View class="mt-4 flex-row items-center justify-end" style={{ gap: 12 }}>
@@ -42,6 +47,45 @@ export function Modal(props: {
         ) : null}
       </View>
     </View>
+  );
+}
+
+/** A footer button with no box of its own, as Atlas's `ModalGhost`. */
+export function ModalGhost(props: {
+  label: string;
+  colors: ApplicationTheme;
+  onPress: () => void;
+  className?: string;
+}) {
+  return (
+    <Button
+      label={props.label}
+      colors={props.colors}
+      onPress={props.onPress}
+      className={`border-0 px-0 py-0 ${props.className ?? ""}`}
+      style={{ backgroundColor: "transparent", borderColor: "transparent" }}
+    />
+  );
+}
+
+/** The footer's affirmative, as Atlas's `ModalPrimary`. */
+export function ModalPrimary(props: {
+  label: string;
+  colors: ApplicationTheme;
+  onPress: () => void;
+  className?: string;
+}) {
+  return (
+    <Button
+      label={props.label}
+      colors={props.colors}
+      onPress={props.onPress}
+      selected
+      primary
+      className={`h-9 items-center justify-center px-3 py-0 ${props.className ?? ""}`}
+      style={{ backgroundColor: props.colors.accent, borderColor: "transparent" }}
+      textColor={props.colors.background}
+    />
   );
 }
 
