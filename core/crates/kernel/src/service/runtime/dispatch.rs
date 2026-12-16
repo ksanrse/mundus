@@ -30,6 +30,9 @@ pub(crate) async fn handle_request(
         Request::UpsertUsageSpan { usage_span } => {
             usage::upsert_usage_span(state, usage_span).await
         }
+        Request::UpsertUsageSpansBatch { usage_spans } => {
+            usage::upsert_usage_spans_batch(state, usage_spans).await
+        }
         Request::GetUsageTitleTotal { query } => usage::get_usage_title_total(state, query).await,
         Request::GetUsageAnalytics {
             range_days,
@@ -72,6 +75,15 @@ pub(crate) async fn handle_request(
             limit,
             include_titles,
         } => usage::get_usage_timeline(state, day, device_id, offset, limit, include_titles).await,
+        Request::UsageTimelineRange {
+            from_day,
+            to_day,
+            device_id,
+            include_titles,
+        } => {
+            usage::get_usage_timeline_range(state, from_day, to_day, device_id, include_titles)
+                .await
+        }
 
         Request::ObjectsList {
             type_id,

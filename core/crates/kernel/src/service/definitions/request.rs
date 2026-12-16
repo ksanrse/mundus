@@ -89,12 +89,14 @@ pub(crate) const OPERATION_NAMES: &[&str] = &[
     "usage.events.upsert",
     "usage.events.delete",
     "usage.spans.upsert",
+    "usage.spans.batch",
     "usage.totals",
     "usage.analytics",
     "usage.processes.recent",
     "usage.processes.search",
     "usage.summary",
     "usage.timeline",
+    "usage.timeline.range",
     "objects.list",
     "objects.volume",
     "time.running",
@@ -193,6 +195,10 @@ pub(crate) enum Request {
     },
     #[serde(rename = "usage.spans.upsert")]
     UpsertUsageSpan { usage_span: UsageSpanWrite },
+    /// Many spans, one transaction: an importer or a demo seed that writes a
+    /// year of usage cannot pay a commit per span.
+    #[serde(rename = "usage.spans.batch")]
+    UpsertUsageSpansBatch { usage_spans: Vec<UsageSpanWrite> },
     #[serde(rename = "usage.totals")]
     GetUsageTitleTotal { query: String },
     /// Either the trailing `range_days` window or the exact `[from_ms, to_ms)`
@@ -242,6 +248,17 @@ pub(crate) enum Request {
         offset: Option<i64>,
         #[serde(default)]
         limit: Option<i64>,
+        #[serde(default)]
+        include_titles: bool,
+    },
+    /// Every stored day of `[from_day, to_day]` in one call: a round trip per
+    /// day is ten seconds of waiting for a page that shows a year.
+    #[serde(rename = "usage.timeline.range")]
+    UsageTimelineRange {
+        from_day: String,
+        to_day: String,
+        #[serde(default)]
+        device_id: Option<String>,
         #[serde(default)]
         include_titles: bool,
     },

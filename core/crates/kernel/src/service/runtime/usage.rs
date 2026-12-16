@@ -143,6 +143,30 @@ pub(super) async fn upsert_usage_span(
     Ok(json!({ "usageDayIds": ids }))
 }
 
+/// One batch of spans, one transaction. Answers the day ids it touched, like
+/// the single-span write, but with one revision per day rather than per span.
+pub(super) async fn upsert_usage_spans_batch(
+    state: &Arc<ServiceState>,
+    usage_spans: Vec<UsageSpanWrite>,
+) -> Result<Value, String> {
+    if usage_spans.is_empty() {
+        return Ok(json!({ "usageDayIds": [] }));
+    }
+    let device_id = usage_spans[0].device_id.clone();
+    let entities = submit_local_usage_write(
+        state,
+        device_id,
+        crate::application::usage::LocalUsageWrite::UpsertSpans(usage_spans),
+    )
+    .await?;
+    let ids = entities
+        .iter()
+        .map(|entity| entity.id.clone())
+        .collect::<Vec<_>>();
+    maybe_broadcast_local_changes(state, entities).await;
+    Ok(json!({ "usageDayIds": ids }))
+}
+
 /// Один батч компакции журнала usage-синка (правило — в
 /// `::store::usage_sync_log`). Возвращает `has_more`, чтобы Engine loop
 /// знал, когда остановиться.
@@ -241,6 +265,27 @@ pub(super) async fn get_usage_timeline(
         },
     )
     .await
+}
+
+pub(super) async fn get_usage_timeline_range(
+    state: &Arc<ServiceState>,
+    from_day: String,
+    to_day: String,
+    device_id: Option<String>,
+    include_titles: bool,
+) -> Result<Value, String> {
+    let days = usage_read(
+        state,
+        db::UsageReadQuery::TimelineRange {
+            from_day,
+            to_day,
+            device_id,
+            include_titles,
+        },
+    )
+    .await?;
+    // Named, not a bare array: a caller reads `days` and knows what it got.
+    Ok(json!({ "days": days }))
 }
 
 pub(super) async fn usage_read(

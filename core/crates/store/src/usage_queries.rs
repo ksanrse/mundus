@@ -17,7 +17,7 @@ pub use process_projection::{canonical_app_key, is_system_path, merge_top_apps};
 pub use process_queries::{list_recent_usage_processes, search_usage_processes};
 pub use spans_and_title_totals::{get_usage_title_total, upsert_usage_span};
 pub use summary::load_usage_summary;
-pub use timeline::{load_usage_timeline, DEFAULT_USAGE_TIMELINE_LIMIT};
+pub use timeline::{load_usage_timeline, load_usage_timeline_range, DEFAULT_USAGE_TIMELINE_LIMIT};
 
 pub(super) fn payload_strings(payload: &Value, key: &str) -> Vec<String> {
     payload
