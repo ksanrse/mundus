@@ -72,21 +72,22 @@ impl Engine {
     /// GET /v1/health or /v1/info — the reachability surfaces.
     pub fn status(&self, path: &str) -> Result<Value, String> {
         let lock = self.lock()?;
-        let response = self
+        let mut response = self
             .agent()
             .get(&format!("http://127.0.0.1:{}/v1/{path}", lock.http_port))
-            .set("Authorization", &format!("Bearer {}", lock.auth_token))
-            .set("X-Kosmos-Api-Version", API_VERSION)
-            .set(
+            .header("Authorization", &format!("Bearer {}", lock.auth_token))
+            .header("X-Kosmos-Api-Version", API_VERSION)
+            .header(
                 crate::identity::CLIENT_CLASS_HEADER,
                 crate::identity::CLIENT_CLASS,
             )
-            .set("X-Kosmos-Client-Version", env!("CARGO_PKG_VERSION"))
-            .set("X-Kosmos-Client-Pid", &std::process::id().to_string())
+            .header("X-Kosmos-Client-Version", env!("CARGO_PKG_VERSION"))
+            .header("X-Kosmos-Client-Pid", &std::process::id().to_string())
             .call()
             .map_err(|error| format!("no reply from the Engine: {error}"))?;
         let value: Value = response
-            .into_json()
+            .body_mut()
+            .read_json()
             .map_err(|error| format!("the Engine's reply is not json: {error}"))?;
         if value["ok"] != true {
             return Err(value["error"]
@@ -106,30 +107,30 @@ impl Engine {
         let lock = self.lock()?;
         params["operation"] = json!(operation);
         params["_req_id"] = json!(request_id());
-        let mut request = self
+        // Отчёт шлёт логи наружу, обновление качает пакет: оба дольше обычного вызова.
+        let timeout = match operation {
+            "updater.download" | "report.submit" => Duration::from_secs(600),
+            _ => Duration::from_secs(10),
+        };
+        let mut response = self
             .agent()
             .post(&format!("http://127.0.0.1:{}/v1/rpc", lock.http_port))
-            .set("Authorization", &format!("Bearer {}", lock.auth_token))
-            .set("X-Kosmos-Api-Version", API_VERSION)
-            .set(
+            .header("Authorization", &format!("Bearer {}", lock.auth_token))
+            .header("X-Kosmos-Api-Version", API_VERSION)
+            .header(
                 crate::identity::CLIENT_CLASS_HEADER,
                 crate::identity::CLIENT_CLASS,
             )
-            .set("X-Kosmos-Client-Version", env!("CARGO_PKG_VERSION"))
-            .set("X-Kosmos-Client-Pid", &std::process::id().to_string());
-        if matches!(
-            operation,
-            // Отчёт об ошибке шлёт логи наружу, а обновление качает пакет —
-            // оба дольше обычного вызова.
-            "updater.download" | "report.submit"
-        ) {
-            request = request.timeout(Duration::from_secs(600));
-        }
-        let response = request
-            .send_json(params)
+            .header("X-Kosmos-Client-Version", env!("CARGO_PKG_VERSION"))
+            .header("X-Kosmos-Client-Pid", &std::process::id().to_string())
+            .config()
+            .timeout_global(Some(timeout))
+            .build()
+            .send_json(&params)
             .map_err(|error| format!("no reply from the Engine: {error}"))?;
         let value: Value = response
-            .into_json()
+            .body_mut()
+            .read_json()
             .map_err(|error| format!("the Engine's reply is not json: {error}"))?;
         if value["ok"] != true {
             return Err(value["error"]
@@ -148,9 +149,10 @@ impl Engine {
         // machine ran out of ephemeral ports.
         static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
         AGENT.get_or_init(|| {
-            ureq::AgentBuilder::new()
-                .timeout(Duration::from_secs(10))
+            ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(10)))
                 .build()
+                .new_agent()
         })
     }
 }

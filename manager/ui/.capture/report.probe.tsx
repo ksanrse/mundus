@@ -1,5 +1,4 @@
 import { mount, signal, Text, View } from "nsh";
-import { Window } from "nsh/desktop";
 import { cobaltFoundry, PillButton } from "../nsh-ui";
 import {
   lastReportRequestId,
@@ -25,7 +24,8 @@ function ports(): ReportPorts {
       const result = reportResult();
       if (!result) return null;
       const requestId = lastReportRequestId();
-      if (result.state === "done") return { requestId, ok: true, identifier: result.identifier, url: result.url };
+      if (result.state === "done")
+        return { requestId, ok: true, identifier: result.identifier, url: result.url };
       if (result.state === "failed") return { requestId, ok: false, error: result.error };
       return null;
     },
@@ -34,7 +34,6 @@ function ports(): ReportPorts {
 }
 
 function Probe() {
-  Window.setFrame({ origin: { x: -20000, y: -20000 } });
   return (
     <View class="w-full h-full" style={{ backgroundColor: cobaltFoundry.background }}>
       <Text style={{ color: cobaltFoundry.foreground }}>tick: {tick()}</Text>

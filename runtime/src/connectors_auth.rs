@@ -92,7 +92,7 @@ async fn hevy_key_valid(key: &str) -> bool {
         return false;
     }
     let Ok(client) = engine_base::http::client_builder()
-        .timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(8))
         .build()
     else {
         return false;
