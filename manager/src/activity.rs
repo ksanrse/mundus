@@ -23,15 +23,13 @@ use serde_json::{json, Value};
 
 use crate::engine::Engine;
 
-/// One `usage.timeline` page: the spans it carries, and the offset the next
-/// page starts at (`None` when the day ends here).
+/// The spans of one UTC day, and the offset a second page would start at
+/// (`None` when the day came whole).
 type Page = (Vec<Value>, Option<i64>);
-/// Reads one page of one UTC day.
+/// Reads one page of one UTC day. Production answers from the range read it
+/// already made; the seam stays so the tests can hand a day over by hand.
 type Fetch<'a> = &'a mut dyn FnMut(&str, i64) -> Result<Page, String>;
 
-/// One `usage.timeline` page: the operation's own maximum, so a busy day costs
-/// as few calls as the store allows.
-const PAGE_LIMIT: i64 = 1_000;
 /// Pages one UTC day may cost before the read is called off: a day that needs
 /// more than this is not a timeline, and a loop that never ends would hang the
 /// page's thread.
@@ -270,10 +268,11 @@ fn read(engine: &Engine, range: &Range) -> Result<Report, String> {
     let mut day_totals: HashMap<i64, (i64, i64)> = HashMap::new();
     let mut day_apps: HashMap<(i64, String), i64> = HashMap::new();
     let days = utc_days(range);
+    let mut by_day = range_days(engine, &days)?;
     collect(
         range,
         &days,
-        &mut |day, offset| page(engine, day, offset),
+        &mut |day, _offset| Ok((by_day.remove(day).unwrap_or_default(), None)),
         &mut times,
         &mut day_totals,
         &mut day_apps,
@@ -292,25 +291,45 @@ fn read(engine: &Engine, range: &Range) -> Result<Report, String> {
     Ok(report(times, &names, columns, warning))
 }
 
-/// One page of one UTC day. `include_titles` stays false: the page never shows
-/// a title, and asking for one would carry the person's window titles into this
-/// process for nothing.
-fn page(engine: &Engine, day: &str, offset: i64) -> Result<Page, String> {
+/// Every day of the range in one call. `include_titles` stays false: the page
+/// never shows a title, and asking for one would carry the person's window
+/// titles into this process for nothing.
+///
+/// One call, not one per day: a year of single-day reads cost ten seconds of
+/// waiting per range switch, which is what a slow button felt like.
+fn range_days(
+    engine: &Engine,
+    days: &[(String, i64)],
+) -> Result<HashMap<String, Vec<Value>>, String> {
+    let (Some((from_day, _)), Some((to_day, _))) = (days.first(), days.last()) else {
+        return Ok(HashMap::new());
+    };
     let answer = engine.rpc(
-        "usage.timeline",
+        "usage.timeline.range",
         json!({
-            "day": day,
-            "offset": offset,
-            "limit": PAGE_LIMIT,
+            "from_day": from_day,
+            "to_day": to_day,
             "include_titles": false,
         }),
     )?;
-    let items = match answer.get("items") {
-        Some(Value::Array(items)) => items.clone(),
-        _ => Vec::new(),
-    };
-    let next = answer.get("nextOffset").and_then(Value::as_i64);
-    Ok((items, next))
+    let mut by_day: HashMap<String, Vec<Value>> = HashMap::new();
+    for day in answer
+        .get("days")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let Some(name) = day.get("day").and_then(Value::as_str) else {
+            continue;
+        };
+        let items = day
+            .get("items")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        by_day.insert(name.to_owned(), items);
+    }
+    Ok(by_day)
 }
 
 /// Reads every day of the range, page by page, and clips what comes back.

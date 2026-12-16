@@ -235,6 +235,10 @@ pub enum LocalUsageWrite {
     UpsertEvent(UsageEvent),
     DeleteEvent(String),
     UpsertSpan(UsageSpanWrite),
+    /// Many spans in one transaction: seeding a year of demo data as 3 700
+    /// single-span writes cost 90 seconds of commits, and every importer pays
+    /// the same per-row toll.
+    UpsertSpans(Vec<UsageSpanWrite>),
 }
 
 #[derive(Debug, Clone)]
@@ -253,6 +257,10 @@ pub fn apply_local_usage_write(
 ) -> Result<Vec<UsageMutation>, String> {
     let sequence_device_id = match &write {
         LocalUsageWrite::UpsertSpan(span) => span.device_id.as_str(),
+        LocalUsageWrite::UpsertSpans(spans) => spans
+            .first()
+            .map(|span| span.device_id.as_str())
+            .unwrap_or(write_device_id),
         _ => write_device_id,
     };
     session.ensure_sequence_migrated(sequence_device_id)?;
@@ -289,6 +297,25 @@ pub fn apply_local_usage_write(
                 mutation("usage_day", &id, day, hlc, None)
             })
             .collect(),
+        LocalUsageWrite::UpsertSpans(spans) => {
+            // A day is written once per span but reported once: the last write
+            // of a day carries every span of it, so the mutations are kept by
+            // id and the sync log gets one revision bump, not one per row.
+            let mut by_day: std::collections::BTreeMap<String, (domain::types::UsageDay, String)> =
+                std::collections::BTreeMap::new();
+            for span in &spans {
+                for day in session.upsert_span(span)? {
+                    by_day.insert(day.id.clone(), (day, span.device_id.clone()));
+                }
+            }
+            by_day
+                .into_iter()
+                .map(|(id, (day, device_id))| {
+                    let hlc = session.record_revision("usage_day", &id, &device_id, false)?;
+                    mutation("usage_day", &id, day, hlc, None)
+                })
+                .collect()
+        }
     }
 }
 

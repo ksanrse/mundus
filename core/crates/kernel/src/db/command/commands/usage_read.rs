@@ -41,6 +41,14 @@ pub(crate) enum UsageReadQuery {
         limit: i64,
         include_titles: bool,
     },
+    /// Every stored day of `[from_day, to_day]` in one read: a page that shows
+    /// a year cannot afford a round trip per day.
+    TimelineRange {
+        from_day: String,
+        to_day: String,
+        device_id: Option<String>,
+        include_titles: bool,
+    },
 }
 
 impl sealed::Sealed for UsageReadQuery {}
@@ -113,6 +121,17 @@ impl StoreReadQuery for UsageReadQuery {
                 device_id.as_deref(),
                 offset,
                 limit,
+                include_titles,
+            )),
+            Self::TimelineRange {
+                from_day,
+                to_day,
+                device_id,
+                include_titles,
+            } => serialize(capabilities.usage().timeline_range(
+                &from_day,
+                &to_day,
+                device_id.as_deref(),
                 include_titles,
             )),
         }

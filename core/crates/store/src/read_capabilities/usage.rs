@@ -87,4 +87,21 @@ impl UsageReadCapabilities<'_> {
             include_titles,
         )
     }
+
+    /// Every stored day of `[from_day, to_day]`, one query.
+    pub fn timeline_range(
+        &self,
+        from_day: &str,
+        to_day: &str,
+        device_id: Option<&str>,
+        include_titles: bool,
+    ) -> Result<Vec<domain::types::UsageTimeline>, String> {
+        crate::usage_queries::load_usage_timeline_range(
+            self.connection,
+            from_day,
+            to_day,
+            device_id,
+            include_titles,
+        )
+    }
 }
