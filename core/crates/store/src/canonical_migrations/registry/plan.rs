@@ -94,7 +94,7 @@ fn compact(value: &Value) -> Result<String, RegistryError> {
     serde_json::to_string(&canonical_json(value)).map_err(storage)
 }
 
-fn hash(value: &Value) -> Result<String, RegistryError> {
+pub(crate) fn hash(value: &Value) -> Result<String, RegistryError> {
     Ok(format!("{:x}", Sha256::digest(compact(value)?.as_bytes())))
 }
 
@@ -114,18 +114,6 @@ fn table_exists(conn: &Connection, table: &str) -> Result<bool, RegistryError> {
     )
     .map(|value| value != 0)
     .map_err(storage)
-}
-
-pub(crate) fn registration_version(
-    registration: &TypeRegistration,
-) -> Result<(String, String, String, String, String), RegistryError> {
-    Ok((
-        normalized_json(&registration.schema_json, "schema_json")?,
-        normalized_json(&registration.ui_schema_json, "ui_schema_json")?,
-        normalized_json(&registration.content_contract_json, "content_contract_json")?,
-        normalized_json(&registration.relations_json, "relations_json")?,
-        normalized_json(&registration.sync_policy_json, "sync_policy_json")?,
-    ))
 }
 
 fn summary_json(conn: &Connection, type_id: &str) -> Result<String, RegistryError> {

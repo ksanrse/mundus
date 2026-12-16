@@ -62,6 +62,11 @@
       "count": 6
     },
     {
+      "path": "core/crates/store/src/canonical_migrations/registry/foreign_version.rs",
+      "category": "SQLite mutation API",
+      "count": 2
+    },
+    {
       "path": "core/crates/store/src/canonical_migrations/registry/preflight.rs",
       "category": "SQLite mutation API",
       "count": 2
