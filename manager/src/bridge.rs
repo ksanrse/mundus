@@ -436,7 +436,7 @@ impl NativeComponent for ManagerBridge {
             // The burger's system commands: the window's own controls, the same
             // ones the macOS menu binds (menu.rs).
             "window.minimize" => {
-                let _ = window.minimize_window();
+                window.minimize_window();
             }
             "window.close" => crate::lifecycle::request_close(window, cx),
             "app.quit" => crate::lifecycle::quit_gui(cx),
