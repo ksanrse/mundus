@@ -353,17 +353,9 @@ function verifyAction(props: {
     accent: true,
     disabled: busy || !keyDraft().trim(),
     icon: busy ? (
-      <View
-        style={{
-          width: 12,
-          height: 12,
-          borderRadius: 6,
-          borderWidth: 2,
-          borderColor: props.colors.accentText,
-          borderTopColor: "transparent",
-          animationName: "spin",
-        }}
-      />
+      <View style={{ animationName: "spin" }}>
+        <Icon name="refresh" size={13} color={props.colors.accentText} />
+      </View>
     ) : null,
   });
 }

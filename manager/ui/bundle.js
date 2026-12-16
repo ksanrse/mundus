@@ -4115,14 +4115,13 @@ function verifyAction(props) {
 		disabled: busy || !keyDraft().trim(),
 		icon: busy ? (() => {
 			const __nsh_hv16 = element("view");
-			bindProp(__nsh_hv16, "style", () => ({
-				width: 12,
-				height: 12,
-				borderRadius: 6,
-				borderWidth: 2,
-				borderColor: props.colors.accentText,
-				borderTopColor: "transparent",
-				animationName: "spin"
+			prop(__nsh_hv16, "style", { animationName: "spin" });
+			insert(__nsh_hv16, component(Icon, {
+				name: "refresh",
+				size: 13,
+				get color() {
+					return props.colors.accentText;
+				}
 			}));
 			return __nsh_hv16;
 		})() : null
