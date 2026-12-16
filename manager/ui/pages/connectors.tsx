@@ -1,5 +1,5 @@
 import { Image, signal, Text, View } from "nsh";
-import { Input, Tooltip } from "nsh/base";
+import { Input } from "nsh/base";
 import type { ImageAsset } from "nsh";
 import { CardRow, Icon, PillButton } from "../nsh-ui";
 import { Card, Page, SectionLabel } from "../page";
@@ -228,12 +228,12 @@ export function ConnectorStorePage(props: PageProps) {
                       and the arrows of the data's direction. */}
                   <View class="absolute flex-row items-center" style={{ right: 12, gap: 8 }}>
                     {connected(props, connector.id) ? (
-                      <View tooltip={<Tooltip>Ключ подключён</Tooltip>}>
+                      <View accessibilityLabel="Ключ подключён">
                         <Icon name="key" size={14} color={colors.accent} />
                       </View>
                     ) : null}
                     {(connector.sync ?? []).includes("in") ? (
-                      <View tooltip={<Tooltip>Мы принимаем данные от сервиса</Tooltip>}>
+                      <View accessibilityLabel="Мы принимаем данные от сервиса">
                         <Image
                           src={ARROW_DOWN}
                           style={{ width: 14, height: 14, tintColor: colors.muted }}
@@ -241,7 +241,7 @@ export function ConnectorStorePage(props: PageProps) {
                       </View>
                     ) : null}
                     {(connector.sync ?? []).includes("out") ? (
-                      <View tooltip={<Tooltip>Мы отдаём сервису данные</Tooltip>}>
+                      <View accessibilityLabel="Мы отдаём сервису данные">
                         <Image
                           src={ARROW_UP}
                           style={{ width: 14, height: 14, tintColor: colors.muted }}

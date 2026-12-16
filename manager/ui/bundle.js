@@ -3,7 +3,6 @@ import { append, bindProp, component, element, insert, prop, setup, spread, text
 import { effect, mount, nativeComponent, signal } from "nsh";
 import { currentWindow, titleBar } from "nsh/desktop";
 import { platform } from "os";
-import { Tooltip } from "nsh/base";
 
 //#region \0nsh-app
 (0, rt.target)?.("0.9.0");
@@ -3954,9 +3953,7 @@ function ConnectorStorePage(props) {
 								insert(__nsh_hv8, [
 									() => connected(props, connector.id) ? (() => {
 										const __nsh_hv9 = element("view");
-										bindProp(__nsh_hv9, "tooltip", () => component(Tooltip, { get children() {
-											return "Ключ подключён";
-										} }));
+										prop(__nsh_hv9, "accessibilityLabel", "Ключ подключён");
 										insert(__nsh_hv9, component(Icon, {
 											name: "key",
 											size: 14,
@@ -3968,9 +3965,7 @@ function ConnectorStorePage(props) {
 									})() : null,
 									() => (connector.sync ?? []).includes("in") ? (() => {
 										const __nsh_hv10 = element("view");
-										bindProp(__nsh_hv10, "tooltip", () => component(Tooltip, { get children() {
-											return "Мы принимаем данные от сервиса";
-										} }));
+										prop(__nsh_hv10, "accessibilityLabel", "Мы принимаем данные от сервиса");
 										const __nsh_hv11 = element("image");
 										prop(__nsh_hv11, "src", ARROW_DOWN);
 										bindProp(__nsh_hv11, "style", () => ({
@@ -3983,9 +3978,7 @@ function ConnectorStorePage(props) {
 									})() : null,
 									() => (connector.sync ?? []).includes("out") ? (() => {
 										const __nsh_hv12 = element("view");
-										bindProp(__nsh_hv12, "tooltip", () => component(Tooltip, { get children() {
-											return "Мы отдаём сервису данные";
-										} }));
+										prop(__nsh_hv12, "accessibilityLabel", "Мы отдаём сервису данные");
 										const __nsh_hv13 = element("image");
 										prop(__nsh_hv13, "src", ARROW_UP);
 										bindProp(__nsh_hv13, "style", () => ({
