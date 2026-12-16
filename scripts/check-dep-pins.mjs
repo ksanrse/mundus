@@ -23,15 +23,19 @@ const ALLOWED = new Map([
   // embed-resource =3.0.11: Windows resource compiler helper, pinned so every
   // shipped exe's VERSIONINFO is reproducible.
   ["runtime/crates/pe-version-info/Cargo.toml::embed-resource", "=3.0.11"],
-  // Keep the Manager GPUI stack in sync with Atlas.
-  ["manager/Cargo.toml::gpui", "=0.13.0"],
-  ["manager/Cargo.toml::gpui-component", "=0.13.0"],
-  ["manager/Cargo.toml::gpui-fast-backend", "=0.1.22"],
-  // nsh-platform-gpui =0.9.0, named in manager/manager-nsh — the one in-tree
+  // Keep the Manager GPUI stack in sync with Atlas, and with the gpui-fast
+  // that nsh 0.10.0 requires (^0.1.23): gpui-kit/gpui-component 1.0 are the
+  // releases on 0.1.23, so the three move together.
+  ["manager/Cargo.toml::gpui", "=1.0.0"],
+  ["manager/Cargo.toml::gpui-component", "=1.0.0"],
+  ["manager/Cargo.toml::gpui-fast-backend", "=0.1.23"],
+  // nsh-platform-gpui =0.10.0, named in manager/manager-nsh — the one in-tree
   // seam between the Manager and the host. The host runs the bundle `nsh`
-  // emits, so it moves with the tool that builds `manager/ui`, and 0.9.0 is
-  // also what demands gpui-fast ^0.1.22, which is why gpui-kit is 0.13.
-  ["manager/manager-nsh/Cargo.toml::nsh-platform-gpui", "=0.9.0"],
+  // emits, so it moves with the tool that builds `manager/ui`, and CLI and
+  // host must be the same release: the 0.10.0 bundler emits `clone` from
+  // `nsh:rt`, which the 0.9.0 runtime does not export. 0.10.0 is also what
+  // demands gpui-fast ^0.1.23, which is why gpui-kit is 1.0.
+  ["manager/manager-nsh/Cargo.toml::nsh-platform-gpui", "=0.10.0"],
   // raw-window-handle =0.6.2: the Manager reads its own HWND out of the window
   // (`chrome`) and the trait it uses has to be
   // the one gpui-fast was built against — a caret bump would give it a second,
