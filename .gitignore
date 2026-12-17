@@ -20,4 +20,5 @@ manager/.dev/
 .dev-data/
 .dev-logs/
 .dev-tmp/
+.atel/
 
