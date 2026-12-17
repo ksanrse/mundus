@@ -6,6 +6,11 @@ import { Icon } from "../nsh-ui";
 import type { IconName } from "../nsh-ui";
 import { productVersion, statusLabel } from "../state";
 
+// Ink for the filled stop button: a light pink that stays readable on every
+// palette's danger fill, which all sit in the mid-dark red range. A theme token
+// would need a full reformat of types.ts, so it lives here until one is wanted.
+const STOP_LABEL_INK = "#f9e4e1";
+
 /** The page of the reference: what the Engine is doing right now. */
 export function ServerPage(props: PageProps) {
   const state = () => props.state();
@@ -33,8 +38,12 @@ export function ServerPage(props: PageProps) {
             selected={!engineRunning()}
             label={engineRunning() ? "Остановить" : "Запустить"}
             onPress={() => props.onCommand(engineRunning() ? "server.stop" : "server.start")}
-            textColor={engineRunning() ? props.colors.danger : undefined}
-            style={engineRunning() ? { borderColor: props.colors.danger } : undefined}
+            textColor={engineRunning() ? STOP_LABEL_INK : undefined}
+            style={
+              engineRunning()
+                ? { backgroundColor: props.colors.danger, borderColor: props.colors.danger }
+                : undefined
+            }
           />
         </SettingsRow>
         <SettingsRow colors={props.colors} title="Запуск при входе">

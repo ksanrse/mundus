@@ -3408,6 +3408,7 @@ function WindowMenu(props) {
 
 //#endregion
 //#region pages/server.tsx
+const STOP_LABEL_INK = "#f9e4e1";
 /** The page of the reference: what the Engine is doing right now. */
 function ServerPage(props) {
 	const state = () => props.state();
@@ -3458,10 +3459,13 @@ function ServerPage(props) {
 									},
 									onPress: () => props.onCommand(engineRunning() ? "server.stop" : "server.start"),
 									get textColor() {
-										return engineRunning() ? props.colors.danger : void 0;
+										return engineRunning() ? STOP_LABEL_INK : void 0;
 									},
 									get style() {
-										return engineRunning() ? { borderColor: props.colors.danger } : void 0;
+										return engineRunning() ? {
+											backgroundColor: props.colors.danger,
+											borderColor: props.colors.danger
+										} : void 0;
 									}
 								});
 							}
