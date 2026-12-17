@@ -1,11 +1,10 @@
-import { Text, View } from "nsh";
+import { Text } from "nsh";
 import type { PageProps } from "../commands";
 import { Page } from "../page";
 import { Button, SettingsRow, SettingsSection, Toggle } from "../kit";
 import { Icon } from "../nsh-ui";
 import type { IconName } from "../nsh-ui";
 import { productVersion, statusLabel } from "../state";
-import { updateAction } from "./updates";
 
 /** The page of the reference: what the Engine is doing right now. */
 export function ServerPage(props: PageProps) {
@@ -14,14 +13,6 @@ export function ServerPage(props: PageProps) {
   const engineRunning = () => state().engine.status === "running";
   const engineBusy = () =>
     state().engine.status === "starting" || state().engine.status === "stopping";
-  // Nothing to press while there is nothing to do: a check runs by itself, so
-  // the only update button is the one that installs what is already waiting.
-  const releaseWaiting = () => {
-    const updates = state().updates;
-    return (
-      updates.canInstall || !!updates.newVersion || (updates.percent > 0 && updates.percent < 100)
-    );
-  };
   const lead = (name: IconName) => <Icon name={name} size={16} color={props.colors.muted} />;
   return (
     <Page colors={props.colors} title="Сервер" hint="Движок Mundus и подключение к нему">
@@ -36,18 +27,15 @@ export function ServerPage(props: PageProps) {
               : statusLabel(state().engine.status)
           }
         >
-          <View class="flex-row items-center" style={{ gap: 8 }}>
-            <Button
-              colors={props.colors}
-              primary
-              selected={!engineRunning()}
-              label={engineRunning() ? "Остановить" : "Запустить"}
-              onPress={() => props.onCommand(engineRunning() ? "server.stop" : "server.start")}
-              textColor={engineRunning() ? props.colors.danger : undefined}
-              style={engineRunning() ? { borderColor: props.colors.danger } : undefined}
-            />
-            {releaseWaiting() ? updateAction({ ...props, updates: state().updates }) : undefined}
-          </View>
+          <Button
+            colors={props.colors}
+            primary
+            selected={!engineRunning()}
+            label={engineRunning() ? "Остановить" : "Запустить"}
+            onPress={() => props.onCommand(engineRunning() ? "server.stop" : "server.start")}
+            textColor={engineRunning() ? props.colors.danger : undefined}
+            style={engineRunning() ? { borderColor: props.colors.danger } : undefined}
+          />
         </SettingsRow>
         <SettingsRow colors={props.colors} title="Запуск при входе">
           <Toggle

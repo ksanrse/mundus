@@ -3407,78 +3407,12 @@ function WindowMenu(props) {
 }
 
 //#endregion
-//#region pages/updates.tsx
-/** The update card's one button: check, download, or install. Nothing is
-* downloaded without this press.
-*
-* A plain function, not a component: the host compares a child component's props
-* by identity, and the Engine patches one state object in place — a component
-* boundary here would keep the first button on screen after the state moved. */
-function updateAction(props) {
-	const { updates } = props;
-	if (updates.percent > 0 && updates.percent < 100) return (() => {
-		const __nsh_hv0 = element("text");
-		bindProp(__nsh_hv0, "style", () => ({
-			fontSize: 12.5,
-			color: props.colors.muted
-		}));
-		insert(__nsh_hv0, () => `${Math.round(updates.percent)}%`);
-		return __nsh_hv0;
-	})();
-	if (updates.canInstall) return (() => {
-		const __nsh_hv1 = element("view");
-		prop(__nsh_hv1, "onPress", () => props.onCommand("updates.install"));
-		prop(__nsh_hv1, "role", "button");
-		prop(__nsh_hv1, "accessibilityLabel", "Установить");
-		prop(__nsh_hv1, "hoverStyle", { opacity: .9 });
-		prop(__nsh_hv1, "class", "items-center justify-center rounded-full");
-		bindProp(__nsh_hv1, "style", () => ({
-			paddingLeft: 8,
-			paddingRight: 8,
-			paddingTop: 4,
-			paddingBottom: 4,
-			backgroundColor: props.colors.success
-		}));
-		const __nsh_hv2 = element("text");
-		bindProp(__nsh_hv2, "style", () => ({
-			fontSize: 13,
-			lineHeight: 15,
-			fontWeight: "500",
-			color: props.colors.background
-		}));
-		const __nsh_hv3 = text("Установить");
-		append(__nsh_hv2, __nsh_hv3);
-		append(__nsh_hv1, __nsh_hv2);
-		return __nsh_hv1;
-	})();
-	if (updates.newVersion) return component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		tone: "accent",
-		label: "Скачать",
-		onPress: () => props.onCommand("updates.download")
-	});
-	return component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		label: "Проверить",
-		onPress: () => props.onCommand("updates.check")
-	});
-}
-
-//#endregion
 //#region pages/server.tsx
 /** The page of the reference: what the Engine is doing right now. */
 function ServerPage(props) {
 	const state = () => props.state();
 	const code = state().sync.ownCode;
 	const engineRunning = () => state().engine.status === "running";
-	const releaseWaiting = () => {
-		const updates = state().updates;
-		return updates.canInstall || !!updates.newVersion || updates.percent > 0 && updates.percent < 100;
-	};
 	const lead = (name) => component(Icon, {
 		name,
 		size: 16,
@@ -3511,34 +3445,25 @@ function ServerPage(props) {
 								return productVersion(state()) ? `${statusLabel(state().engine.status)} · канал ${state().engine.channel}` : statusLabel(state().engine.status);
 							},
 							get children() {
-								return (() => {
-									const __nsh_hv0 = element("view");
-									prop(__nsh_hv0, "class", "flex-row items-center");
-									prop(__nsh_hv0, "style", { gap: 8 });
-									insert(__nsh_hv0, [component(Button, {
-										get colors() {
-											return props.colors;
-										},
-										primary: true,
-										get selected() {
-											return !engineRunning();
-										},
-										get label() {
-											return engineRunning() ? "Остановить" : "Запустить";
-										},
-										onPress: () => props.onCommand(engineRunning() ? "server.stop" : "server.start"),
-										get textColor() {
-											return engineRunning() ? props.colors.danger : void 0;
-										},
-										get style() {
-											return engineRunning() ? { borderColor: props.colors.danger } : void 0;
-										}
-									}), () => releaseWaiting() ? updateAction({
-										...props,
-										updates: state().updates
-									}) : void 0]);
-									return __nsh_hv0;
-								})();
+								return component(Button, {
+									get colors() {
+										return props.colors;
+									},
+									primary: true,
+									get selected() {
+										return !engineRunning();
+									},
+									get label() {
+										return engineRunning() ? "Остановить" : "Запустить";
+									},
+									onPress: () => props.onCommand(engineRunning() ? "server.stop" : "server.start"),
+									get textColor() {
+										return engineRunning() ? props.colors.danger : void 0;
+									},
+									get style() {
+										return engineRunning() ? { borderColor: props.colors.danger } : void 0;
+									}
+								});
 							}
 						}), component(SettingsRow, {
 							get colors() {
@@ -3618,13 +3543,13 @@ function ServerPage(props) {
 								title: "Код",
 								get children() {
 									return (() => {
-										const __nsh_hv1 = element("text");
-										bindProp(__nsh_hv1, "style", () => ({
+										const __nsh_hv0 = element("text");
+										bindProp(__nsh_hv0, "style", () => ({
 											fontSize: 12,
 											color: props.colors.muted
 										}));
-										insert(__nsh_hv1, code);
-										return __nsh_hv1;
+										insert(__nsh_hv0, code);
+										return __nsh_hv0;
 									})();
 								}
 							}) : null,
@@ -3666,13 +3591,13 @@ function ServerPage(props) {
 							title: "Имя",
 							get children() {
 								return (() => {
-									const __nsh_hv2 = element("text");
-									bindProp(__nsh_hv2, "style", () => ({
+									const __nsh_hv1 = element("text");
+									bindProp(__nsh_hv1, "style", () => ({
 										fontSize: 13,
 										color: props.colors.foreground
 									}));
-									insert(__nsh_hv2, () => state().client.name);
-									return __nsh_hv2;
+									insert(__nsh_hv1, () => state().client.name);
+									return __nsh_hv1;
 								})();
 							}
 						});
