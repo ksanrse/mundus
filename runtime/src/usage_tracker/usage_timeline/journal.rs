@@ -44,8 +44,8 @@ const JOURNAL_HEADER: &str = "mundus-usage-timeline 1";
 /// the foreground.
 const OWED_TAG: &str = "o";
 const TAIL_TAG: &str = "t";
-/// Flags are bit 0 idle and bit 1 private.
-const MAX_FLAGS: i64 = 3;
+/// Flags are bit 0 idle, bit 1 private, bit 2 collection-down.
+const MAX_FLAGS: i64 = 7;
 /// Longest range a record may carry. Anything longer is clock garbage rather
 /// than observation, and replaying it would mint phantom hours.
 const MAX_ENTRY_SECS: i64 = 6 * 60 * 60;
@@ -94,6 +94,7 @@ impl JournalEntry {
                 window_title: None,
                 is_idle: self.flags & 1 == 1,
                 is_private: self.flags & 2 == 2,
+                is_collection_down: self.flags & 4 == 4,
             },
             started_at_unix: self.started_at_unix,
             ended_at_unix: self.ended_at_unix,

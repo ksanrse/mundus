@@ -12,6 +12,12 @@ pub(crate) const RESTART_DELAYS: [Duration; 3] = [
     Duration::from_secs(5),
     Duration::from_secs(30),
 ];
+/// Ceiling for the growing backoff past [`RESTART_DELAYS`]. The supervisor
+/// never gives up on the collection path: a core that keeps crashing is
+/// restarted forever, with the delay growing exponentially up to this cap, so
+/// a transient fault (a locked file, a slow disk) cannot take the tracker down
+/// for good. The crash streak stays visible in the supervisor state file.
+pub(crate) const MAX_RESTART_DELAY: Duration = Duration::from_secs(5 * 60);
 pub(crate) const SUCCESSFUL_RUN: Duration = Duration::from_secs(5 * 60);
 pub(crate) const GRACEFUL_STOP_DEADLINE: Duration = Duration::from_secs(5);
 pub(crate) const SUPERVISOR_LOCK_FILE: &str = "engine-supervisor.lock.db";

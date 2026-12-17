@@ -161,6 +161,11 @@ pub struct UsageTimelineItem {
     pub duration_seconds: i64,
     pub idle: bool,
     pub private: bool,
+    /// The span marks a period when collection was not running (the tracker
+    /// was down). It carries no usage time; it exists so the dashboard can
+    /// say "collection was down here" instead of showing an unexplained gap.
+    #[serde(default)]
+    pub collection_down: bool,
     /// Only present when the caller asked for titles and the span is not
     /// private.
     #[serde(default, skip_serializing_if = "Option::is_none")]

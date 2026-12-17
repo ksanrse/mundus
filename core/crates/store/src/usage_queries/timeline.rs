@@ -13,6 +13,9 @@ const MAX_RANGE_DAYS: i64 = 1_100;
 const SECONDS_PER_UTC_DAY: i64 = 86_400;
 const IDLE_FLAG: i64 = 1;
 const PRIVATE_FLAG: i64 = 1 << 1;
+/// Flag bit 2 — the span marks a period when collection was not running.
+/// It carries no usage time; the dashboard renders it as a gap marker.
+const COLLECTION_DOWN_FLAG: i64 = 1 << 2;
 
 struct TimelineSpan {
     device_id: String,
@@ -175,6 +178,7 @@ pub fn load_usage_timeline(
             duration_seconds: span.duration_seconds,
             idle: span.flags & IDLE_FLAG != 0,
             private: span.flags & PRIVATE_FLAG != 0,
+            collection_down: span.flags & COLLECTION_DOWN_FLAG != 0,
             title: span.title,
         })
         .collect::<Vec<_>>();
@@ -257,6 +261,7 @@ pub fn load_usage_timeline_range(
                 duration_seconds: span.duration_seconds,
                 idle: span.flags & IDLE_FLAG != 0,
                 private: span.flags & PRIVATE_FLAG != 0,
+                collection_down: span.flags & COLLECTION_DOWN_FLAG != 0,
                 title: span.title,
             })
             .collect::<Vec<_>>();

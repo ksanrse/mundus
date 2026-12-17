@@ -71,7 +71,7 @@ fn implausible_records_are_dropped_one_by_one() {
          o\t899999\t899999\t0\tapp-empty\n\
          o\t899999\t899000\t0\tapp-backwards\n\
          o\t500000\t900000\t0\tapp-long\n\
-         o\t899940\t899999\t7\tapp-flags\n\
+         o\t899940\t899999\t8\tapp-flags\n\
          o\t{stale_start}\t{stale_end}\t0\tapp-stale\n\
          o\t899940\t899999\t0\tapp with space\n\
          t\t899940\t899999\t1\tapp-tail\n\

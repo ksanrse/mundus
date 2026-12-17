@@ -223,19 +223,21 @@ async fn run_core_worker() -> ExitCode {
 
     // Runtime resolves the persisted Engine setting before creating the task.
     // The environment seam is test-only and is never persisted.
-    if usage_tracker_enabled {
+    let usage_tracker_handle = if usage_tracker_enabled {
         let ark_for_tracker = ark.clone();
         let icon_cache_dir = engine_lock_path
             .parent()
             .map(|p| p.join("app-icons"))
             .unwrap_or_else(|| PathBuf::from("app-icons"));
         let opts = UsageTrackerOpts::from_env().with_icon_cache_dir(icon_cache_dir);
-        usage_tracker::spawn(ark_for_tracker, opts, usage_diagnostics.clone());
+        let handle = usage_tracker::spawn(ark_for_tracker, opts, usage_diagnostics.clone());
         usage_diagnostics.mark_running();
         eprintln!("[mundus-engine] usage_tracker spawned (in-process)");
+        Some(handle)
     } else {
         eprintln!("[mundus-engine] usage_tracker disabled by Engine settings");
-    }
+        None
+    };
     // Periodic DB backup. На каждом старте проверяем — если прошло >= 24h
     // с последнего, делаем online backup в `<data_dir>/backups/`. fire-and-forget
     // (background task), failure НЕ блокирует startup (см. db_backup module).
@@ -321,6 +323,12 @@ async fn run_core_worker() -> ExitCode {
     // MNDS-35: «Пропустить» договорился ставить обновление при выходе — это
     // выход. Пакет уже скачан, иначе Engine его не трогает.
     updater.install_on_quit();
+
+    // Flush the usage tracker's tail journal and close the open interval
+    // before the store goes away, so a restart leaves no unexplained hole.
+    if let Some(handle) = usage_tracker_handle {
+        handle.shutdown().await;
+    }
 
     // Stop new HTTP/WS work before draining runtime-owned processes.
     api_shutdown.begin_shutdown().await;

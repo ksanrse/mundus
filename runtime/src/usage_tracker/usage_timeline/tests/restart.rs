@@ -170,6 +170,92 @@ fn the_queue_bound_keeps_the_newest_and_never_grows_past_it() {
 }
 
 #[test]
+fn graceful_shutdown_leaves_no_unexplained_hole() {
+    // Simulates what `UsageTimeline::shutdown` does on the engine stop path:
+    // interrupt (close the open interval), flush the journal, persist every
+    // owed fragment, then force the final journal state. A restart after this
+    // replays nothing — the tail reached the store before the exit.
+    let dir = tempfile::tempdir().unwrap();
+    let key = app("app-a");
+    {
+        let mut before = timeline_in(dir.path());
+        step(&mut before, Some(key.clone()), 1_000, true);
+        // Thirty seconds in, the tail exists only in memory and on disk.
+        step(&mut before, Some(key.clone()), 1_030, true);
+        assert!(before.owed.is_empty());
+
+        // Shutdown sequence: close the open interval into the queue.
+        before.interrupt();
+        assert_eq!(before.owed.len(), 1);
+        before.flush_journal(1_030, false);
+        // The store accepts the closing fragment.
+        while !before.owed.is_empty() {
+            before.commit();
+        }
+        before.flush_journal(1_030, true);
+        assert!(before.owed.is_empty());
+        assert!(before.active.is_none());
+    }
+
+    // The next run finds an empty journal: nothing to replay, no hole.
+    let mut after = timeline_in(dir.path());
+    assert!(step(&mut after, None, 5_000, true).is_empty());
+    assert!(after.owed.is_empty());
+}
+
+#[test]
+fn a_restart_marks_the_downtime_gap_without_inventing_usage() {
+    // The previous run left a tail ending at 1_030 (in the journal, not yet
+    // owed). The next run starts at 5_000 — far past the max tick gap. The
+    // downtime between them is marked with a collection-down fragment.
+    let dir = tempfile::tempdir().unwrap();
+    let key = app("app-a");
+    {
+        let mut before = timeline_in(dir.path());
+        step(&mut before, Some(key.clone()), 1_000, true);
+        // Thirty seconds in, the tail is in the cursor and the journal.
+        step(&mut before, Some(key.clone()), 1_030, true);
+        assert!(before.owed.is_empty());
+    }
+
+    let mut after = timeline_in(dir.path()).with_gap_markers_for_test();
+    // First tick after the restart: the journal replays the tail, then the
+    // gap marker is queued behind the recovered range.
+    let replayed = step(&mut after, None, 5_000, true);
+    assert_eq!(replayed.len(), 2);
+    // The recovered range comes first, with its original key.
+    assert_eq!(ranges(&replayed)[0], (1_000, 1_030));
+    assert_eq!(replayed[0].key.tracked_app_id, "app-a");
+    // The gap marker covers the downtime and carries the collection-down flag.
+    assert_eq!(ranges(&replayed)[1], (1_030, 5_000));
+    assert!(replayed[1].key.is_collection_down);
+    assert_eq!(replayed[1].key.flags() & 4, 4);
+    // The gap marker is not idle and not private: it is its own kind.
+    assert!(!replayed[1].key.is_idle);
+    assert!(!replayed[1].key.is_private);
+}
+
+#[test]
+fn a_short_restart_gap_below_the_tick_budget_is_not_marked() {
+    // A restart within the max tick gap is normal scheduling jitter, not
+    // downtime worth marking.
+    let dir = tempfile::tempdir().unwrap();
+    let key = app("app-a");
+    {
+        let mut before = timeline_in(dir.path());
+        step(&mut before, Some(key.clone()), 1_000, true);
+        step(&mut before, Some(key.clone()), 1_030, true);
+    }
+
+    let mut after = timeline_in(dir.path()).with_gap_markers_for_test();
+    // max_gap_secs for a 5s poll is max(5*4, 60) = 60s. A 10s gap is below it.
+    let replayed = step(&mut after, None, 1_040, true);
+    assert_eq!(replayed.len(), 1);
+    assert_eq!(ranges(&replayed)[0], (1_000, 1_030));
+    assert!(!replayed[0].key.is_collection_down);
+}
+
+#[test]
 fn the_journal_is_scoped_to_one_device() {
     let dir = tempfile::tempdir().unwrap();
     let key = app("app-a");

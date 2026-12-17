@@ -90,6 +90,11 @@ struct AppActivity {
 
 impl AppActivity {
     fn add_compact_span(&mut self, span: &CompactSpan) {
+        // Gap markers are not app usage: they must not create a phantom app
+        // row or inflate a session count.
+        if span.is_collection_down() {
+            return;
+        }
         self.last_seen_at = later_instant(self.last_seen_at.take(), span.end_instant());
         if !span.is_idle() {
             self.session_count += 1;
