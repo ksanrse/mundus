@@ -135,7 +135,7 @@ test-check-plan:
 
 [private]
 test-release-bom:
-    node --test desktop/scripts/release-bom.test.mjs desktop/scripts/release-build-contract.test.mjs desktop/scripts/release-pipeline.test.mjs desktop/scripts/release-preflight.test.mjs desktop/scripts/release-channel-local.test.mjs desktop/scripts/release-manifest.test.mjs desktop/scripts/release-plan.test.mjs desktop/scripts/release-version.test.mjs desktop/scripts/build-macos-native.test.mjs desktop/scripts/macos-dock-policy.test.mjs desktop/scripts/publish-release.test.mjs desktop/scripts/package-macos-dmg.test.mjs desktop/scripts/macos-codesign.test.mjs desktop/scripts/verify-manifest-retry.test.mjs desktop/scripts/defender-gate.test.mjs
+    node --test desktop/scripts/release-bom.test.mjs desktop/scripts/release-build-contract.test.mjs desktop/scripts/release-pipeline.test.mjs desktop/scripts/release-preflight.test.mjs desktop/scripts/release-channel-local.test.mjs desktop/scripts/release-manifest.test.mjs desktop/scripts/release-plan.test.mjs desktop/scripts/release-version.test.mjs desktop/scripts/build-macos-native.test.mjs desktop/scripts/macos-dock-policy.test.mjs desktop/scripts/publish-release.test.mjs desktop/scripts/package-macos-dmg.test.mjs desktop/scripts/macos-codesign.test.mjs desktop/scripts/verify-manifest-retry.test.mjs desktop/scripts/defender-gate.test.mjs scripts/check-pr-title.test.mjs
 
 [private]
 test-desktop-contracts:

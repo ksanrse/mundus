@@ -124,6 +124,9 @@ CI на GitHub запускается на каждый PR и на push в `main
   В `manager/` таблицы `[lints]` нет, там действует один `-D warnings`.
 - Размер файла: больше 300 строк — предупреждение, больше 500 — ошибка
   (`scripts/check-source-size.mjs`). Список `GRANDFATHERED` только сокращается.
+- Заголовки коммитов и PR — на английском в формате Conventional Commits
+  (`feat(scope): description`, breaking — `feat!:`). CI проверяет PR title;
+  правила — `docs/conventional-commits.md`.
 - Нельзя `#[ignore]` без причины и тест, который «проходит» ранним `return`
   при провалившейся подготовке (`scripts/check-test-skips.mjs`).
 - Имя продукта — Mundus. Упоминания `kosmos`/`kepler` допустимы только с
