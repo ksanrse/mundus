@@ -9,6 +9,12 @@
 // and passes, the same way scripts/ui-bundle.mjs keeps the committed bundle
 // on a toolchain-less checkout. CI runs without nsh, so the gate bites on
 // machines that have the toolchain.
+//
+// The comparison also passes when the local `nsh` version differs from the
+// one stamped into the committed bundle (`rt.target?.("x.y.z")`). nsh is not
+// pinned in toolchain.json, so two toolchain versions emit different bytes
+// from identical sources; a byte comparison across versions would measure
+// the toolchain rather than the pages.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -33,11 +39,28 @@ if (probe.status !== 0) {
   console.log("bundle-freshness: no `nsh` on PATH; nothing to rebuild with, skipping");
   process.exit(0);
 }
+const localVersion = (probe.stdout ?? "").match(/(\d+\.\d+\.\d+)/)?.[1];
 
 const committed = path.join(UI, "bundle.js");
 if (!existsSync(committed)) {
   console.error("bundle-freshness: manager/ui/bundle.js is missing");
   process.exit(1);
+}
+
+// The bundler stamps the runtime version it built with into the output.
+// Byte-compare only when the local toolchain matches that stamp.
+const stamped = readFileSync(committed, "utf8").match(/target\)?\?\.\("(\d+\.\d+\.\d+)"\)/)?.[1];
+if (!localVersion || !stamped) {
+  console.log(
+    "bundle-freshness: cannot read the toolchain version (local nsh or the stamp in the committed bundle); skipping",
+  );
+  process.exit(0);
+}
+if (localVersion !== stamped) {
+  console.log(
+    `bundle-freshness: local nsh ${localVersion} differs from the ${stamped} that built the committed bundle; a byte comparison would measure the toolchain, not the pages, skipping`,
+  );
+  process.exit(0);
 }
 
 const mirror = mkdtempSync(path.join(os.tmpdir(), "mundus-bundle-check-"));
