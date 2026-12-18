@@ -1,16 +1,19 @@
-// Engine-side access for the importer: discovery from `engine.lock.json`, then
-// authenticated `POST /v1/rpc`.
+// Engine-side access for connector scripts: discovery from `engine.lock.json`,
+// then authenticated `POST /v1/rpc`.
 //
 // The only way in is the Engine's own API (docs/write-boundary.md): this
 // process never opens ark.db. Authentication is the lock-file token plus this
 // process's own PID, which the Engine re-checks against the calling user — the
 // token is read, never logged, and never written anywhere.
+//
+// Generic over the caller: `clientClass` identifies the script in the
+// `x-client-class` header and the request correlation id, so each connector
+// reports itself instead of inheriting another connector's name.
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 export const LOCK_FILE_NAME = "engine.lock.json";
-const CLIENT_CLASS = "hevy-import";
 
 /** Where the Engine keeps the lock file: the data dir, per platform. */
 export function resolveDataDir({ env = process.env, platform = process.platform } = {}) {
@@ -86,14 +89,17 @@ export async function readEngineLock(lockPath) {
  * operation — `ok: false` — throws, because a silent partial import is worse
  * than a stopped one.
  */
-export function createEngineClient({ lock, fetchImpl = fetch, pid = process.pid }) {
+export function createEngineClient({ lock, clientClass, fetchImpl = fetch, pid = process.pid }) {
+  if (typeof clientClass !== "string" || clientClass.trim() === "") {
+    throw new Error("createEngineClient needs a clientClass; it is sent as x-client-class");
+  }
   const endpoint = `http://127.0.0.1:${lock.httpPort}/v1/rpc`;
   const headers = {
     authorization: `Bearer ${lock.authToken}`,
     "content-type": "application/json",
     "x-kosmos-client-pid": String(pid),
     "x-kosmos-api-version": lock.apiVersion,
-    "x-client-class": CLIENT_CLASS,
+    "x-client-class": clientClass,
   };
   let requestCount = 0;
   async function call(operation, params = {}) {
@@ -102,7 +108,7 @@ export function createEngineClient({ lock, fetchImpl = fetch, pid = process.pid 
     // unless the request carries its own correlation id.
     requestCount += 1;
     const body = JSON.stringify({
-      _req_id: `${CLIENT_CLASS}-${pid}-${requestCount}`,
+      _req_id: `${clientClass}-${pid}-${requestCount}`,
       operation,
       ...params,
     });
@@ -143,15 +149,4 @@ export function createEngineClient({ lock, fetchImpl = fetch, pid = process.pid 
     return payload.data;
   }
   return { call, endpoint };
-}
-
-/** The live registration, so a write sends the version the Core expects. */
-export async function readWorkoutType(client, typeId) {
-  const data = await client.call("types.get", { typeId });
-  const version = data?.definition?.version;
-  const canonicalId = data?.summary?.typeId ?? typeId;
-  if (typeof version !== "string" || version === "") {
-    throw new Error(`Engine returned no version for ${typeId}`);
-  }
-  return { typeId: canonicalId, version };
 }
