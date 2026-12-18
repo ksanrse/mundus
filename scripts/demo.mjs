@@ -14,7 +14,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { createEngineClient, readEngineLock } from "../connectors/hevy/rpc.mjs";
+import { createEngineClient, readEngineLock } from "../connectors/lib/engine-rpc.mjs";
 import { refreshBundle, startDevServer } from "./ui-bundle.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -187,7 +187,7 @@ async function startEngine({ dataDir, engineExe }) {
     }
     try {
       const lock = await readEngineLock(lockPath);
-      const client = createEngineClient({ lock });
+      const client = createEngineClient({ lock, clientClass: "mundus-demo" });
       // Any read proves the port answers and the lock's token works.
       await client.call("time.running", {});
       return { client, pid: lock.pid };
