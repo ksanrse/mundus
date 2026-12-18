@@ -25,6 +25,7 @@ import {
 } from "./release-receipt.mjs";
 import { dmgName, installerName } from "./brand.mjs";
 import { isNightlyVersion } from "./release-version.mjs";
+import { buildReleaseNotes } from "./release-notes.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -126,110 +127,6 @@ export function publishAssetPaths({
     if (!existsSync(file)) die(`missing publish artifact: ${file}`);
   }
   return files;
-}
-
-// run(cmd, args) → { status, stdout, stderr } — injectable so tests never
-// touch git. Default implementation spawns in the desktop directory.
-function gitRun(cmd, args) {
-  const result = spawnSync(cmd, args, {
-    cwd: ROOT,
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  if (result.error) throw result.error;
-  return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
-}
-
-/**
- * GitHub release body: a header line plus every non-merge commit in
- * `fromCommit..toCommit` (exclusive of the previous release's source commit)
- * as `- <short sha> — <title> — @login`. Fails closed: a git error throws —
- * the release must never go out with no commit list. @login comes from the
- * GitHub commits API (`author.login`); if GitHub has no account for that
- * commit, the notes fall back to the git author name.
- */
-// The DMG is not notarized (KOS-349): a browser download is quarantined and
-// Gatekeeper blocks it, so the notes lead with the quarantine-free install.
-export const MACOS_INSTALL_NOTE =
-  "macOS: `curl -fsSL https://raw.githubusercontent.com/makekosmos/cortex/main/desktop/install-macos.sh | bash`";
-
-const LOGIN_RE = /^[A-Za-z0-9-]+(?:\[bot\])?$/;
-
-function defaultGetJson(apiPath) {
-  const result = spawnSync("gh", ["api", apiPath], { encoding: "utf8", env: process.env });
-  if (result.status !== 0) return null;
-  try {
-    return JSON.parse(result.stdout);
-  } catch {
-    return null;
-  }
-}
-
-/** Map full SHA → GitHub login (or null) by paging the commits API from `head`. */
-export function lookupCommitLogins({ repository, shas, head, getJson }) {
-  const wanted = new Set(shas);
-  const found = {};
-  if (!repository || wanted.size === 0) return found;
-  const fetchJson = getJson ?? defaultGetJson;
-  if (!getJson && !process.env.GH_TOKEN && !process.env.GITHUB_TOKEN) return found;
-  for (let page = 1; page <= 20 && Object.keys(found).length < wanted.size; page += 1) {
-    const data = fetchJson(`repos/${repository}/commits?sha=${head}&per_page=100&page=${page}`);
-    if (!Array.isArray(data) || data.length === 0) break;
-    for (const item of data) {
-      if (wanted.has(item.sha)) found[item.sha] = item.author?.login ?? null;
-    }
-    if (data.length < 100) break;
-  }
-  return found;
-}
-
-function formatCommitLine(commit, repository, login) {
-  const short = commit.sha.slice(0, 7);
-  const shaText = repository
-    ? `[${short}](https://github.com/${repository}/commit/${commit.sha})`
-    : short;
-  const who = login && LOGIN_RE.test(login) ? `@${login}` : commit.author;
-  return `- ${shaText} — ${commit.title} — ${who}`;
-}
-
-export function buildReleaseNotes({
-  version,
-  fromCommit,
-  toCommit,
-  run = gitRun,
-  repository,
-  getJson,
-} = {}) {
-  const header = `Mundus ${version} installers + manifest.\n\n${MACOS_INSTALL_NOTE}`;
-  const result = run("git", [
-    "log",
-    "--no-merges",
-    "--format=%H%x1f%s%x1f%an",
-    `${fromCommit}..${toCommit}`,
-  ]);
-  if (result.status !== 0)
-    die(
-      `git log ${fromCommit}..${toCommit} failed (${result.status}): ${result.stderr?.trim() || "unknown git error"}`,
-    );
-  const commits = result.stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [sha = "", title = "", author = ""] = line.split("\x1f");
-      return { sha, title, author: author.trim() };
-    });
-  const repo = repository || process.env.GITHUB_REPOSITORY;
-  const logins = lookupCommitLogins({
-    repository: repo,
-    shas: commits.map((commit) => commit.sha),
-    head: toCommit,
-    getJson,
-  });
-  const body = commits.length
-    ? commits.map((commit) => formatCommitLine(commit, repo, logins[commit.sha])).join("\n")
-    : "No non-merge commits.";
-  return `${header}\n\n${body}`;
 }
 
 /**
@@ -415,7 +312,12 @@ export async function main() {
       );
     } else {
       const baseline = previousReleaseBaseline({ repo: repository });
-      releaseNotes = buildReleaseNotes({ version, fromCommit: baseline.commit, toCommit: commit, repository });
+      releaseNotes = buildReleaseNotes({
+        version,
+        fromCommit: baseline.commit,
+        toCommit: commit,
+        repository,
+      });
     }
   }
 
@@ -458,9 +360,9 @@ export async function main() {
         "--notes",
         // A nightly says what it is on the release page itself.
         trial
-          ? `Пробная ночная сборка, собранная из \`${commit.slice(0, 12)}\`.\n\n` +
-            "Это не стабильный выпуск. Стабильный выпуск выходит отдельно, " +
-            `по ручному запуску.\n\n${releaseNotes}`
+          ? `Nightly build from \`${commit.slice(0, 12)}\`.\n\n` +
+            "This is not a stable release. Stable releases are published separately " +
+            `through a manual workflow run.\n\n${releaseNotes}`
           : releaseNotes,
         ...channelFlags,
       ],
