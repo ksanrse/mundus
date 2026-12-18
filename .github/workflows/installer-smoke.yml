@@ -410,3 +410,26 @@ jobs:
               throw "stale $($p.Name) (pid $($p.Id)) from $($p.Path) at FileVersion $((Get-Item $p.Path).VersionInfo.FileVersion)"
             }
           }
+
+      - name: Collect NSIS diagnostic log
+        if: always()
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:TEMP 'mundus-installer-diagnostic.log'
+          if (Test-Path $log) {
+            $dest = Join-Path $env:RUNNER_TEMP 'installer-diagnostics'
+            New-Item -ItemType Directory -Force $dest | Out-Null
+            Copy-Item $log $dest -Force
+            Get-Content $log | Write-Host
+          } else {
+            Write-Host 'NSIS diagnostic log not found'
+          }
+
+      - name: Upload NSIS diagnostic log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installer-diagnostics-upgrade
+          path: ${{ runner.temp }}/installer-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 1
