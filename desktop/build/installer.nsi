@@ -136,6 +136,7 @@ LangString MSG_PRIVILEGED_SVC_LEFT ${LANG_RUSSIAN} "Служба Mundus всё �
 ; (the subcommand skips its own pid, so the helper never kills itself).
 !macro InstallDiagnosticLog message
   FileOpen $R7 "$TEMP\mundus-installer-diagnostic.log" a
+  FileSeek $R7 0 END
   FileWrite $R7 "${message}$\r$\n"
   FileClose $R7
 !macroend
@@ -170,7 +171,6 @@ LangString MSG_PRIVILEGED_SVC_LEFT ${LANG_RUSSIAN} "Служба Mundus всё �
   ; back to the parent before the swap.
   SetOutPath "$INSTDIR"
   nsExec::ExecToLog '"$INSTDIR\resources.next\engine\mundus-engine.exe" --shutdown'
-  !insertmacro InstallDiagnosticLog "shutdown_returned"
   nsExec::ExecToStack '"$INSTDIR\resources.next\engine\mundus-engine.exe" kill-product-processes'
   ; ExecToStack pushes exit code first. A survivor still pins files, so a
   ; non-zero exit aborts the install — the staged payload is removed again
