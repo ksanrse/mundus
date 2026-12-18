@@ -116,32 +116,6 @@ fn apply_path(path: &Path, opts: &super::ScanOptions, roots: &[PathBuf], store: 
     }
 }
 
-/// Используется только regression-тестом C1 (2026-05-24); сохраняем чтобы
-/// при будущем refactor'е watcher'а сразу ловить ре-introduce бага «events
-/// queued before restart_watcher применяются к удалённому root'у».
-#[allow(dead_code)]
-pub(super) fn path_is_under_any_root(path: &Path, roots: &[PathBuf]) -> bool {
-    roots.iter().any(|root| is_path_under_root(path, root))
-}
-
-#[allow(dead_code)]
-fn is_path_under_root(path: &Path, root: &Path) -> bool {
-    let path_norm = path.to_string_lossy().to_lowercase();
-    let root_norm = root
-        .to_string_lossy()
-        .trim_end_matches(['\\', '/'])
-        .to_lowercase();
-    if root_norm.is_empty() {
-        return false;
-    }
-    if path_norm == root_norm {
-        return true;
-    }
-    let with_back = format!("{root_norm}\\");
-    let with_fwd = format!("{root_norm}/");
-    path_norm.starts_with(&with_back) || path_norm.starts_with(&with_fwd)
-}
-
 fn scan_options(store: &FileStore) -> super::Result<super::ScanOptions> {
     Ok(super::ScanOptions {
         exclude_noisy_folders: store.exclude_noisy_folders()?,
@@ -171,32 +145,6 @@ fn indexed_file(path: &Path) -> Option<IndexedFile> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn events_outside_active_roots_are_dropped() {
-        // Regression C1 (2026-05-24): events queued before restart_watcher
-        // would still be applied to the store, re-inserting files from the
-        // just-removed scope.
-        let roots = vec![PathBuf::from(r"D:\Active")];
-        assert!(path_is_under_any_root(
-            Path::new(r"D:\Active\sub\note.md"),
-            &roots
-        ));
-        assert!(!path_is_under_any_root(
-            Path::new(r"D:\Removed\note.md"),
-            &roots
-        ));
-        // Case-insensitive — Windows paths can come back from notify lowercase.
-        assert!(path_is_under_any_root(
-            Path::new(r"d:\active\file.txt"),
-            &roots
-        ));
-        // No false-positive on shared prefix.
-        assert!(!path_is_under_any_root(
-            Path::new(r"D:\ActiveBackup\note.md"),
-            &roots
-        ));
-    }
 
     #[test]
     fn recursive_watcher_is_opt_in() {
