@@ -16,7 +16,7 @@ import {
   createEngineClient,
   readEngineLock,
   resolveDataDir,
-} from "../connectors/hevy/rpc.mjs";
+} from "../connectors/lib/engine-rpc.mjs";
 import { buildWorkoutDrafts, readSetRows } from "../connectors/hevy/workout.mjs";
 
 const USAGE = `Usage: node scripts/hevy-import.mjs (--csv <file> | --live) [options]
@@ -177,7 +177,7 @@ async function run(options) {
 
   const dataDir = options.dataDir ?? resolveDataDir();
   const lock = await readEngineLock(path.join(dataDir, LOCK_FILE_NAME));
-  const client = createEngineClient({ lock });
+  const client = createEngineClient({ lock, clientClass: "hevy-import" });
   const result = await runImport({
     client,
     drafts,

@@ -10,7 +10,11 @@ import { SOURCE } from "../connectors/hevy/canonical.mjs";
 import { readCsvRecords } from "../connectors/hevy/csv.mjs";
 import { classify, runImport, stableJson } from "../connectors/hevy/import.mjs";
 import { fetchHevySetRows } from "../connectors/hevy/live.mjs";
-import { createEngineClient, readEngineLock, resolveDataDir } from "../connectors/hevy/rpc.mjs";
+import {
+  createEngineClient,
+  readEngineLock,
+  resolveDataDir,
+} from "../connectors/lib/engine-rpc.mjs";
 import { EXPORT_COLUMNS, buildWorkoutDrafts, readSetRows } from "../connectors/hevy/workout.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -148,6 +152,7 @@ test("the client posts to /v1/rpc with the lock file's token and this pid", asyn
   const requests = [];
   const client = createEngineClient({
     lock: { httpPort: 41234, authToken: "token-from-lock", apiVersion: "1.0.0" },
+    clientClass: "hevy-import",
     pid: 4242,
     fetchImpl: async (url, init) => {
       requests.push({ url, init });
@@ -177,6 +182,7 @@ test("the client posts to /v1/rpc with the lock file's token and this pid", asyn
 test("a failed operation throws with the Engine's own error text", async () => {
   const client = createEngineClient({
     lock: { httpPort: 1, authToken: "t", apiVersion: "1.0.0" },
+    clientClass: "hevy-import",
     fetchImpl: async () => ({
       ok: false,
       status: 502,
