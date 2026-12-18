@@ -3,7 +3,14 @@ use super::super::{sealed, CommandClass, CommandContext, DbError, StoreReadQuery
 #[derive(serde::Serialize)]
 pub(crate) enum SystemReadQuery {
     SyncKeyValue(String),
-    ValidateSnapshot { db_path: String, backup_id: String },
+    ValidateSnapshot {
+        db_path: String,
+        backup_id: String,
+    },
+    /// Page-level breakdown of the store database for the Manager's storage
+    /// page. Store-owned read: the runtime used to open a second connection
+    /// to ark.db for this SQL.
+    StorageBreakdown,
 }
 
 impl sealed::Sealed for SystemReadQuery {}
@@ -39,6 +46,7 @@ impl StoreReadQuery for SystemReadQuery {
                 serde_json::to_value(validation)
                     .map_err(|error| DbError::Storage(error.to_string()))
             }
+            Self::StorageBreakdown => capabilities.storage().breakdown().map_err(DbError::Storage),
         }
     }
 }

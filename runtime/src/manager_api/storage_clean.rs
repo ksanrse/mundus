@@ -46,7 +46,9 @@ fn resolve_targets(data_dir: &Path, package_root: &Path, id: &str) -> Result<Vec
     if !is_cleanable(id) {
         return Err(format!("категория {id} не предназначена для очистки"));
     }
-    let value = full_breakdown(data_dir, package_root);
+    // Cleanable rows never include the database category, so the kernel page
+    // breakdown is irrelevant here and no parts are threaded through.
+    let value = full_breakdown(data_dir, package_root, None);
     let category = value["categories"]
         .as_array()
         .and_then(|categories| {

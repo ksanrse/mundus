@@ -249,6 +249,19 @@ pub(super) async fn db_backup_list(state: &Arc<ServiceState>) -> Result<Value, S
     Ok(json!({ "backups": backups }))
 }
 
+/// Page-level breakdown of the store database for the Manager's storage
+/// page. The SQL lives in `::store` and runs on the store's own read
+/// snapshot; the runtime assembles the file-level rows around the parts.
+pub(super) async fn storage_breakdown(state: &Arc<ServiceState>) -> Result<Value, String> {
+    get_db_handle(state)?
+        .query_with_store(
+            db::CommandContext::engine(),
+            db::SystemReadQuery::StorageBreakdown,
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
 pub(super) async fn db_backup_validate(
     state: &Arc<ServiceState>,
     backup_id: String,
