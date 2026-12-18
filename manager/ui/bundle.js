@@ -5102,11 +5102,23 @@ function dispatch(name, args = {}) {
 		session?.command(name, args);
 	} catch {}
 }
+/** The stored value of a settings toggle that is not the pressed boolean. */
+const settingsToggleValue = { updateChannel: (pressed) => pressed ? "nightly" : "stable" };
 /**
 * What a press means. Irreversible Engine operations ask first, and everything
 * else is a plain call.
 */
 function command(name, args = {}) {
+	if (name.startsWith("settings.") && typeof args.value === "boolean") {
+		const key = name.slice(9);
+		const map = settingsToggleValue[key] ?? ((pressed) => pressed);
+		patch({ settings: {
+			...state().settings,
+			[key]: map(args.value)
+		} });
+		dispatch(name, args);
+		return;
+	}
 	switch (name) {
 		case "server.stop":
 			confirmStop.set(true);
@@ -5129,34 +5141,6 @@ function command(name, args = {}) {
 				...state().sync,
 				ownCode: ""
 			} });
-			return;
-		case "settings.autostart":
-			patch({ settings: {
-				...state().settings,
-				autostart: Boolean(args.value)
-			} });
-			dispatch(name, args);
-			return;
-		case "settings.telemetry":
-			patch({ settings: {
-				...state().settings,
-				telemetry: Boolean(args.value)
-			} });
-			dispatch(name, args);
-			return;
-		case "settings.autoCrashReport":
-			patch({ settings: {
-				...state().settings,
-				autoCrashReport: Boolean(args.value)
-			} });
-			dispatch(name, args);
-			return;
-		case "settings.updateChannel":
-			patch({ settings: {
-				...state().settings,
-				updateChannel: args.value ? "nightly" : "stable"
-			} });
-			dispatch(name, args);
 			return;
 		case "route":
 			go(String(args.route));
