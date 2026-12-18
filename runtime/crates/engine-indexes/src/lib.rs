@@ -31,7 +31,6 @@
 // did when this code lived inside the engine crate.
 // `crate::brand` — engine_base::brand (privileged::brand is a separate
 // service-branding submodule); `crate::priority` — BackgroundThreadGuard.
-#[allow(unused_imports)]
 pub(crate) use engine_base::{brand, priority};
 
 pub mod app_index;
