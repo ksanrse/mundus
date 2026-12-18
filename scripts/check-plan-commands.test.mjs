@@ -58,6 +58,12 @@ test("selective checks emit just recipes and Rust stays on cargo", async () => {
     "test:rust",
   ]);
   assert.deepEqual(run(["manager/src/app.rs"]), ["brand", "test-skips", "manager"]);
+  assert.deepEqual(run(["manager/ui/App.tsx"]), [
+    "brand",
+    "test-skips",
+    "manager",
+    "bundle-freshness",
+  ]);
 });
 
 test("pre-commit emits the source-size safeguard", async () => {
