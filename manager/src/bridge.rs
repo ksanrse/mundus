@@ -283,30 +283,34 @@ impl NativeComponent for ManagerBridge {
             // Pairing decisions (KOS-369): the Engine closes the handshake.
             "sync.accept" => loader.then_reload(
                 "sync",
-                "accept_pairing",
+                "sync.pair.accept",
                 json!({ "device_id": Self::id(args) }),
                 "devices",
             ),
             "sync.decline" => loader.then_reload(
                 "sync",
-                "decline_pairing",
+                "sync.pair.decline",
                 json!({ "device_id": Self::id(args) }),
                 "devices",
             ),
             // The code this computer shows: the Engine escalates the bind to a
-            // LAN-reachable ticket only when asked for one.
-            "pairing.code" => {
-                loader.call("sync.ownCode", "show_pairing_code", json!({}), Some(ticket))
-            }
+            // LAN-reachable ticket only when asked for one, so the ask carries
+            // the all-interfaces bind the kernel requires explicitly.
+            "pairing.code" => loader.call(
+                "sync.ownCode",
+                "sync.pair.show",
+                json!({ "bind": "all_interfaces" }),
+                Some(ticket),
+            ),
             "connect.code" => loader.then_reload(
                 "sync",
-                "connect_with_pairing_code",
-                json!({ "pairing_code": Self::id(args) }),
+                "sync.pair.connect",
+                json!({ "pairing_code": Self::id(args), "bind": "all_interfaces" }),
                 "devices",
             ),
             "device.unlink" => loader.then_reload(
                 "sync",
-                "disconnect_peer",
+                "sync.disconnect",
                 json!({ "device_id": Self::id(args) }),
                 "devices",
             ),
