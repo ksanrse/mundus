@@ -128,9 +128,9 @@ test("core/ is first-party and checked like everything else", async () => {
 
 test("only the explicit debt baseline is grandfathered", async () => {
   const result = await runFixture({
+    "runtime/src/engine_control.rs": lines(501),
     "runtime/src/main.rs": lines(501),
     "runtime/src/usage_tracker/mod.rs": lines(501),
-    "runtime/src/focus.rs": lines(501),
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /3 grandfathered file/);

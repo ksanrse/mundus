@@ -58,8 +58,6 @@ pub(crate) enum CommandClass {
 pub enum CommandSource {
     Engine,
     System,
-    #[allow(dead_code)]
-    ApplicationPackage(String),
     DeviceId(String),
 }
 
@@ -100,9 +98,6 @@ impl CommandContext {
         match &self.source {
             CommandSource::Engine => "engine".to_owned(),
             CommandSource::System => "system".to_owned(),
-            CommandSource::ApplicationPackage(package_id) => {
-                format!("application-package:{package_id}")
-            }
             CommandSource::DeviceId(device_id) => format!("device:{device_id}"),
         }
     }
@@ -111,9 +106,6 @@ impl CommandContext {
         match &self.source {
             CommandSource::DeviceId(peer_id) => Ok(peer_id),
             CommandSource::Engine | CommandSource::System => Err(DbError::Permission(
-                "authenticated sync principal required".into(),
-            )),
-            CommandSource::ApplicationPackage(_) => Err(DbError::Permission(
                 "authenticated sync principal required".into(),
             )),
         }
@@ -135,9 +127,6 @@ impl CommandContext {
         }
         match &self.source {
             CommandSource::System | CommandSource::DeviceId(_) => Ok(()),
-            CommandSource::ApplicationPackage(_) => {
-                Err(DbError::Permission("sync principal required".into()))
-            }
             CommandSource::Engine => Err(DbError::Permission("sync principal required".into())),
         }
     }
@@ -152,18 +141,16 @@ impl CommandContext {
             CommandSource::DeviceId(_) => {
                 Err(DbError::Permission("sync peer identity mismatch".into()))
             }
-            CommandSource::ApplicationPackage(_) | CommandSource::Engine => {
-                Err(DbError::Permission("sync principal required".into()))
-            }
+            CommandSource::Engine => Err(DbError::Permission("sync principal required".into())),
         }
     }
 
     fn require_engine(&self) -> Result<(), DbError> {
         match &self.source {
             CommandSource::Engine => Ok(()),
-            CommandSource::DeviceId(_)
-            | CommandSource::ApplicationPackage(_)
-            | CommandSource::System => Err(DbError::Permission("engine principal required".into())),
+            CommandSource::DeviceId(_) | CommandSource::System => {
+                Err(DbError::Permission("engine principal required".into()))
+            }
         }
     }
 }

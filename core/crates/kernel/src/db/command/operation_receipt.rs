@@ -135,12 +135,12 @@ mod tests {
             CommandClass::Interactive,
             CommandSource::Engine,
         );
-        let package = CommandContext::from_trusted_principal(
-            CommandClass::Interactive,
-            CommandSource::ApplicationPackage("reader".into()),
+        let device = CommandContext::from_trusted_principal(
+            CommandClass::SyncLive,
+            CommandSource::DeviceId("device-1".into()),
         );
 
         assert_eq!(engine.operation_principal(), "engine");
-        assert_eq!(package.operation_principal(), "application-package:reader");
+        assert_eq!(device.operation_principal(), "device:device-1");
     }
 }
