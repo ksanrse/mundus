@@ -144,7 +144,9 @@ fn indexed_file(path: &Path) -> Option<IndexedFile> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ScanOptions;
     use super::*;
+    use tempfile::tempdir;
 
     #[test]
     fn recursive_watcher_is_opt_in() {
@@ -154,5 +156,41 @@ mod tests {
         assert!(!watcher_enabled_from(None));
         assert!(!watcher_enabled_from(Some("0")));
         assert!(watcher_enabled_from(Some("1")));
+    }
+
+    #[test]
+    fn apply_path_drops_events_from_removed_roots() {
+        // Regression C1 (2026-05-24): events queued before restart_watcher may
+        // originate from a now-removed scope. apply_path re-reads the active
+        // roots per event and drops anything outside them, so the watcher
+        // cannot re-insert files the user just removed.
+        let data = tempdir().unwrap();
+        let active_root = tempdir().unwrap();
+        let removed_root = tempdir().unwrap();
+        let store = FileStore::open(&data.path().join("files.db")).unwrap();
+        // include_hidden: tempfile leaves are dot-dirs (.tmpXXXX); with
+        // hidden filtering on, a full path under one is rejected before the
+        // roots membership check is what decides the outcome. This test
+        // targets the roots check, so hidden filtering stays off.
+        let opts = ScanOptions {
+            exclude_noisy_folders: true,
+            respect_gitignore: true,
+            include_hidden: true,
+            ntfs_accelerated: false,
+            ignore_patterns: Vec::new(),
+        };
+        let roots = vec![active_root.path().to_path_buf()];
+
+        let stale = removed_root.path().join("stale-note.md");
+        std::fs::write(&stale, "v1").unwrap();
+        apply_path(&stale, &opts, &roots, &store);
+        assert!(store.search("stale-note", 10).unwrap().is_empty());
+
+        // Positive control: the same call applies an event from an active
+        // root, so the drop above is selective rather than drop-everything.
+        let fresh = active_root.path().join("fresh-note.md");
+        std::fs::write(&fresh, "v1").unwrap();
+        apply_path(&fresh, &opts, &roots, &store);
+        assert_eq!(store.search("fresh-note", 10).unwrap().len(), 1);
     }
 }
