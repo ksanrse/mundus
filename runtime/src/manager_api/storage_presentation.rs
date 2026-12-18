@@ -28,25 +28,31 @@ fn expand_details(category: &mut Value, id: &str) {
 /// Leftovers of retired features and of the old plugin/extension system: the
 /// Storage page names them so a row says what it is, and the startup legacy
 /// sweep (`crate::legacy_sweep`) removes them without a button.
+/// Purpose text for the manual-backups row; kept in a const so the match
+/// arm stays within the 100-column line guard.
+const MANUAL_BACKUPS_PURPOSE: &str =
+    "Старый каталог ручных копий до появления ротации — удаляется автоматически при запуске.";
+
 fn legacy_purpose(name: &str) -> Option<&'static str> {
     match name {
-        "dictation" | "dictation-config.json" | "dictation-config.json.bak"
-        | "dictation-gpui-panic.log" | "dictation-gpui-diagnostics.log"
-        | "dictation-stats.json" => Some(
-            "Устаревшие данные отключённой диктовки — удаляются автоматически при запуске.",
-        ),
+        "dictation"
+        | "dictation-config.json"
+        | "dictation-config.json.bak"
+        | "dictation-gpui-panic.log"
+        | "dictation-gpui-diagnostics.log"
+        | "dictation-stats.json" => {
+            Some("Устаревшие данные отключённой диктовки — удаляются автоматически при запуске.")
+        }
         "benchmarks" => {
             Some("Старые результаты ручных бенчмарков — удаляются автоматически при запуске.")
         }
-        "manual-backups" => Some(
-            "Старый каталог ручных копий до появления ротации — удаляется автоматически при запуске.",
-        ),
-        "plugins-autostart.json" | "plugins-releases.json" => Some(
-            "Остатки старой системы плагинов — удаляются автоматически при запуске.",
-        ),
-        "extensions" | "extensions-data" | "extensions-backups" | "extensions-tmp" => Some(
-            "Остатки старой системы расширений — удаляются автоматически при запуске.",
-        ),
+        "manual-backups" => Some(MANUAL_BACKUPS_PURPOSE),
+        "plugins-autostart.json" | "plugins-releases.json" => {
+            Some("Остатки старой системы плагинов — удаляются автоматически при запуске.")
+        }
+        "extensions" | "extensions-data" | "extensions-backups" | "extensions-tmp" => {
+            Some("Остатки старой системы расширений — удаляются автоматически при запуске.")
+        }
         _ => None,
     }
 }
@@ -155,8 +161,8 @@ fn file_label(path: &Path, category: &str) -> String {
     label.into()
 }
 
-pub(super) fn describe(value: &mut Value) {
-    provenance::database_breakdown(value);
+pub(super) fn describe(value: &mut Value, db_parts: Option<&Value>) {
+    provenance::database_breakdown(value, db_parts);
     let Some(categories) = value["categories"].as_array_mut() else {
         return;
     };
@@ -212,7 +218,7 @@ mod tests {
         let mut value = json!({"categories":[
             {"id":"runtime_state", "detail":[{"path": dev_path, "bytes":16}]}
         ]});
-        describe(&mut value);
+        describe(&mut value, None);
         assert_eq!(
             value["categories"][0]["detail"][0]["label"],
             "Идентификатор устройства для синхронизации"
@@ -228,7 +234,7 @@ mod tests {
             {"id":"settings", "detail":[{"path": app_path, "bytes":12}]},
             {"id":"database", "detail":[{"id":"schema", "label": schema_label, "bytes":123}]}
         ]});
-        describe(&mut value);
+        describe(&mut value, None);
         assert!(!value["categories"]
             .as_array()
             .unwrap()

@@ -122,6 +122,7 @@ pub(crate) const OPERATION_NAMES: &[&str] = &[
     "backup.list",
     "backup.check",
     "backup.restore",
+    "storage.breakdown",
     "usage.log.compact",
     "sync.start",
     "sync.stop",
@@ -383,19 +384,18 @@ pub(crate) enum Request {
     #[serde(rename = "backup.create")]
     DbBackup { dest_path: String },
 
-    /// privileged snapshot ops над Core-owned `<db_dir>/backups/`.
-    /// `backup_id` — только basename файла из этой директории (см.
-    /// `db::validate_snapshot_id`), никаких произвольных путей.
-    /// Restore применяется через SQLite Online Backup API в live conn под
-    /// `BACKUP_GATE` + глобальным DB mutex — нет момента с отсутствующей
-    /// primary DB. См. `.agent/tasks/2026-09-15-ark-snapshot-restore-rpc/`.
+    /// privileged snapshot ops над Core-owned `<db_dir>/backups/`; `backup_id`
+    /// — только basename (см. `db::validate_snapshot_id`), без произвольных путей.
+    /// Restore — SQLite Online Backup API в live conn под `BACKUP_GATE` + глобальным
+    /// DB mutex. См. `.agent/tasks/2026-09-15-ark-snapshot-restore-rpc/`.
     #[serde(rename = "backup.list")]
     DbBackupList,
     #[serde(rename = "backup.check")]
     DbBackupValidate { backup_id: String },
     #[serde(rename = "backup.restore")]
     DbBackupRestore { backup_id: String },
-
+    #[serde(rename = "storage.breakdown")]
+    StorageBreakdown,
     /// один батч компакции `usage_sync_log` (правило — в
     /// Компактор usage-журнала находится в
     /// `::store::usage_sync_log`). Engine maintenance loop вызывает его
