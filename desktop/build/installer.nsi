@@ -134,6 +134,12 @@ LangString MSG_PRIVILEGED_SVC_LEFT ${LANG_RUSSIAN} "Служба Mundus всё �
 ; Order: `--shutdown` asks the running Engine to exit gracefully on its own
 ; control path; `kill-product-processes` then force-kills whatever is left
 ; (the subcommand skips its own pid, so the helper never kills itself).
+!macro InstallDiagnosticLog message
+  FileOpen $R7 "$TEMP\mundus-installer-diagnostic.log" a
+  FileWrite $R7 "${message}$\r$\n"
+  FileClose $R7
+!macroend
+
 !macro StopProductProcesses
   ; Repair leftovers of a crashed previous run: an orphaned resources.old
   ; is the last good payload — restore it when resources is gone; stale
@@ -153,8 +159,10 @@ LangString MSG_PRIVILEGED_SVC_LEFT ${LANG_RUSSIAN} "Служба Mundus всё �
   File /r "${STAGE_DIR}\resources\*"
   IfFileExists "$INSTDIR\resources.next\engine\mundus-engine.exe" 0 +2
     Goto stage_ok
+    !insertmacro InstallDiagnosticLog "staging_failed"
     Abort "$(ABORT_STAGING_FAILED)"
   stage_ok:
+  !insertmacro InstallDiagnosticLog "stage_ok"
   ; KOS-309: SetOutPath also changes the installer process' own working
   ; directory, and Windows refuses to rename a directory that is some
   ; process' CWD. Leaving it at resources.next made the resources.next ->
@@ -162,12 +170,14 @@ LangString MSG_PRIVILEGED_SVC_LEFT ${LANG_RUSSIAN} "Служба Mundus всё �
   ; back to the parent before the swap.
   SetOutPath "$INSTDIR"
   nsExec::ExecToLog '"$INSTDIR\resources.next\engine\mundus-engine.exe" --shutdown'
+  !insertmacro InstallDiagnosticLog "shutdown_returned"
   nsExec::ExecToStack '"$INSTDIR\resources.next\engine\mundus-engine.exe" kill-product-processes'
   ; ExecToStack pushes exit code first. A survivor still pins files, so a
   ; non-zero exit aborts the install — the staged payload is removed again
   ; so a retry starts clean.
   Pop $R8
   Pop $R9
+  !insertmacro InstallDiagnosticLog "kill exit=$R8 output=$R9"
   IntCmp $R8 0 kill_done
     RMDir /r "$INSTDIR\resources.next"
     Abort "$(ABORT_KILL_FAILED)"
@@ -175,6 +185,7 @@ LangString MSG_PRIVILEGED_SVC_LEFT ${LANG_RUSSIAN} "Служба Mundus всё �
 !macroend
 
 Function .onInit
+  !insertmacro InstallDiagnosticLog "init version=${PRODUCT_VERSION} instdir=$INSTDIR"
   ; Electron-era updater passes arguments like --updated and --force-run.
   ; NSIS does not recognise them, so we simply ignore them rather than failing.
 
@@ -217,6 +228,7 @@ FunctionEnd
 
 Section "Install"
   SetShellVarContext current
+  !insertmacro InstallDiagnosticLog "section_install_start"
 
   ; Stop all product processes before touching files or registry.
   !insertmacro StopProductProcesses
@@ -236,31 +248,38 @@ Section "Install"
   ; leftover process still holds the dir, so abort with the old install
   ; intact.
   Delete "$INSTDIR\Uninstall.exe"
+  !insertmacro InstallDiagnosticLog "swap_aside_start"
   ClearErrors
   IfFileExists "$INSTDIR\resources\*.*" 0 swap_in
     Rename "$INSTDIR\resources" "$INSTDIR\resources.old"
     IfErrors payload_locked
   swap_in:
+  !insertmacro InstallDiagnosticLog "swap_in_start"
   ClearErrors
   Rename "$INSTDIR\resources.next" "$INSTDIR\resources"
   IfErrors payload_rollback
   Goto payload_swapped
 payload_locked:
+  !insertmacro InstallDiagnosticLog "payload_locked"
   Abort "$(ABORT_PAYLOAD_LOCKED)"
 payload_rollback:
+  !insertmacro InstallDiagnosticLog "payload_rollback"
   IfFileExists "$INSTDIR\resources.old\*.*" 0 +2
     Rename "$INSTDIR\resources.old" "$INSTDIR\resources"
   Abort "$(ABORT_PAYLOAD_ROLLBACK)"
 payload_swapped:
+  !insertmacro InstallDiagnosticLog "payload_swapped"
   IfFileExists "$INSTDIR\resources.old\*.*" 0 +2
     RMDir /r "$INSTDIR\resources.old"
 
   ; KOS-233: install the Engine bundled with this build. The subcommand is
   ; monotonic and refuses to downgrade a newer Engine left by a later
   ; Desktop version; KOS-306 moved it off the script host into the staged exe.
+  !insertmacro InstallDiagnosticLog "engine_install_start"
   nsExec::ExecToStack '"${ENGINE_STAGED}\mundus-engine.exe" install --manifest "${ENGINE_STAGED}\engine-manifest.json" --target-root "${ENGINE_ROOT}"'
   Pop $0
   Pop $1
+  !insertmacro InstallDiagnosticLog "engine_install exit=$0 output=$1"
   StrCmp $0 "0" engine_ready
     Abort "$(ABORT_ENGINE_INSTALL): $1"
   engine_ready:
@@ -284,6 +303,7 @@ payload_swapped:
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   Call StartEngine
+  !insertmacro InstallDiagnosticLog "install_complete"
 SectionEnd
 
 ; If the privileged service is registered, offer one elevated uninstall via
