@@ -3694,6 +3694,13 @@ var connectors = [{
 	"icon": "pulse",
 	"logo": "connectors/hevy/icon.png",
 	"sync": ["in"],
+	"verify": {
+		"url": "https://api.hevyapp.com/v1/workouts?page=1&pageSize=1",
+		"headers": {
+			"api-key": "{key}",
+			"accept": "application/json"
+		}
+	},
 	"homepage": "https://hevyapp.com",
 	"connection": [{
 		"type": "api",
