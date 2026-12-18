@@ -22,7 +22,6 @@ rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-semver.workspace = true
 sha2.workspace = true
 chrono.workspace = true
 uuid.workspace = true
@@ -52,6 +51,9 @@ windows = { version = "0.62", features = [
 
 [dev-dependencies]
 tempfile.workspace = true
+# Test-only: build_info.rs asserts the dev-channel version stays semver for
+# the updater. Not used by production code in this crate.
+semver.workspace = true
 
 [lints]
 workspace = true
