@@ -149,7 +149,7 @@ pub fn resolve_object_type_version(
 pub fn list_type_summaries(conn: &Connection) -> Result<Vec<TypeSummary>, String> {
     let mut stmt = conn
         .prepare(concat!(
-            "SELECT id,owner_kind,owner_id,current_version,status,base_type_id FROM ",
+            "SELECT id,name,owner_kind,owner_id,current_version,status,base_type_id FROM ",
             "object_types ORDER BY id ASC"
         ))
         .map_err(|e| e.to_string())?;
@@ -157,11 +157,12 @@ pub fn list_type_summaries(conn: &Connection) -> Result<Vec<TypeSummary>, String
         .query_map([], |r| {
             Ok(TypeSummary {
                 type_id: r.get(0)?,
-                owner_kind: r.get(1)?,
-                owner_id: r.get(2)?,
-                current_version: r.get(3)?,
-                status: r.get(4)?,
-                base_type_id: r.get(5)?,
+                name: r.get(1)?,
+                owner_kind: r.get(2)?,
+                owner_id: r.get(3)?,
+                current_version: r.get(4)?,
+                status: r.get(5)?,
+                base_type_id: r.get(6)?,
             })
         })
         .map_err(|e| e.to_string())?
