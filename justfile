@@ -22,6 +22,7 @@ check-fast:
     node scripts/check-skills.mjs
     node scripts/check-doc-unicode.mjs
     node scripts/check-format.mjs
+    node scripts/check-bundle-freshness.mjs
     cargo fmt --all -- --check
 
 # Rewrite the formatting of the files this branch changed, Rust included.
