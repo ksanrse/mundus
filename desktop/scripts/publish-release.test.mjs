@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildReleaseNotes, lookupCommitLogins, MACOS_INSTALL_NOTE } from "./publish-release.mjs";
+import { buildReleaseNotes, lookupCommitLogins, MACOS_INSTALL_NOTE } from "./release-notes.mjs";
 import { previousReleaseBaseline, RELEASE_REPO } from "./release-plan.mjs";
 import { RELEASE_MANIFEST_FILE } from "./release-manifest.mjs";
 
@@ -9,6 +9,7 @@ const TO = "a".repeat(40);
 const REPO = "makekosmos/cortex";
 const SHA1 = "abc1234" + "a".repeat(33);
 const SHA2 = "def5678" + "b".repeat(33);
+const SHA3 = "cba9012" + "c".repeat(33);
 
 // Same fake-run shape as release-plan.test.mjs: match the joined command
 // line by prefix, unmatched commands fail loudly.
@@ -27,12 +28,12 @@ function fakeRun(handlers) {
 
 const gitLogPrefix = `git log --no-merges --format=%H%x1f%s%x1f%an ${FROM}..${TO}`;
 
-test("release notes list every commit as sha, title, and @login", () => {
+test("release notes group conventional commits and link their PRs", () => {
   const { run, calls } = fakeRun([
     [
       `git log --no-merges`,
       {
-        stdout: `${SHA1}\x1ffix(engine): restart stalled supervisor\x1fJane Doe\n${SHA2}\x1ffeat(manager): add tray menu\x1fJack\n`,
+        stdout: `${SHA1}\x1ffix(engine): restart stalled supervisor (#101)\x1fJane Doe\n${SHA2}\x1ffeat(manager): add tray menu (#102)\x1fJack\n`,
       },
     ],
   ]);
@@ -52,8 +53,10 @@ test("release notes list every commit as sha, title, and @login", () => {
     notes,
     "Mundus 0.10.7 installers + manifest.\n\n" +
       `${MACOS_INSTALL_NOTE}\n\n` +
-      `- [abc1234](https://github.com/${REPO}/commit/${SHA1}) — fix(engine): restart stalled supervisor — @jane\n` +
-      `- [def5678](https://github.com/${REPO}/commit/${SHA2}) — feat(manager): add tray menu — @ksanrse`,
+      `## Features\n\n` +
+      `- [def5678](https://github.com/${REPO}/commit/${SHA2}) — manager: add tray menu ([#102](https://github.com/${REPO}/pull/102)) — @ksanrse\n\n` +
+      `## Bug Fixes\n\n` +
+      `- [abc1234](https://github.com/${REPO}/commit/${SHA1}) — engine: restart stalled supervisor ([#101](https://github.com/${REPO}/pull/101)) — @jane`,
   );
 });
 
@@ -72,8 +75,36 @@ test("release notes fall back to the git name when GitHub has no login", () => {
     repository: REPO,
     getJson: () => [{ sha: SHA1, author: null }],
   });
-  assert.match(notes, new RegExp(`\\[abc1234\\]\\(https://github.com/${REPO}/commit/${SHA1}\\) — fix\\(engine\\): restart stalled supervisor — Jane Doe`));
+  assert.match(notes, /— engine: restart stalled supervisor — Jane Doe/);
   assert.equal(notes.includes("@Jane"), false);
+});
+
+test("breaking and legacy titles stay visible in their own groups", () => {
+  const { run } = fakeRun([
+    [
+      `git log --no-merges`,
+      {
+        stdout: `${SHA1}\x1ffeat!: remove the old API (#7)\x1fJane Doe\n${SHA2}\x1fchore: update dependencies\x1fJack\n${SHA3}\x1flegacy title\x1fLegacy Author\n`,
+      },
+    ],
+  ]);
+  const notes = buildReleaseNotes({
+    version: "0.10.7",
+    fromCommit: FROM,
+    toCommit: TO,
+    run,
+    repository: REPO,
+    getJson: () => [],
+  });
+  assert.match(
+    notes,
+    /## Breaking Changes\n\n- .*— remove the old API \(\[#7\]\(.*\/pull\/7\)\) — Jane Doe/,
+  );
+  assert.match(notes, /## Other Changes/);
+  assert.match(notes, /— update dependencies — Jack/);
+  assert.match(notes, /— legacy title — Legacy Author/);
+  assert.equal(notes.includes("## Features"), false);
+  assert.ok(notes.indexOf("## Breaking Changes") < notes.indexOf("## Other Changes"));
 });
 
 test("lookupCommitLogins pages the API and skips authors without a login", () => {
@@ -108,6 +139,7 @@ test("an empty commit range still produces the header", () => {
   const { run } = fakeRun([["git log --no-merges", { stdout: "" }]]);
   const notes = buildReleaseNotes({ version: "0.10.7", fromCommit: FROM, toCommit: TO, run });
   assert.match(notes, /^Mundus 0\.10\.7 installers \+ manifest\./);
+  assert.match(notes, /No non-merge commits\./);
 });
 
 test("previousReleaseBaseline resolves the published release source commit", () => {

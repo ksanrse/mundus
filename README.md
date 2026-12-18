@@ -260,6 +260,9 @@ publishes the installers as a GitHub prerelease, and leaves
 the last stable release publishes nothing. The stable release is the one a
 person downloads on purpose, and only a manual dispatch cuts it.
 
+Release notes group these commits by Conventional Commit type; see
+[the commit and PR title convention](docs/conventional-commits.md).
+
 Never change the version, create tags, or publish by hand unless someone
 explicitly asks you to.
 
@@ -338,4 +341,5 @@ The full rule set for contributors and agents is in [`AGENTS.md`](AGENTS.md).
 | Write boundary            | [`docs/write-boundary.md`](docs/write-boundary.md) |
 | Linux development         | [`docs/linux-dev.md`](docs/linux-dev.md)           |
 | Packaging and releases    | [`desktop/DEV.md`](desktop/DEV.md)                 |
+| Commit and PR titles      | [`docs/conventional-commits.md`](docs/conventional-commits.md) |
 | Manager                   | [`manager/README.md`](manager/README.md)           |
