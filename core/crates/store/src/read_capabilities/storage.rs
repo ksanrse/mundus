@@ -219,6 +219,11 @@ fn label(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    // The workspace denies clippy::unwrap_used; the crate's test files allow
+    // it the same way. Kept as an inner attribute so the writer census still
+    // recognizes this as an inline #[cfg(test)] module.
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     #[test]
