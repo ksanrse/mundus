@@ -281,9 +281,9 @@ pub fn watch(engine: Engine, context: ComponentContext, state: Arc<Mutex<Value>>
                 last.as_ref().map(pick).cloned()
             };
             let sync = engine
-                .rpc("get_sync_snapshot", json!({}))
+                .rpc("sync.snapshot", json!({}))
                 .map(|snapshot| crate::data::sync_view(&snapshot))
-                .or_else(|message| previous("get_sync_snapshot", |(_, s, _)| s).ok_or(message))
+                .or_else(|message| previous("sync.snapshot", |(_, s, _)| s).ok_or(message))
                 .unwrap_or_else(|_| crate::data::sync_view(&Value::Null));
             let updates = engine
                 .rpc("updater.status", json!({}))
