@@ -137,7 +137,7 @@ pub(super) async fn dispatch_standard(
                 .await
                 .map(LocalResponse::ok),
             "data.storage" => manager_state
-                .data_storage(manager_state.data_dir())
+                .data_storage(manager_state.data_dir(), &ark_host)
                 .await
                 .map(LocalResponse::ok),
             "data.quarantine.clear" => manager_state

@@ -1,5 +1,6 @@
 mod device_registry;
 mod objects;
+mod storage;
 mod sync;
 mod system;
 mod task_merge;
@@ -37,6 +38,10 @@ pub struct TaskMergeReadCapabilities<'snapshot> {
 }
 
 pub struct SyncReadCapabilities<'snapshot> {
+    connection: &'snapshot Connection,
+}
+
+pub struct StorageReadCapabilities<'snapshot> {
     connection: &'snapshot Connection,
 }
 
@@ -82,6 +87,12 @@ impl<'snapshot> ReadCapabilities<'snapshot> {
 
     pub fn sync(&self) -> SyncReadCapabilities<'_> {
         SyncReadCapabilities {
+            connection: self.connection,
+        }
+    }
+
+    pub fn storage(&self) -> StorageReadCapabilities<'_> {
+        StorageReadCapabilities {
             connection: self.connection,
         }
     }

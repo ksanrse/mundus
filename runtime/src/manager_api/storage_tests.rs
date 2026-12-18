@@ -22,16 +22,7 @@ fn bytes_of(value: &Value, id: &str) -> u64 {
 fn storage_breakdown_splits_known_dirs_and_buckets_the_rest() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    // A real sqlite db so dbstat can attribute pages.
-    let conn = rusqlite::Connection::open(root.join("ark.db")).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE objects (id TEXT PRIMARY KEY, payload TEXT);
-         CREATE TABLE usage_sync_log (id INTEGER PRIMARY KEY, blob TEXT);
-         INSERT INTO objects VALUES ('o1', printf('%.*c', 900, 'x'));
-         INSERT INTO usage_sync_log (blob) VALUES (printf('%.*c', 4000, 'y'));",
-    )
-    .unwrap();
-    drop(conn);
+    put(root, "ark.db", 4096);
     put(root, "ark.db-wal", 10);
     put(root, "backups/ark-backup.db", 100);
     put(root, "backups/ark.db-shm", 5);
@@ -43,7 +34,14 @@ fn storage_breakdown_splits_known_dirs_and_buckets_the_rest() {
     put(root, "legacy-quarantine/old.zip", 124);
     put(root, "stray.tmp.1", 7);
 
-    let breakdown = storage_breakdown(root, &root.join("packages"));
+    // The page-level parts arrive from the store-owned kernel read
+    // (`storage.breakdown`); the inventory threads them into the database
+    // category. The dbstat attribution itself is tested in the store crate.
+    let parts = json!([
+        {"id":"usage_tracker", "label":"История активности", "bytes":64},
+        {"id":"objects", "label":"Задачи, проекты и другие записи", "bytes":32}
+    ]);
+    let breakdown = storage_breakdown(root, &root.join("packages"), Some(&parts));
     let categories = breakdown["categories"].as_array().unwrap();
     let db_bytes = bytes_of(&breakdown, "database");
     assert!(db_bytes > 10, "ark.db pages + wal");
@@ -75,14 +73,14 @@ fn storage_breakdown_splits_known_dirs_and_buckets_the_rest() {
     let objects = detail.iter().find(|d| d["id"] == "objects").unwrap()["bytes"]
         .as_u64()
         .unwrap();
-    assert!(usage > 0, "usage_sync_log pages attributed");
-    assert!(objects > 0, "objects pages attributed");
+    assert_eq!(usage, 64, "kernel parts land in the database detail");
+    assert_eq!(objects, 32, "kernel parts land in the database detail");
 }
 
 #[test]
 fn storage_breakdown_on_empty_dir_reports_zero() {
     let dir = tempfile::tempdir().unwrap();
-    let breakdown = storage_breakdown(dir.path(), &dir.path().join("packages"));
+    let breakdown = storage_breakdown(dir.path(), &dir.path().join("packages"), None);
     assert_eq!(breakdown["total_bytes"], 0);
     // Database is always listed so the UI has a stable anchor.
     assert!(breakdown["categories"]
@@ -100,7 +98,7 @@ fn storage_breakdown_survives_a_non_sqlite_ark_db() {
     let root = dir.path();
     put(root, "ark.db", 4096); // zeroed pages — not a sqlite header
     put(root, "updates/x.bin", 5);
-    let breakdown = storage_breakdown(root, &root.join("packages"));
+    let breakdown = storage_breakdown(root, &root.join("packages"), None);
     let database = breakdown["categories"]
         .as_array()
         .unwrap()
@@ -123,7 +121,7 @@ fn storage_breakdown_does_not_descend_into_symlinks() {
     let root = dir.path();
     put(root, "real/payload.bin", 64);
     crate::test_links::link_dir(&root.join("real"), &root.join("link")).expect("junction");
-    let breakdown = storage_breakdown(root, &root.join("packages"));
+    let breakdown = storage_breakdown(root, &root.join("packages"), None);
     let other = bytes_of(&breakdown, "other");
     // The link contributes only its own record: on unix a symlink's
     // metadata length is the target path's length, on Windows a junction
@@ -142,7 +140,7 @@ fn storage_breakdown_does_not_descend_into_symlinks() {
 async fn data_storage_runs_off_the_request_loop() {
     let dir = tempfile::tempdir().unwrap();
     put(dir.path(), "updates/x.bin", 5);
-    let value = installed_storage(dir.path().to_path_buf(), dir.path().join("packages"))
+    let value = installed_storage(dir.path().to_path_buf(), dir.path().join("packages"), None)
         .await
         .unwrap();
     assert_eq!(bytes_of(&value, "updates"), 5);
@@ -154,8 +152,15 @@ async fn dev_engine_inventory_uses_installed_data_and_packages() {
     let state = ManagerState::new(dev.path().to_path_buf());
     put(dev.path(), "dev-only-storage-fixture/payload", 123);
     put(dev.path(), "packages/dev-only-package-fixture/payload", 456);
+    // The page breakdown is fetched from the kernel, so the test engine
+    // hosts a real (fixture) ARK like the data tests do.
+    let ark = std::sync::Arc::new(
+        crate::ark_host::ArkHost::open(dev.path().join("ark.db").to_str().unwrap())
+            .await
+            .unwrap(),
+    );
     let value = state
-        .data_storage(&dev.path().join("packages"))
+        .data_storage(&dev.path().join("packages"), &ark)
         .await
         .unwrap();
     assert_eq!(
@@ -166,4 +171,9 @@ async fn dev_engine_inventory_uses_installed_data_and_packages() {
     assert!(!response.contains("dev-only-storage-fixture"));
     assert!(!response.contains("dev-only-package-fixture"));
     assert!(!response.contains(&dev.path().to_string_lossy().into_owned()));
+    let ark = std::sync::Arc::try_unwrap(ark);
+    let ark = ark.unwrap_or_else(|_| panic!("test released ARK handles"));
+    ark.shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
+        .await
+        .unwrap();
 }

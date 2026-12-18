@@ -20,7 +20,7 @@ pub(super) fn sqlite_label(path: &Path) -> Option<String> {
     })
 }
 
-pub(super) fn database_breakdown(value: &mut Value) {
+pub(super) fn database_breakdown(value: &mut Value, db_parts: Option<&Value>) {
     let Some(root) = value["data_dir"].as_str().map(PathBuf::from) else {
         return;
     };
@@ -37,23 +37,33 @@ pub(super) fn database_breakdown(value: &mut Value) {
     };
     let old_bytes = database["bytes"].as_u64().unwrap_or(0);
     let file_bytes = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
-    let mut detail = match super::super::database::database_detail(&file) {
-        Ok(Value::Array(parts)) => parts,
-        _ => vec![
-            json!({"id":"database_file", "label":"Файл данных ARK — разбивка недоступна", "bytes":file_bytes}),
-        ],
+    // The page-level parts come from the store-owned kernel read
+    // (`storage.breakdown`); this crate no longer opens ark.db itself.
+    let mut detail = match db_parts {
+        Some(Value::Array(parts)) => parts.clone(),
+        _ => vec![json!({
+            "id": "database_file",
+            "label": "Файл данных ARK — разбивка недоступна",
+            "bytes": file_bytes
+        })],
     };
     let attributed: u64 = detail
         .iter()
         .filter_map(|part| part["bytes"].as_u64())
         .sum();
     if attributed > file_bytes {
-        detail = vec![
-            json!({"id":"database_file", "label":"Файл данных ARK — новые страницы ещё в журнале", "bytes":file_bytes}),
-        ];
+        detail = vec![json!({
+            "id": "database_file",
+            "label": "Файл данных ARK — новые страницы ещё в журнале",
+            "bytes": file_bytes
+        })];
     }
     if file_bytes > attributed {
-        detail.push(json!({"id":"file_reserve", "label":"Резерв файла SQLite", "bytes":file_bytes-attributed}));
+        detail.push(json!({
+            "id": "file_reserve",
+            "label": "Резерв файла SQLite",
+            "bytes": file_bytes - attributed
+        }));
     }
     let mut bytes = file_bytes;
     for suffix in ["-wal", "-shm", "-journal"] {
@@ -93,25 +103,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let working = dir.path().join("working");
         let dev = dir.path().join("dev");
-        for (root, count) in [(&working, 3), (&dev, 17)] {
+        for (root, bytes) in [(&working, 3_usize), (&dev, 17_usize)] {
             std::fs::create_dir(root).unwrap();
-            let conn = rusqlite::Connection::open(root.join("ark.db")).unwrap();
-            conn.execute_batch("CREATE TABLE object_types(id TEXT PRIMARY KEY,name TEXT); INSERT INTO object_types VALUES('fixture.task','Task'); CREATE TABLE objects(id TEXT PRIMARY KEY, type_id TEXT, deleted_at TEXT)")
-                .unwrap();
-            for index in 0..count {
-                conn.execute(
-                    "INSERT INTO objects VALUES(?1,'fixture.task',NULL)",
-                    [index.to_string()],
-                )
-                .unwrap();
-            }
+            std::fs::write(root.join("ark.db"), vec![0_u8; bytes * 4096]).unwrap();
         }
+        // Parts as the store-owned kernel read (`storage.breakdown`) returns
+        // them; this crate assembles the file-level rows around them.
+        let parts = json!([
+            {"id":"record_type_fixture.task", "label":"Задачи", "bytes":48,
+             "measurement":"field_bytes",
+             "detail":[{"id":"active", "label":"Текущие задачи", "bytes":48, "count":3}]},
+            {"id":"record_overhead", "label":"Служебные данные", "bytes":100}
+        ]);
         let mut value = json!({"data_dir":working, "total_bytes":0, "categories":[
             {"id":"database", "bytes":0, "detail":[{"path":dev.join("ark.db")}]}]});
-        database_breakdown(&mut value);
+        database_breakdown(&mut value, Some(&parts));
         let database = &value["categories"][0];
-        let parts = database["detail"].as_array().unwrap();
-        let records = parts
+        let detail = database["detail"].as_array().unwrap();
+        let records = detail
             .iter()
             .find(|part| part["id"] == "record_type_fixture.task")
             .unwrap();
@@ -123,8 +132,22 @@ mod tests {
             .sum();
         assert_eq!(records["bytes"].as_u64().unwrap(), children);
         assert_eq!(records["detail"][0]["count"], 3);
-        assert!(parts.iter().all(|part| part["id"] != "objects"));
-        let total: u64 = parts
+        assert!(detail.iter().all(|part| part["id"] != "objects"));
+        // The file-level rows describe the SELECTED data dir, not the other
+        // fixture database: working/ark.db is 3 pages, dev/ark.db is 17.
+        // The passed parts attribute 148 bytes inside the file; the rest is
+        // the file reserve row.
+        assert_eq!(
+            database["bytes"].as_u64().unwrap(),
+            3 * 4096,
+            "selected database file size, got {database}"
+        );
+        let reserve = detail
+            .iter()
+            .find(|part| part["id"] == "file_reserve")
+            .unwrap();
+        assert_eq!(reserve["bytes"].as_u64().unwrap(), 3 * 4096 - 48 - 100);
+        let total: u64 = detail
             .iter()
             .map(|part| part["bytes"].as_u64().unwrap())
             .sum();

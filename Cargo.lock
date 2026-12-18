@@ -1011,7 +1011,6 @@ dependencies = [
  "lnk",
  "pe-version-info",
  "reqwest",
- "rusqlite",
  "semver",
  "serde",
  "serde_json",

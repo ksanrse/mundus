@@ -2,9 +2,11 @@
 //! Development session data/package overrides are deliberately excluded.
 
 use super::ManagerState;
+use crate::ark_host::ArkHost;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Fixed category ids — the Manager renders them in this order.
 #[derive(Clone, Copy)]
@@ -148,7 +150,11 @@ fn add_path(acc: &mut BTreeMap<usize, u64>, category: Category, bytes: u64) {
     *acc.entry(category as usize).or_default() += bytes;
 }
 
-pub(super) fn storage_breakdown(data_dir: &Path, package_root: &Path) -> Value {
+pub(super) fn storage_breakdown(
+    data_dir: &Path,
+    package_root: &Path,
+    db_parts: Option<&Value>,
+) -> Value {
     let package_root = std::fs::canonicalize(package_root).ok();
     let mut acc: BTreeMap<usize, u64> = BTreeMap::new();
     let mut details: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
@@ -170,7 +176,7 @@ pub(super) fn storage_breakdown(data_dir: &Path, package_root: &Path) -> Value {
             }
         }
     }
-    let mut value = finish_breakdown(data_dir, acc);
+    let mut value = finish_breakdown(data_dir, acc, db_parts);
     for category in ALL_CATEGORIES {
         if let Some(detail) = details.remove(&(*category as usize)) {
             if let Some(entry) = value["categories"].as_array_mut().and_then(|entries| {
@@ -185,7 +191,7 @@ pub(super) fn storage_breakdown(data_dir: &Path, package_root: &Path) -> Value {
     value
 }
 
-fn finish_breakdown(data_dir: &Path, acc: BTreeMap<usize, u64>) -> Value {
+fn finish_breakdown(data_dir: &Path, acc: BTreeMap<usize, u64>, db_parts: Option<&Value>) -> Value {
     let mut categories = Vec::new();
     let mut total = 0_u64;
     for category in ALL_CATEGORIES {
@@ -200,17 +206,12 @@ fn finish_breakdown(data_dir: &Path, acc: BTreeMap<usize, u64>) -> Value {
             "bytes": bytes,
         });
         if matches!(category, Category::Database) {
-            let db_path = data_dir.join("ark.db");
-            match database::database_detail(&db_path) {
-                Ok(detail) => value["detail"] = detail,
-                Err(error) => {
-                    tracing::warn!(
-                        target: "manager_api",
-                        path = %db_path.display(),
-                        %error,
-                        "ark.db page breakdown skipped"
-                    );
-                }
+            // The page-level breakdown of ark.db is a store-owned read
+            // (kernel op `storage.breakdown`); the parts are fetched by
+            // `data_storage` and threaded through. None means the kernel
+            // read was unavailable — provenance adds the fallback row.
+            if let Some(parts) = db_parts {
+                value["detail"] = parts.clone();
             }
         }
         categories.push(value);
@@ -219,30 +220,65 @@ fn finish_breakdown(data_dir: &Path, acc: BTreeMap<usize, u64>) -> Value {
 }
 
 impl ManagerState {
-    /// Directory walk and the dbstat scan run on a blocking thread — the
-    /// request loop must not stall on a multi-GB data dir.
-    pub async fn data_storage(&self, _package_root: &Path) -> Result<Value, String> {
+    /// Directory walk runs on a blocking thread — the request loop must not
+    /// stall on a multi-GB data dir. The ark.db page breakdown is fetched
+    /// from the kernel first: it is a store-owned read, not a second
+    /// connection this crate opens itself.
+    pub async fn data_storage(
+        &self,
+        _package_root: &Path,
+        ark: &Arc<ArkHost>,
+    ) -> Result<Value, String> {
         // Storage describes the installed product, even when this RPC is served
         // by a development Engine with a separate data/package directory.
         let data_dir = crate::data_dir::mundus_config_dir().map_err(|e| e.to_string())?;
         let package_root = data_dir.join("packages");
-        installed_storage(data_dir, package_root).await
+        let db_parts = match ark.request("storage.breakdown", json!({})).await {
+            Ok(response) if response.ok && response.data.is_array() => Some(response.data),
+            Ok(response) => {
+                tracing::warn!(
+                    target: "manager_api",
+                    error = %response.error.unwrap_or_default(),
+                    "ark.db page breakdown unavailable"
+                );
+                None
+            }
+            Err(error) => {
+                tracing::warn!(
+                    target: "manager_api",
+                    %error,
+                    "ark.db page breakdown unavailable"
+                );
+                None
+            }
+        };
+        installed_storage(data_dir, package_root, db_parts).await
     }
 }
 
-async fn installed_storage(data_dir: PathBuf, package_root: PathBuf) -> Result<Value, String> {
-    tokio::task::spawn_blocking(move || full_breakdown(&data_dir, &package_root))
+async fn installed_storage(
+    data_dir: PathBuf,
+    package_root: PathBuf,
+    db_parts: Option<Value>,
+) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || full_breakdown(&data_dir, &package_root, db_parts.as_ref()))
         .await
         .map_err(|e| e.to_string())
 }
 
 /// The whole storage picture the Manager renders — inventory, external roots,
 /// labels. `storage_clean` resolves a row's id through the same pipeline, so
-/// the id the page shows always maps back to the paths it measured.
-pub(super) fn full_breakdown(data_dir: &Path, package_root: &Path) -> Value {
-    let mut value = storage_breakdown(data_dir, package_root);
+/// the id the page shows always maps back to the paths it measured. Cleanable
+/// rows never include the database category, so `storage_clean` passes None
+/// for `db_parts`.
+pub(super) fn full_breakdown(
+    data_dir: &Path,
+    package_root: &Path,
+    db_parts: Option<&Value>,
+) -> Value {
+    let mut value = storage_breakdown(data_dir, package_root, db_parts);
     external::add_external_storage(&mut value, data_dir, package_root);
-    presentation::describe(&mut value);
+    presentation::describe(&mut value, db_parts);
     value
 }
 
@@ -253,7 +289,5 @@ mod tests;
 #[path = "storage_external.rs"]
 mod external;
 
-#[path = "storage_database.rs"]
-mod database;
 #[path = "storage_presentation.rs"]
 mod presentation;
