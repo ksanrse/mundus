@@ -19,6 +19,8 @@ check-fast:
     node scripts/check-brand.mjs
     node scripts/check-test-skips.mjs
     node scripts/check-source-size.mjs
+    node scripts/check-skills.mjs
+    node scripts/check-doc-unicode.mjs
     node scripts/check-format.mjs
     cargo fmt --all -- --check
 
