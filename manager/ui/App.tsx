@@ -77,11 +77,31 @@ function dispatch(name: string, args: CommandArgs = {}) {
   }
 }
 
+/** The stored value of a settings toggle that is not the pressed boolean. */
+const settingsToggleValue: Record<string, (pressed: boolean) => boolean | string> = {
+  updateChannel: (pressed) => (pressed ? "nightly" : "stable"),
+};
+
 /**
  * What a press means. Irreversible Engine operations ask first, and everything
  * else is a plain call.
  */
 function command(name: string, args: CommandArgs = {}) {
+  // A settings press that carries a boolean is a toggle: patch the key its
+  // name carries, then forward the call. A toggle whose stored value is not
+  // the pressed boolean declares its mapping in `settingsToggleValue`; any
+  // other toggle needs no case below. A press that carries something else —
+  // the backup-retention stepper sends a count — is not a toggle: it takes
+  // the plain dispatch path and the Engine's answer patches the state.
+  if (name.startsWith("settings.") && typeof args.value === "boolean") {
+    const key = name.slice("settings.".length);
+    const map = settingsToggleValue[key] ?? ((pressed: boolean) => pressed);
+    patch({
+      settings: { ...state().settings, [key]: map(args.value) } as ManagerState["settings"],
+    });
+    dispatch(name, args);
+    return;
+  }
   switch (name) {
     case "server.stop":
       confirmStop.set(true);
@@ -102,29 +122,6 @@ function command(name: string, args: CommandArgs = {}) {
       return;
     case "pairing.hide":
       patch({ sync: { ...state().sync, ownCode: "" } });
-      return;
-    case "settings.autostart":
-      patch({ settings: { ...state().settings, autostart: Boolean(args.value) } });
-      dispatch(name, args);
-      return;
-    case "settings.telemetry":
-      patch({ settings: { ...state().settings, telemetry: Boolean(args.value) } });
-      dispatch(name, args);
-      return;
-    case "settings.autoCrashReport":
-      patch({
-        settings: { ...state().settings, autoCrashReport: Boolean(args.value) },
-      });
-      dispatch(name, args);
-      return;
-    case "settings.updateChannel":
-      patch({
-        settings: {
-          ...state().settings,
-          updateChannel: args.value ? "nightly" : "stable",
-        },
-      });
-      dispatch(name, args);
       return;
     case "route":
       go(String(args.route));
