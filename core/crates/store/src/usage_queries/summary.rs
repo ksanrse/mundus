@@ -54,7 +54,7 @@ pub fn load_usage_summary(
 
     let mut daily_by_app: HashMap<(String, String), i64> = HashMap::new();
     for span in load_compact_spans(conn, false)? {
-        if !targets.contains_key(&span.app_id) {
+        if span.is_collection_down() || !targets.contains_key(&span.app_id) {
             continue;
         }
         let entry = totals_by_app.entry(span.app_id.clone()).or_default();

@@ -36,6 +36,9 @@ type Fetch<'a> = &'a mut dyn FnMut(&str, i64) -> Result<Page, String>;
 const MAX_PAGES_PER_DAY: usize = 200;
 mod buckets;
 mod labels;
+mod span;
+
+use span::{clip, span, Span};
 
 #[cfg(test)]
 pub(crate) use buckets::days_from_civil;
@@ -99,14 +102,6 @@ fn utc_days(range: &Range) -> Vec<(String, i64)> {
 fn civil_date(days_since_epoch: i64) -> String {
     let (year, month, day) = buckets::civil_parts(days_since_epoch);
     format!("{year:04}-{month:02}-{day:02}")
-}
-
-/// One span, narrowed to what this page reads: no device, no title.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Span {
-    start_ms: i64,
-    end_ms: i64,
-    idle: bool,
 }
 
 /// A run of one app's time that the drilldown shows: a stretch the app was in
@@ -174,6 +169,10 @@ struct Report {
     active_ms: i64,
     idle_ms: i64,
     buckets: Vec<Bucket>,
+    /// Periods when collection was not running, marked by the tracker. They
+    /// carry no usage time; the page renders them as "collection was down
+    /// here" instead of an unexplained gap.
+    gaps: Vec<Block>,
     /// A read that partly failed says so on the page: totals that silently miss
     /// a piece of the range are worse than a total with a caveat.
     warning: Option<String>,
@@ -200,6 +199,7 @@ impl Report {
                     })
                 })
                 .collect::<Vec<_>>(),
+            "gaps": self.gaps.iter().map(|gap| gap.to_json()).collect::<Vec<_>>(),
             "warning": self.warning,
             "error": Value::Null,
         })
@@ -217,6 +217,7 @@ fn failure(period: &str, range: &Range, error: &str) -> Value {
         "idleMs": 0,
         "buckets": [],
         "apps": [],
+        "gaps": [],
         "warning": Value::Null,
         "error": error,
     })
@@ -267,6 +268,7 @@ fn read(engine: &Engine, range: &Range) -> Result<Report, String> {
     let mut times: HashMap<String, AppTime> = HashMap::new();
     let mut day_totals: HashMap<i64, (i64, i64)> = HashMap::new();
     let mut day_apps: HashMap<(i64, String), i64> = HashMap::new();
+    let mut gaps: Vec<Block> = Vec::new();
     let days = utc_days(range);
     let mut by_day = range_days(engine, &days)?;
     collect(
@@ -276,6 +278,7 @@ fn read(engine: &Engine, range: &Range) -> Result<Report, String> {
         &mut times,
         &mut day_totals,
         &mut day_apps,
+        &mut gaps,
     )?;
     let columns = buckets(range, &days, &day_totals, &day_apps);
     let mut warning = None;
@@ -288,7 +291,7 @@ fn read(engine: &Engine, range: &Range) -> Result<Report, String> {
             HashMap::new()
         }
     };
-    Ok(report(times, &names, columns, warning))
+    Ok(report(times, &names, columns, gaps, warning))
 }
 
 /// Every day of the range in one call. `include_titles` stays false: the page
@@ -342,6 +345,7 @@ fn collect(
     times: &mut HashMap<String, AppTime>,
     day_totals: &mut HashMap<i64, (i64, i64)>,
     day_apps: &mut HashMap<(i64, String), i64>,
+    gaps: &mut Vec<Block>,
 ) -> Result<(), String> {
     for (day, day_start_ms) in days {
         let mut offset = 0;
@@ -358,6 +362,22 @@ fn collect(
                 else {
                     continue;
                 };
+                // Gap markers carry no usage time: they are surfaced for the
+                // page but never counted as active or idle.
+                if span.collection_down {
+                    if let Some(last) = gaps.last_mut() {
+                        if span.start_ms <= last.end_ms {
+                            last.end_ms = last.end_ms.max(span.end_ms);
+                            continue;
+                        }
+                    }
+                    gaps.push(Block {
+                        start_ms: span.start_ms,
+                        end_ms: span.end_ms,
+                        idle: false,
+                    });
+                    continue;
+                }
                 if span.idle {
                     day_idle += span.end_ms - span.start_ms;
                 } else {
@@ -390,37 +410,11 @@ fn collect(
     Ok(())
 }
 
-/// The chart's columns: one per UTC day for a short range, one per UTC month
-fn span(day_start_ms: i64, item: &Value) -> Option<Span> {
-    let start_second = item.get("startSecond").and_then(Value::as_i64)?;
-    let duration_seconds = item.get("durationSeconds").and_then(Value::as_i64)?;
-    if start_second < 0 || duration_seconds <= 0 {
-        return None;
-    }
-    let idle = item.get("idle").and_then(Value::as_bool).unwrap_or(false);
-    let start_ms = day_start_ms + start_second * 1_000;
-    Some(Span {
-        start_ms,
-        end_ms: start_ms + duration_seconds * 1_000,
-        idle,
-    })
-}
-
-/// The part of a span that lies inside the range.
-fn clip(span: Span, range: &Range) -> Option<Span> {
-    let start_ms = span.start_ms.max(range.from_ms);
-    let end_ms = span.end_ms.min(range.to_ms);
-    (end_ms > start_ms).then_some(Span {
-        start_ms,
-        end_ms,
-        idle: span.idle,
-    })
-}
-
 fn report(
     times: HashMap<String, AppTime>,
     names: &HashMap<String, String>,
     buckets: Vec<Bucket>,
+    gaps: Vec<Block>,
     warning: Option<String>,
 ) -> Report {
     let mut apps: Vec<App> = times
@@ -447,6 +441,7 @@ fn report(
         idle_ms: apps.iter().map(|app| app.idle_ms).sum(),
         apps,
         buckets,
+        gaps,
         warning,
     }
 }

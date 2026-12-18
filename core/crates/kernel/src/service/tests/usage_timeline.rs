@@ -98,6 +98,7 @@ async fn usage_timeline_splits_a_span_at_utc_midnight() {
             "durationSeconds": 10,
             "idle": false,
             "private": false,
+            "collectionDown": false,
             "title": "Draft",
         }])
     );
@@ -420,5 +421,56 @@ async fn usage_timeline_range_answers_every_day_in_one_read() {
             "{expected}: {error:?}"
         );
     }
+    close(fixture, service).await;
+}
+
+#[tokio::test]
+async fn usage_timeline_reports_collection_down_gap_markers() {
+    // Flag bit 2 (value 4) marks a span as a collection-down gap marker: a
+    // period when the tracker was not running. It reads back with
+    // `collectionDown: true` and carries no idle or private flag.
+    let (fixture, service) = open_service().await;
+    record(
+        &service,
+        DEVICE,
+        MIDNIGHT + 3_600,
+        MIDNIGHT + 7_200,
+        "tracker-down",
+        None,
+        4,
+    )
+    .await;
+    // A real usage span beside it, to prove the two never merge.
+    record(
+        &service,
+        DEVICE,
+        MIDNIGHT,
+        MIDNIGHT + 3_600,
+        "app-editor",
+        Some("Draft"),
+        0,
+    )
+    .await;
+
+    let page = timeline(&service, json!({ "day": DAY, "include_titles": true })).await;
+    let items = page["items"].as_array().expect("items is an array");
+    assert_eq!(items.len(), 2, "{page}");
+
+    // The usage span reads as before, with collectionDown false.
+    assert_eq!(items[0]["appId"], json!("app-editor"));
+    assert_eq!(items[0]["collectionDown"], json!(false));
+    assert_eq!(items[0]["idle"], json!(false));
+
+    // The gap marker reads with collectionDown true and no title.
+    assert_eq!(items[1]["appId"], json!("tracker-down"));
+    assert_eq!(items[1]["collectionDown"], json!(true));
+    assert_eq!(items[1]["idle"], json!(false));
+    assert_eq!(items[1]["private"], json!(false));
+    assert!(
+        items[1].get("title").is_none(),
+        "gap markers carry no title"
+    );
+    assert_eq!(items[1]["startSecond"], json!(3_600));
+    assert_eq!(items[1]["durationSeconds"], json!(3_600));
     close(fixture, service).await;
 }

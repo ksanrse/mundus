@@ -14,6 +14,11 @@ mod tests;
 const IDLE_FLAG: i64 = 1;
 /// Flag bit 1 — the span is private; its title is never reported.
 const PRIVATE_FLAG: i64 = 1 << 1;
+/// Flag bit 2 — the span marks a period when collection was not running.
+/// It carries no usage time; it exists so the dashboard can say "collection
+/// was down here" instead of showing an unexplained gap. Gap markers never
+/// count as active or idle time.
+const COLLECTION_DOWN_FLAG: i64 = 1 << 2;
 
 /// A stored span is an offset from its own UTC day's midnight, so no span can
 /// reach past it.
@@ -92,10 +97,17 @@ impl CompactSpan {
         self.flags & IDLE_FLAG != 0
     }
 
+    /// The span marks a period when collection was not running. Gap markers
+    /// carry no usage time and are excluded from every total.
+    pub(in crate::usage_queries) fn is_collection_down(&self) -> bool {
+        self.flags & COLLECTION_DOWN_FLAG != 0
+    }
+
     /// Seconds the user actually spent here — focused and not idle. The compact
-    /// counterpart of `usage_sessions.foreground_ms`.
+    /// counterpart of `usage_sessions.foreground_ms`. Gap markers contribute
+    /// nothing: they mark downtime, they are not usage.
     pub(in crate::usage_queries) fn active_seconds(&self) -> i64 {
-        if self.is_idle() {
+        if self.is_idle() || self.is_collection_down() {
             0
         } else {
             self.duration_seconds

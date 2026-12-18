@@ -73,3 +73,52 @@ pub(super) fn merge_usage_spans(mut spans: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
     }
     merged
 }
+
+#[cfg(test)]
+mod tests {
+    use super::merge_usage_spans;
+
+    /// A span is `[start, duration, app index, title index, flags]`.
+    /// Flag bit 2 (value 4) marks a collection-down gap marker.
+    const GAP: i64 = 4;
+
+    #[test]
+    fn gap_markers_never_merge_into_usage_spans() {
+        // A usage span and an adjacent gap marker share an edge but differ in
+        // app index and flags, so they stay separate rows.
+        let spans = vec![
+            vec![0, 60, 0, 0, 0],     // usage: app 0, flags 0
+            vec![60, 30, 1, -1, GAP], // gap marker: sentinel app, flags 4
+            vec![90, 60, 0, 0, 0],    // usage resumes: app 0, flags 0
+        ];
+        let merged = merge_usage_spans(spans);
+        assert_eq!(merged.len(), 3, "gap marker must not merge: {merged:?}");
+        assert_eq!(merged[1][4], GAP);
+    }
+
+    #[test]
+    fn adjacent_gap_markers_merge_into_one() {
+        // Two gap markers of the same sentinel app and flags that touch merge
+        // into one, the same way adjacent usage fragments of one state do.
+        let spans = vec![vec![0, 30, 1, -1, GAP], vec![30, 30, 1, -1, GAP]];
+        let merged = merge_usage_spans(spans);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0], vec![0, 60, 1, -1, GAP]);
+    }
+
+    #[test]
+    fn a_gap_marker_does_not_bridge_two_usage_spans() {
+        // Usage, gap, usage of the same app: the gap marker sits between them
+        // and neither usage span reaches across it.
+        let spans = vec![
+            vec![0, 60, 0, 0, 0],
+            vec![60, 30, 1, -1, GAP],
+            vec![90, 60, 0, 0, 0],
+        ];
+        let merged = merge_usage_spans(spans);
+        assert_eq!(merged.len(), 3);
+        // The two usage spans stay separate: the gap is not usage time.
+        assert_eq!(merged[0][1], 60);
+        assert_eq!(merged[2][1], 60);
+    }
+}

@@ -105,7 +105,7 @@ pub fn summarize_linked_app_usage(
 
     let linked_app_ids: HashSet<&str> = app_ids.iter().map(String::as_str).collect();
     for span in load_compact_spans(conn, false)? {
-        if !linked_app_ids.contains(span.app_id.as_str()) {
+        if span.is_collection_down() || !linked_app_ids.contains(span.app_id.as_str()) {
             continue;
         }
         summary.seconds += span.active_seconds();

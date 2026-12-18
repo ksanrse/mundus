@@ -3,8 +3,14 @@
 //! The tail is only worth a disk write when losing it would cost real
 //! observation, so the file is refreshed on two clocks: every second while the
 //! queue holds fragments the store has refused (a crash then loses at most that
-//! second), and every [`TAIL_FLUSH_SECS`] for the open heartbeat, which the
-//! 60-second heartbeat already bounds. Rewriting an unchanged body is skipped.
+//! second), and every [`TAIL_FLUSH_SECS`] for the open heartbeat. The open-tail
+//! flush is deliberately short (2s): a hard crash should cost at most a couple
+//! of seconds of observation, not ten. The cost is one small atomic file
+//! replace every 2s while a foreground window is open — the body is a few
+//! hundred bytes and unchanged bodies are skipped, so the steady-state write
+//! rate is one file replace per state change plus one per 2s of accumulated
+//! tail. The 60-second heartbeat still bounds what the store is owed.
+//! Rewriting an unchanged body is skipped.
 
 use std::path::PathBuf;
 
@@ -13,8 +19,10 @@ use super::{UsageSpanFragment, MAX_OWED_FRAGMENTS};
 
 /// Refresh rate for a queue the store still owes.
 const OWED_FLUSH_SECS: i64 = 1;
-/// Refresh rate for the open tail alone.
-const TAIL_FLUSH_SECS: i64 = 10;
+/// Refresh rate for the open tail alone. Short enough that a hard crash costs
+/// at most this many seconds of unflushed observation; the disk cost is one
+/// small atomic replace per interval, skipped when the body is unchanged.
+const TAIL_FLUSH_SECS: i64 = 2;
 
 /// Where the journal lives. Resolved once, on the first tick, because the
 /// device id and the Engine data dir are only known then.

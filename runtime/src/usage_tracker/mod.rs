@@ -45,6 +45,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+#[cfg(windows)]
 use tokio::task::JoinHandle;
 
 #[cfg(windows)]
@@ -102,6 +103,12 @@ pub struct UsageTrackerOpts {
     pub exclude_patterns: Vec<String>,
 }
 
+/// How long the tracker may go without a successful store write while the
+/// desktop is active before the watchdog flags it. Five minutes is well past
+/// the 60s heartbeat and the 2s tail flush, so only a genuinely stuck
+/// collection path trips it — not a suspend or a locked screen.
+pub const WATCHDOG_STALL_SECS: u64 = 5 * 60;
+
 #[derive(Debug, Default)]
 pub struct UsageTrackerDiagnosticsState {
     configured_enabled: AtomicBool,
@@ -111,6 +118,8 @@ pub struct UsageTrackerDiagnosticsState {
     attribution_paused: AtomicBool,
     idle: AtomicBool,
     media_playing: AtomicBool,
+    /// Unix time of the last successful store write. Zero means no write yet.
+    last_persist_unix: AtomicU64,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -127,6 +136,12 @@ pub struct UsageTrackerDiagnosticsSnapshot {
     /// The foreground app renders audible audio: a video is watched without
     /// input, so the span stays out of idle.
     pub media_playing: bool,
+    /// Watchdog: the tracker is running, the desktop is active, but nothing
+    /// has reached the store for [`WATCHDOG_STALL_SECS`]. The collection path
+    /// is stuck and the gap will show as missing time.
+    pub stalled: bool,
+    /// Unix time of the last successful store write, for diagnostics.
+    pub last_persist_unix: u64,
 }
 
 /// One tick's diagnostics, as the state struct stores it.
@@ -147,10 +162,23 @@ impl UsageTrackerDiagnosticsState {
 
     pub fn mark_running(&self) {
         self.running.store(true, Ordering::SeqCst);
+        // A fresh start gets a grace period: the watchdog counts from here
+        // until the first successful write, not from the epoch.
+        let now = chrono::Utc::now().timestamp().max(0) as u64;
+        self.last_persist_unix.store(now, Ordering::SeqCst);
     }
 
     pub fn mark_stopped(&self) {
         self.running.store(false, Ordering::SeqCst);
+    }
+
+    /// Record that a fragment reached the store. The watchdog reads this to
+    /// tell a healthy tracker from a stuck one.
+    pub fn mark_persisted(&self, now_unix: i64) {
+        if now_unix > 0 {
+            self.last_persist_unix
+                .store(now_unix as u64, Ordering::SeqCst);
+        }
     }
 
     pub fn observe(&self, tick: TickDiagnostics) {
@@ -167,6 +195,17 @@ impl UsageTrackerDiagnosticsState {
     pub fn snapshot(&self) -> UsageTrackerDiagnosticsSnapshot {
         let configured_enabled = self.configured_enabled.load(Ordering::SeqCst);
         let running = self.running.load(Ordering::SeqCst);
+        let attribution_paused = self.attribution_paused.load(Ordering::SeqCst);
+        let last_persist_unix = self.last_persist_unix.load(Ordering::SeqCst);
+        let now_unix = chrono::Utc::now().timestamp().max(0) as u64;
+        // The watchdog only fires when collection should be writing: the
+        // tracker is running, the desktop is not locked or asleep, and the
+        // last successful write is older than the stall threshold. A tracker
+        // that has never written (last_persist_unix == 0) and has been
+        // running past the threshold is stalled too.
+        let stalled = running
+            && !attribution_paused
+            && now_unix.saturating_sub(last_persist_unix) > WATCHDOG_STALL_SECS;
         UsageTrackerDiagnosticsSnapshot {
             configured_enabled,
             running,
@@ -179,9 +218,11 @@ impl UsageTrackerDiagnosticsState {
             },
             tick_p95_ms: self.tick_p95_ms.load(Ordering::SeqCst),
             events_available: self.events_available.load(Ordering::SeqCst),
-            attribution_paused: self.attribution_paused.load(Ordering::SeqCst),
+            attribution_paused,
             idle: self.idle.load(Ordering::SeqCst),
             media_playing: self.media_playing.load(Ordering::SeqCst),
+            stalled,
+            last_persist_unix,
         }
     }
 }
@@ -297,23 +338,76 @@ fn is_system_sample(process_name: &str, exe_path: &str) -> bool {
     path.starts_with("c:\\windows\\")
 }
 
-/// Запустить usage-tracker в фоне. Возвращает JoinHandle, который никогда не
+/// How long the engine waits for the tracker to flush its tail on shutdown
+/// before proceeding. The flush is a few small writes; five seconds is far
+/// past what a healthy store needs and bounds a wedged one.
+#[cfg(target_os = "windows")]
+const SHUTDOWN_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A running usage tracker. Dropping the handle detaches the task (fire-and-
+/// forget); calling [`UsageTrackerHandle::shutdown`] asks the tracker to
+/// flush its tail journal and close the open interval before the process
+/// exits, so a restart leaves no unexplained hole.
+#[cfg(target_os = "windows")]
+pub struct UsageTrackerHandle {
+    shutdown_tx: tokio::sync::watch::Sender<bool>,
+    task: JoinHandle<()>,
+}
+
+#[cfg(target_os = "windows")]
+impl UsageTrackerHandle {
+    /// Signal the tracker to flush and stop, and wait for it to finish.
+    pub async fn shutdown(self) {
+        let _ = self.shutdown_tx.send(true);
+        let _ = tokio::time::timeout(SHUTDOWN_FLUSH_TIMEOUT, self.task).await;
+    }
+}
+
+/// Запустить usage-tracker в фоне. Возвращает handle, который никогда не
 /// resolve'ится при штатной работе (loop бесконечный). Caller может drop'нуть
-/// handle если хочет fire-and-forget.
+/// handle если хочет fire-and-forget, или вызвать `shutdown()` для graceful
+/// остановки с flush'ем tail journal'а.
 #[cfg(target_os = "windows")]
 pub fn spawn(
     ark: Arc<ArkHost>,
     opts: UsageTrackerOpts,
     diagnostics: Arc<UsageTrackerDiagnosticsState>,
-) -> JoinHandle<()> {
-    tokio::spawn(async move {
+) -> UsageTrackerHandle {
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let task = tokio::spawn(async move {
+        let mut shutdown_rx = shutdown_rx;
         loop {
-            if let Err(e) = run(Arc::clone(&ark), opts.clone(), diagnostics.clone()).await {
-                eprintln!("[usage-tracker] loop crashed, restarting in 5s: {e}");
-                tokio::time::sleep(Duration::from_secs(5)).await;
+            if *shutdown_rx.borrow() {
+                break;
+            }
+            match run(
+                Arc::clone(&ark),
+                opts.clone(),
+                diagnostics.clone(),
+                shutdown_rx.clone(),
+            )
+            .await
+            {
+                Ok(()) => break,
+                Err(e) => {
+                    eprintln!("[usage-tracker] loop crashed, restarting in 5s: {e}");
+                    tokio::select! {
+                        () = tokio::time::sleep(Duration::from_secs(5)) => {}
+                        _ = shutdown_rx.changed() => break,
+                    }
+                }
             }
         }
-    })
+    });
+    UsageTrackerHandle { shutdown_tx, task }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub struct UsageTrackerHandle;
+
+#[cfg(not(target_os = "windows"))]
+impl UsageTrackerHandle {
+    pub async fn shutdown(self) {}
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -321,10 +415,9 @@ pub fn spawn(
     _ark: Arc<ArkHost>,
     _opts: UsageTrackerOpts,
     _diagnostics: Arc<UsageTrackerDiagnosticsState>,
-) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        eprintln!("[usage-tracker] disabled on non-Windows platforms");
-    })
+) -> UsageTrackerHandle {
+    eprintln!("[usage-tracker] disabled on non-Windows platforms");
+    UsageTrackerHandle
 }
 
 #[cfg(target_os = "windows")]
@@ -332,6 +425,7 @@ async fn run(
     ark: Arc<ArkHost>,
     opts: UsageTrackerOpts,
     diagnostics_state: Arc<UsageTrackerDiagnosticsState>,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) -> Result<(), String> {
     let identity = TrackerIdentity {
         device_id: load_or_create_tracker_device_id(&ark).await?,
@@ -351,7 +445,7 @@ async fn run(
     };
 
     Tracker {
-        timeline: UsageTimeline::new(opts.poll_interval),
+        timeline: UsageTimeline::new(opts.poll_interval).with_gap_markers(),
         ark,
         opts,
         identity,
@@ -364,7 +458,7 @@ async fn run(
         previous_tick: std::time::Instant::now(),
         media_error_logged: false,
     }
-    .run()
+    .run(&mut shutdown_rx)
     .await
 }
 
@@ -391,16 +485,44 @@ struct Tracker {
 
 #[cfg(target_os = "windows")]
 impl Tracker {
-    async fn run(mut self) -> Result<(), String> {
+    async fn run(
+        mut self,
+        shutdown_rx: &mut tokio::sync::watch::Receiver<bool>,
+    ) -> Result<(), String> {
         loop {
+            if *shutdown_rx.borrow() {
+                self.shutdown().await;
+                return Ok(());
+            }
             let idle = self.tick().await;
-            self.wait_for_next_wake(idle).await;
+            if self.wait_for_next_wake(idle, shutdown_rx).await {
+                self.shutdown().await;
+                return Ok(());
+            }
         }
     }
 
-    /// Wake up on the next platform event, the next idle boundary or the
-    /// fallback poll — whichever comes first.
-    async fn wait_for_next_wake(&self, idle: IdleState) {
+    /// Flush the tail journal and close the open interval before the process
+    /// exits, so a restart leaves no unexplained hole in the activity page.
+    async fn shutdown(&mut self) {
+        let now = chrono::Utc::now();
+        let now_unix = now.timestamp();
+        let updated_at = now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        eprintln!("[usage-tracker] shutdown: flushing tail journal");
+        self.timeline
+            .shutdown(&self.ark, &self.identity, now_unix, &updated_at)
+            .await;
+        self.diagnostics.state.mark_stopped();
+    }
+
+    /// Wake up on the next platform event, the next idle boundary, the
+    /// fallback poll or the shutdown signal — whichever comes first. Returns
+    /// true when the shutdown signal fired.
+    async fn wait_for_next_wake(
+        &self,
+        idle: IdleState,
+        shutdown_rx: &mut tokio::sync::watch::Receiver<bool>,
+    ) -> bool {
         let paused = self.attribution.is_paused();
         let fallback = if paused {
             self.opts.poll_interval.max(AWAY_POLL_INTERVAL)
@@ -424,11 +546,17 @@ impl Tracker {
             // is at most one fallback poll away.
             Some(signals) => {
                 tokio::select! {
-                    () = signals.changed() => {}
-                    () = tokio::time::sleep_until(deadline) => {}
+                    () = signals.changed() => false,
+                    () = tokio::time::sleep_until(deadline) => false,
+                    _ = shutdown_rx.changed() => true,
                 }
             }
-            None => tokio::time::sleep_until(deadline).await,
+            None => {
+                tokio::select! {
+                    () = tokio::time::sleep_until(deadline) => false,
+                    _ = shutdown_rx.changed() => true,
+                }
+            }
         }
     }
 
@@ -503,7 +631,7 @@ impl Tracker {
         }
 
         let current = self.foreground.as_ref().map(UsageTimelineKey::from_session);
-        if let Err(error) = self
+        match self
             .timeline
             .record_tick(
                 &self.ark,
@@ -514,7 +642,10 @@ impl Tracker {
             )
             .await
         {
-            eprintln!("[usage-tracker] persist compact usage span failed: {error}");
+            Ok(()) => self.diagnostics.state.mark_persisted(captured_at_unix),
+            Err(error) => {
+                eprintln!("[usage-tracker] persist compact usage span failed: {error}");
+            }
         }
 
         let tick_ms = tick_started.elapsed().as_millis().min(i64::MAX as u128) as i64;
@@ -1185,6 +1316,39 @@ mod tests {
         assert!(snapshot.attribution_paused);
         assert!(snapshot.idle);
         assert!(snapshot.media_playing);
+        assert!(!snapshot.stalled);
+    }
+
+    #[test]
+    fn watchdog_flags_a_running_tracker_that_stopped_writing() {
+        let state = UsageTrackerDiagnosticsState::default();
+        state.configure(true);
+        state.mark_running();
+        // A fresh start is inside its grace period.
+        assert!(!state.snapshot().stalled);
+
+        // A write older than the threshold trips the watchdog.
+        let now = chrono::Utc::now().timestamp();
+        state.mark_persisted(now - (WATCHDOG_STALL_SECS as i64) - 1);
+        assert!(state.snapshot().stalled);
+
+        // A recent write clears the flag.
+        state.mark_persisted(now);
+        assert!(!state.snapshot().stalled);
+
+        // A paused desktop (locked or asleep) is not a stall: no time is
+        // being attributed, so nothing is expected to reach the store.
+        state.mark_persisted(now - (WATCHDOG_STALL_SECS as i64) - 1);
+        state.observe(TickDiagnostics {
+            attribution_paused: true,
+            ..Default::default()
+        });
+        assert!(!state.snapshot().stalled);
+
+        // A stopped tracker is not stalled either.
+        state.mark_stopped();
+        state.observe(TickDiagnostics::default());
+        assert!(!state.snapshot().stalled);
     }
 
     #[cfg(target_os = "windows")]

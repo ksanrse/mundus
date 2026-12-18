@@ -50,6 +50,11 @@ const USAGE_SPAN_HEARTBEAT_SECS: i64 = 60;
 /// enough that a real outage keeps every state change instead of four.
 const MAX_OWED_FRAGMENTS: usize = 64;
 
+/// Sentinel app id for gap markers. Not a real tracked app; the store keeps
+/// it in the day's app dictionary like any other id, and the dashboard
+/// renders it as a "collection down" interval rather than an app row.
+const COLLECTION_DOWN_APP_ID: &str = "tracker-down";
+
 /// What distinguishes one usage span from another. Idle and private belong to
 /// the identity: the dashboard shows idle on its own, and a private span keeps
 /// its flag instead of being folded into normal time.
@@ -59,12 +64,28 @@ pub(super) struct UsageTimelineKey {
     window_title: Option<String>,
     is_idle: bool,
     is_private: bool,
+    is_collection_down: bool,
 }
 
 impl UsageTimelineKey {
-    /// Bit 0 — idle, bit 1 — private: the `flags` column of a usage day span.
+    /// Bit 0 — idle, bit 1 — private, bit 2 — collection down: the `flags`
+    /// column of a usage day span.
     fn flags(&self) -> i64 {
-        i64::from(self.is_idle) | (i64::from(self.is_private) << 1)
+        i64::from(self.is_idle)
+            | (i64::from(self.is_private) << 1)
+            | (i64::from(self.is_collection_down) << 2)
+    }
+
+    /// The key for a gap marker: a period when the tracker was not running.
+    /// It carries no title and no usage flags — only the collection-down bit.
+    fn collection_down() -> Self {
+        Self {
+            tracked_app_id: COLLECTION_DOWN_APP_ID.to_string(),
+            window_title: None,
+            is_idle: false,
+            is_private: false,
+            is_collection_down: true,
+        }
     }
 
     #[cfg(target_os = "windows")]
@@ -74,6 +95,7 @@ impl UsageTimelineKey {
             window_title: session.persisted_window_title.clone(),
             is_idle: session.current_is_idle,
             is_private: session.current_is_private,
+            is_collection_down: false,
         }
     }
 }
@@ -96,6 +118,10 @@ pub(super) struct UsageTimeline {
     /// Fragments a write still owes the store, oldest first.
     owed: Vec<UsageSpanFragment>,
     journal: TailJournal,
+    /// Whether a restart marks the downtime gap with a collection-down
+    /// fragment. Off by default so journal-replay tests keep their original
+    /// shape; the production tracker opts in.
+    mark_gaps: bool,
 }
 
 impl UsageTimeline {
@@ -110,12 +136,28 @@ impl UsageTimeline {
             active: None,
             owed: Vec::new(),
             journal,
+            mark_gaps: false,
         }
+    }
+
+    /// Enable collection-down gap markers: on the first tick after a restart,
+    /// the downtime between the previous run's last observation and this one
+    /// is queued as a marker fragment. The marker carries zero usage time.
+    #[cfg(windows)]
+    pub(super) fn with_gap_markers(mut self) -> Self {
+        self.mark_gaps = true;
+        self
     }
 
     #[cfg(test)]
     fn with_journal_dir(poll_interval: std::time::Duration, dir: std::path::PathBuf) -> Self {
         Self::with_journal(poll_interval, TailJournal::in_dir(dir))
+    }
+
+    #[cfg(test)]
+    fn with_gap_markers_for_test(mut self) -> Self {
+        self.mark_gaps = true;
+        self
     }
 
     /// One tracker tick: apply the foreground state and this tick's window, then
@@ -165,11 +207,33 @@ impl UsageTimeline {
             "[usage-tracker] usage timeline: replaying {} fragment(s) left by the previous run",
             recovered.len()
         );
+        // The downtime between the previous run's last observation and this
+        // one, computed before the recovered fragments are queued.
+        let gap_start = recovered
+            .iter()
+            .map(|fragment| fragment.ended_at_unix)
+            .max()
+            .unwrap_or(now_unix);
         // A full journal can also carry one open tail. Apply the same
         // coalescing and logged eviction policy as during a live outage.
         let pending = std::mem::take(&mut self.owed);
         for fragment in recovered.into_iter().chain(pending) {
             self.queue(fragment);
+        }
+        // Mark the downtime after the recovered ranges. The gap is real time
+        // the tracker was not running; marking it keeps the dashboard honest
+        // without inventing usage. The no-fabrication principle holds: the
+        // marker carries zero usage time.
+        if self.mark_gaps && now_unix.saturating_sub(gap_start) > self.max_gap_secs {
+            eprintln!(
+                "[usage-tracker] usage timeline: marking collection-down gap [{}, {})",
+                gap_start, now_unix
+            );
+            self.queue(UsageSpanFragment {
+                key: UsageTimelineKey::collection_down(),
+                started_at_unix: gap_start,
+                ended_at_unix: now_unix,
+            });
         }
     }
 
@@ -195,6 +259,40 @@ impl UsageTimeline {
         {
             self.queue(tail);
         }
+    }
+
+    /// Graceful shutdown: close the open interval, persist everything the
+    /// store is still owed, and leave the journal empty so the next run
+    /// replays nothing. A restart after this leaves no unexplained hole —
+    /// the tail reached the store before the process exited.
+    #[cfg(windows)]
+    pub(super) async fn shutdown(
+        &mut self,
+        ark: &Arc<ArkHost>,
+        identity: &TrackerIdentity,
+        now_unix: i64,
+        updated_at: &str,
+    ) {
+        // Close the open interval: its tail becomes an owed fragment.
+        self.interrupt();
+        // Mirror the queue to disk before the first write, so a crash inside
+        // this shutdown still replays instead of losing the range.
+        self.flush_journal(now_unix, false);
+        while let Some(fragment) = self.owed.first().cloned() {
+            if persist_compact_usage_span(ark, identity, &fragment, updated_at)
+                .await
+                .is_err()
+            {
+                // The store refused the write; the journal already holds the
+                // range, so the next run replays it. Stop here rather than
+                // spinning on a store that is going away.
+                break;
+            }
+            self.commit();
+        }
+        // Force the final journal state: empty when every fragment landed,
+        // or holding what the store refused.
+        self.flush_journal(now_unix, true);
     }
 
     fn observe(&mut self, current: Option<UsageTimelineKey>, now_unix: i64) {

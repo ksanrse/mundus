@@ -64,6 +64,7 @@ fn a_span_is_clipped_to_the_range_it_crosses() {
         &mut times,
         &mut HashMap::new(),
         &mut HashMap::new(),
+        &mut Vec::new(),
     )
     .expect("one page reads");
 
@@ -92,6 +93,7 @@ fn a_span_outside_the_range_is_not_counted() {
         &mut times,
         &mut HashMap::new(),
         &mut HashMap::new(),
+        &mut Vec::new(),
     )
     .expect("one page reads");
     assert!(times.is_empty(), "neither span is inside the hour");
@@ -109,6 +111,7 @@ fn idle_time_is_counted_apart_from_active_time() {
         &mut times,
         &mut HashMap::new(),
         &mut HashMap::new(),
+        &mut Vec::new(),
     )
     .expect("one page reads");
 
@@ -140,6 +143,7 @@ fn paging_walks_every_page_of_a_day() {
         &mut times,
         &mut HashMap::new(),
         &mut HashMap::new(),
+        &mut Vec::new(),
     )
     .expect("two pages read");
 
@@ -163,6 +167,7 @@ fn a_failed_page_names_the_day_and_stops_the_read() {
         &mut times,
         &mut HashMap::new(),
         &mut HashMap::new(),
+        &mut Vec::new(),
     )
     .expect_err("a failed page is a failed read");
     assert!(error.starts_with("2026-05-04: "), "got: {error}");
@@ -189,6 +194,7 @@ fn runs_merge_where_they_touch_and_split_where_idle_changes() {
         &mut times,
         &mut HashMap::new(),
         &mut HashMap::new(),
+        &mut Vec::new(),
     )
     .expect("one page reads");
 
@@ -224,12 +230,12 @@ fn an_unnamed_app_keeps_a_short_id_and_no_made_up_name() {
     times.entry("a3f9c1e2b7".to_owned()).or_default();
     let mut names = HashMap::new();
     names.insert("a3f9c1e2b7".to_owned(), "Visual Studio Code".to_owned());
-    let named = report(times, &names, Vec::new(), None);
+    let named = report(times, &names, Vec::new(), Vec::new(), None);
     assert_eq!(named.apps[0].name, "Visual Studio Code");
 
     let mut times = HashMap::new();
     times.entry("a3f9c1e2b7".to_owned()).or_default();
-    let unnamed = report(times, &HashMap::new(), Vec::new(), None);
+    let unnamed = report(times, &HashMap::new(), Vec::new(), Vec::new(), None);
     assert_eq!(unnamed.apps[0].name, "Приложение без имени (a3f9c1e2…)");
 }
 
@@ -254,10 +260,11 @@ fn rows_lead_with_the_app_that_was_in_front_longest() {
         &mut times,
         &mut HashMap::new(),
         &mut HashMap::new(),
+        &mut Vec::new(),
     )
     .expect("one page reads");
 
-    let report = report(times, &HashMap::new(), Vec::new(), None);
+    let report = report(times, &HashMap::new(), Vec::new(), Vec::new(), None);
     assert_eq!(report.apps[0].id, "app-vscode");
     assert_eq!(report.active_ms, 660_000);
     assert_eq!(report.idle_ms, 0);
@@ -323,10 +330,11 @@ fn a_drilldown_slices_the_last_read() {
         &mut times,
         &mut HashMap::new(),
         &mut HashMap::new(),
+        &mut Vec::new(),
     )
     .expect("one page reads");
     let mut cache = Cache {
-        report: Some(report(times, &HashMap::new(), Vec::new(), None)),
+        report: Some(report(times, &HashMap::new(), Vec::new(), Vec::new(), None)),
     };
 
     let detail = cache.detail("app-vscode");
@@ -357,10 +365,11 @@ fn the_docs_example_reads_as_two_runs() {
         &mut times,
         &mut HashMap::new(),
         &mut HashMap::new(),
+        &mut Vec::new(),
     )
     .expect("one page reads");
 
-    let report = report(times, &HashMap::new(), Vec::new(), None);
+    let report = report(times, &HashMap::new(), Vec::new(), Vec::new(), None);
     assert_eq!(report.active_ms, 900_000);
     assert_eq!(report.idle_ms, 300_000);
 }

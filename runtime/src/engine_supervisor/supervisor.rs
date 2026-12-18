@@ -155,16 +155,6 @@ pub async fn run_supervisor() -> ExitCode {
                         "[mundus-engine] failed to spawn core worker: {error}"
                     ));
                     crash_streak = crash_streak.saturating_add(1);
-                    if crash_streak > RESTART_DELAYS.len() {
-                        write_state(
-                            &state_path,
-                            "failed",
-                            crash_streak,
-                            None,
-                            last_exit.as_ref(),
-                        );
-                        return ExitCode::from(1);
-                    }
                     if !wait_before_restart(&state_path, crash_streak, None, last_exit.as_ref())
                         .await
                     {
@@ -237,21 +227,6 @@ pub async fn run_supervisor() -> ExitCode {
                         crash_streak_after_exit(crash_streak, ran_for, ExitKind::Unexpected);
                 }
             }
-        }
-
-        if crash_streak > RESTART_DELAYS.len() {
-            write_state(
-                &state_path,
-                "failed",
-                crash_streak,
-                None,
-                last_exit.as_ref(),
-            );
-            crate::observability::stderr(format!(
-                "[mundus-engine] core failed {} times; automatic restart stopped",
-                RESTART_DELAYS.len()
-            ));
-            return ExitCode::from(1);
         }
 
         if !wait_before_restart(&state_path, crash_streak, None, last_exit.as_ref()).await {
