@@ -20,6 +20,7 @@ const COMMANDS_BY_CHECK = {
   // from the repository root without a recipe of its own.
   "runtime-staging": ["node", ["--test", "desktop/scripts/runtime-staging.test.mjs"]],
   manager: ["just", ["check-manager"]],
+  "bundle-freshness": ["node", ["scripts/check-bundle-freshness.mjs"]],
   "test:static": ["just", ["test-static"]],
   format: ["node", ["scripts/check-format.mjs"]],
   "doc-paths": ["node", ["scripts/check-doc-paths.mjs"]],
