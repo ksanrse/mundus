@@ -70,7 +70,8 @@ pub fn set(data_dir: &Path, params: &Value) -> Result<Value, String> {
 /// `connectors.auth.check { id, key, nonce }`: asks the service whether the key
 /// is valid, without storing it. The answer carries the `nonce` back, so a slow
 /// answer to an old key is never mistaken for the key being typed now; the key
-/// itself never comes back.
+/// itself never comes back. How a key is checked is the connector's own declarative
+/// spec in connectors/registry.json, not a match arm here.
 pub async fn check(params: &Value) -> Result<Value, String> {
     let id = params.get("id").and_then(Value::as_str).unwrap_or("");
     let key = params
@@ -79,15 +80,72 @@ pub async fn check(params: &Value) -> Result<Value, String> {
         .unwrap_or("")
         .trim();
     let nonce = params.get("nonce").cloned().unwrap_or(Value::Null);
-    let ok = match id {
-        "hevy" => hevy_key_valid(key).await,
-        other => return Err(format!("no verifier for connector {other:?}")),
-    };
+    let spec = verify_spec(id)?;
+    let ok = key_valid(&spec, key).await;
     Ok(json!({ "id": id, "ok": ok, "nonce": nonce }))
 }
 
-/// One cheap Hevy call with the key: any 2xx means it is accepted.
-async fn hevy_key_valid(key: &str) -> bool {
+/// The connector registry, embedded at build time: the same file the Manager's
+/// store page renders.
+const REGISTRY_JSON: &str = include_str!("../../connectors/registry.json");
+
+/// One connector's verify spec: the URL to call and the headers to send, with
+/// `{key}` in a header value standing for the key being checked.
+struct VerifySpec {
+    url: String,
+    headers: Vec<(String, String)>,
+}
+
+/// Reads the connector's verify spec out of the registry. A connector without
+/// one is refused the same way the old match arm refused an unknown id.
+fn verify_spec(id: &str) -> Result<VerifySpec, String> {
+    let registry: Value =
+        serde_json::from_str(REGISTRY_JSON).map_err(|e| format!("connectors registry: {e}"))?;
+    let no_verifier = || format!("no verifier for connector {id:?}");
+    let connector = registry
+        .get("connectors")
+        .and_then(Value::as_array)
+        .and_then(|list| {
+            list.iter()
+                .find(|c| c.get("id").and_then(Value::as_str) == Some(id))
+        })
+        .ok_or_else(no_verifier)?;
+    let verify = connector.get("verify").ok_or_else(no_verifier)?;
+    let url = verify
+        .get("url")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("connector {id:?} verify spec has no url"))?
+        .to_owned();
+    let headers = verify
+        .get("headers")
+        .and_then(Value::as_object)
+        .map(|map| {
+            map.iter()
+                .filter_map(|(name, value)| value.as_str().map(|v| (name.clone(), v.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(VerifySpec { url, headers })
+}
+
+/// The verify call, built but not sent: one GET to the spec's URL with the
+/// spec's headers, `{key}` in a header value replaced by the key being checked.
+fn verify_request(
+    client: &reqwest::Client,
+    spec: &VerifySpec,
+    key: &str,
+) -> Result<reqwest::Request, reqwest::Error> {
+    let mut request = client.get(&spec.url);
+    for (name, value) in &spec.headers {
+        let value = value.replace("{key}", key);
+        request = request.header(name.as_str(), value.as_str());
+    }
+    request.build()
+}
+
+/// One cheap call with the key, per the connector's spec: any 2xx means it is
+/// accepted.
+async fn key_valid(spec: &VerifySpec, key: &str) -> bool {
     if key.is_empty() {
         return false;
     }
@@ -97,13 +155,10 @@ async fn hevy_key_valid(key: &str) -> bool {
     else {
         return false;
     };
-    match client
-        .get("https://api.hevyapp.com/v1/workouts?page=1&pageSize=1")
-        .header("api-key", key)
-        .header("accept", "application/json")
-        .send()
-        .await
-    {
+    let Ok(request) = verify_request(&client, spec, key) else {
+        return false;
+    };
+    match client.execute(request).await {
         Ok(response) => response.status().is_success(),
         Err(_) => false,
     }
@@ -141,6 +196,54 @@ mod tests {
         assert!(safe_id("a/b").is_err());
         assert!(safe_id("").is_err());
         assert!(safe_id("hevy").is_ok());
+    }
+
+    #[test]
+    fn verify_spec_comes_from_the_registry() {
+        let spec = verify_spec("hevy").expect("hevy carries a verify spec");
+        assert_eq!(
+            spec.url,
+            "https://api.hevyapp.com/v1/workouts?page=1&pageSize=1"
+        );
+        assert!(spec
+            .headers
+            .iter()
+            .any(|(name, value)| name == "api-key" && value == "{key}"));
+        assert!(spec
+            .headers
+            .iter()
+            .any(|(name, value)| name == "accept" && value == "application/json"));
+        match verify_spec("no-such-connector") {
+            Err(error) => assert!(error.contains("no verifier"), "{error}"),
+            Ok(_) => panic!("an unknown connector must not verify"),
+        }
+    }
+
+    #[test]
+    fn the_key_lands_in_the_header_the_spec_names() {
+        let spec = verify_spec("hevy").expect("hevy carries a verify spec");
+        let client = engine_base::http::client_builder()
+            .build()
+            .expect("client builds");
+        let request = verify_request(&client, &spec, "secret-key").expect("request builds");
+        assert_eq!(
+            request.url().as_str(),
+            "https://api.hevyapp.com/v1/workouts?page=1&pageSize=1"
+        );
+        assert_eq!(
+            request
+                .headers()
+                .get("api-key")
+                .and_then(|value| value.to_str().ok()),
+            Some("secret-key")
+        );
+        assert_eq!(
+            request
+                .headers()
+                .get("accept")
+                .and_then(|value| value.to_str().ok()),
+            Some("application/json")
+        );
     }
 
     #[test]
