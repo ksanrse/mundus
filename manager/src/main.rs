@@ -16,6 +16,8 @@ mod identity;
 mod lifecycle;
 mod log;
 mod menu;
+#[cfg(test)]
+mod op_names;
 mod report;
 
 use gpui::prelude::*;
