@@ -8,7 +8,7 @@ macOS собирается и проверяется в CI, Linux годится
 ## Карта
 
 - `runtime/` — крейт `engine` (бинарь `mundus-engine`): Engine API
-  (`/v1/rpc`, WebSocket), `focus.*`, учёт активности, апдейтер, трей.
+  (`/v1/rpc`, WebSocket), учёт активности, апдейтер, трей.
   Подкрейты: `runtime/crates/{engine-base,engine-indexes,
   pe-version-info}`. ARK работает внутри процесса: `runtime/src/ark_host.rs`.
 - `core/crates/kernel/` — Rust + SQLite, контракт и инварианты в
@@ -28,7 +28,7 @@ macOS собирается и проверяется в CI, Linux годится
 ## Границы
 
 - Приложения не ходят в ОС и в базу сами: микрофон, хоткеи, вставка текста,
-  блокировка фокуса, ключи API и запись в SQLite принадлежат Engine
+  ключи API и запись в SQLite принадлежат Engine
   (`docs/exocortex.md`, `docs/write-boundary.md`). Новая
   возможность для приложения — это новая операция Engine, а не обход.
 

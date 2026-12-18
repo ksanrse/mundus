@@ -121,8 +121,8 @@ pub fn app_rpc_type_id(params: &serde_json::Value) -> Option<&str> {
 // crate-level cfg_attr(test, allow(unwrap_used)) does not apply.
 #[cfg_attr(not(test), allow(clippy::unwrap_used))]
 pub mod tests {
-    #[allow(unused_imports)]
-    use super::*;
+    #[cfg(test)]
+    use super::{app_error_class, app_rpc_type_id, log_app_rpc_rejection, RejectionReason};
 
     /// Shared-buffer writer for asserting on emitted log lines. The
     /// workspace's only other tracing test hook is `with_test_writer`
