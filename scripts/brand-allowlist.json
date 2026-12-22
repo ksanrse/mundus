@@ -79,7 +79,7 @@
     },
     {
       "pattern": "KOSMOS_[A-Z_]+|KEPLER_[A-Z_]+",
-      "reason": "Legacy environment variable names kept readable as migration fallbacks (MUNDUS_* is primary) or sent to pinned sibling builds that still read them."
+      "reason": "Pre-rename environment variable names that surviving code names explicitly: the regression test proving a stale export is ignored, and the Manager's lock-file search for a live pre-rename Engine. No production path reads them (#350)."
     },
     {
       "pattern": "kosmos-link-v1|kosmos-local|kosmos-icon|extensions[./]kosmos|KosmosHost|kosmos-host|kosmos-desktop|kosmos-kepler|kepler-fallback|Kosmos-dev",
@@ -117,11 +117,7 @@
     },
     {
       "path": "runtime/crates/engine-base/src/brand.rs",
-      "reason": "The brand module — it *defines* the legacy KOSMOS_/KEPLER_ env prefixes consumed as fallbacks."
-    },
-    {
-      "path": "desktop/scripts/brand.mjs",
-      "reason": "Same for the JS build scripts."
+      "reason": "The brand module — it declares the persisted legacy wire identifiers (`x-kosmos-client-class`, the `kosmos-kepler` keyring service)."
     },
     {
       "path": "docs/repo-split-decisions.md",

@@ -55,7 +55,7 @@ existing user data is not orphaned.
 | `%APPDATA%\Kosmos`, `%LOCALAPPDATA%\Kosmos`          | roaming/local user data roots; Engine renames them.  |
 | `kepler-singleton.lock.db`, `kepler-device-id.txt`, `kepler-shell-settings.json`, `engine.lock.json` under `%APPDATA%\Kosmos`      | files inside the legacy roaming dir / written by the Engine shim.                                                                                                           |
 | `kepler-backend.exe`, `Kosmos*.exe`, `Kosmos.exe`                                                                                  | process/image names of running 0.9.x builds; installer kill-list + Engine-binary detection.                                                                                 |
-| `KOSMOS_*` / `KEPLER_*` env vars                                                                                                   | read as fallbacks where a user or dev may have set them (`brand::env` / `brand.mjs::env` read `MUNDUS_*` first); `KOSMOS_*_VERSION` is still sent to pinned sibling builds. |
+| `KOSMOS_*` / `KEPLER_*` env vars                                                                                                   | **not read** (#350): `brand::env` / `brand.mjs::env` honour `MUNDUS_*` only, so a stale export cannot hand an old auth secret or peer ticket to a fresh Engine. Only tests that assert the variables are ignored still name them. |
 | `# === kepler-focus BEGIN/END ===`, `hosts.kepler-backup`                                                                          | hosts-file section written by the previous focus helper; recognised and rewritten on next write.                                                                            |
 
 ## Historical records
