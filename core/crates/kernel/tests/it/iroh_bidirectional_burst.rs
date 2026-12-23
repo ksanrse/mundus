@@ -20,7 +20,7 @@
 //! Run with:
 //!   cargo test --test iroh_bidirectional_burst
 
-use kernel::sync_transport::IrohSessionTransport;
+use kernel::sync_transport::PeerSessionTransport;
 use std::collections::HashSet;
 use std::time::Duration;
 

@@ -31,21 +31,21 @@ impl SyncSession {
         )
     }
 
-    pub fn with_iroh_transport<T>(
+    pub fn with_peer_transport<T>(
         storage: Arc<dyn SyncRuntimeStorage>,
         config: SyncSessionConfig,
         transport: Arc<T>,
     ) -> Result<Arc<Self>, String>
     where
-        T: ::domain::sync_contracts::transport::IrohSessionTransport
+        T: ::domain::sync_contracts::transport::PeerSessionTransport
             + ::domain::sync_contracts::peer_control::PeerSessionControl
             + 'static,
     {
-        let session: Arc<dyn ::domain::sync_contracts::transport::IrohSessionTransport> =
+        let session: Arc<dyn ::domain::sync_contracts::transport::PeerSessionTransport> =
             transport.clone();
         let peer_control: Arc<dyn ::domain::sync_contracts::peer_control::PeerSessionControl> =
             transport;
-        let handle = crate::sync_transport::SyncTransportHandle::iroh_with_peer_control(
+        let handle = crate::sync_transport::SyncTransportHandle::session_with_peer_control(
             session,
             peer_control,
         );

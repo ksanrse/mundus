@@ -196,7 +196,7 @@ async fn setup_sync_with_capturing_transport(
     ));
     backend.set_device_id("test-device").unwrap();
 
-    let relay = SyncSession::with_iroh_transport(
+    let relay = SyncSession::with_peer_transport(
         backend.clone() as Arc<dyn SyncRuntimeStorage>,
         SyncSessionConfig {
             relay_url: String::new(),
@@ -276,7 +276,7 @@ impl crate::sync_transport::SyncTransport for CapturingSyncTransport {
 }
 
 #[async_trait::async_trait]
-impl crate::sync_transport::IrohSessionTransport for CapturingSyncTransport {
+impl crate::sync_transport::PeerSessionTransport for CapturingSyncTransport {
     async fn send_to(
         &self,
         _device_id: &str,

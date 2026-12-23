@@ -285,13 +285,20 @@ impl SyncTransport for IrohTransport {
     }
 }
 
+fn parse_transport_key(transport_public_key: &str) -> Result<EndpointId, String> {
+    transport_public_key
+        .parse()
+        .map_err(|_| "iroh transport key is not an endpoint id".to_string())
+}
+
 #[async_trait::async_trait]
-impl domain::sync_contracts::transport::IrohSessionTransport for IrohTransport {
+impl domain::sync_contracts::transport::PeerSessionTransport for IrohTransport {
     async fn send_to(&self, device_id: &str, msg: LanSyncMessage) -> Result<(), String> {
         let target = self
             .registry
             .data_ready_endpoint(device_id)
             .ok_or_else(|| "iroh addressed peer is not data-ready".to_string())?;
+        let target = parse_transport_key(&target)?;
         if !matches!(
             &msg,
             LanSyncMessage::TaskMergeBatch { .. } | LanSyncMessage::TaskMergeBatchAck { .. }
@@ -317,6 +324,7 @@ impl domain::sync_contracts::transport::IrohSessionTransport for IrohTransport {
         device_id: &str,
         transport_public_key: &str,
     ) -> Result<(), String> {
+        parse_transport_key(transport_public_key)?;
         if self
             .registry
             .bind_peer_for_control(device_id, transport_public_key)
@@ -332,6 +340,7 @@ impl domain::sync_contracts::transport::IrohSessionTransport for IrohTransport {
         device_id: &str,
         transport_public_key: &str,
     ) -> Result<(), String> {
+        parse_transport_key(transport_public_key)?;
         if self
             .registry
             .mark_data_ready(device_id, transport_public_key)
@@ -360,9 +369,7 @@ impl domain::sync_contracts::transport::IrohSessionTransport for IrohTransport {
         ) {
             return Err("iroh transport-key send only supports addressed messages".into());
         }
-        let endpoint_id: EndpointId = transport_public_key
-            .parse()
-            .map_err(|_| "iroh transport key is not an endpoint id".to_string())?;
+        let endpoint_id = parse_transport_key(transport_public_key)?;
         // Await the write: the caller (decline) closes the connection right
         // after, so a fire-and-forget rejection would be lost.
         let (completion_tx, completion_rx) = tokio::sync::oneshot::channel();
@@ -396,16 +403,14 @@ impl domain::sync_contracts::transport::IrohSessionTransport for IrohTransport {
         let Some(endpoint) = self.registry.endpoint_id_for(device_id) else {
             return Ok(domain::sync_contracts::transport::PeerDisconnectOutcome::AlreadyOffline);
         };
-        self.disconnect_transport_peer(&endpoint.to_string())
+        self.disconnect_transport_peer(&endpoint)
     }
 
     fn disconnect_transport_peer(
         &self,
         transport_public_key: &str,
     ) -> Result<domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
-        let endpoint_id: EndpointId = transport_public_key
-            .parse()
-            .map_err(|_| "iroh transport key is not an endpoint id".to_string())?;
+        let endpoint_id = parse_transport_key(transport_public_key)?;
         // Deliberate cut: also stop the dial loop from bringing this
         // endpoint back (declined/cancelled pairing, «Отключить»).
         self.suppressed_endpoints
@@ -421,11 +426,11 @@ impl domain::sync_contracts::transport::IrohSessionTransport for IrohTransport {
         match conn {
             Some(conn) => {
                 conn.close(0u32.into(), b"peer removed");
-                self.registry.remove_endpoint(&endpoint_id);
+                self.registry.remove_endpoint(transport_public_key);
                 Ok(domain::sync_contracts::transport::PeerDisconnectOutcome::PeerClosed)
             }
             None => {
-                self.registry.remove_endpoint(&endpoint_id);
+                self.registry.remove_endpoint(transport_public_key);
                 Ok(domain::sync_contracts::transport::PeerDisconnectOutcome::AlreadyOffline)
             }
         }

@@ -117,7 +117,7 @@ mod transport_types;
 #[path = "iroh_tail.rs"]
 mod tests;
 
-pub use config::{from_ticket, IrohConfig};
+pub use config::{from_pairing_ticket, from_ticket, IrohConfig};
 pub use registry::DeviceRegistry;
 pub use transport::IrohTransport;
 pub use transport_types::ARK_SYNC_ALPN;

@@ -231,7 +231,7 @@ pub(super) fn start_policy_relay(
     let transport = Arc::new(crate::iroh_transport::IrohTransport::new(
         policy_iroh_config(device_id, peer.secret.clone(), peer_addr),
     ));
-    let relay = SyncSession::with_iroh_transport(
+    let relay = SyncSession::with_peer_transport(
         peer.storage.clone() as Arc<dyn SyncRuntimeStorage>,
         policy_relay_config(device_id),
         transport.clone(),

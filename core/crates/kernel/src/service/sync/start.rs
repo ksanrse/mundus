@@ -171,7 +171,7 @@ pub(crate) async fn handle_start_sync(
             .await
             .map_err(|error| format!("iroh transport: failed to load identity: {error}"))?;
         let peer_addr = match iroh_peer_ticket.as_deref() {
-            Some(ticket) => Some(::net::iroh::from_ticket(ticket)?),
+            Some(ticket) => Some(::net::iroh::from_pairing_ticket(ticket)?),
             None => None,
         };
         let peer_endpoint = peer_addr.as_ref().map(|addr| addr.id.to_string());
@@ -209,7 +209,7 @@ pub(crate) async fn handle_start_sync(
         // SyncSessionConfig.relay_url is unused by `with_transport` (only
         // `SyncSession::new` reads it to build a `RelayTransport`) — pass an
         // empty string rather than widening the struct for one unused field.
-        let sync_session = SyncSession::with_iroh_transport(
+        let sync_session = SyncSession::with_peer_transport(
             storage.clone() as Arc<dyn SyncRuntimeStorage>,
             SyncSessionConfig {
                 relay_url: String::new(),

@@ -15,7 +15,7 @@
 //!
 //! См. spec: `.agent/tasks/2026-06-16-iroh-transport/spec.md` §6.
 
-use kernel::sync_transport::IrohSessionTransport;
+use kernel::sync_transport::PeerSessionTransport;
 use std::time::Duration;
 
 use tokio::sync::mpsc;

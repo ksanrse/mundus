@@ -1,18 +1,17 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use super::EndpointId;
-
-/// Bidirectional mapping between CRDT device IDs and Iroh endpoint IDs.
+/// Bidirectional mapping between CRDT device IDs and opaque transport keys.
+/// The concrete transport validates key syntax before calling this registry.
 #[derive(Default)]
 pub struct DeviceRegistry {
-    by_endpoint: Mutex<HashMap<EndpointId, String>>,
+    by_endpoint: Mutex<HashMap<String, String>>,
     by_device: Mutex<HashMap<String, PeerBinding>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct PeerBinding {
-    endpoint: EndpointId,
+    endpoint: String,
     phase: PeerPhase,
 }
 
@@ -28,20 +27,21 @@ impl DeviceRegistry {
         Self::default()
     }
 
-    /// Записывает/перезаписывает маппинг для пары (endpoint_id, device_id).
+    /// Записывает/перезаписывает маппинг для пары (transport_key, device_id).
     /// Перезапись поддержана осознанно: устройство может переподключиться с
-    /// тем же `EndpointId`, но потенциально другим заявленным `device_id`
+    /// тем же transport key, но потенциально другим заявленным `device_id`
     /// (переименование) — последний `Hello` должен победить.
-    pub fn insert(&self, endpoint_id: EndpointId, device_id: String) {
+    pub fn insert(&self, endpoint_id: String, device_id: String) {
         let mut by_endpoint = self.by_endpoint.lock().unwrap_or_else(|e| e.into_inner());
         let mut by_device = self.by_device.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(previous_device_id) = by_endpoint.insert(endpoint_id, device_id.clone()) {
+        if let Some(previous_device_id) = by_endpoint.insert(endpoint_id.clone(), device_id.clone())
+        {
             by_device.remove(&previous_device_id);
         }
         if let Some(previous_binding) = by_device.insert(
             device_id.clone(),
             PeerBinding {
-                endpoint: endpoint_id,
+                endpoint: endpoint_id.clone(),
                 phase: PeerPhase::Observed,
             },
         ) {
@@ -54,7 +54,7 @@ impl DeviceRegistry {
 
     /// Accepts an unauthenticated Hello only when it cannot replace a bound
     /// endpoint or device mapping.
-    pub fn insert_untrusted(&self, endpoint_id: EndpointId, device_id: String) -> bool {
+    pub fn insert_untrusted(&self, endpoint_id: String, device_id: String) -> bool {
         let by_endpoint = self.by_endpoint.lock().unwrap_or_else(|e| e.into_inner());
         let by_device = self.by_device.lock().unwrap_or_else(|e| e.into_inner());
         if by_endpoint.get(&endpoint_id) == Some(&device_id)
@@ -84,7 +84,7 @@ impl DeviceRegistry {
         true
     }
 
-    pub fn device_id_for(&self, endpoint_id: &EndpointId) -> Option<String> {
+    pub fn device_id_for(&self, endpoint_id: &str) -> Option<String> {
         self.by_endpoint
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -92,12 +92,12 @@ impl DeviceRegistry {
             .cloned()
     }
 
-    pub fn endpoint_id_for(&self, device_id: &str) -> Option<EndpointId> {
+    pub fn endpoint_id_for(&self, device_id: &str) -> Option<String> {
         self.by_device
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(device_id)
-            .map(|binding| binding.endpoint)
+            .map(|binding| binding.endpoint.clone())
     }
 
     /// Binds an already authorized peer to its control channel.
@@ -109,13 +109,10 @@ impl DeviceRegistry {
     /// that race used to drop a reconnecting peer. A peer the cache still maps
     /// to a *different* endpoint is a genuine identity change and is refused.
     pub fn bind_peer_for_control(&self, device_id: &str, transport_public_key: &str) -> bool {
-        let Ok(endpoint_id) = transport_public_key.parse::<EndpointId>() else {
-            return false;
-        };
         {
             let mut by_device = self.by_device.lock().unwrap_or_else(|e| e.into_inner());
             match by_device.get_mut(device_id) {
-                Some(binding) if binding.endpoint == endpoint_id => {
+                Some(binding) if binding.endpoint == transport_public_key => {
                     binding.phase = PeerPhase::Bound;
                     return true;
                 }
@@ -123,10 +120,10 @@ impl DeviceRegistry {
                 None => {}
             }
         }
-        self.insert(endpoint_id, device_id.to_owned());
+        self.insert(transport_public_key.to_owned(), device_id.to_owned());
         let mut by_device = self.by_device.lock().unwrap_or_else(|e| e.into_inner());
         match by_device.get_mut(device_id) {
-            Some(binding) if binding.endpoint == endpoint_id => {
+            Some(binding) if binding.endpoint == transport_public_key => {
                 binding.phase = PeerPhase::Bound;
                 true
             }
@@ -135,28 +132,23 @@ impl DeviceRegistry {
     }
 
     pub fn mark_data_ready(&self, device_id: &str, transport_public_key: &str) -> bool {
-        let Ok(endpoint_id) = transport_public_key.parse::<EndpointId>() else {
-            return false;
-        };
         let mut by_device = self.by_device.lock().unwrap_or_else(|e| e.into_inner());
         let Some(binding) = by_device.get_mut(device_id) else {
             return false;
         };
-        if binding.endpoint != endpoint_id || binding.phase != PeerPhase::Bound {
+        if binding.endpoint != transport_public_key || binding.phase != PeerPhase::Bound {
             return false;
         }
         binding.phase = PeerPhase::DataReady;
         true
     }
 
-    pub fn is_data_ready_endpoint(&self, endpoint_id: &EndpointId) -> bool {
+    pub fn is_data_ready_endpoint(&self, endpoint_id: &str) -> bool {
         self.by_device
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .values()
-            .any(|binding| {
-                binding.endpoint == *endpoint_id && binding.phase == PeerPhase::DataReady
-            })
+            .any(|binding| binding.endpoint == endpoint_id && binding.phase == PeerPhase::DataReady)
     }
 
     /// Remove admission while retaining the endpoint mapping learned from Hello.
@@ -171,16 +163,16 @@ impl DeviceRegistry {
         }
     }
 
-    pub fn data_ready_endpoint(&self, device_id: &str) -> Option<EndpointId> {
+    pub fn data_ready_endpoint(&self, device_id: &str) -> Option<String> {
         self.by_device
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(device_id)
             .filter(|binding| binding.phase == PeerPhase::DataReady)
-            .map(|binding| binding.endpoint)
+            .map(|binding| binding.endpoint.clone())
     }
 
-    pub fn remove_endpoint(&self, endpoint_id: &EndpointId) {
+    pub fn remove_endpoint(&self, endpoint_id: &str) {
         let mut by_endpoint = self.by_endpoint.lock().unwrap_or_else(|e| e.into_inner());
         let mut by_device = self.by_device.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(device_id) = by_endpoint.remove(endpoint_id) {

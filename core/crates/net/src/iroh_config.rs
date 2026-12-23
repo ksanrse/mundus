@@ -71,6 +71,17 @@ pub fn from_ticket(ticket: &str) -> Result<EndpointAddr, String> {
         .map_err(|e| format!("iroh transport: invalid ticket: {e}"))
 }
 
+/// Dispatch a transport-neutral pairing envelope to the iroh codec. The
+/// legacy `from_ticket` function above intentionally remains raw-iroh only.
+pub fn from_pairing_ticket(input: &str) -> Result<EndpointAddr, String> {
+    match domain::sync_contracts::pairing_ticket::parse_pairing_ticket(input)? {
+        domain::sync_contracts::pairing_ticket::PairingTicket::Iroh(ticket) => from_ticket(&ticket),
+        domain::sync_contracts::pairing_ticket::PairingTicket::Tailcat { .. } => {
+            Err("tailcat pairing tickets are not supported by the iroh transport".to_string())
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // device_id ↔ EndpointId реестр — Шаг 3.
 // ---------------------------------------------------------------------------

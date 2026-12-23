@@ -92,9 +92,10 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
         connection_generation,
     } = params;
     let remote_endpoint_id = conn.remote_id();
+    let remote_transport_key = remote_endpoint_id.to_string();
     let role = if is_dialer { "dialer" } else { "listener" };
     let generation = connection_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if let Some(device_id) = registry.device_id_for(&remote_endpoint_id) {
+    if let Some(device_id) = registry.device_id_for(&remote_transport_key) {
         registry.unbind_peer(&device_id);
     }
     let replaced = connections
@@ -161,6 +162,7 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
     let writer_registry = registry.clone();
     let writer_connections = connections.clone();
     let mut writer_stop_rx = stop_rx.clone();
+    let writer_transport_key = remote_transport_key.clone();
 
     conn_tasks.spawn(async move {
         let mut send = send; // move into task
@@ -198,7 +200,7 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
                             if outgoing.target.is_some_and(|target| target != remote_endpoint_id) {
                                 continue;
                             }
-                            if !writer_registry.is_data_ready_endpoint(&remote_endpoint_id)
+                            if !writer_registry.is_data_ready_endpoint(&writer_transport_key)
                                 && !control_message_is_safe_without_admission(
                                     &outgoing.msg,
                                     outgoing.target.is_some(),
@@ -274,6 +276,7 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
     let reader_registry = registry.clone();
     let reader_connections = connections.clone();
     let reader_event_tx = event_tx.clone();
+    let reader_transport_key = remote_transport_key.clone();
 
     conn_tasks.spawn(async move {
         let mut recv = recv; // move into task
@@ -293,7 +296,7 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
                         // На Hello учим реестр (EndpointId → CRDT device_id).
                         if let LanSyncMessage::Hello { device_id, .. } = &msg {
                             if !reader_registry
-                                .insert_untrusted(remote_endpoint_id, device_id.clone())
+                                .insert_untrusted(reader_transport_key.clone(), device_id.clone())
                             {
                                 eprintln!(
                                     "[iroh] rejected Hello remap for trusted endpoint \
@@ -303,7 +306,7 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
                             }
                         }
 
-                        if !reader_registry.is_data_ready_endpoint(&remote_endpoint_id)
+                        if !reader_registry.is_data_ready_endpoint(&reader_transport_key)
                             && !is_pre_admission_control_message(&msg)
                         {
                             eprintln!(
@@ -317,7 +320,7 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
                         // Only an initial Hello may establish the claimed id;
                         // later message fields cannot replace that binding.
                         let from_device_id = reader_registry
-                            .device_id_for(&remote_endpoint_id)
+                            .device_id_for(&reader_transport_key)
                             .or_else(|| {
                                 matches!(&msg, LanSyncMessage::Hello { .. })
                                     .then(|| message_origin_device_id(&msg))
@@ -364,9 +367,9 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
     };
     if disconnected_connection.is_some() {
         let device_id = registry
-            .device_id_for(&remote_endpoint_id)
+            .device_id_for(&remote_transport_key)
             .unwrap_or(our_device_id);
-        registry.remove_endpoint(&remote_endpoint_id);
+        registry.remove_endpoint(&remote_transport_key);
         let _ = event_tx.send(TransportEvent::Disconnected { device_id });
     }
 

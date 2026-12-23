@@ -7,6 +7,7 @@ use sha2::Digest;
 
 pub const MAX_REGISTRY_EVENTS_PAGE_SIZE: usize = 64;
 pub const PEER_TRANSPORT_KEYS_KEY: &str = "sync.peer_transport_keys";
+pub const PEER_TRANSPORT_KINDS_KEY: &str = "sync.peer_transport_kinds";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportKeyPinError {
