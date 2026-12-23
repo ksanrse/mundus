@@ -62,16 +62,24 @@ fn read_bundle_id_parses_the_packaged_plist() {
 fn helper_script_quits_swaps_relaunches_and_cleans_up() {
     let plan = MacInstallPlan::for_app(Path::new("/Applications/Mundus Manager.app")).unwrap();
     let script = helper_script(&plan, "computer.mundus.app");
-    // Ordering matters: graceful engine shutdown → wait/kill → swap →
-    // relaunch → cleanup. Graceful goes through the engine's own control
-    // channel, never osascript (Automation consent prompt).
+    // Ordering matters: graceful engine shutdown → the Manager signalled →
+    // wait/kill → swap → relaunch → cleanup. Graceful goes through the
+    // engine's own control channel, never osascript (Automation consent
+    // prompt).
     assert!(!script.contains("osascript"));
     let quit = script.find("mundus-engine\" --shutdown").unwrap();
+    // The Manager is what keeps the window — and its install button — on
+    // screen: `--shutdown` never reaches it, so it is signalled before the
+    // wait loop, not after its timeout (MNDS-41).
+    let manager = script.find("kill $manager").unwrap();
+    let wait = script.find("while [ \"$i\" -lt 150 ]").unwrap();
     let kill = script.find("kill -9").unwrap();
     let swap = script.find("mv \"$APP\" \"$BACKUP\"").unwrap();
     let relaunch = script.find("open \"$APP\"").unwrap();
     let cleanup = script.find("rm -rf \"$STAGING\"").unwrap();
-    assert!(quit < kill && kill < swap && swap < relaunch && relaunch < cleanup);
+    assert!(quit < manager && manager < wait);
+    assert!(wait < kill && kill < swap && swap < relaunch && relaunch < cleanup);
+    assert!(script.contains("pgrep -f \"$APP/Contents/MacOS/Mundus\""));
     assert!(
         script.contains("'$APP/Contents/MacOS/'") || script.contains("\"$APP/Contents/MacOS/\"")
     );
