@@ -5,7 +5,7 @@ import { TextInput, cobaltFoundry, settingsMetrics } from "./nsh-ui";
 import type { ApplicationTheme, NavGroup } from "./nsh-ui";
 import { navigation } from "./navigation";
 import { currentRoute as route, back, canBack, go } from "./history";
-import { TITLEBAR_HEIGHT, sidebarTopInset } from "./chrome";
+import { TITLEBAR_HEIGHT, drawsWindowMenu, sidebarTopInset } from "./chrome";
 import { Sidebar } from "./sidebar";
 import { sidebarWidth, slideSidebar } from "./sidebarSlide";
 import { PageBar, Sheet } from "./page";
@@ -337,8 +337,9 @@ function App() {
         </View>
       </View>
 
-      {/* The burger, and on the store the way back: the window's own chrome,
-          drawn over the shell, so it stays put when the sidebar goes. */}
+      {/* The window's own chrome, drawn over the shell, so it stays put when the
+          sidebar goes: the burger where the platform gives the window no menu
+          bar of its own, and on the store the way back. */}
       <View
         class="absolute flex-row items-center"
         style={{
@@ -349,7 +350,7 @@ function App() {
           zIndex: 20,
         }}
       >
-        <BurgerButton colors={colors()} />
+        {drawsWindowMenu() ? <BurgerButton colors={colors()} /> : null}
         {route() === "connectors" ? (
           <BackButton colors={colors()} onPress={() => (canBack() ? back() : go("sources"))} />
         ) : null}
@@ -365,7 +366,9 @@ function App() {
       {connectFor() ? (
         <ConnectorDialog colors={colors()} state={() => state()} onCommand={command} />
       ) : null}
-      {burgerOpen() ? <WindowMenu colors={colors()} onCommand={command} /> : null}
+      {drawsWindowMenu() && burgerOpen() ? (
+        <WindowMenu colors={colors()} onCommand={command} />
+      ) : null}
 
       {confirmStop() ? (
         <Modal

@@ -728,6 +728,15 @@ function reservesCaptions() {
 	const host = platform();
 	return host === "win32" || host === "windows";
 }
+/**
+* The burger is the window's menu where the platform gives the app no menu bar
+* of its own. macOS has one in the system's bar (`manager/src/menu.rs`), and the
+* button there is a second door to commands the person already has — drawn over
+* the traffic lights. Atlas's burger follows the same rule.
+*/
+function drawsWindowMenu(host = platform()) {
+	return !(host === "darwin" || host === "macos");
+}
 /** The width of the strip the caption buttons take, in points. */
 function captionStrip() {
 	return reservesCaptions() ? 88 : 0;
@@ -5356,9 +5365,9 @@ function App() {
 			gap: 6,
 			zIndex: 20
 		}));
-		insert(__nsh_hv6, [component(BurgerButton, { get colors() {
+		insert(__nsh_hv6, [drawsWindowMenu() ? component(BurgerButton, { get colors() {
 			return colors();
-		} }), () => currentRoute() === "connectors" ? component(BackButton, {
+		} }) : null, () => currentRoute() === "connectors" ? component(BackButton, {
 			get colors() {
 				return colors();
 			},
@@ -5405,7 +5414,7 @@ function App() {
 				state: () => state(),
 				onCommand: command
 			}) : null,
-			() => burgerOpen() ? component(WindowMenu, {
+			() => drawsWindowMenu() && burgerOpen() ? component(WindowMenu, {
 				get colors() {
 					return colors();
 				},
