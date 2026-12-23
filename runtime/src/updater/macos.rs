@@ -114,11 +114,12 @@ pub(crate) fn read_bundle_id(app: &Path) -> Result<String, UpdaterError> {
 
 /// The detached helper: shut the Engine down gracefully through its own
 /// control channel (`--shutdown`, same as the NSIS installer's stop step —
-/// osascript would cost an Automation consent prompt), wait for every
-/// process running from the bundle to die (TERM, then KILL), swap staged
-/// over installed, relaunch, clean up. Runs under `/bin/sh`; everything is
-/// single-quoted literals baked at generation time — paths with quotes are
-/// rejected by [`MacInstallPlan::for_app`].
+/// osascript would cost an Automation consent prompt), signal the Manager —
+/// the window's own process, which has no control channel to ask — wait for
+/// every process running from the bundle to die (TERM, then KILL), swap
+/// staged over installed, relaunch, clean up. Runs under `/bin/sh`;
+/// everything is single-quoted literals baked at generation time — paths with
+/// quotes are rejected by [`MacInstallPlan::for_app`].
 pub(crate) fn helper_script(plan: &MacInstallPlan, bundle_id: &str) -> String {
     format!(
         concat!(
@@ -131,6 +132,12 @@ pub(crate) fn helper_script(plan: &MacInstallPlan, bundle_id: &str) -> String {
             "STAGING='{staging}'\n",
             "BUNDLE_ID='{bundle_id}'\n",
             "\"$APP/Contents/MacOS/mundus-engine\" --shutdown >/dev/null 2>&1\n",
+            "# `--shutdown` stops the Engine, not the window: the Manager has no\n",
+            "# control channel of its own, so without this it sits there — engine\n",
+            "# gone, server unreachable, «Установить и перезапустить» still drawn —\n",
+            "# until the loop below runs out, half a minute later (MNDS-41).\n",
+            "manager=$(pgrep -f \"$APP/Contents/MacOS/Mundus\" 2>/dev/null)\n",
+            "if [ -n \"$manager\" ]; then kill $manager 2>/dev/null; fi\n",
             "i=0\n",
             "while [ \"$i\" -lt 150 ]; do\n",
             "  pgrep -f \"$APP/Contents/MacOS/\" >/dev/null 2>&1 || break\n",
