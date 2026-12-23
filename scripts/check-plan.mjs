@@ -9,7 +9,8 @@ import { filesForMode } from "./check-plan-files.mjs";
 // unnoticed. Any other .md/.mdx/.txt document selects no checks.
 export const DOC_CONTRACTS = {
   // package-manager-migration.test.mjs: the command docs must name just.
-  "README.md": ["package-manager", "doc-paths"],
+  // check-toolchain.test.mjs: README badges must match toolchain.json.
+  "README.md": ["package-manager", "toolchain", "doc-paths"],
   // check-doc-paths.test.mjs: the doc scan covers AGENTS.md and README.md, so
   // editing either has to re-run it.
   "AGENTS.md": ["doc-paths"],
@@ -24,6 +25,7 @@ const CHECK_ORDER = [
   "test-skips",
   "core-pin",
   "package-manager",
+  "toolchain",
   "release-bom",
   "desktop-contracts",
   "ark-db-writers",

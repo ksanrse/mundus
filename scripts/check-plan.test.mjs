@@ -117,8 +117,8 @@ test("docs and isolated assets are a safe no-op", () => {
   }
 });
 
-test("README.md is a contract doc read by the package-manager test", () => {
-  assert.deepEqual(plan("--files", "README.md").json.checks, ["package-manager"]);
+test("README.md is a contract doc read by package-manager and toolchain tests", () => {
+  assert.deepEqual(plan("--files", "README.md").json.checks, ["package-manager", "toolchain"]);
 });
 
 test("explicit full always selects every check", () => {

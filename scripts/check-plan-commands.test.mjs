@@ -41,6 +41,7 @@ test("selective checks emit just recipes and Rust stays on cargo", async () => {
     "test-skips",
     "format",
   ]);
+  assert.deepEqual(run(["README.md"]), ["brand", "test-skips", "package-manager", "toolchain"]);
   assert.deepEqual(run(["runtime/src/lib.rs"]), [
     "brand",
     "test-skips",

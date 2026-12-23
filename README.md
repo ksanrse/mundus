@@ -16,8 +16,8 @@ pipeline that ships them to Windows and macOS every night.
 </p>
 
 <p>
-  <a href="rust-toolchain.toml"><img alt="Rust" src="https://img.shields.io/badge/rust-1.95.0-ce422b?style=for-the-badge&logo=rust&logoColor=white" /></a>
-  <a href="justfile"><img alt="just" src="https://img.shields.io/badge/just-commands-6c5cff?style=for-the-badge&logo=just&logoColor=white" /></a>
+  <a href="rust-toolchain.toml"><img alt="Rust" src="https://img.shields.io/badge/rust-1.100.1-ce422b?style=for-the-badge&logo=rust&logoColor=white" /></a>
+  <a href="justfile"><img alt="just" src="https://img.shields.io/badge/just-1.59.0-6c5cff?style=for-the-badge&logo=just&logoColor=white" /></a>
   <a href="toolchain.json"><img alt="Bun" src="https://img.shields.io/badge/bun-1.4.5-14151a?style=for-the-badge&logo=bun&logoColor=white" /></a>
   <a href="manager/"><img alt="NSH" src="https://img.shields.io/badge/UI-NSH%20%C2%B7%20GPUI-6366f1?style=for-the-badge&logo=zedindustries&logoColor=white" /></a>
   <a href="core/crates/kernel/"><img alt="SQLite" src="https://img.shields.io/badge/storage-SQLite-0f80cc?style=for-the-badge&logo=sqlite&logoColor=white" /></a>
@@ -126,8 +126,8 @@ components under `resources/components/<name>/`.
 
 ## Quick start
 
-Requirements: Rust (pinned by `rust-toolchain.toml`), Node, Bun 1.4.4+ and
-[`just`](https://github.com/casey/just); the versions are in `toolchain.json`.
+Requirements: Rust, Node, Bun and [`just`](https://github.com/casey/just); all
+versions are pinned in `toolchain.json` (Rust is mirrored to `rust-toolchain.toml`).
 There is no package manager and nothing to install: the `.mjs` scripts run on
 Node, the formatter is Bun's own `bun fmt`, and the icons are committed.
 
