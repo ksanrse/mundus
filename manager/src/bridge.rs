@@ -21,7 +21,13 @@ use snapshot::snapshot;
 
 /// Which page the sidebar is on. The pages ask for it and mirror what we say.
 const ROUTES: &[&str] = &[
-    "server", "sources", "storage", "activity", "devices", "settings",
+    "server",
+    "sources",
+    "storage",
+    "activity",
+    "devices",
+    "settings",
+    "connectors",
 ];
 
 /// Routes whose data keeps moving while a job runs (a download, an update):
@@ -62,6 +68,8 @@ impl ManagerBridge {
                 loader.open(other);
             }
         }
+        // Which connectors hold a key — never the keys themselves.
+        loader.call("connectors", "connectors.auth.status", json!({}), None);
         if route != "server" {
             // The pages start on the Server and follow their own history, so
             // they are told to open this one — after their handlers are
@@ -144,6 +152,22 @@ impl ManagerBridge {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned()
+    }
+
+    /// Opens a link outside the app, with the OS's own handler.
+    fn open_link(url: &str) {
+        #[cfg(target_os = "windows")]
+        {
+            let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(url).spawn();
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        }
     }
 
     /// Re-reads a page every couple of seconds for as long as the job runs, so
@@ -259,30 +283,34 @@ impl NativeComponent for ManagerBridge {
             // Pairing decisions (KOS-369): the Engine closes the handshake.
             "sync.accept" => loader.then_reload(
                 "sync",
-                "accept_pairing",
+                "sync.pair.accept",
                 json!({ "device_id": Self::id(args) }),
                 "devices",
             ),
             "sync.decline" => loader.then_reload(
                 "sync",
-                "decline_pairing",
+                "sync.pair.decline",
                 json!({ "device_id": Self::id(args) }),
                 "devices",
             ),
             // The code this computer shows: the Engine escalates the bind to a
-            // LAN-reachable ticket only when asked for one.
-            "pairing.code" => {
-                loader.call("sync.ownCode", "show_pairing_code", json!({}), Some(ticket))
-            }
+            // LAN-reachable ticket only when asked for one, so the ask carries
+            // the all-interfaces bind the kernel requires explicitly.
+            "pairing.code" => loader.call(
+                "sync.ownCode",
+                "sync.pair.show",
+                json!({ "bind": "all_interfaces" }),
+                Some(ticket),
+            ),
             "connect.code" => loader.then_reload(
                 "sync",
-                "connect_with_pairing_code",
-                json!({ "pairing_code": Self::id(args) }),
+                "sync.pair.connect",
+                json!({ "pairing_code": Self::id(args), "bind": "all_interfaces" }),
                 "devices",
             ),
             "device.unlink" => loader.then_reload(
                 "sync",
-                "disconnect_peer",
+                "sync.disconnect",
                 json!({ "device_id": Self::id(args) }),
                 "devices",
             ),
@@ -409,6 +437,51 @@ impl NativeComponent for ManagerBridge {
             // The window's bar and its sidebar: a press there moves the window,
             // which the host has to start itself (`chrome::start_move`).
             "window.drag" => crate::chrome::start_move(window, cx),
+            // The burger's system commands: the window's own controls, the same
+            // ones the macOS menu binds (menu.rs).
+            "window.minimize" => {
+                window.minimize_window();
+            }
+            "window.close" => crate::lifecycle::request_close(window, cx),
+            "app.quit" => crate::lifecycle::quit_gui(cx),
+            // The connector store's «Подключить»: the key goes to the Engine's
+            // local store and the status is read back (never the key).
+            "connector.auth" => {
+                loader.call(
+                    "connectors",
+                    "connectors.auth.set",
+                    json!({
+                        "id": Self::id(args),
+                        "key": args.get("key").and_then(Value::as_str).unwrap_or(""),
+                    }),
+                    None,
+                );
+                loader.call("connectors", "connectors.auth.status", json!({}), None);
+            }
+            // The dialog's «Проверить»: the key goes to the Engine, which asks the
+            // service; the answer lands in the state as `connectors.check` and
+            // carries the nonce back, never the key.
+            "connector.auth.check" => {
+                loader.call(
+                    "connectors.check",
+                    "connectors.auth.check",
+                    json!({
+                        "id": Self::id(args),
+                        "key": args.get("key").and_then(Value::as_str).unwrap_or(""),
+                        "nonce": args.get("nonce").cloned().unwrap_or(Value::Null),
+                    }),
+                    None,
+                );
+            }
+            // A link out of the app (where a service's key is taken): the OS
+            // opens it, the app never embeds a browser.
+            "link.open" => {
+                if let Some(url) = args.get("url").and_then(Value::as_str) {
+                    if url.starts_with("https://") || url.starts_with("http://") {
+                        Self::open_link(url);
+                    }
+                }
+            }
             _ => {}
         }
     }

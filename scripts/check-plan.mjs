@@ -34,6 +34,7 @@ const CHECK_ORDER = [
   "test:rust",
   "runtime-staging",
   "manager",
+  "bundle-freshness",
   "format",
 ];
 const ASSET_EXTENSIONS = /\.(?:png|jpe?g|gif|svg|webp|ico|avif)$/i;
@@ -106,7 +107,9 @@ function classify(file) {
   // The Manager is a standalone Cargo workspace (own [workspace] table), so
   // it stays out of the cortex `cargo fmt/clippy/test --workspace` sweep and
   // gets its own gate. Its Cargo.toml/Cargo.lock still fail closed via
-  // isFullInfluence above.
+  // isFullInfluence above. Its pages additionally carry the committed
+  // bundle.js, which must match a fresh build of them.
+  if (/^manager\/ui\//.test(path)) return ["manager", "bundle-freshness"];
   if (/^manager\//.test(path)) return ["manager"];
   return "full";
 }

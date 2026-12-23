@@ -108,6 +108,12 @@ test(
 
 test("pnpm runs through the fixed spawn pattern from a package cwd", async (t) => {
   const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+  const shell = pnpm.endsWith(".cmd");
+  // `shell: true` hands the command to cmd.exe, which reports a missing pnpm as
+  // exit 1 ("not recognized"), never as ENOENT: without a probe the test fails
+  // on a runner image that has no pnpm instead of skipping.
+  const probe = spawnSync(pnpm, ["--version"], { encoding: "utf8", shell });
+  if (probe.status !== 0) return t.skip("pnpm is not on PATH");
   const dir = await mkdtemp(path.join(os.tmpdir(), "spawn-shell-"));
   writeFileSync(
     path.join(dir, "package.json"),
@@ -116,14 +122,13 @@ test("pnpm runs through the fixed spawn pattern from a package cwd", async (t) =
   const run = spawnSync(pnpm, ["run", "probe"], {
     cwd: dir,
     encoding: "utf8",
-    shell: pnpm.endsWith(".cmd"),
+    shell,
   });
-  if (run.error?.code === "ENOENT") return t.skip("pnpm is not on PATH");
   assert.equal(run.status, 0, run.stderr || run.stdout);
   const exec = spawnSync(pnpm, ["exec", "node", "--version"], {
     cwd: dir,
     encoding: "utf8",
-    shell: pnpm.endsWith(".cmd"),
+    shell,
   });
   assert.equal(exec.status, 0, exec.stderr || exec.stdout);
 });

@@ -25,7 +25,7 @@ import { MANAGER_MAC_BIN, PRODUCT_NAME } from "./brand.mjs";
 import { signMacosApp } from "./macos-codesign.mjs";
 import { createUnsignedDmg } from "./package-macos-dmg.mjs";
 
-const APP_NAME = `${PRODUCT_NAME} Manager.app`;
+const APP_NAME = `${PRODUCT_NAME}.app`;
 
 function run(cmd, args, { check = false } = {}) {
   const result = spawnSync(cmd, args, { encoding: "utf8" });

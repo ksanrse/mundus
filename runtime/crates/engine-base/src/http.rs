@@ -11,7 +11,13 @@ pub fn ensure_crypto_provider() {
     static INSTALL: Once = Once::new();
     INSTALL.call_once(|| {
         // Err means another component already installed a default; keep it.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // `ring::default_provider` is deprecated in rustls 0.23.48 because it
+        // ships no post-quantum key exchange; the alternative is the aws-lc-rs
+        // provider, which pulls a C build the whole tree avoids (see the
+        // workspace `rustls`/`reqwest` comment). Take it when that changes.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
     });
 }
 

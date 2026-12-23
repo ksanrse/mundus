@@ -140,7 +140,7 @@ CSV path is the tested one.
 just test-hevy
 ```
 
-Synthetic fixtures and a recording stub for the RPC. `scripts/hevy/workout.test.mjs`
+Synthetic fixtures and a recording stub for the RPC. `connectors/hevy/workout.test.mjs`
 covers the pure layer — quoted multi-line cells, date forms, units, grouping and
 the schema contract against `core/crates/domain/src/type/definitions/workout.json`;
 `scripts/hevy-import.test.mjs` covers the create/skip/update/conflict decisions,

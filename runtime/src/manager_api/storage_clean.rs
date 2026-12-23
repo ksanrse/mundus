@@ -46,7 +46,9 @@ fn resolve_targets(data_dir: &Path, package_root: &Path, id: &str) -> Result<Vec
     if !is_cleanable(id) {
         return Err(format!("категория {id} не предназначена для очистки"));
     }
-    let value = full_breakdown(data_dir, package_root);
+    // Cleanable rows never include the database category, so the kernel page
+    // breakdown is irrelevant here and no parts are threaded through.
+    let value = full_breakdown(data_dir, package_root, None);
     let category = value["categories"]
         .as_array()
         .and_then(|categories| {
@@ -183,14 +185,23 @@ mod tests {
     }
 
     /// nextest даёт каждому тесту свой процесс: подменяем корни профиля, чтобы
-    /// external-инвентарь не подхватывал реальную машину.
+    /// external-инвентарь не подхватывал реальную машину. На macOS корни
+    /// профиля выводятся из HOME (~/Library/Application Support), а не из
+    /// APPDATA/LOCALAPPDATA, поэтому HOME тоже подменяется — иначе clean()
+    /// видит реальный каталог данных и удаляет настоящие файлы пользователя
+    /// (случалось: тест снёс логи запущенного Engine).
     fn hermetic(root: &Path) {
         let roaming = root.join("roaming");
         let local = root.join("local");
+        let home = root.join("home");
         std::fs::create_dir_all(&roaming).unwrap();
         std::fs::create_dir_all(&local).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
         std::env::set_var("APPDATA", &roaming);
         std::env::set_var("LOCALAPPDATA", &local);
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", root.join("xdg-config"));
+        std::env::set_var("XDG_DATA_HOME", root.join("xdg-data"));
     }
 
     #[test]

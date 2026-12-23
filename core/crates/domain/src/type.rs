@@ -86,6 +86,7 @@ pub struct TypeRegistration {
 #[serde(rename_all = "camelCase")]
 pub struct TypeSummary {
     pub type_id: String,
+    pub name: String,
     pub owner_kind: String,
     pub owner_id: Option<String>,
     pub current_version: String,

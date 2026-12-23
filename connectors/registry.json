@@ -1,0 +1,37 @@
+{
+  "connectors": [
+    {
+      "id": "hevy",
+      "name": "Hevy",
+      "description": "Журнал тренировок: импорт в core.workout через Engine.",
+      "icon": "pulse",
+      "logo": "connectors/hevy/icon.png",
+      "sync": ["in"],
+      "verify": {
+        "url": "https://api.hevyapp.com/v1/workouts?page=1&pageSize=1",
+        "headers": {
+          "api-key": "{key}",
+          "accept": "application/json"
+        }
+      },
+      "homepage": "https://hevyapp.com",
+      "connection": [
+        {
+          "type": "api",
+          "label": "API-ключ",
+          "keyHelp": "https://developers.hevy.com/api-key",
+          "hint": "Ключ из Hevy (Settings → API). Хранится локально в data dir, наружу не уходит.",
+          "keyEnv": "HEVY_API_KEY",
+          "keyFile": "hevy.api_key",
+          "run": "just hevy-import --live"
+        },
+        {
+          "type": "csv",
+          "label": "CSV-экспорт",
+          "hint": "Экспорт из Hevy (одна строка на подход) импортируется командой.",
+          "run": "just hevy-import --csv <файл>"
+        }
+      ]
+    }
+  ]
+}

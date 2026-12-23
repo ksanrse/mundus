@@ -28,7 +28,6 @@ kernel = { path = "../core/crates/kernel", package = "kernel" }
 domain = { path = "../core/crates/domain" }
 engine-base = { path = "crates/engine-base" }
 engine-indexes = { path = "crates/engine-indexes" }
-rusqlite.workspace = true
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "macros",

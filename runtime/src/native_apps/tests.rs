@@ -2,7 +2,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use tempfile::TempDir;
-use zip::{write::FileOptions, ZipWriter};
+use zip::{write::SimpleFileOptions, ZipWriter};
 
 fn spec(version: &str, archive: &Path) -> NativeInstallSpec {
     spec_for(version, archive, "test-app.exe")
@@ -25,7 +25,7 @@ fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
     let file = fs::File::create(path).unwrap();
     let mut zip = ZipWriter::new(file);
     for (name, data) in entries {
-        zip.start_file(*name, FileOptions::default()).unwrap();
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
         zip.write_all(data).unwrap();
     }
     zip.finish().unwrap();
@@ -278,10 +278,10 @@ fn bad_archive_leaves_previous_version_current() {
     {
         let file = fs::File::create(&evil).unwrap();
         let mut zip = ZipWriter::new(file);
-        zip.start_file("test-app.exe", FileOptions::default())
+        zip.start_file("test-app.exe", SimpleFileOptions::default())
             .unwrap();
         zip.write_all(b"exe").unwrap();
-        zip.add_directory("../escape", FileOptions::default())
+        zip.add_directory("../escape", SimpleFileOptions::default())
             .unwrap();
         zip.finish().unwrap();
     }

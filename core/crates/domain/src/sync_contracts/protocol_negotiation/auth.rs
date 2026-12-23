@@ -7,10 +7,8 @@ pub fn normalize_auth_secret(secret: Option<String>) -> Option<String> {
 }
 
 pub fn generate_auth_nonce() -> String {
-    use rand::RngCore;
-
     let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::fill(&mut bytes);
     hex_encode(&bytes)
 }
 

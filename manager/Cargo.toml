@@ -19,10 +19,10 @@ members = ["manager-nsh"]
 pe-version-info = { path = "../runtime/crates/pe-version-info" }
 
 [dependencies]
-# The same stack as Atlas: gpui-kit 0.13 routes windows and rendering through
-# gpui-fast 0.1.22, and the NSH pages run in that renderer, not in a second one.
-gpui = { package = "gpui-kit", version = "=0.13.0", features = ["gpui-fast"] }
-gpui-component = { version = "=0.13.0", features = ["gpui-fast"] }
+# The same stack as Atlas: gpui-kit 1.0 routes windows and rendering through
+# gpui-fast 0.1.23, and the NSH pages run in that renderer, not in a second one.
+gpui = { package = "gpui-kit", version = "=1.0.0", features = ["gpui-fast"] }
+gpui-component = { version = "=1.0.0", features = ["gpui-fast"] }
 # The NSH host the pages talk to, behind one in-tree seam: the crate below
 # re-exports `App`/`AppView`/`Bundle`/`ComponentContext`, so an NSH API move is
 # one file, not every module.
@@ -30,10 +30,10 @@ manager-nsh = { path = "manager-nsh" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tracing = "0.1"
-ureq = { version = "2.12", default-features = false, features = ["json"] }
+ureq = { version = "3.5", default-features = false, features = ["json"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-gpui-fast-backend = { package = "gpui-fast", version = "=0.1.22", features = ["windows-manifest-provided-by-host"] }
+gpui-fast-backend = { package = "gpui-fast", version = "=0.1.23" }
 # The window's own handle, for the drag the host has to start itself (chrome.rs).
 raw-window-handle = "=0.6.2" 
 
@@ -55,3 +55,13 @@ debug-assertions = true
 
 [profile.dev.package.gpui-fast-macros]
 debug-assertions = true
+
+# 0.1.23's frame worker drops a request for a window that is not presentable yet
+# and leaves it latched; `FrameRequest::request` only wakes the worker when the
+# flag was clear, so every later request coalesces into nothing and the window
+# draws only when Windows sends it a paint of its own (a move or a resize). The
+# Manager opened black and ignored clicks until it was dragged. The vendored
+# copy takes that request and draws once the window becomes presentable; drop
+# the patch when a published release carries the fix.
+[patch.crates-io]
+gpui-fast-windows = { path = "../vendor/gpui-fast-windows" }

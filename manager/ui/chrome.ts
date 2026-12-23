@@ -36,6 +36,19 @@ export function reservesCaptions(): boolean {
   return host === "win32" || host === "windows";
 }
 
+/**
+ * The burger is the window's menu where the platform gives the app no menu bar
+ * of its own. macOS has one in the system's bar (`manager/src/menu.rs`), and the
+ * button there is a second door to commands the person already has — drawn over
+ * the traffic lights. Atlas's burger follows the same rule.
+ *
+ * The host is a parameter so the rule holds for a platform the suite cannot
+ * open; callers pass nothing and it reads the one it runs on.
+ */
+export function drawsWindowMenu(host: string = platform()): boolean {
+  return !(host === "darwin" || host === "macos");
+}
+
 /** The width of the strip the caption buttons take, in points. */
 export function captionStrip(): number {
   return reservesCaptions() ? CAPTION_BUTTON_SIZE * 3 + CAPTION_INSET : 0;

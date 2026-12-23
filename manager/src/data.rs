@@ -28,7 +28,7 @@ type Call = (&'static str, &'static str, Value);
 /// route table guessing a default and the read happening twice.
 fn calls(route: &str) -> Vec<Call> {
     match route {
-        "devices" => vec![("sync", "get_sync_snapshot", json!({}))],
+        "devices" => vec![("sync", "sync.snapshot", json!({}))],
         "storage" => vec![
             ("backups", "manager.db_backups.list", json!({})),
             ("storage", "manager.data.storage", json!({})),
@@ -44,6 +44,7 @@ fn calls(route: &str) -> Vec<Call> {
             ("settings", "engine.settings.get", json!({})),
             ("settings.autostart", "engine.autostart.get", json!({})),
         ],
+        "connectors" | "sources" => vec![("connectors", "connectors.auth.status", json!({}))],
         _ => Vec::new(),
     }
 }

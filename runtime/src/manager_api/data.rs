@@ -12,37 +12,57 @@ use std::sync::Arc;
 
 const MAX_BROWSE_PAGE: usize = 200;
 const MAX_SEARCH_RESULTS: usize = 100;
-const CANONICAL_TYPES: &[(&str, &str)] = &[
-    ("core.task", "Задача"),
-    ("core.note", "Заметка"),
-    ("core.project", "Проект"),
-    ("core.tag", "Тег"),
-    ("core.person", "Человек"),
-    ("core.image", "Изображение"),
-    ("core.time-entry", "Запись времени"),
-    ("core.game", "Игра"),
-    ("core.book", "Книга"),
-    ("core.file", "Файл"),
-    ("core.workout", "Тренировка"),
-];
 
-fn canonical_identity(type_id: &str) -> Option<&'static str> {
-    CANONICAL_TYPES
-        .iter()
-        .find(|(canonical, _)| *canonical == type_id)
-        .map(|(canonical, _)| *canonical)
+/// One registered type as the kernel's `types.list` reports it. Names and
+/// order come from the registry, so a newly registered type shows up in the
+/// Data page without a runtime edit (the old hardcoded CANONICAL_TYPES list
+/// degraded every type that was not in it to an empty name).
+struct RegisteredType {
+    id: String,
+    name: String,
+    core: bool,
 }
 
-/// The grouping key for one stored type id: the registered core id or raw id.
-fn bucket_key(type_id: &str) -> &str {
-    canonical_identity(type_id).unwrap_or(type_id)
+fn registered_types(data: &Value) -> Vec<RegisteredType> {
+    data.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|summary| {
+            Some(RegisteredType {
+                id: summary.get("typeId")?.as_str()?.to_owned(),
+                name: summary
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                core: summary.get("ownerKind").and_then(Value::as_str) == Some("core"),
+            })
+        })
+        .collect()
 }
 
-fn canonical_name(bucket: &str) -> Option<&'static str> {
-    CANONICAL_TYPES
-        .iter()
-        .find(|(id, _)| *id == bucket)
-        .map(|(_, name)| *name)
+/// The registry read is additive to the summary: when it fails the buckets
+/// still emit, just without registry names and order.
+async fn fetch_registry(ark: &Arc<ArkHost>) -> Vec<RegisteredType> {
+    match ark.request("types.list", json!({})).await {
+        Ok(response) if response.ok => registered_types(&response.data),
+        Ok(response) => {
+            tracing::warn!(
+                target: "manager_api",
+                error = %response.error.unwrap_or_default(),
+                "types.list failed; type names fall back to empty"
+            );
+            Vec::new()
+        }
+        Err(error) => {
+            tracing::warn!(
+                target: "manager_api",
+                %error,
+                "types.list unavailable; type names fall back to empty"
+            );
+            Vec::new()
+        }
+    }
 }
 
 fn row_type_id(row: &Value) -> Option<&str> {
@@ -55,8 +75,10 @@ fn row_logical_bytes(row: &Value) -> u64 {
     serde_json::to_vec(row).map(|v| v.len() as u64).unwrap_or(0)
 }
 
-/// Per-type counts and sizes over live rows, ordered canonically first.
-fn collect_type_buckets(rows: &[Value]) -> (Vec<Value>, u64) {
+/// Per-type counts and sizes over live rows. Registered types emit first —
+/// core types before package types, each in the registry's own order — and
+/// buckets whose type is not registered follow; names come from the registry.
+fn collect_type_buckets(rows: &[Value], registry: &[RegisteredType]) -> (Vec<Value>, u64) {
     // `type_version` is not hardcoded: a bucket reports the version its rows
     // are written with, which moves with the live type definition.
     let mut buckets: BTreeMap<String, (usize, u64, String)> = BTreeMap::new();
@@ -69,7 +91,7 @@ fn collect_type_buckets(rows: &[Value]) -> (Vec<Value>, u64) {
             .or_else(|| row.get("typeVersion"))
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let key = bucket_key(type_id).to_owned();
+        let key = type_id.to_owned();
         let entry = buckets.entry(key).or_insert_with(|| (0, 0, String::new()));
         entry.0 += 1;
         entry.1 += row_logical_bytes(row);
@@ -79,25 +101,29 @@ fn collect_type_buckets(rows: &[Value]) -> (Vec<Value>, u64) {
     }
     let mut total = 0_u64;
     let mut out = Vec::with_capacity(buckets.len());
-    let mut emit = |key: &str, (count, bytes, version): (usize, u64, String), total: &mut u64| {
-        *total = total.saturating_add(bytes);
-        let name = canonical_name(key).unwrap_or_default();
-        out.push(json!({
-            "id": key,
-            "type_id": key,
-            "type_version": version,
-            "name": name,
-            "count": count,
-            "logical_bytes": bytes,
-        }));
-    };
-    for (canonical, _) in CANONICAL_TYPES {
-        if let Some(bucket) = buckets.remove(*canonical) {
-            emit(canonical, bucket, &mut total);
+    let mut emit =
+        |key: &str, (count, bytes, version): (usize, u64, String), name: &str, total: &mut u64| {
+            *total = total.saturating_add(bytes);
+            out.push(json!({
+                "id": key,
+                "type_id": key,
+                "type_version": version,
+                "name": name,
+                "count": count,
+                "logical_bytes": bytes,
+            }));
+        };
+    for registered in registry
+        .iter()
+        .filter(|t| t.core)
+        .chain(registry.iter().filter(|t| !t.core))
+    {
+        if let Some(bucket) = buckets.remove(registered.id.as_str()) {
+            emit(&registered.id, bucket, &registered.name, &mut total);
         }
     }
     for (key, bucket) in buckets {
-        emit(&key, bucket, &mut total);
+        emit(&key, bucket, "", &mut total);
     }
     (out, total)
 }
@@ -119,8 +145,11 @@ impl ManagerState {
             .request("objects.list", json!({"summaries": true}))
             .await
             .map_err(|e| e.to_string())?;
-        let (types, total) =
-            collect_type_buckets(rows.data.as_array().map(Vec::as_slice).unwrap_or_default());
+        let registry = fetch_registry(ark).await;
+        let (types, total) = collect_type_buckets(
+            rows.data.as_array().map(Vec::as_slice).unwrap_or_default(),
+            &registry,
+        );
         Ok(json!({
             "collected_at": chrono::Utc::now().to_rfc3339(),
             "types": types,
@@ -133,12 +162,14 @@ impl ManagerState {
             .request("objects.list", json!({"summaries": true}))
             .await
             .map_err(|e| e.to_string())?;
+        let registry = fetch_registry(ark).await;
         let (types, _) = collect_type_buckets(
             response
                 .data
                 .as_array()
                 .map(Vec::as_slice)
                 .unwrap_or_default(),
+            &registry,
         );
         Ok(Value::Array(types))
     }
@@ -151,7 +182,7 @@ impl ManagerState {
         let bucket = params
             .get("type_id")
             .and_then(Value::as_str)
-            .map(|t| bucket_key(t).to_owned());
+            .map(str::to_owned);
         let response = ark
             .request("objects.list", json!({"summaries": true}))
             .await
@@ -163,7 +194,7 @@ impl ManagerState {
             .filter(|row| {
                 bucket
                     .as_ref()
-                    .is_none_or(|key| row_type_id(row).map(bucket_key) == Some(key.as_str()))
+                    .is_none_or(|key| row_type_id(row) == Some(key.as_str()))
             })
             .collect();
         let (items, next_cursor) = browse_page(&all, offset, limit);
@@ -275,7 +306,7 @@ fn safe_row(row: &Value, query: Option<&str>) -> Option<Value> {
     if raw_type.is_empty() || raw_type.starts_with('_') || raw_type.starts_with("ark_") {
         return None;
     }
-    let type_id = bucket_key(raw_type);
+    let type_id = raw_type;
     // Preserve the stored version so the caller can interpret the projected
     // fields against the contract that produced the row.
     let type_version = row

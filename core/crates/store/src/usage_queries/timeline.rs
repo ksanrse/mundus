@@ -6,10 +6,16 @@ use serde_json::Value;
 pub const DEFAULT_USAGE_TIMELINE_LIMIT: i64 = 200;
 /// Hard ceiling on one response: the timeline is a read, not an export.
 const MAX_USAGE_TIMELINE_LIMIT: i64 = 1_000;
+/// The widest range `usage.timeline.range` answers: three years plus a margin,
+/// the same bound the Activity page puts on its own ranges.
+const MAX_RANGE_DAYS: i64 = 1_100;
 
 const SECONDS_PER_UTC_DAY: i64 = 86_400;
 const IDLE_FLAG: i64 = 1;
 const PRIVATE_FLAG: i64 = 1 << 1;
+/// Flag bit 2 — the span marks a period when collection was not running.
+/// It carries no usage time; the dashboard renders it as a gap marker.
+const COLLECTION_DOWN_FLAG: i64 = 1 << 2;
 
 struct TimelineSpan {
     device_id: String,
@@ -172,6 +178,7 @@ pub fn load_usage_timeline(
             duration_seconds: span.duration_seconds,
             idle: span.flags & IDLE_FLAG != 0,
             private: span.flags & PRIVATE_FLAG != 0,
+            collection_down: span.flags & COLLECTION_DOWN_FLAG != 0,
             title: span.title,
         })
         .collect::<Vec<_>>();
@@ -185,4 +192,105 @@ pub fn load_usage_timeline(
         items,
         next_offset,
     })
+}
+
+/// Every stored day between `from_day` and `to_day`, both ends included: one
+/// query for a whole range, because a page that shows a year cannot pay a
+/// round trip per day (a year of single-day reads ran to ten seconds).
+///
+/// A day is one row per device, and its spans are read whole: the tracker
+/// writes compacted intervals, so a day is tens of rows, not thousands, and a
+/// page that clipped them would undercount its own totals.
+pub fn load_usage_timeline_range(
+    conn: &Connection,
+    from_day: &str,
+    to_day: &str,
+    device_id: Option<&str>,
+    include_titles: bool,
+) -> Result<Vec<UsageTimeline>, String> {
+    validate_day(from_day)?;
+    validate_day(to_day)?;
+    if from_day > to_day {
+        return Err(format!(
+            "usage.timeline.range needs from_day <= to_day, got '{from_day}' and '{to_day}'"
+        ));
+    }
+    let width = (chrono::NaiveDate::parse_from_str(to_day, "%Y-%m-%d")
+        .map_err(|error| error.to_string())?
+        - chrono::NaiveDate::parse_from_str(from_day, "%Y-%m-%d")
+            .map_err(|error| error.to_string())?)
+    .num_days();
+    if width >= MAX_RANGE_DAYS {
+        return Err(format!(
+            "usage.timeline.range spans {width} days; the limit is {MAX_RANGE_DAYS}"
+        ));
+    }
+
+    let mut statement = conn
+        .prepare(
+            "SELECT day, device_id, payload_json
+             FROM usage_days
+             WHERE day >= ?1 AND day <= ?2 AND (?3 IS NULL OR device_id = ?3)
+             ORDER BY day ASC, device_id ASC",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map(params![from_day, to_day, device_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+
+    let mut days: Vec<UsageTimeline> = Vec::new();
+    for row in rows {
+        let (day, device, payload_json) = row.map_err(|error| error.to_string())?;
+        let payload: Value = serde_json::from_str(&payload_json).unwrap_or(Value::Null);
+        let Some(raw_spans) = payload.get("s").and_then(Value::as_array) else {
+            continue;
+        };
+        let items = raw_spans
+            .iter()
+            .filter_map(|raw| decode_span(&device, &payload, raw, include_titles))
+            .map(|span| UsageTimelineItem {
+                device_id: span.device_id,
+                app_id: span.app_id,
+                start_second: span.start_second,
+                duration_seconds: span.duration_seconds,
+                idle: span.flags & IDLE_FLAG != 0,
+                private: span.flags & PRIVATE_FLAG != 0,
+                collection_down: span.flags & COLLECTION_DOWN_FLAG != 0,
+                title: span.title,
+            })
+            .collect::<Vec<_>>();
+        if items.is_empty() {
+            continue;
+        }
+        match days.last_mut() {
+            Some(timeline) if timeline.day == day => timeline.items.extend(items),
+            _ => days.push(UsageTimeline {
+                day,
+                items,
+                next_offset: None,
+            }),
+        }
+    }
+
+    for timeline in &mut days {
+        timeline.items.sort_by(|left, right| {
+            (
+                left.start_second,
+                left.device_id.as_str(),
+                left.app_id.as_str(),
+            )
+                .cmp(&(
+                    right.start_second,
+                    right.device_id.as_str(),
+                    right.app_id.as_str(),
+                ))
+        });
+    }
+    Ok(days)
 }

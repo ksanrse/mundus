@@ -127,6 +127,7 @@ mod tests {
             duration_seconds,
             idle,
             private,
+            collection_down: false,
             title: title.map(str::to_string),
         }
     }

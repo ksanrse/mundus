@@ -7,12 +7,17 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
-import { validateWorkoutDraft } from "./hevy/canonical.mjs";
-import { readCsvRecords } from "./hevy/csv.mjs";
-import { formatReport, runImport } from "./hevy/import.mjs";
-import { fetchHevySetRows } from "./hevy/live.mjs";
-import { LOCK_FILE_NAME, createEngineClient, readEngineLock, resolveDataDir } from "./hevy/rpc.mjs";
-import { buildWorkoutDrafts, readSetRows } from "./hevy/workout.mjs";
+import { validateWorkoutDraft } from "../connectors/hevy/canonical.mjs";
+import { readCsvRecords } from "../connectors/hevy/csv.mjs";
+import { formatReport, runImport } from "../connectors/hevy/import.mjs";
+import { fetchHevySetRows } from "../connectors/hevy/live.mjs";
+import {
+  LOCK_FILE_NAME,
+  createEngineClient,
+  readEngineLock,
+  resolveDataDir,
+} from "../connectors/lib/engine-rpc.mjs";
+import { buildWorkoutDrafts, readSetRows } from "../connectors/hevy/workout.mjs";
 
 const USAGE = `Usage: node scripts/hevy-import.mjs (--csv <file> | --live) [options]
 
@@ -98,12 +103,26 @@ function parseArgs(argv) {
   return options;
 }
 
+/// The API key comes from `HEVY_API_KEY`, or from the local store the app's
+/// connector dialog writes (`<data-dir>/connectors/hevy.json`).
+async function liveApiKey(options) {
+  if (process.env.HEVY_API_KEY) return process.env.HEVY_API_KEY;
+  try {
+    const dataDir = resolveDataDir(options.dataDir);
+    const body = JSON.parse(await readFile(path.join(dataDir, "connectors", "hevy.json"), "utf8"));
+    if (typeof body.key === "string" && body.key.trim() !== "") return body.key.trim();
+  } catch {
+    // no stored key — the live fetch fails with its own clear message
+  }
+  return "";
+}
+
 async function readSource(options) {
   if (options.csv !== null) {
     const text = await readFile(path.resolve(options.csv), "utf8");
     return readSetRows(readCsvRecords(text));
   }
-  return fetchHevySetRows({ apiKey: process.env.HEVY_API_KEY ?? "" });
+  return fetchHevySetRows({ apiKey: await liveApiKey(options) });
 }
 
 function reportProblems(problems) {
@@ -158,7 +177,7 @@ async function run(options) {
 
   const dataDir = options.dataDir ?? resolveDataDir();
   const lock = await readEngineLock(path.join(dataDir, LOCK_FILE_NAME));
-  const client = createEngineClient({ lock });
+  const client = createEngineClient({ lock, clientClass: "hevy-import" });
   const result = await runImport({
     client,
     drafts,

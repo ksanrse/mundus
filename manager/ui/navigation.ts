@@ -31,6 +31,15 @@ export const navigation: NavGroup[] = [
         accentTo: "#fb3499",
       },
       {
+        // The store is reached by the long button on the Sources page, not by
+        // a sidebar row — the sidebar slides away on it.
+        route: "connectors",
+        label: "Магазин коннекторов",
+        icon: "apps",
+        accent: "#915bfc",
+        accentTo: "#fb3499",
+      },
+      {
         route: "storage",
         label: "Хранилище",
         icon: "database",

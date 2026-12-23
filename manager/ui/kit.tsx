@@ -22,6 +22,7 @@ export function Button(props: {
   disabled?: boolean;
   primary?: boolean;
   textColor?: string;
+  className?: string;
   style?: Record<string, unknown>;
 }) {
   return (
@@ -33,7 +34,7 @@ export function Button(props: {
         selected: !!props.selected,
         disabled: !!props.disabled,
       }}
-      class="rounded-md border px-3 py-2"
+      class={`rounded-md border px-3 py-2 ${props.className ?? ""}`}
       style={{
         backgroundColor: props.selected ? props.colors.card : props.colors.background,
         borderColor: props.selected ? props.colors.accent : props.colors.border,

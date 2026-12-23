@@ -26,6 +26,7 @@ fn app(id: &str) -> UsageTimelineKey {
         window_title: Some("demo".to_string()),
         is_idle: false,
         is_private: false,
+        is_collection_down: false,
     }
 }
 

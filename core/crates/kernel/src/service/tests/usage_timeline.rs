@@ -98,6 +98,7 @@ async fn usage_timeline_splits_a_span_at_utc_midnight() {
             "durationSeconds": 10,
             "idle": false,
             "private": false,
+            "collectionDown": false,
             "title": "Draft",
         }])
     );
@@ -311,5 +312,165 @@ async fn usage_timeline_rejects_bad_requests() {
     let empty = timeline(&service, json!({ "day": DAY, "limit": 1000 })).await;
     assert_eq!(empty["items"], json!([]));
     assert_eq!(empty["nextOffset"], Value::Null);
+    close(fixture, service).await;
+}
+
+/// One call carries many spans: the seed and any importer write a year of
+/// usage, and a commit per span made that a minute of waiting.
+#[tokio::test]
+async fn usage_spans_upsert_batch_writes_every_span_in_one_call() {
+    let (fixture, service) = open_service().await;
+    let spans: Vec<Value> = (0..50)
+        .map(|index| {
+            json!({
+                "deviceId": DEVICE,
+                "startedAtUnix": MIDNIGHT + index * 60,
+                "endedAtUnix": MIDNIGHT + index * 60 + 30,
+                "trackedAppId": "app-batch",
+                "windowTitle": "Batch",
+                "flags": 0,
+                "updatedAt": "2026-05-04T00:00:00.000Z",
+            })
+        })
+        .collect();
+    let answer = service
+        .call("usage.spans.batch", json!({ "usage_spans": spans }))
+        .await
+        .expect("the batch write is accepted");
+    // One day touched, one day revision: the batch does not bump the day once
+    // per span.
+    assert_eq!(answer["usageDayIds"].as_array().map(Vec::len), Some(1));
+
+    let day = timeline(&service, json!({ "day": DAY, "limit": 1000 })).await;
+    assert_eq!(day["items"].as_array().map(Vec::len), Some(50));
+
+    let empty = service
+        .call("usage.spans.batch", json!({ "usage_spans": [] }))
+        .await
+        .expect("an empty batch is not an error");
+    assert_eq!(empty, json!({ "usageDayIds": [] }));
+    close(fixture, service).await;
+}
+
+/// A page showing a year asks once, not once per day.
+#[tokio::test]
+async fn usage_timeline_range_answers_every_day_in_one_read() {
+    let (fixture, service) = open_service().await;
+    record(
+        &service,
+        DEVICE,
+        MIDNIGHT + 3_600,
+        MIDNIGHT + 5_400,
+        "app-a",
+        None,
+        0,
+    )
+    .await;
+    record(
+        &service,
+        DEVICE,
+        MIDNIGHT + 86_400 + 3_600,
+        MIDNIGHT + 86_400 + 7_200,
+        "app-b",
+        None,
+        0,
+    )
+    .await;
+
+    let range = service
+        .call(
+            "usage.timeline.range",
+            json!({ "from_day": DAY, "to_day": "2026-05-05" }),
+        )
+        .await
+        .expect("the range read is accepted");
+    let days = range["days"].as_array().expect("days is an array");
+    assert_eq!(days.len(), 2);
+    assert_eq!(days[0]["day"], json!(DAY));
+    assert_eq!(days[0]["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(days[1]["day"], json!("2026-05-05"));
+    assert_eq!(days[1]["items"][0]["appId"], json!("app-b"));
+
+    // A range with nothing in it answers no days, and a day outside it is not
+    // read.
+    let empty = service
+        .call(
+            "usage.timeline.range",
+            json!({ "from_day": "2026-06-01", "to_day": "2026-06-30" }),
+        )
+        .await
+        .expect("an empty range reads");
+    assert_eq!(empty["days"], json!([]));
+
+    for (params, expected) in [
+        (
+            json!({ "from_day": "2026-05-05", "to_day": "2026-05-04" }),
+            "from_day <= to_day",
+        ),
+        (
+            json!({ "from_day": "2020-01-01", "to_day": "2026-05-04" }),
+            "the limit is 1100",
+        ),
+    ] {
+        let error = service
+            .call("usage.timeline.range", params)
+            .await
+            .expect_err("a malformed range is rejected");
+        assert!(
+            format!("{error:?}").contains(expected),
+            "{expected}: {error:?}"
+        );
+    }
+    close(fixture, service).await;
+}
+
+#[tokio::test]
+async fn usage_timeline_reports_collection_down_gap_markers() {
+    // Flag bit 2 (value 4) marks a span as a collection-down gap marker: a
+    // period when the tracker was not running. It reads back with
+    // `collectionDown: true` and carries no idle or private flag.
+    let (fixture, service) = open_service().await;
+    record(
+        &service,
+        DEVICE,
+        MIDNIGHT + 3_600,
+        MIDNIGHT + 7_200,
+        "tracker-down",
+        None,
+        4,
+    )
+    .await;
+    // A real usage span beside it, to prove the two never merge.
+    record(
+        &service,
+        DEVICE,
+        MIDNIGHT,
+        MIDNIGHT + 3_600,
+        "app-editor",
+        Some("Draft"),
+        0,
+    )
+    .await;
+
+    let page = timeline(&service, json!({ "day": DAY, "include_titles": true })).await;
+    let items = page["items"].as_array().expect("items is an array");
+    assert_eq!(items.len(), 2, "{page}");
+
+    // The usage span reads as before, with collectionDown false.
+    assert_eq!(items[0]["appId"], json!("app-editor"));
+    assert_eq!(items[0]["collectionDown"], json!(false));
+    assert_eq!(items[0]["idle"], json!(false));
+
+    // The gap marker reads with collectionDown true and no title.
+    assert_eq!(items[1]["appId"], json!("tracker-down"));
+    assert_eq!(items[1]["collectionDown"], json!(true));
+    assert_eq!(items[1]["idle"], json!(false));
+    assert_eq!(items[1]["private"], json!(false));
+    assert!(
+        items[1].get("title").is_none(),
+        "gap markers carry no title"
+    );
+    assert_eq!(items[1]["startSecond"], json!(3_600));
+    assert_eq!(items[1]["durationSeconds"], json!(3_600));
     close(fixture, service).await;
 }

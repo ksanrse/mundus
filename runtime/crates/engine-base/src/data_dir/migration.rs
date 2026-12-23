@@ -178,7 +178,7 @@ fn write_migration_marker(new_roaming: &Path) {
 /// already renamed it away — the dir is a pointer, not user data.
 // MIGRATION(KOS-267): remove after 2026-11-01.
 pub fn write_legacy_lock_shim(lock: &crate::lock_file::EngineLockFile) {
-    // A MUNDUS_DATA_DIR / KOSMOS_DATA_DIR override means a dev/test engine —
+    // A MUNDUS_DATA_DIR override means a dev/test engine —
     // never let it publish to the real legacy location.
     if super::has_env_override() {
         return;

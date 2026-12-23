@@ -1,11 +1,11 @@
 import * as rt from "nsh:rt";
-import { append, bindProp, component, element, insert, prop, setup, spread, text } from "nsh:rt";
+import { append, bindProp, clone, component, element, insert, prop, setup, spread, template, text } from "nsh:rt";
 import { effect, mount, nativeComponent, signal } from "nsh";
 import { currentWindow, titleBar } from "nsh/desktop";
 import { platform } from "os";
 
 //#region \0nsh-app
-(0, rt.target)?.("0.9.0");
+(0, rt.target)?.("0.10.0");
 setup(null, "{\n  \"cssVars\": {\n    \"theme\": {\n      \"font-sans\": \"Inter\",\n      \"font-size-body\": \"13px\",\n      \"font-size-label\": \"12px\"\n    }\n  }\n}\n", null, null, "{\"id\":\"computer.mundus.app\",\"name\":\"Mundus\",\"version\":\"0.1.0\",\"build\":1,\"development\":true}");
 
 //#endregion
@@ -256,6 +256,18 @@ const darkThemes = [
 
 //#endregion
 //#region nsh-ui/settings.tsx
+const __nsh_ht0$3 = template(["view", { class: "flex-1" }]);
+const __nsh_ht1 = template(["view", { style: {
+	position: "absolute",
+	width: 6,
+	height: 6,
+	borderRadius: 3,
+	borderWidth: .6,
+	borderColor: "#ffffff",
+	opacity: .75,
+	left: 32,
+	top: 8
+} }]);
 /** One hex colour nudged toward another: the sheen and the shade of a tile. */
 function mix(hex, toward, amount) {
 	const parse = (value) => {
@@ -585,21 +597,7 @@ function Switch(props) {
 			transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)"
 		}));
 		append(__nsh_hv37, __nsh_hv38);
-		insert(__nsh_hv37, () => off ? (() => {
-			const __nsh_hv39 = element("view");
-			prop(__nsh_hv39, "style", {
-				position: "absolute",
-				width: 6,
-				height: 6,
-				borderRadius: 3,
-				borderWidth: .6,
-				borderColor: "#ffffff",
-				opacity: .75,
-				left: 32,
-				top: 8
-			});
-			return __nsh_hv39;
-		})() : null);
+		insert(__nsh_hv37, () => off ? clone(__nsh_ht1) : null);
 		return __nsh_hv37;
 	})();
 }
@@ -607,14 +605,14 @@ function StatusDot(props) {
 	const tone = props.tone ?? "success";
 	const color = tone === "success" ? props.colors.success : tone === "danger" ? props.colors.danger : props.colors.muted;
 	return (() => {
-		const __nsh_hv40 = element("view");
-		prop(__nsh_hv40, "style", {
+		const __nsh_hv39 = element("view");
+		prop(__nsh_hv39, "style", {
 			width: 7,
 			height: 7,
 			borderRadius: 4,
 			backgroundColor: color
 		});
-		return __nsh_hv40;
+		return __nsh_hv39;
 	})();
 }
 
@@ -643,6 +641,13 @@ const navigation = [
 				route: "sources",
 				label: "Источники",
 				icon: "globe",
+				accent: "#915bfc",
+				accentTo: "#fb3499"
+			},
+			{
+				route: "connectors",
+				label: "Магазин коннекторов",
+				icon: "apps",
 				accent: "#915bfc",
 				accentTo: "#fb3499"
 			},
@@ -698,11 +703,15 @@ const initial = globalThis.__MUNDUS_MANAGER_ROUTE__ ?? "server";
 const stack = signal([initial]);
 const at = signal(0);
 const currentRoute = () => stack()[at()];
+const canBack = () => at() > 0;
 function go(route) {
 	if (route === currentRoute()) return;
 	const kept = stack().slice(0, at() + 1);
 	stack.set([...kept, route]);
 	at.set(kept.length);
+}
+function back() {
+	if (canBack()) at.set(at() - 1);
 }
 
 //#endregion
@@ -718,6 +727,15 @@ const CARD_GAP = 8;
 function reservesCaptions() {
 	const host = platform();
 	return host === "win32" || host === "windows";
+}
+/**
+* The burger is the window's menu where the platform gives the app no menu bar
+* of its own. macOS has one in the system's bar (`manager/src/menu.rs`), and the
+* button there is a second door to commands the person already has — drawn over
+* the traffic lights. Atlas's burger follows the same rule.
+*/
+function drawsWindowMenu(host = platform()) {
+	return !(host === "darwin" || host === "macos");
 }
 /** The width of the strip the caption buttons take, in points. */
 function captionStrip() {
@@ -802,14 +820,14 @@ const GAP = {
 	tileLabel: 10
 };
 /** The glyph's column: a bare icon at the size Atlas draws in its sidebar. */
-const GLYPH = 16;
+const GLYPH$1 = 16;
 /**
 * The film a sidebar button takes under the pointer — Atlas' own wash, not a
 * second colour invented here: a light film on a dark shell, a dark one on a
 * light shell. Eleven percent is enough for the row to answer the pointer
 * without a border or a shadow, which a flat list cannot afford.
 */
-function hoverWash(colors) {
+function hoverWash$1(colors) {
 	const hex = colors.shell.replace("#", "");
 	const [r, g, b] = [
 		0,
@@ -860,14 +878,14 @@ function SidebarGlyph(props) {
 		const __nsh_hv1 = element("view");
 		prop(__nsh_hv1, "class", "items-center justify-center");
 		prop(__nsh_hv1, "style", {
-			width: GLYPH,
-			height: GLYPH
+			width: GLYPH$1,
+			height: GLYPH$1
 		});
 		insert(__nsh_hv1, component(Icon, {
 			get name() {
 				return props.icon;
 			},
-			size: GLYPH,
+			size: GLYPH$1,
 			get color() {
 				return props.colors.foreground;
 			}
@@ -882,7 +900,7 @@ function SidebarRow(props) {
 		prop(__nsh_hv2, "role", "button");
 		bindProp(__nsh_hv2, "accessibilityLabel", () => props.label);
 		bindProp(__nsh_hv2, "accessibilityState", () => ({ selected: props.selected }));
-		bindProp(__nsh_hv2, "hoverStyle", () => ({ backgroundColor: hoverWash(props.colors) }));
+		bindProp(__nsh_hv2, "hoverStyle", () => ({ backgroundColor: hoverWash$1(props.colors) }));
 		prop(__nsh_hv2, "class", "flex-row items-center rounded-[10px]");
 		bindProp(__nsh_hv2, "style", () => ({
 			height: props.caption ? GAP.logoRowHeight : GAP.rowHeight,
@@ -1080,19 +1098,22 @@ function Sidebar(props) {
 			paddingLeft: GAP.padX,
 			paddingRight: GAP.padX
 		}));
-		const __nsh_hv19 = element("scroll");
-		prop(__nsh_hv19, "scrollbar", false);
-		prop(__nsh_hv19, "class", "min-h-0 flex-1");
-		const __nsh_hv20 = element("view");
-		bindProp(__nsh_hv20, "style", () => ({ gap: GAP.groupGap }));
-		insert(__nsh_hv20, () => props.groups.map((group, index) => (() => {
-			const __nsh_hv21 = element("view");
-			bindProp(__nsh_hv21, "key", () => group.id);
-			bindProp(__nsh_hv21, "style", () => ({
+		const __nsh_hv19 = element("view");
+		prop(__nsh_hv19, "class", "flex-row items-center");
+		prop(__nsh_hv19, "style", { height: 48 });
+		const __nsh_hv20 = element("scroll");
+		prop(__nsh_hv20, "scrollbar", false);
+		prop(__nsh_hv20, "class", "min-h-0 flex-1");
+		const __nsh_hv21 = element("view");
+		bindProp(__nsh_hv21, "style", () => ({ gap: GAP.groupGap }));
+		insert(__nsh_hv21, () => props.groups.map((group, index) => (() => {
+			const __nsh_hv22 = element("view");
+			bindProp(__nsh_hv22, "key", () => group.id);
+			bindProp(__nsh_hv22, "style", () => ({
 				gap: GAP.entryGap,
 				marginBottom: index === 0 ? 0 : 0
 			}));
-			insert(__nsh_hv21, () => group.entries.map((entry) => component(SidebarRow, {
+			insert(__nsh_hv22, () => group.entries.map((entry) => component(SidebarRow, {
 				get key() {
 					return entry.route;
 				},
@@ -1116,10 +1137,11 @@ function Sidebar(props) {
 				},
 				onPress: () => props.onNavigate(entry.route)
 			})));
-			return __nsh_hv21;
+			return __nsh_hv22;
 		})()));
-		append(__nsh_hv19, __nsh_hv20);
+		append(__nsh_hv20, __nsh_hv21);
 		append(__nsh_hv18, __nsh_hv19);
+		append(__nsh_hv18, __nsh_hv20);
 		insert(__nsh_hv18, () => UpdateButton({
 			colors: props.colors,
 			updates: props.updates,
@@ -1127,6 +1149,87 @@ function Sidebar(props) {
 		}));
 		return __nsh_hv18;
 	})();
+}
+
+//#endregion
+//#region sidebarSlide.ts
+/**
+* The sidebar's drawn width, walked over the couple of hundred milliseconds the
+* store takes to replace it — Atlas's own motion, `chrome.tsx`'s
+* `SIDEBAR_HIDE_MS` and `SIDEBAR_OPEN_MS` on cubic-bezier(0, 0, 0.58, 1).
+*
+* A CSS transition cannot do this: nsh animates paint — opacity, colours,
+* transforms, filters, clips — and a width is a frame, which the layout engine
+* owns. So the width is a signal here and a display-frame callback steps it,
+* once per frame the screen draws, which is what keeps it smooth on a 165 Hz
+* panel. A window that draws nothing calls back nothing, so a watchdog lands
+* the column at its end after the tween's own time — the animation must never
+* leave it halfway.
+*/
+const sidebarWidth = signal(settingsMetrics.sidebarWidth);
+/** Hiding runs slower than showing, as Atlas's does. */
+const HIDE_MS = 150;
+const OPEN_MS = 100;
+/** How long past its own time a tween is allowed to wait for a frame. */
+const WATCHDOG_MS = 60;
+/** Cubic-bezier(0, 0, 0.58, 1), solved for the curve's own time the way
+* Atlas's `easeOut` does — the easing the bar's toggle has always worn. */
+function easeOut(t) {
+	const x2 = .58;
+	let u = t;
+	for (let i = 0; i < 6; i++) {
+		const x = 3 * (1 - u) * u * u * x2 + u * u * u;
+		const slope = 6 * (1 - u) * u * x2 + 3 * u * u * .42000000000000004;
+		if (Math.abs(slope) < 1e-6) break;
+		u = Math.min(1, Math.max(0, u - (x - t) / slope));
+	}
+	return 3 * (1 - u) * u * u + u * u * u;
+}
+let frame = 0;
+let watchdog = null;
+let generation = 0;
+function stop() {
+	if (frame) {
+		cancelAnimationFrame(frame);
+		frame = 0;
+	}
+	if (watchdog !== null) {
+		clearTimeout(watchdog);
+		watchdog = null;
+	}
+}
+/** Slides the column to `to` points wide, or lands there at once when there is
+* nowhere to slide from. */
+function slideSidebar(to) {
+	generation += 1;
+	const mine = generation;
+	stop();
+	const from = sidebarWidth();
+	if (from === to) {
+		sidebarWidth.set(to);
+		return;
+	}
+	const duration = to === 0 ? HIDE_MS : OPEN_MS;
+	const started = Date.now();
+	/** One step; true while the tween has frames left to walk. */
+	const step = () => {
+		if (mine !== generation) return false;
+		const t = Math.min(1, (Date.now() - started) / duration);
+		sidebarWidth.set(from + (to - from) * easeOut(t));
+		return t < 1;
+	};
+	const tick = () => {
+		frame = 0;
+		if (step()) frame = requestAnimationFrame(tick);
+		else stop();
+	};
+	frame = requestAnimationFrame(tick);
+	watchdog = setTimeout(() => {
+		watchdog = null;
+		if (mine !== generation) return;
+		stop();
+		sidebarWidth.set(to);
+	}, duration + WATCHDOG_MS);
 }
 
 //#endregion
@@ -1154,6 +1257,7 @@ function dragBinding() {
 
 //#endregion
 //#region page.tsx
+const __nsh_ht0$2 = template(["view", { class: "flex-1" }]);
 /**
 * A page's body while its data has not arrived: skeleton cards instead of the
 * empty states the page would otherwise show, so a read in flight never reads
@@ -1188,7 +1292,7 @@ function PageBar() {
 			height: headerHeight(),
 			marginRight: captionStrip()
 		}));
-		spread(__nsh_hv0, dragBinding());
+		spread(__nsh_hv0, () => dragBinding());
 		return __nsh_hv0;
 	})();
 }
@@ -1226,58 +1330,71 @@ function Sheet(props) {
 }
 function Page(props) {
 	return (() => {
-		const __nsh_hv3 = element("scroll");
-		prop(__nsh_hv3, "scrollbar", false);
-		prop(__nsh_hv3, "class", "min-h-0 flex-1");
+		const __nsh_hv3 = element("view");
+		prop(__nsh_hv3, "class", "min-h-0 flex-1 flex-col");
 		bindProp(__nsh_hv3, "style", () => ({ backgroundColor: props.colors.background }));
-		const __nsh_hv4 = element("view");
-		prop(__nsh_hv4, "class", "w-full");
-		bindProp(__nsh_hv4, "style", () => ({
+		const __nsh_hv4 = element("scroll");
+		prop(__nsh_hv4, "scrollbar", false);
+		prop(__nsh_hv4, "class", "min-h-0 flex-1");
+		bindProp(__nsh_hv4, "style", () => ({ backgroundColor: props.colors.background }));
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "class", "w-full");
+		bindProp(__nsh_hv5, "style", () => ({
 			paddingLeft: 26,
 			paddingRight: 26,
-			paddingTop: 40,
+			paddingTop: props.top ?? 40,
 			paddingBottom: settingsMetrics.pageBottom
 		}));
-		const __nsh_hv5 = element("view");
-		prop(__nsh_hv5, "class", "flex-row items-center");
-		prop(__nsh_hv5, "style", {
+		const __nsh_hv6 = element("view");
+		prop(__nsh_hv6, "class", "flex-row items-center");
+		prop(__nsh_hv6, "style", {
 			marginBottom: 8 * 2,
 			gap: 12
 		});
-		const __nsh_hv6 = element("view");
-		prop(__nsh_hv6, "class", "min-w-0 flex-col");
-		prop(__nsh_hv6, "style", { gap: 4 });
-		insert(__nsh_hv6, [() => props.title ? (() => {
-			const __nsh_hv7 = element("text");
-			bindProp(__nsh_hv7, "style", () => ({
+		const __nsh_hv7 = element("view");
+		prop(__nsh_hv7, "class", "min-w-0 flex-col");
+		prop(__nsh_hv7, "style", { gap: 4 });
+		insert(__nsh_hv7, [() => props.title ? (() => {
+			const __nsh_hv8 = element("text");
+			bindProp(__nsh_hv8, "style", () => ({
 				fontSize: 24,
 				lineHeight: 30,
 				fontWeight: "700",
 				color: props.colors.foreground
 			}));
-			insert(__nsh_hv7, () => props.title);
-			return __nsh_hv7;
+			insert(__nsh_hv8, () => props.title);
+			return __nsh_hv8;
 		})() : null, () => props.hint ? (() => {
-			const __nsh_hv8 = element("text");
-			bindProp(__nsh_hv8, "style", () => ({
+			const __nsh_hv9 = element("text");
+			bindProp(__nsh_hv9, "style", () => ({
 				fontSize: 13,
 				lineHeight: 19,
 				color: props.colors.muted
 			}));
-			insert(__nsh_hv8, () => props.hint);
-			return __nsh_hv8;
+			insert(__nsh_hv9, () => props.hint);
+			return __nsh_hv9;
 		})() : null]);
-		const __nsh_hv9 = element("view");
-		prop(__nsh_hv9, "class", "flex-1");
+		const __nsh_hv10 = clone(__nsh_ht0$2);
+		append(__nsh_hv6, __nsh_hv7);
+		append(__nsh_hv6, __nsh_hv10);
+		insert(__nsh_hv6, () => props.actions ?? null);
+		const __nsh_hv11 = element("view");
+		prop(__nsh_hv11, "style", { gap: 36 });
+		insert(__nsh_hv11, () => props.children);
 		append(__nsh_hv5, __nsh_hv6);
-		append(__nsh_hv5, __nsh_hv9);
-		insert(__nsh_hv5, () => props.actions ?? null);
-		const __nsh_hv10 = element("view");
-		prop(__nsh_hv10, "style", { gap: 36 });
-		insert(__nsh_hv10, () => props.children);
+		append(__nsh_hv5, __nsh_hv11);
 		append(__nsh_hv4, __nsh_hv5);
-		append(__nsh_hv4, __nsh_hv10);
 		append(__nsh_hv3, __nsh_hv4);
+		insert(__nsh_hv3, () => props.footer ? (() => {
+			const __nsh_hv12 = element("view");
+			bindProp(__nsh_hv12, "style", () => ({
+				paddingLeft: 26,
+				paddingRight: 26,
+				paddingBottom: settingsMetrics.sidebarTop
+			}));
+			insert(__nsh_hv12, () => props.footer);
+			return __nsh_hv12;
+		})() : null);
 		return __nsh_hv3;
 	})();
 }
@@ -1288,37 +1405,37 @@ function Page(props) {
 */
 function SectionLabel(props) {
 	return (() => {
-		const __nsh_hv11 = element("view");
-		prop(__nsh_hv11, "class", "flex-row items-center justify-between");
-		prop(__nsh_hv11, "style", {
+		const __nsh_hv13 = element("view");
+		prop(__nsh_hv13, "class", "flex-row items-center justify-between");
+		prop(__nsh_hv13, "style", {
 			marginBottom: 12,
 			paddingLeft: 10
 		});
-		const __nsh_hv12 = element("text");
-		bindProp(__nsh_hv12, "style", () => ({
+		const __nsh_hv14 = element("text");
+		bindProp(__nsh_hv14, "style", () => ({
 			fontSize: 12,
 			lineHeight: 19,
 			fontWeight: "600",
 			color: props.colors.foreground
 		}));
-		insert(__nsh_hv12, () => props.children);
-		append(__nsh_hv11, __nsh_hv12);
-		insert(__nsh_hv11, () => props.right ?? null);
-		return __nsh_hv11;
+		insert(__nsh_hv14, () => props.children);
+		append(__nsh_hv13, __nsh_hv14);
+		insert(__nsh_hv13, () => props.right ?? null);
+		return __nsh_hv13;
 	})();
 }
 /** A card's fill and its Atlas radius, so every block on a page agrees. */
 function Card(props) {
 	return (() => {
-		const __nsh_hv13 = element("view");
-		prop(__nsh_hv13, "class", "rounded-xl border overflow-hidden");
-		bindProp(__nsh_hv13, "style", () => ({
+		const __nsh_hv15 = element("view");
+		prop(__nsh_hv15, "class", "rounded-xl border overflow-hidden");
+		bindProp(__nsh_hv15, "style", () => ({
 			backgroundColor: props.colors.card,
 			borderColor: props.colors.border,
 			padding: props.padded ? 12 : 0
 		}));
-		insert(__nsh_hv13, () => props.children);
-		return __nsh_hv13;
+		insert(__nsh_hv15, () => props.children);
+		return __nsh_hv15;
 	})();
 }
 
@@ -1442,6 +1559,7 @@ const demoState = {
 		size: "1.8 ГБ",
 		parts: []
 	},
+	connectors: { hevy: { connected: true } },
 	backups: [{
 		id: "ark.db.backup-2026-11-07-201738",
 		size: "3.9 МБ",
@@ -2548,7 +2666,7 @@ function Button(props) {
 			selected: !!props.selected,
 			disabled: !!props.disabled
 		}));
-		prop(__nsh_hv0, "class", "rounded-md border px-3 py-2");
+		bindProp(__nsh_hv0, "class", () => `rounded-md border px-3 py-2 ${props.className ?? ""}`);
 		bindProp(__nsh_hv0, "style", () => ({
 			backgroundColor: props.selected ? props.colors.card : props.colors.background,
 			borderColor: props.selected ? props.colors.accent : props.colors.border,
@@ -2722,35 +2840,88 @@ function Modal(props) {
 			borderColor: props.colors.border,
 			backgroundColor: props.colors.card
 		}));
-		const __nsh_hv3 = element("text");
-		prop(__nsh_hv3, "class", "mb-3 text-[14px]");
-		bindProp(__nsh_hv3, "style", () => ({ color: props.colors.foreground }));
-		insert(__nsh_hv3, () => props.title);
-		const __nsh_hv4 = element("view");
-		prop(__nsh_hv4, "style", { gap: 10 });
-		insert(__nsh_hv4, () => props.children);
+		const __nsh_hv3 = element("view");
+		prop(__nsh_hv3, "class", "mb-3 flex-row items-center");
+		const __nsh_hv4 = element("text");
+		prop(__nsh_hv4, "class", "flex-1 text-[14px]");
+		bindProp(__nsh_hv4, "style", () => ({ color: props.colors.foreground }));
+		insert(__nsh_hv4, () => props.title);
+		append(__nsh_hv3, __nsh_hv4);
+		insert(__nsh_hv3, () => props.titleRight ?? null);
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "style", { gap: 10 });
+		insert(__nsh_hv5, () => props.children);
 		append(__nsh_hv2, __nsh_hv3);
-		append(__nsh_hv2, __nsh_hv4);
+		append(__nsh_hv2, __nsh_hv5);
 		insert(__nsh_hv2, () => props.footer ? (() => {
-			const __nsh_hv5 = element("view");
-			prop(__nsh_hv5, "class", "mt-4 flex-row items-center justify-end");
-			prop(__nsh_hv5, "style", { gap: 12 });
-			insert(__nsh_hv5, () => props.footer);
-			return __nsh_hv5;
+			const __nsh_hv6 = element("view");
+			prop(__nsh_hv6, "class", "mt-4 flex-row items-center justify-end");
+			prop(__nsh_hv6, "style", { gap: 12 });
+			insert(__nsh_hv6, () => props.footer);
+			return __nsh_hv6;
 		})() : null);
 		append(__nsh_hv0, __nsh_hv1);
 		append(__nsh_hv0, __nsh_hv2);
 		return __nsh_hv0;
 	})();
 }
+/** A footer button with no box of its own, as Atlas's `ModalGhost`. */
+function ModalGhost(props) {
+	return component(Button, {
+		get label() {
+			return props.label;
+		},
+		get colors() {
+			return props.colors;
+		},
+		get onPress() {
+			return props.onPress;
+		},
+		get className() {
+			return `border-0 px-0 py-0 ${props.className ?? ""}`;
+		},
+		style: {
+			backgroundColor: "transparent",
+			borderColor: "transparent"
+		}
+	});
+}
+/** The footer's affirmative, as Atlas's `ModalPrimary`. */
+function ModalPrimary(props) {
+	return component(Button, {
+		get label() {
+			return props.label;
+		},
+		get colors() {
+			return props.colors;
+		},
+		get onPress() {
+			return props.onPress;
+		},
+		selected: true,
+		primary: true,
+		get className() {
+			return `h-9 items-center justify-center px-3 py-0 ${props.className ?? ""}`;
+		},
+		get style() {
+			return {
+				backgroundColor: props.colors.accent,
+				borderColor: "transparent"
+			};
+		},
+		get textColor() {
+			return props.colors.background;
+		}
+	});
+}
 /** A sentence in a modal: the question the user is answering. */
 function note(colors, text) {
 	return (() => {
-		const __nsh_hv6 = element("text");
-		prop(__nsh_hv6, "class", "text-[12px] leading-[18px]");
-		bindProp(__nsh_hv6, "style", () => ({ color: colors.muted }));
-		insert(__nsh_hv6, text);
-		return __nsh_hv6;
+		const __nsh_hv7 = element("text");
+		prop(__nsh_hv7, "class", "text-[12px] leading-[18px]");
+		bindProp(__nsh_hv7, "style", () => ({ color: colors.muted }));
+		insert(__nsh_hv7, text);
+		return __nsh_hv7;
 	})();
 }
 function Cancel(props) {
@@ -2792,9 +2963,7 @@ function Confirm(props) {
 
 //#endregion
 //#region report.tsx
-/** How much log the report carries. The Engine reads the window itself, so the
-* page only names one of these. */
-const WINDOWS = [
+const windows = [
 	{
 		value: "1h",
 		label: "1 час"
@@ -2808,231 +2977,452 @@ const WINDOWS = [
 		label: "24 часа"
 	}
 ];
-/** The report being written. The window has one such dialog, so its fields
-* live beside it, like the other modals of the shell. */
-const kind = signal(null);
-const headline = signal("");
-const body = signal("");
-const logWindow = signal("3h");
-/** Opens the dialog empty: nothing of the previous report survives it. */
-function openReport(next) {
-	kind.set(next);
-	headline.set("");
-	body.set("");
-	logWindow.set("3h");
+/** The ticket's title: the first line of what the person wrote stands in for
+* it, cut where a ticket list stops being readable. */
+function issueTitle(text) {
+	const line = text.split("\n").map((part) => part.trim()).find((part) => part.length > 0) ?? "";
+	return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
-/**
-* «Сообщить об ошибке» / «Предложить идею». The page sends text only — the
-* Engine attaches the logs, the version and the system — and the answer comes
-* back as `state.report`: the ticket it filed, or why it could not.
-*/
+/** Whether the dialog is open: the settings row opens it, and App.tsx draws the
+* dialog while it is open. */
+const composing = signal(false);
+let nextReport = 0;
+function reportComposing() {
+	return composing();
+}
+function openReport() {
+	composing.set(true);
+}
+function closeReport() {
+	composing.set(false);
+}
+/** The last answer to a report, mirrored from the state event (nsh re-runs
+* only the JSX that reads a signal where it stands, so the dialog reads this
+* through the ports, not through a prop read once at mount). */
+const reportResult = signal(null);
+/** The request id of the last submit, so a stale answer is not this one's. */
+let lastRequestId = null;
+function noteReportRequest(id) {
+	lastRequestId = id;
+}
+function lastReportRequestId() {
+	return lastRequestId;
+}
 function ReportDialog(props) {
-	const kindNow = kind();
-	if (!kindNow) return null;
-	const sending = props.report?.state === "sending";
-	const done = props.report?.state === "done" ? props.report : null;
-	const failed = props.report?.state === "failed" ? props.report : null;
-	const close = () => {
-		kind.set(null);
-		props.onCommand("report.dismiss");
+	const colors = props.colors;
+	const ports = props.ports;
+	const description = signal("");
+	const span = signal("1h");
+	const sent = signal(false);
+	const requestId = signal(null);
+	const answer = () => {
+		const value = ports.result();
+		return value && value.requestId === requestId() ? value : null;
 	};
 	const send = () => {
-		if (sending || !headline().trim()) return;
-		props.onCommand("report.submit", {
-			kind: kindNow,
-			title: headline(),
-			description: body(),
-			window: logWindow()
+		if (sent() || description().trim().length === 0) return;
+		const id = `report-${nextReport++}`;
+		requestId.set(id);
+		sent.set(true);
+		ports.submit({
+			requestId: id,
+			kind: "bug",
+			title: issueTitle(description()),
+			description: description().trim(),
+			window: span()
 		});
 	};
+	const openTicket = () => {
+		const url = answer()?.url;
+		closeReport();
+		if (url) ports.open(url);
+	};
 	return component(Modal, {
-		title: done ? "Отчёт отправлен" : failed ? "Отчёт не отправился" : kindNow === "bug" ? "Сообщить об ошибке" : "Предложить идею",
-		get colors() {
-			return props.colors;
-		},
-		onDismiss: close,
+		title: "Сообщить об ошибке",
+		colors,
+		onDismiss: closeReport,
+		width: 460,
 		get footer() {
-			return sending ? component(PillButton, {
-				get colors() {
-					return props.colors;
-				},
-				label: "Отправляем…",
-				disabled: true,
-				onPress: send
-			}) : done ? component(Confirm, {
-				get colors() {
-					return props.colors;
-				},
-				label: "Готово",
-				onPress: close
-			}) : failed ? [component(Cancel, {
-				get colors() {
-					return props.colors;
-				},
-				onPress: close
-			}), component(Confirm, {
-				get colors() {
-					return props.colors;
-				},
-				label: "Повторить",
-				onPress: send
-			})] : [component(Cancel, {
-				get colors() {
-					return props.colors;
-				},
-				onPress: close
-			}), component(PillButton, {
-				get colors() {
-					return props.colors;
-				},
-				tone: "accent",
-				label: "Отправить",
-				get disabled() {
-					return !headline().trim();
-				},
-				onPress: send
-			})];
+			return (() => {
+				const __nsh_hv0 = element("view");
+				prop(__nsh_hv0, "class", "flex-1 flex-row items-center justify-between");
+				prop(__nsh_hv0, "style", { gap: 12 });
+				insert(__nsh_hv0, [component(ModalGhost, {
+					label: "Закрыть",
+					colors,
+					className: "items-center justify-center",
+					onPress: closeReport
+				}), () => answer() ? answer().ok ? component(ModalPrimary, {
+					label: "Открыть тикет",
+					colors,
+					className: "min-w-[112px]",
+					onPress: openTicket
+				}) : component(ModalPrimary, {
+					label: "Повторить",
+					colors,
+					className: "min-w-[112px]",
+					onPress: () => {
+						sent.set(false);
+						send();
+					}
+				}) : component(ModalPrimary, {
+					get label() {
+						return sent() ? "Отправляем…" : "Отправить";
+					},
+					colors,
+					className: "min-w-[112px]",
+					onPress: send
+				})]);
+				return __nsh_hv0;
+			})();
 		},
 		get children() {
-			return done ? [() => note(props.colors, `Заведён тикет ${done.identifier}.`), (() => {
-				const __nsh_hv0 = element("text");
-				prop(__nsh_hv0, "class", "text-[12px] leading-[18px]");
-				bindProp(__nsh_hv0, "style", () => ({ color: props.colors.accent }));
-				insert(__nsh_hv0, () => done.url);
-				return __nsh_hv0;
-			})()] : failed ? note(props.colors, failed.error) : sending ? note(props.colors, "Движок собирает логи и отправляет отчёт…") : [
-				component(TextInput, {
-					get colors() {
-						return props.colors;
-					},
-					get value() {
-						return headline();
-					},
-					placeholder: kindNow === "bug" ? "Коротко: что случилось" : "Коротко: чего не хватает",
-					accessibilityLabel: "Заголовок",
-					onChange: (value) => headline.set(value)
-				}),
-				(() => {
-					const __nsh_hv1 = element("input");
-					bindProp(__nsh_hv1, "value", () => body());
-					prop(__nsh_hv1, "multiline", true);
-					prop(__nsh_hv1, "maxLength", 2e3);
-					prop(__nsh_hv1, "placeholder", "Что вы делали, что ожидали и что получилось");
-					prop(__nsh_hv1, "accessibilityLabel", "Описание");
-					prop(__nsh_hv1, "onChange", (event) => body.set(event.value));
-					prop(__nsh_hv1, "class", "h-20 rounded-[10px] px-2.5 py-2 text-[13px]");
-					bindProp(__nsh_hv1, "style", () => ({
-						backgroundColor: props.colors.input ?? props.colors.raised,
-						color: props.colors.foreground
-					}));
-					return __nsh_hv1;
-				})(),
-				(() => {
-					const __nsh_hv2 = element("view");
-					prop(__nsh_hv2, "class", "flex-row items-center");
-					prop(__nsh_hv2, "style", { gap: 8 });
+			return answer() ? (() => {
+				const __nsh_hv1 = element("view");
+				const __nsh_hv2 = element("text");
+				bindProp(__nsh_hv2, "style", () => ({
+					color: colors.foreground,
+					fontSize: 13,
+					lineHeight: 19
+				}));
+				insert(__nsh_hv2, () => answer().ok ? answer().deduplicated ? `Этот отчёт уже отправляли: тикет ${answer().identifier}.` : `Готово: тикет ${answer().identifier}.` : answer().error);
+				append(__nsh_hv1, __nsh_hv2);
+				insert(__nsh_hv1, () => answer().ok && answer().url ? (() => {
 					const __nsh_hv3 = element("text");
-					prop(__nsh_hv3, "class", "text-[12px]");
-					bindProp(__nsh_hv3, "style", () => ({ color: props.colors.muted }));
-					const __nsh_hv4 = text("Логи за");
-					append(__nsh_hv3, __nsh_hv4);
-					append(__nsh_hv2, __nsh_hv3);
-					insert(__nsh_hv2, () => WINDOWS.map((option) => component(PillButton, {
-						get key() {
-							return option.value;
-						},
-						get colors() {
-							return props.colors;
-						},
-						get label() {
-							return option.label;
-						},
-						get tone() {
-							return logWindow() === option.value ? "accent" : "neutral";
-						},
-						onPress: () => logWindow.set(option.value)
-					})));
-					return __nsh_hv2;
-				})(),
-				() => note(props.colors, "Движок приложит логи за это время, версию и систему. Ни имени, ни путей в отчёте нет.")
-			];
+					bindProp(__nsh_hv3, "style", () => ({
+						marginTop: 8,
+						color: colors.muted,
+						fontSize: 12
+					}));
+					insert(__nsh_hv3, () => answer().url);
+					return __nsh_hv3;
+				})() : null);
+				return __nsh_hv1;
+			})() : (() => {
+				const __nsh_hv4 = element("view");
+				const __nsh_hv5 = element("input");
+				prop(__nsh_hv5, "multiline", true);
+				bindProp(__nsh_hv5, "value", () => description());
+				prop(__nsh_hv5, "onChange", (event) => description.set(typeof event === "string" ? event : event.value ?? ""));
+				prop(__nsh_hv5, "placeholder", "Что случилось и что вы делали перед этим");
+				prop(__nsh_hv5, "accessibilityLabel", "Описание");
+				prop(__nsh_hv5, "class", "mb-3 min-h-[92px] rounded-[10px] px-3 py-2");
+				bindProp(__nsh_hv5, "style", () => ({
+					backgroundColor: mixHex(colors.card, colors.foreground, .1),
+					color: colors.foreground,
+					fontSize: 13
+				}));
+				append(__nsh_hv4, __nsh_hv5);
+				insert(__nsh_hv4, [component(WindowSelect, {
+					colors,
+					get value() {
+						return span();
+					},
+					options: windows,
+					onSelect: (value) => span.set(value)
+				}), () => sent() ? (() => {
+					const __nsh_hv6 = element("text");
+					bindProp(__nsh_hv6, "style", () => ({
+						marginTop: 8,
+						color: colors.muted,
+						fontSize: 12
+					}));
+					const __nsh_hv7 = text("Отправляем отчёт…");
+					append(__nsh_hv6, __nsh_hv7);
+					return __nsh_hv6;
+				})() : null]);
+				return __nsh_hv4;
+			})();
 		}
 	});
 }
+/** The log-window picker: Atlas's `SelectRow` row with its drop-down, on
+* Mundus' primitives (no Popover there, so the list hangs under the row). */
+const openWindowSelect = signal(false);
+function WindowSelect(props) {
+	const colors = props.colors;
+	const expanded = () => openWindowSelect();
+	return (() => {
+		const __nsh_hv8 = element("view");
+		prop(__nsh_hv8, "style", { position: "relative" });
+		const __nsh_hv9 = element("view");
+		prop(__nsh_hv9, "role", "button");
+		prop(__nsh_hv9, "accessibilityLabel", "Журнал за период");
+		prop(__nsh_hv9, "onPress", () => openWindowSelect.set(!expanded()));
+		prop(__nsh_hv9, "class", "flex-row items-center justify-between rounded-md border px-3");
+		bindProp(__nsh_hv9, "style", () => ({
+			height: 34,
+			borderColor: colors.border,
+			backgroundColor: expanded() ? mixHex(colors.card, colors.foreground, .06) : "transparent",
+			cursor: "pointer"
+		}));
+		const __nsh_hv10 = element("text");
+		bindProp(__nsh_hv10, "style", () => ({
+			color: colors.muted,
+			fontSize: 12
+		}));
+		const __nsh_hv11 = text("Журнал за период");
+		append(__nsh_hv10, __nsh_hv11);
+		const __nsh_hv12 = element("text");
+		bindProp(__nsh_hv12, "style", () => ({
+			color: colors.foreground,
+			fontWeight: 500,
+			fontSize: 13
+		}));
+		insert(__nsh_hv12, () => props.options.find((option) => option.value === props.value)?.label ?? props.value);
+		append(__nsh_hv9, __nsh_hv10);
+		append(__nsh_hv9, __nsh_hv12);
+		append(__nsh_hv8, __nsh_hv9);
+		insert(__nsh_hv8, () => expanded() ? (() => {
+			const __nsh_hv13 = element("view");
+			prop(__nsh_hv13, "class", "absolute");
+			bindProp(__nsh_hv13, "style", () => ({
+				top: 38,
+				right: 0,
+				zIndex: 40,
+				width: 164,
+				borderRadius: 8,
+				borderWidth: 1,
+				borderColor: colors.border,
+				backgroundColor: colors.card,
+				padding: 4,
+				boxShadow: "0 5px 14px rgba(0,0,0,0.42)"
+			}));
+			insert(__nsh_hv13, () => props.options.map((option) => (() => {
+				const __nsh_hv14 = element("view");
+				bindProp(__nsh_hv14, "key", () => option.value);
+				prop(__nsh_hv14, "onPress", () => {
+					openWindowSelect.set(false);
+					props.onSelect(option.value);
+				});
+				prop(__nsh_hv14, "role", "option");
+				bindProp(__nsh_hv14, "accessibilityState", () => ({ selected: option.value === props.value }));
+				prop(__nsh_hv14, "class", "flex-row items-center rounded-md px-2");
+				bindProp(__nsh_hv14, "hoverStyle", () => ({ backgroundColor: mixHex(colors.card, colors.foreground, .08) }));
+				bindProp(__nsh_hv14, "style", () => ({
+					height: 28,
+					backgroundColor: option.value === props.value ? mixHex(colors.card, colors.foreground, .08) : "transparent",
+					cursor: "pointer"
+				}));
+				const __nsh_hv15 = element("text");
+				bindProp(__nsh_hv15, "style", () => ({
+					color: colors.foreground,
+					fontSize: 13
+				}));
+				insert(__nsh_hv15, () => option.label);
+				append(__nsh_hv14, __nsh_hv15);
+				return __nsh_hv14;
+			})()));
+			return __nsh_hv13;
+		})() : null);
+		return __nsh_hv8;
+	})();
+}
+/** `mixHex` from Atlas's chrome: one colour over another at a share. */
+function mixHex(base, over, share) {
+	const parse = (hex) => [
+		parseInt(hex.slice(1, 3), 16),
+		parseInt(hex.slice(3, 5), 16),
+		parseInt(hex.slice(5, 7), 16)
+	];
+	const [br, bg, bb] = parse(base);
+	const [or, og, ob] = parse(over);
+	const mix = (a, b) => Math.round(a + (b - a) * share);
+	return `rgb(${mix(br, or)}, ${mix(bg, og)}, ${mix(bb, ob)})`;
+}
 
 //#endregion
-//#region pages/updates.tsx
-/** The update card's one button: check, download, or install. Nothing is
-* downloaded without this press.
-*
-* A plain function, not a component: the host compares a child component's props
-* by identity, and the Engine patches one state object in place — a component
-* boundary here would keep the first button on screen after the state moved. */
-function updateAction(props) {
-	const { updates } = props;
-	if (updates.percent > 0 && updates.percent < 100) return (() => {
-		const __nsh_hv0 = element("text");
-		bindProp(__nsh_hv0, "style", () => ({
-			fontSize: 12.5,
-			color: props.colors.muted
+//#region windowMenu.tsx
+const TOGGLE_SIZE = 24;
+const CONTROL_RADIUS = 6;
+const CLUSTER_START = 16;
+const MENU_OFFSET = 4;
+/** The glyph's box, the caption buttons' own (`manager/src/chrome.rs`). */
+const GLYPH = 14;
+/** Whether the burger's menu is open. The App draws the menu while this is true,
+* at its own root — nsh re-runs only the JSX that reads a signal where it
+* stands, so a conditional inside a child component would never re-run. */
+const burgerOpen = signal(false);
+/** The system commands of the window, as the macOS menu names them. */
+const ITEMS = [
+	{
+		type: "header",
+		label: "Mundus"
+	},
+	{
+		type: "item",
+		label: "Свернуть",
+		action: "window.minimize"
+	},
+	{
+		type: "item",
+		label: "Закрыть окно",
+		action: "window.close"
+	},
+	{ type: "separator" },
+	{
+		type: "item",
+		label: "Завершить Mundus",
+		action: "app.quit"
+	}
+];
+/** The film a menu row takes under the pointer — the sidebar's own wash. */
+function hoverWash(colors) {
+	const hex = colors.shell.replace("#", "");
+	const [r, g, b] = [
+		0,
+		2,
+		4
+	].map((index) => parseInt(hex.slice(index, index + 2), 16));
+	return (.299 * r + .587 * g + .114 * b) / 255 < .5 ? "rgba(235,235,235,0.11)" : "rgba(26,26,26,0.06)";
+}
+/** The burger button itself. Its glyph is Atlas's own (`ui/icons.ts`'s `menu`:
+* three round-capped bars in a 24-point box), drawn at the chrome's 14 like
+* every other control — three Views at that width read a size heavier. */
+const BURGER_GLYPH = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M4%207h16M4%2012h16M4%2017h16%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+function BurgerButton(props) {
+	return (() => {
+		const __nsh_hv0 = element("view");
+		prop(__nsh_hv0, "role", "button");
+		prop(__nsh_hv0, "accessibilityLabel", "Меню");
+		prop(__nsh_hv0, "onPress", () => burgerOpen.set(!burgerOpen()));
+		prop(__nsh_hv0, "class", "items-center justify-center");
+		bindProp(__nsh_hv0, "hoverStyle", () => ({ backgroundColor: hoverWash(props.colors) }));
+		prop(__nsh_hv0, "style", {
+			width: TOGGLE_SIZE,
+			height: TOGGLE_SIZE,
+			borderRadius: CONTROL_RADIUS,
+			cursor: "pointer"
+		});
+		const __nsh_hv1 = element("image");
+		prop(__nsh_hv1, "src", BURGER_GLYPH);
+		bindProp(__nsh_hv1, "style", () => ({
+			width: GLYPH,
+			height: GLYPH,
+			tintColor: props.colors.muted
 		}));
-		insert(__nsh_hv0, () => `${Math.round(updates.percent)}%`);
+		append(__nsh_hv0, __nsh_hv1);
 		return __nsh_hv0;
 	})();
-	if (updates.canInstall) return (() => {
-		const __nsh_hv1 = element("view");
-		prop(__nsh_hv1, "onPress", () => props.onCommand("updates.install"));
-		prop(__nsh_hv1, "role", "button");
-		prop(__nsh_hv1, "accessibilityLabel", "Установить");
-		prop(__nsh_hv1, "hoverStyle", { opacity: .9 });
-		prop(__nsh_hv1, "class", "items-center justify-center rounded-full");
-		bindProp(__nsh_hv1, "style", () => ({
-			paddingLeft: 8,
-			paddingRight: 8,
-			paddingTop: 4,
-			paddingBottom: 4,
-			backgroundColor: props.colors.success
+}
+/**
+* The way back beside the burger: the store has no sidebar to walk out of, so
+* the window's own chrome carries the press that returns to the page the
+* store was opened from. The glyph is the kit's chevron with its points
+* mirrored (the set has no left one) — a mirrored `transform` on the image is
+* not applied, so the left arrow is drawn as its own path.
+*/
+const BACK_GLYPH = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M14.5%2018L8.5%2012L14.5%206%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+function BackButton(props) {
+	return (() => {
+		const __nsh_hv2 = element("view");
+		prop(__nsh_hv2, "role", "button");
+		prop(__nsh_hv2, "accessibilityLabel", "Назад");
+		bindProp(__nsh_hv2, "onPress", () => props.onPress);
+		prop(__nsh_hv2, "class", "items-center justify-center");
+		bindProp(__nsh_hv2, "hoverStyle", () => ({ backgroundColor: hoverWash(props.colors) }));
+		prop(__nsh_hv2, "style", {
+			width: TOGGLE_SIZE,
+			height: TOGGLE_SIZE,
+			borderRadius: CONTROL_RADIUS,
+			cursor: "pointer"
+		});
+		const __nsh_hv3 = element("image");
+		prop(__nsh_hv3, "src", BACK_GLYPH);
+		bindProp(__nsh_hv3, "style", () => ({
+			width: GLYPH,
+			height: GLYPH,
+			tintColor: props.colors.muted
 		}));
-		const __nsh_hv2 = element("text");
-		bindProp(__nsh_hv2, "style", () => ({
-			fontSize: 13,
-			lineHeight: 15,
-			fontWeight: "500",
-			color: props.colors.background
-		}));
-		const __nsh_hv3 = text("Установить");
 		append(__nsh_hv2, __nsh_hv3);
-		append(__nsh_hv1, __nsh_hv2);
-		return __nsh_hv1;
+		return __nsh_hv2;
 	})();
-	if (updates.newVersion) return component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		tone: "accent",
-		label: "Скачать",
-		onPress: () => props.onCommand("updates.download")
-	});
-	return component(PillButton, {
-		get colors() {
-			return props.colors;
-		},
-		label: "Проверить",
-		onPress: () => props.onCommand("updates.check")
-	});
+}
+/**
+* The burger's drop-down, drawn at the App's root under the button. The backdrop
+* closes it; an item runs its command and closes.
+*/
+function WindowMenu(props) {
+	const colors = props.colors;
+	const wash = hoverWash(colors);
+	return (() => {
+		const __nsh_hv4 = element("view");
+		prop(__nsh_hv4, "class", "absolute inset-0");
+		prop(__nsh_hv4, "style", { zIndex: 40 });
+		const __nsh_hv5 = element("view");
+		prop(__nsh_hv5, "class", "absolute inset-0");
+		prop(__nsh_hv5, "accessibilityLabel", "Закрыть меню");
+		prop(__nsh_hv5, "role", "button");
+		prop(__nsh_hv5, "onPress", () => burgerOpen.set(false));
+		const __nsh_hv6 = element("view");
+		prop(__nsh_hv6, "class", "absolute flex-col");
+		bindProp(__nsh_hv6, "style", () => ({
+			top: sidebarTopInset() + CLUSTER_START + TOGGLE_SIZE + MENU_OFFSET,
+			left: CLUSTER_START,
+			width: 164,
+			borderRadius: 8,
+			borderWidth: 1,
+			borderColor: colors.border,
+			backgroundColor: colors.card,
+			padding: 4,
+			boxShadow: "0 5px 14px rgba(0,0,0,0.42)"
+		}));
+		insert(__nsh_hv6, () => ITEMS.map((item, index) => item.type === "header" ? (() => {
+			const __nsh_hv7 = element("text");
+			prop(__nsh_hv7, "key", index);
+			prop(__nsh_hv7, "class", "px-2 pb-1 pt-1 text-[11px] font-medium");
+			bindProp(__nsh_hv7, "style", () => ({ color: colors.muted }));
+			insert(__nsh_hv7, () => item.label);
+			return __nsh_hv7;
+		})() : item.type === "separator" ? (() => {
+			const __nsh_hv8 = element("view");
+			prop(__nsh_hv8, "key", index);
+			prop(__nsh_hv8, "class", "mx-1 my-1");
+			bindProp(__nsh_hv8, "style", () => ({
+				height: 1,
+				backgroundColor: colors.border
+			}));
+			return __nsh_hv8;
+		})() : (() => {
+			const __nsh_hv9 = element("view");
+			prop(__nsh_hv9, "key", index);
+			prop(__nsh_hv9, "onPress", () => {
+				burgerOpen.set(false);
+				props.onCommand(item.action);
+			});
+			prop(__nsh_hv9, "role", "menuitem");
+			bindProp(__nsh_hv9, "accessibilityLabel", () => item.label);
+			prop(__nsh_hv9, "class", "flex-row items-center rounded-md px-2");
+			prop(__nsh_hv9, "hoverStyle", { backgroundColor: wash });
+			prop(__nsh_hv9, "style", {
+				height: 28,
+				cursor: "pointer",
+				gap: 8
+			});
+			const __nsh_hv10 = element("text");
+			prop(__nsh_hv10, "class", "flex-1");
+			bindProp(__nsh_hv10, "style", () => ({
+				color: colors.foreground,
+				fontSize: 13
+			}));
+			insert(__nsh_hv10, () => item.label);
+			append(__nsh_hv9, __nsh_hv10);
+			return __nsh_hv9;
+		})()));
+		append(__nsh_hv4, __nsh_hv5);
+		append(__nsh_hv4, __nsh_hv6);
+		return __nsh_hv4;
+	})();
 }
 
 //#endregion
 //#region pages/server.tsx
+const STOP_LABEL_INK = "#f9e4e1";
 /** The page of the reference: what the Engine is doing right now. */
 function ServerPage(props) {
 	const state = () => props.state();
 	const code = state().sync.ownCode;
 	const engineRunning = () => state().engine.status === "running";
-	const releaseWaiting = () => {
-		const updates = state().updates;
-		return updates.canInstall || !!updates.newVersion || updates.percent > 0 && updates.percent < 100;
-	};
 	const lead = (name) => component(Icon, {
 		name,
 		size: 16,
@@ -3065,34 +3455,28 @@ function ServerPage(props) {
 								return productVersion(state()) ? `${statusLabel(state().engine.status)} · канал ${state().engine.channel}` : statusLabel(state().engine.status);
 							},
 							get children() {
-								return (() => {
-									const __nsh_hv0 = element("view");
-									prop(__nsh_hv0, "class", "flex-row items-center");
-									prop(__nsh_hv0, "style", { gap: 8 });
-									insert(__nsh_hv0, [component(Button, {
-										get colors() {
-											return props.colors;
-										},
-										primary: true,
-										get selected() {
-											return !engineRunning();
-										},
-										get label() {
-											return engineRunning() ? "Остановить" : "Запустить";
-										},
-										onPress: () => props.onCommand(engineRunning() ? "server.stop" : "server.start"),
-										get textColor() {
-											return engineRunning() ? props.colors.danger : void 0;
-										},
-										get style() {
-											return engineRunning() ? { borderColor: props.colors.danger } : void 0;
-										}
-									}), () => releaseWaiting() ? updateAction({
-										...props,
-										updates: state().updates
-									}) : void 0]);
-									return __nsh_hv0;
-								})();
+								return component(Button, {
+									get colors() {
+										return props.colors;
+									},
+									primary: true,
+									get selected() {
+										return !engineRunning();
+									},
+									get label() {
+										return engineRunning() ? "Остановить" : "Запустить";
+									},
+									onPress: () => props.onCommand(engineRunning() ? "server.stop" : "server.start"),
+									get textColor() {
+										return engineRunning() ? STOP_LABEL_INK : void 0;
+									},
+									get style() {
+										return engineRunning() ? {
+											backgroundColor: props.colors.danger,
+											borderColor: props.colors.danger
+										} : void 0;
+									}
+								});
 							}
 						}), component(SettingsRow, {
 							get colors() {
@@ -3172,13 +3556,13 @@ function ServerPage(props) {
 								title: "Код",
 								get children() {
 									return (() => {
-										const __nsh_hv1 = element("text");
-										bindProp(__nsh_hv1, "style", () => ({
+										const __nsh_hv0 = element("text");
+										bindProp(__nsh_hv0, "style", () => ({
 											fontSize: 12,
 											color: props.colors.muted
 										}));
-										insert(__nsh_hv1, code);
-										return __nsh_hv1;
+										insert(__nsh_hv0, code);
+										return __nsh_hv0;
 									})();
 								}
 							}) : null,
@@ -3220,13 +3604,13 @@ function ServerPage(props) {
 							title: "Имя",
 							get children() {
 								return (() => {
-									const __nsh_hv2 = element("text");
-									bindProp(__nsh_hv2, "style", () => ({
+									const __nsh_hv1 = element("text");
+									bindProp(__nsh_hv1, "style", () => ({
 										fontSize: 13,
 										color: props.colors.foreground
 									}));
-									insert(__nsh_hv2, () => state().client.name);
-									return __nsh_hv2;
+									insert(__nsh_hv1, () => state().client.name);
+									return __nsh_hv1;
 								})();
 							}
 						});
@@ -3285,22 +3669,15 @@ function PreferencesPage(props) {
 				},
 				title: "Помощь",
 				get children() {
-					return [component(SettingsRow, {
+					return component(SettingsRow, {
 						get colors() {
 							return props.colors;
 						},
 						first: true,
 						title: "Сообщить об ошибке",
-						description: "Движок приложит свои логи за последние часы и заведёт тикет",
-						onPress: () => props.onCommand("report.open", { kind: "bug" })
-					}), component(SettingsRow, {
-						get colors() {
-							return props.colors;
-						},
-						title: "Предложить идею",
-						description: "Чего не хватает — с логами за выбранное окно",
-						onPress: () => props.onCommand("report.open", { kind: "feature" })
-					})];
+						description: "Откроется окно: движок приложит свои логи за выбранное время и заведёт тикет",
+						onPress: () => props.onCommand("report.open", {})
+					});
 				}
 			})];
 		}
@@ -3308,7 +3685,553 @@ function PreferencesPage(props) {
 }
 
 //#endregion
+//#region assets/connectors/hevy.png
+var hevy_default = {
+	url: "asset:/assets/connectors/hevy.png",
+	size: {
+		width: 128,
+		height: 128
+	}
+};
+
+//#endregion
+//#region ../../connectors/registry.json
+var connectors = [{
+	"id": "hevy",
+	"name": "Hevy",
+	"description": "Журнал тренировок: импорт в core.workout через Engine.",
+	"icon": "pulse",
+	"logo": "connectors/hevy/icon.png",
+	"sync": ["in"],
+	"verify": {
+		"url": "https://api.hevyapp.com/v1/workouts?page=1&pageSize=1",
+		"headers": {
+			"api-key": "{key}",
+			"accept": "application/json"
+		}
+	},
+	"homepage": "https://hevyapp.com",
+	"connection": [{
+		"type": "api",
+		"label": "API-ключ",
+		"keyHelp": "https://developers.hevy.com/api-key",
+		"hint": "Ключ из Hevy (Settings → API). Хранится локально в data dir, наружу не уходит.",
+		"keyEnv": "HEVY_API_KEY",
+		"keyFile": "hevy.api_key",
+		"run": "just hevy-import --live"
+	}, {
+		"type": "csv",
+		"label": "CSV-экспорт",
+		"hint": "Экспорт из Hevy (одна строка на подход) импортируется командой.",
+		"run": "just hevy-import --csv <файл>"
+	}]
+}];
+
+//#endregion
+//#region pages/connectors.tsx
+const __nsh_ht0$1 = template(["view", { class: "flex-1" }]);
+const CONNECTORS = connectors;
+/** The marks the registry names, bundled by a static import apiece — the
+* bundler resolves an asset at build time, not from a path in JSON. */
+const LOGOS = { "connectors/hevy/icon.png": hevy_default };
+/** The connector whose connect dialog is open, and the key being typed. */
+const connectFor = signal(null);
+const keyDraft = signal("");
+/** The nonce of the «Проверить» press the current answer belongs to, so a slow
+* answer to an old key is never read as the key being typed now. */
+const checkNonce = signal(0);
+/** Set once «Сохранить ключ» went out: the dialog then only says it worked. */
+const checkSaved = signal(false);
+/** Whether the key field is editable: a stored key shows masked and read-only
+* until the pencil beside it asks for a change. */
+const keyEditing = signal(false);
+/** A «Проверить» press is in flight. */
+const checking = signal(false);
+/** The Engine's answer to the last «Проверить», written by the App's state
+* handler: a signal of its own, because a child component's body does not
+* re-run on a state read through its props. */
+const checkAnswer = signal(null);
+/** Whether the Engine holds a credential for `id` (never the credential). */
+function connected(props, id) {
+	return props.state().connectors?.[id]?.connected === true;
+}
+/** The store's section on the Sources page: only the connectors that are on,
+* no description under the name — a source is a name and its state here. */
+function ConnectorStore(props) {
+	const colors = props.colors;
+	const enabled = CONNECTORS.filter((connector) => connected(props, connector.id));
+	return (() => {
+		const __nsh_hv0 = element("view");
+		insert(__nsh_hv0, [component(SectionLabel, {
+			colors,
+			get children() {
+				return "Внешние сервисы";
+			}
+		}), component(Card, {
+			colors,
+			get children() {
+				return enabled.length ? enabled.map((connector, index) => component(CardRow, {
+					get key() {
+						return connector.id;
+					},
+					colors,
+					get icon() {
+						return connector.icon ?? "plug";
+					},
+					get iconFill() {
+						return colors.raised;
+					},
+					get accent() {
+						return colors.accent;
+					},
+					get title() {
+						return connector.name;
+					},
+					get last() {
+						return index === enabled.length - 1;
+					},
+					get right() {
+						return component(PillButton, {
+							colors,
+							tone: "neutral",
+							label: "Подключено",
+							onPress: () => openConnector(connector.id)
+						});
+					}
+				})) : component(CardRow, {
+					colors,
+					icon: "globe",
+					get iconFill() {
+						return colors.raised;
+					},
+					get accent() {
+						return colors.muted;
+					},
+					title: "Пока ничего не подключено",
+					subtitle: "Магазин коннекторов — кнопкой внизу",
+					last: true
+				});
+			}
+		})]);
+		return __nsh_hv0;
+	})();
+}
+/** The store's grid: four columns to a row. A row that is not full shares them
+* out — one tile takes all four, two take two each, three take one, one and
+* two — so the block always reaches the card's edge. */
+const GRID_COLUMNS = 4;
+const CELL_HEIGHT = 76;
+/** A service's own mark, at the size of an app tile's. */
+const LOGO_SIZE = 28;
+/** The bundled mark of `connector`, when the registry names one. */
+function LOGO_OF(connector) {
+	return connector.logo ? LOGOS[connector.logo] : void 0;
+}
+/** An arrow glyph of the store's own: the kit has no arrows, only chevrons. */
+const ARROW_DOWN = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%204v14M6%2012l6%206%206-6%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+const ARROW_UP = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%2020V6M6%2012l6-6%206%206%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+/** The pencil that unlocks the stored key's field. */
+const PENCIL = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M4%2020l1.2-4.2L16.5%204.5a2.1%202.1%200%200%201%203%203L8.2%2018.8 4%2020z%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+/** How many of the row's four columns a tile takes, by how many tiles the row
+* holds: `[4]`, `[2, 2]`, `[1, 1, 2]`, `[1, 1, 1, 1]`. */
+function columnSpans(count) {
+	if (count <= 1) return [GRID_COLUMNS];
+	if (count === 2) return [2, 2];
+	if (count === 3) return [
+		1,
+		1,
+		2
+	];
+	return Array.from({ length: count }, () => 1);
+}
+function rows(connectors) {
+	const out = [];
+	for (let i = 0; i < connectors.length; i += GRID_COLUMNS) out.push(connectors.slice(i, i + GRID_COLUMNS));
+	return out;
+}
+/** The store page: the connectors as a grid of tiles. The sidebar is slid away
+* on this route (`App.tsx`), and the page starts below the window's own chrome. */
+function ConnectorStorePage(props) {
+	const colors = props.colors;
+	const open = (connector) => openConnector(connector.id);
+	return component(Page, {
+		colors,
+		title: "Магазин коннекторов",
+		top: 48,
+		get children() {
+			return component(Card, {
+				colors,
+				get children() {
+					return rows(CONNECTORS).map((row, rowIndex, all) => {
+						const spans = columnSpans(row.length);
+						return (() => {
+							const __nsh_hv1 = element("view");
+							prop(__nsh_hv1, "key", rowIndex);
+							prop(__nsh_hv1, "class", "flex-row");
+							bindProp(__nsh_hv1, "style", () => ({
+								height: CELL_HEIGHT,
+								borderBottomWidth: rowIndex === all.length - 1 ? 0 : 1,
+								borderColor: colors.border
+							}));
+							insert(__nsh_hv1, () => row.map((connector, cellIndex) => (() => {
+								const __nsh_hv2 = element("view");
+								bindProp(__nsh_hv2, "key", () => connector.id);
+								prop(__nsh_hv2, "class", "relative flex-col items-center justify-center");
+								prop(__nsh_hv2, "role", "button");
+								bindProp(__nsh_hv2, "accessibilityLabel", () => connector.name);
+								prop(__nsh_hv2, "onPress", () => open(connector));
+								bindProp(__nsh_hv2, "hoverStyle", () => ({ backgroundColor: colors.raised }));
+								bindProp(__nsh_hv2, "style", () => ({
+									flexGrow: spans[cellIndex],
+									flexBasis: 0,
+									gap: 6,
+									cursor: "pointer",
+									borderRightWidth: cellIndex === row.length - 1 ? 0 : 1,
+									borderColor: colors.border
+								}));
+								const __nsh_hv7 = element("text");
+								bindProp(__nsh_hv7, "style", () => ({
+									fontSize: 13,
+									color: colors.foreground
+								}));
+								insert(__nsh_hv7, () => connector.name);
+								const __nsh_hv8 = element("view");
+								prop(__nsh_hv8, "class", "absolute flex-row items-center");
+								prop(__nsh_hv8, "style", {
+									right: 12,
+									gap: 8
+								});
+								insert(__nsh_hv8, [
+									() => connected(props, connector.id) ? (() => {
+										const __nsh_hv9 = element("view");
+										prop(__nsh_hv9, "accessibilityLabel", "Ключ подключён");
+										insert(__nsh_hv9, component(Icon, {
+											name: "key",
+											size: 14,
+											get color() {
+												return colors.accent;
+											}
+										}));
+										return __nsh_hv9;
+									})() : null,
+									() => (connector.sync ?? []).includes("in") ? (() => {
+										const __nsh_hv10 = element("view");
+										prop(__nsh_hv10, "accessibilityLabel", "Мы принимаем данные от сервиса");
+										const __nsh_hv11 = element("image");
+										prop(__nsh_hv11, "src", ARROW_DOWN);
+										bindProp(__nsh_hv11, "style", () => ({
+											width: 14,
+											height: 14,
+											tintColor: colors.muted
+										}));
+										append(__nsh_hv10, __nsh_hv11);
+										return __nsh_hv10;
+									})() : null,
+									() => (connector.sync ?? []).includes("out") ? (() => {
+										const __nsh_hv12 = element("view");
+										prop(__nsh_hv12, "accessibilityLabel", "Мы отдаём сервису данные");
+										const __nsh_hv13 = element("image");
+										prop(__nsh_hv13, "src", ARROW_UP);
+										bindProp(__nsh_hv13, "style", () => ({
+											width: 14,
+											height: 14,
+											tintColor: colors.muted
+										}));
+										append(__nsh_hv12, __nsh_hv13);
+										return __nsh_hv12;
+									})() : null
+								]);
+								append(__nsh_hv2, __nsh_hv7);
+								append(__nsh_hv2, __nsh_hv8);
+								insert(__nsh_hv2, [() => connected(props, connector.id) ? (() => {
+									const __nsh_hv3 = element("view");
+									prop(__nsh_hv3, "class", "absolute items-center justify-center rounded-full");
+									bindProp(__nsh_hv3, "style", () => ({
+										top: 6,
+										right: 8,
+										paddingLeft: 8,
+										paddingRight: 8,
+										paddingTop: 2,
+										paddingBottom: 2,
+										backgroundColor: colors.success
+									}));
+									const __nsh_hv4 = element("text");
+									bindProp(__nsh_hv4, "style", () => ({
+										fontSize: 10,
+										lineHeight: 12,
+										fontWeight: "600",
+										color: colors.background
+									}));
+									const __nsh_hv5 = text("Подключено");
+									append(__nsh_hv4, __nsh_hv5);
+									append(__nsh_hv3, __nsh_hv4);
+									return __nsh_hv3;
+								})() : null, () => LOGO_OF(connector) ? (() => {
+									const __nsh_hv6 = element("image");
+									bindProp(__nsh_hv6, "src", () => LOGO_OF(connector));
+									prop(__nsh_hv6, "style", {
+										width: LOGO_SIZE,
+										height: LOGO_SIZE,
+										borderRadius: 6
+									});
+									return __nsh_hv6;
+								})() : component(Icon, {
+									get name() {
+										return connector.icon ?? "plug";
+									},
+									size: 16,
+									get color() {
+										return connected(props, connector.id) ? colors.accent : colors.muted;
+									}
+								})], __nsh_hv7);
+								return __nsh_hv2;
+							})()));
+							return __nsh_hv1;
+						})();
+					});
+				}
+			});
+		}
+	});
+}
+/** Opens the connect dialog for `id` with a clean slate. */
+function openConnector(id) {
+	keyDraft.set("");
+	checkNonce.set(0);
+	checkSaved.set(false);
+	keyEditing.set(false);
+	checking.set(false);
+	checkAnswer.set(null);
+	connectFor.set(id);
+}
+/** A dialog footer button, squared off on the left's request: «Отмена» wears
+* no radius. No hover while disabled — a disabled button that still answers
+* the pointer reads as pressable. */
+function dialogButton(colors, label, onPress, opts = {}) {
+	const disabled = opts.disabled ?? false;
+	const background = opts.success ? colors.success : opts.accent ? colors.accent : colors.raised;
+	const ink = opts.success || opts.accent ? opts.success ? colors.background : colors.accentText : colors.foreground;
+	return (() => {
+		const __nsh_hv14 = element("view");
+		bindProp(__nsh_hv14, "onPress", () => disabled ? void 0 : onPress);
+		prop(__nsh_hv14, "role", "button");
+		prop(__nsh_hv14, "accessibilityLabel", label);
+		prop(__nsh_hv14, "accessibilityState", { disabled });
+		prop(__nsh_hv14, "hoverStyle", disabled ? void 0 : { opacity: .9 });
+		prop(__nsh_hv14, "class", "flex-row items-center justify-center rounded-md");
+		prop(__nsh_hv14, "style", {
+			gap: 6,
+			paddingLeft: 12,
+			paddingRight: 12,
+			paddingTop: 7,
+			paddingBottom: 7,
+			backgroundColor: background,
+			opacity: disabled ? .5 : 1,
+			cursor: disabled ? "default" : "pointer"
+		});
+		const __nsh_hv15 = element("text");
+		prop(__nsh_hv15, "style", {
+			fontSize: 13,
+			lineHeight: 15,
+			fontWeight: "500",
+			color: ink
+		});
+		insert(__nsh_hv15, label);
+		append(__nsh_hv14, __nsh_hv15);
+		insert(__nsh_hv14, () => opts.icon ?? null, __nsh_hv15);
+		return __nsh_hv14;
+	})();
+}
+/** The connect dialog for one connector, called from the App's root while
+* `connectFor` names it: the connection type decides the body — an API key
+* field for an api type, the command for a file/offline one. */
+/** The dialog's right-hand button: «Проверить» — with a spinner while the
+* Engine is asking the service — until its answer for the nonce just sent
+* says the key is valid, then a green «Сохранить ключ». The reads stand in the
+* returned JSX, where nsh tracks them. */
+function verifyAction(props) {
+	const answer = checkAnswer();
+	const mine = answer !== null && answer.id === props.connector.id && answer.nonce === checkNonce();
+	const busy = checking() && !mine;
+	if (mine && answer.ok === true) return dialogButton(props.colors, "Сохранить ключ", props.onSave, { success: true });
+	return dialogButton(props.colors, busy ? "Проверка…" : "Проверить", props.onVerify, {
+		accent: true,
+		disabled: busy || !keyDraft().trim(),
+		icon: busy ? (() => {
+			const __nsh_hv16 = element("view");
+			prop(__nsh_hv16, "style", { animationName: "spin" });
+			insert(__nsh_hv16, component(Icon, {
+				name: "refresh",
+				size: 13,
+				get color() {
+					return props.colors.accentText;
+				}
+			}));
+			return __nsh_hv16;
+		})() : null
+	});
+}
+function ConnectorDialog(props) {
+	const colors = props.colors;
+	const connector = CONNECTORS.find((entry) => entry.id === connectFor());
+	if (!connector) return null;
+	const api = connector.connection.find((way) => way.type === "api");
+	const other = connector.connection.find((way) => way.type !== "api");
+	const close = () => connectFor.set(null);
+	const verify = () => {
+		const key = keyDraft().trim();
+		if (!key) return;
+		checking.set(true);
+		checkNonce.set(Date.now());
+		props.onCommand("connector.auth.check", {
+			id: connector.id,
+			key,
+			nonce: checkNonce()
+		});
+	};
+	const save = () => {
+		const key = keyDraft().trim();
+		if (!key) return;
+		props.onCommand("connector.auth", {
+			id: connector.id,
+			key
+		});
+		checkSaved.set(true);
+	};
+	return component(Modal, {
+		get title() {
+			return `Подключить ${connector.name}`;
+		},
+		get titleRight() {
+			return api?.keyHelp ? (() => {
+				const __nsh_hv17 = element("view");
+				prop(__nsh_hv17, "role", "button");
+				prop(__nsh_hv17, "accessibilityLabel", "Где взять API-ключ");
+				prop(__nsh_hv17, "onPress", () => props.onCommand("link.open", { url: api.keyHelp }));
+				prop(__nsh_hv17, "class", "items-center justify-center rounded-md");
+				bindProp(__nsh_hv17, "hoverStyle", () => ({ backgroundColor: colors.raised }));
+				prop(__nsh_hv17, "style", {
+					width: 24,
+					height: 24,
+					cursor: "pointer"
+				});
+				insert(__nsh_hv17, component(Icon, {
+					name: "external",
+					size: 14,
+					get color() {
+						return colors.muted;
+					}
+				}));
+				return __nsh_hv17;
+			})() : null;
+		},
+		colors,
+		onDismiss: close,
+		get footer() {
+			return [clone(__nsh_ht0$1), () => api ? checkSaved() ? dialogButton(colors, "Готово", close) : [() => dialogButton(colors, "Отмена", close), () => verifyAction({
+				colors,
+				connector,
+				onVerify: verify,
+				onSave: save
+			})] : dialogButton(colors, "Готово", close)];
+		},
+		get children() {
+			return api ? (() => {
+				const __nsh_hv18 = element("view");
+				prop(__nsh_hv18, "style", { gap: 8 });
+				insert(__nsh_hv18, [() => connected(props, connector.id) && !keyEditing() ? (() => {
+					const __nsh_hv19 = element("view");
+					prop(__nsh_hv19, "class", "h-8 flex-1 flex-row items-center rounded-[10px] px-2.5");
+					bindProp(__nsh_hv19, "style", () => ({ backgroundColor: colors.input ?? colors.raised }));
+					const __nsh_hv20 = element("text");
+					bindProp(__nsh_hv20, "style", () => ({
+						fontSize: 13,
+						letterSpacing: 3,
+						color: colors.muted
+					}));
+					const __nsh_hv21 = text("••••••••");
+					append(__nsh_hv20, __nsh_hv21);
+					const __nsh_hv22 = clone(__nsh_ht0$1);
+					const __nsh_hv23 = element("view");
+					prop(__nsh_hv23, "role", "button");
+					prop(__nsh_hv23, "accessibilityLabel", "Изменить ключ");
+					prop(__nsh_hv23, "onPress", () => {
+						keyDraft.set("");
+						keyEditing.set(true);
+					});
+					prop(__nsh_hv23, "class", "items-center justify-center rounded-md");
+					bindProp(__nsh_hv23, "hoverStyle", () => ({ backgroundColor: colors.raised }));
+					prop(__nsh_hv23, "style", {
+						width: 24,
+						height: 24,
+						cursor: "pointer"
+					});
+					const __nsh_hv24 = element("image");
+					prop(__nsh_hv24, "src", PENCIL);
+					bindProp(__nsh_hv24, "style", () => ({
+						width: 13,
+						height: 13,
+						tintColor: colors.muted
+					}));
+					append(__nsh_hv23, __nsh_hv24);
+					append(__nsh_hv19, __nsh_hv20);
+					append(__nsh_hv19, __nsh_hv22);
+					append(__nsh_hv19, __nsh_hv23);
+					return __nsh_hv19;
+				})() : (() => {
+					const __nsh_hv25 = element("input");
+					bindProp(__nsh_hv25, "value", () => keyDraft());
+					prop(__nsh_hv25, "onChange", (event) => keyDraft.set(typeof event === "string" ? event : event.value ?? ""));
+					bindProp(__nsh_hv25, "placeholder", () => api.keyEnv ?? "API key");
+					prop(__nsh_hv25, "masked", true);
+					prop(__nsh_hv25, "accessibilityLabel", "API-ключ");
+					prop(__nsh_hv25, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
+					bindProp(__nsh_hv25, "style", () => ({
+						backgroundColor: colors.input ?? colors.raised,
+						color: colors.foreground
+					}));
+					return __nsh_hv25;
+				})(), () => checkSaved() ? (() => {
+					const __nsh_hv26 = element("text");
+					prop(__nsh_hv26, "class", "text-[12px] leading-[18px]");
+					bindProp(__nsh_hv26, "style", () => ({ color: colors.success }));
+					const __nsh_hv27 = text("Ключ сохранён — ");
+					const __nsh_hv28 = text(" подключён.");
+					append(__nsh_hv26, __nsh_hv27);
+					append(__nsh_hv26, __nsh_hv28);
+					insert(__nsh_hv26, () => connector.name, __nsh_hv28);
+					return __nsh_hv26;
+				})() : checkAnswer() !== null && checkAnswer().id === connector.id && checkAnswer().nonce === checkNonce() && checkAnswer().ok === false ? (() => {
+					const __nsh_hv29 = element("text");
+					prop(__nsh_hv29, "class", "text-[12px] leading-[18px]");
+					bindProp(__nsh_hv29, "style", () => ({ color: colors.danger }));
+					const __nsh_hv30 = text("Ключ не подошёл — проверь его на странице сервиса.");
+					append(__nsh_hv29, __nsh_hv30);
+					return __nsh_hv29;
+				})() : null]);
+				return __nsh_hv18;
+			})() : other ? (() => {
+				const __nsh_hv31 = element("view");
+				prop(__nsh_hv31, "style", { gap: 8 });
+				insert(__nsh_hv31, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
+					const __nsh_hv32 = element("text");
+					prop(__nsh_hv32, "class", "font-mono");
+					bindProp(__nsh_hv32, "style", () => ({
+						fontSize: 11,
+						color: colors.muted
+					}));
+					insert(__nsh_hv32, () => other.run);
+					return __nsh_hv32;
+				})() : null]);
+				return __nsh_hv31;
+			})() : null;
+		}
+	});
+}
+
+//#endregion
 //#region pages/storageBackups.tsx
+const __nsh_ht0 = template(["view", { style: { flexGrow: 1 } }]);
 /** When a backup was taken, as its row reads it: `07/11/2026 \ 23:17`. */
 function stamp(milliseconds) {
 	if (!milliseconds) return "";
@@ -3346,8 +4269,7 @@ function BackupRow(props) {
 			color: props.colors.foreground
 		}));
 		insert(__nsh_hv1, () => stamp(props.backup.modified).toUpperCase());
-		const __nsh_hv2 = element("view");
-		prop(__nsh_hv2, "style", { flexGrow: 1 });
+		const __nsh_hv2 = clone(__nsh_ht0);
 		const __nsh_hv3 = element("view");
 		prop(__nsh_hv3, "style", {
 			width: 116,
@@ -4089,10 +5011,37 @@ function SourcesPage(props) {
 		},
 		title: "Источники",
 		hint: "Откуда Mundus берёт данные на этом компьютере",
+		get footer() {
+			return (() => {
+				const __nsh_hv4 = element("view");
+				prop(__nsh_hv4, "onPress", () => props.onCommand("route", { route: "connectors" }));
+				prop(__nsh_hv4, "role", "button");
+				prop(__nsh_hv4, "accessibilityLabel", "Перейти в магазин коннекторов");
+				prop(__nsh_hv4, "hoverStyle", { opacity: .9 });
+				prop(__nsh_hv4, "class", "items-center justify-center rounded-[10px]");
+				bindProp(__nsh_hv4, "style", () => ({
+					paddingTop: 10,
+					paddingBottom: 10,
+					backgroundColor: props.colors.accent,
+					cursor: "pointer"
+				}));
+				const __nsh_hv5 = element("text");
+				bindProp(__nsh_hv5, "style", () => ({
+					fontSize: 14,
+					lineHeight: 16,
+					fontWeight: "500",
+					color: props.colors.accentText
+				}));
+				const __nsh_hv6 = text("Перейти в магазин коннекторов");
+				append(__nsh_hv5, __nsh_hv6);
+				append(__nsh_hv4, __nsh_hv5);
+				return __nsh_hv4;
+			})();
+		},
 		get children() {
 			return [(() => {
-				const __nsh_hv4 = element("view");
-				insert(__nsh_hv4, [component(SectionLabel, {
+				const __nsh_hv7 = element("view");
+				insert(__nsh_hv7, [component(SectionLabel, {
 					get colors() {
 						return props.colors;
 					},
@@ -4130,40 +5079,8 @@ function SourcesPage(props) {
 						});
 					}
 				})]);
-				return __nsh_hv4;
-			})(), (() => {
-				const __nsh_hv5 = element("view");
-				insert(__nsh_hv5, [component(SectionLabel, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return "Внешние сервисы";
-					}
-				}), component(Card, {
-					get colors() {
-						return props.colors;
-					},
-					get children() {
-						return component(CardRow, {
-							get colors() {
-								return props.colors;
-							},
-							icon: "globe",
-							get iconFill() {
-								return props.colors.raised;
-							},
-							get accent() {
-								return props.colors.muted;
-							},
-							title: "Hevy",
-							subtitle: "Тренировки из CSV · just hevy-import --csv <файл>",
-							last: true
-						});
-					}
-				})]);
-				return __nsh_hv5;
-			})()];
+				return __nsh_hv7;
+			})(), () => ConnectorStore(props)];
 		}
 	});
 }
@@ -4201,11 +5118,23 @@ function dispatch(name, args = {}) {
 		session?.command(name, args);
 	} catch {}
 }
+/** The stored value of a settings toggle that is not the pressed boolean. */
+const settingsToggleValue = { updateChannel: (pressed) => pressed ? "nightly" : "stable" };
 /**
 * What a press means. Irreversible Engine operations ask first, and everything
 * else is a plain call.
 */
 function command(name, args = {}) {
+	if (name.startsWith("settings.") && typeof args.value === "boolean") {
+		const key = name.slice(9);
+		const map = settingsToggleValue[key] ?? ((pressed) => pressed);
+		patch({ settings: {
+			...state().settings,
+			[key]: map(args.value)
+		} });
+		dispatch(name, args);
+		return;
+	}
 	switch (name) {
 		case "server.stop":
 			confirmStop.set(true);
@@ -4220,7 +5149,7 @@ function command(name, args = {}) {
 			connectOpen.set(true);
 			return;
 		case "report.open":
-			openReport(args.kind === "feature" ? "feature" : "bug");
+			openReport();
 			dispatch("report.dismiss");
 			return;
 		case "pairing.hide":
@@ -4228,34 +5157,6 @@ function command(name, args = {}) {
 				...state().sync,
 				ownCode: ""
 			} });
-			return;
-		case "settings.autostart":
-			patch({ settings: {
-				...state().settings,
-				autostart: Boolean(args.value)
-			} });
-			dispatch(name, args);
-			return;
-		case "settings.telemetry":
-			patch({ settings: {
-				...state().settings,
-				telemetry: Boolean(args.value)
-			} });
-			dispatch(name, args);
-			return;
-		case "settings.autoCrashReport":
-			patch({ settings: {
-				...state().settings,
-				autoCrashReport: Boolean(args.value)
-			} });
-			dispatch(name, args);
-			return;
-		case "settings.updateChannel":
-			patch({ settings: {
-				...state().settings,
-				updateChannel: args.value ? "nightly" : "stable"
-			} });
-			dispatch(name, args);
 			return;
 		case "route":
 			go(String(args.route));
@@ -4283,6 +5184,7 @@ function renderPage(page) {
 	switch (page) {
 		case "sources": return component(SourcesPage, props);
 		case "storage": return component(StoragePage, props);
+		case "connectors": return component(ConnectorStorePage, props);
 		case "activity": return component(ActivityPage, props);
 		case "devices": return component(DevicesPage, props);
 		case "settings": return component(PreferencesPage, props);
@@ -4298,7 +5200,7 @@ function sidebarGroups() {
 	const caption = status === "running" ? "Работает" : status === "starting" ? "Запускается" : status === "stopping" ? "Останавливается" : "Не отвечает";
 	return navigation.map((group) => ({
 		...group,
-		entries: group.entries.map((entry) => entry.route === "server" ? {
+		entries: group.entries.filter((entry) => entry.route !== "connectors").map((entry) => entry.route === "server" ? {
 			...entry,
 			caption
 		} : entry)
@@ -4356,6 +5258,40 @@ function PairingModal(props) {
 		}
 	});
 }
+/** The report dialog's ports, filled from the bridge and the state: the dialog
+* itself is Atlas's, verbatim. */
+function reportPortsOf() {
+	return {
+		submit: (request) => {
+			noteReportRequest(request.requestId);
+			command("report.submit", {
+				kind: request.kind,
+				title: request.title,
+				description: request.description,
+				window: request.window
+			});
+		},
+		result: () => {
+			const result = reportResult();
+			if (!result) return null;
+			const requestId = lastReportRequestId();
+			if (result.state === "done") return {
+				requestId,
+				ok: true,
+				identifier: result.identifier,
+				url: result.url
+			};
+			if (result.state === "failed") return {
+				requestId,
+				ok: false,
+				error: result.error
+			};
+			return null;
+		},
+		open: () => {}
+	};
+}
+const reportPorts = reportPortsOf();
 function App() {
 	useHiddenChrome();
 	effect(() => {
@@ -4369,6 +5305,9 @@ function App() {
 			...rangeFor(period)
 		});
 	});
+	effect(() => {
+		slideSidebar(currentRoute() === "connectors" ? 0 : settingsMetrics.sidebarWidth);
+	});
 	return (() => {
 		const __nsh_hv1 = element("view");
 		prop(__nsh_hv1, "class", "h-full w-full");
@@ -4378,13 +5317,13 @@ function App() {
 		const __nsh_hv3 = element("view");
 		prop(__nsh_hv3, "class", "h-full relative overflow-hidden");
 		bindProp(__nsh_hv3, "style", () => ({
-			width: settingsMetrics.sidebarWidth,
+			width: sidebarWidth(),
 			backgroundColor: colors().shell
 		}));
-		spread(__nsh_hv3, dragBinding());
+		spread(__nsh_hv3, () => dragBinding());
 		const __nsh_hv4 = element("view");
 		prop(__nsh_hv4, "class", "absolute inset-0");
-		spread(__nsh_hv4, dragBinding());
+		spread(__nsh_hv4, () => dragBinding());
 		append(__nsh_hv3, __nsh_hv4);
 		insert(__nsh_hv3, component(Sidebar, {
 			get colors() {
@@ -4417,7 +5356,25 @@ function App() {
 		}), component(PageBar, {})]);
 		append(__nsh_hv2, __nsh_hv3);
 		append(__nsh_hv2, __nsh_hv5);
+		const __nsh_hv6 = element("view");
+		prop(__nsh_hv6, "class", "absolute flex-row items-center");
+		bindProp(__nsh_hv6, "style", () => ({
+			left: 16,
+			top: sidebarTopInset(),
+			height: 48,
+			gap: 6,
+			zIndex: 20
+		}));
+		insert(__nsh_hv6, [drawsWindowMenu() ? component(BurgerButton, { get colors() {
+			return colors();
+		} }) : null, () => currentRoute() === "connectors" ? component(BackButton, {
+			get colors() {
+				return colors();
+			},
+			onPress: () => canBack() ? back() : go("sources")
+		}) : null]);
 		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv1, __nsh_hv6);
 		insert(__nsh_hv1, component(Bridge, {
 			ref: (node) => {
 				session = { command: (name, args) => node.command(name, args) };
@@ -4429,6 +5386,8 @@ function App() {
 			onState: (next) => {
 				const before = state().engine.status;
 				state.set(next);
+				reportResult.set(next.report ?? null);
+				checkAnswer.set(next.connectors?.check ?? null);
 				activityByPeriod.set({
 					...activityByPeriod(),
 					[next.activity.period]: next.activity
@@ -4442,15 +5401,25 @@ function App() {
 			component(PairingModal, { get colors() {
 				return colors();
 			} }),
-			component(ReportDialog, {
+			() => reportComposing() ? component(ReportDialog, {
 				get colors() {
 					return colors();
 				},
-				get report() {
-					return state().report ?? null;
+				ports: reportPorts
+			}) : null,
+			() => connectFor() ? component(ConnectorDialog, {
+				get colors() {
+					return colors();
+				},
+				state: () => state(),
+				onCommand: command
+			}) : null,
+			() => drawsWindowMenu() && burgerOpen() ? component(WindowMenu, {
+				get colors() {
+					return colors();
 				},
 				onCommand: command
-			}),
+			}) : null,
 			() => confirmStop() ? component(Modal, {
 				title: "Остановить Mundus?",
 				get colors() {

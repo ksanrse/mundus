@@ -14,7 +14,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { createEngineClient, readEngineLock } from "./hevy/rpc.mjs";
+import { createEngineClient, readEngineLock } from "../connectors/lib/engine-rpc.mjs";
 import { refreshBundle, startDevServer } from "./ui-bundle.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -88,6 +88,18 @@ const exePathOf = ([, , processName]) => `C:\\Demo\\${processName}`;
 function fail(message) {
   console.error(`demo: ${message}`);
   process.exit(1);
+}
+
+/// Announces a phase and returns the call that reports how long it took, so
+/// nobody has to guess whether the demo is still working or waiting.
+function phase(label) {
+  const started = Date.now();
+  console.error(`demo: ${label}…`);
+  return () => {
+    const seconds = (Date.now() - started) / 1000;
+    console.error(`demo: ${label} — ${seconds.toFixed(1)}s`);
+    return seconds;
+  };
 }
 
 /// A live pid answers signal 0: ESRCH is nobody, EPERM is somebody else's user.
@@ -175,7 +187,7 @@ async function startEngine({ dataDir, engineExe }) {
     }
     try {
       const lock = await readEngineLock(lockPath);
-      const client = createEngineClient({ lock });
+      const client = createEngineClient({ lock, clientClass: "mundus-demo" });
       // Any read proves the port answers and the lock's token works.
       await client.call("time.running", {});
       return { client, pid: lock.pid };
@@ -224,26 +236,23 @@ async function seed(client, nowMs) {
   const todaySpans = spans.filter(
     ({ startSecond }) => new Date(startSecond * 1000).toDateString() === today,
   ).length;
-  // One HTTP call per span, but batched: a year of demo days is a few thousand
-  // spans, and sequentially that would hold the window back for a minute.
+  // One call carries many spans and the Engine writes them in one transaction:
+  // a span per call cost 24 ms of commit each, so a year of demo data took a
+  // minute and a half before the window could open.
   console.error(`demo: seeding ${spans.length} usage spans…`);
-  const BATCH = 25;
+  const BATCH = 1_000;
   for (let at = 0; at < spans.length; at += BATCH) {
-    await Promise.all(
-      spans.slice(at, at + BATCH).map(({ owner, startSecond, endSecond }) =>
-        client.call("usage.spans.upsert", {
-          usage_span: {
-            deviceId: DEMO_DEVICE,
-            startedAtUnix: startSecond,
-            endedAtUnix: endSecond,
-            trackedAppId: owner[0],
-            windowTitle: owner[1],
-            flags: 0,
-            updatedAt: new Date(startSecond * 1000).toISOString(),
-          },
-        }),
-      ),
-    );
+    await client.call("usage.spans.batch", {
+      usage_spans: spans.slice(at, at + BATCH).map(({ owner, startSecond, endSecond }) => ({
+        deviceId: DEMO_DEVICE,
+        startedAtUnix: startSecond,
+        endedAtUnix: endSecond,
+        trackedAppId: owner[0],
+        windowTitle: owner[1],
+        flags: 0,
+        updatedAt: new Date(startSecond * 1000).toISOString(),
+      })),
+    });
   }
   return { apps: APPS.length, spans: spans.length, today: todaySpans };
 }
@@ -305,22 +314,36 @@ async function main() {
   const engineExe = path.join(targetDirectory([]), "debug", `mundus-engine${EXE}`);
   const managerManifest = path.join("manager", "Cargo.toml");
   const managerTarget = targetDirectory(["--manifest-path", managerManifest]);
+  const overall = Date.now();
+  let done = phase("building the Engine");
   run("cargo", ["build", "-p", "engine", "--bin", "mundus-engine"]);
+  done();
   // Start the pages before building the Manager: the dev server needs nothing
   // from it, and the fallback bundle has to be current before `include_str!`
   // reads it.
+  done = phase("starting the pages dev server");
   const hot = await startPages();
+  done();
+  done = phase("building the Manager");
   run("cargo", ["build", "--manifest-path", managerManifest]);
+  done();
 
+  done = phase("starting the Engine");
   const { client, pid } = await startEngine({ dataDir, engineExe });
+  done();
   console.error(`demo: engine ${pid} on ${dataDir}`);
   if (!values["no-seed"]) {
+    done = phase(`seeding the demo data`);
     const seeded = await seed(client, Date.now());
+    const seedSeconds = done();
     console.log(
       `seeded ${seeded.apps} apps and ${seeded.spans} usage spans over ${DAYS} days` +
-        ` (${seeded.today} today) as "${DEMO_DEVICE}"`,
+        ` (${seeded.today} today) as "${DEMO_DEVICE}" in ${seedSeconds.toFixed(1)}s`,
     );
   }
+  console.error(
+    `demo: ready in ${((Date.now() - overall) / 1000).toFixed(1)}s — opening the window now`,
+  );
 
   const env = { ...process.env, MUNDUS_DATA_DIR: dataDir, MUNDUS_ENGINE_PATH: engineExe };
   env.MUNDUS_WINDOW_TITLE = `mundus-demo-${instance}`;

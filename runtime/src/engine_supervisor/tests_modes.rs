@@ -76,14 +76,6 @@ fn restart_streak_resets_after_successful_run() {
     assert_eq!(next_crash_streak(2, Duration::from_secs(10)), 3);
     assert_eq!(next_crash_streak(2, SUCCESSFUL_RUN), 1);
     assert_eq!(
-        RESTART_DELAYS,
-        [
-            Duration::from_secs(1),
-            Duration::from_secs(5),
-            Duration::from_secs(30)
-        ]
-    );
-    assert_eq!(
         crash_streak_after_exit(2, Duration::from_millis(1), ExitKind::Intentional),
         2
     );
@@ -91,6 +83,23 @@ fn restart_streak_resets_after_successful_run() {
         crash_streak_after_exit(2, Duration::from_millis(1), ExitKind::Unexpected),
         3
     );
+}
+
+#[test]
+fn restart_backoff_grows_past_the_initial_delays_and_caps() {
+    // The first three attempts keep the original delays.
+    assert_eq!(restart_delay(1), Duration::from_secs(1));
+    assert_eq!(restart_delay(2), Duration::from_secs(5));
+    assert_eq!(restart_delay(3), Duration::from_secs(30));
+    // Past them the delay doubles from 30s: 60, 120, 240, then the 5-minute cap.
+    assert_eq!(restart_delay(4), Duration::from_secs(60));
+    assert_eq!(restart_delay(5), Duration::from_secs(120));
+    assert_eq!(restart_delay(6), Duration::from_secs(240));
+    assert_eq!(restart_delay(7), MAX_RESTART_DELAY);
+    assert_eq!(restart_delay(8), MAX_RESTART_DELAY);
+    assert_eq!(restart_delay(100), MAX_RESTART_DELAY);
+    // The supervisor never gives up: every streak has a delay.
+    assert!(restart_delay(usize::MAX) <= MAX_RESTART_DELAY);
 }
 
 #[test]

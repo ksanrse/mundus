@@ -19,7 +19,10 @@ check-fast:
     node scripts/check-brand.mjs
     node scripts/check-test-skips.mjs
     node scripts/check-source-size.mjs
+    node scripts/check-skills.mjs
+    node scripts/check-doc-unicode.mjs
     node scripts/check-format.mjs
+    node scripts/check-bundle-freshness.mjs
     cargo fmt --all -- --check
 
 # Rewrite the formatting of the files this branch changed, Rust included.
@@ -40,7 +43,7 @@ test-static: test-source-size test-formatting test-package-manager test-check-pl
 
 [private]
 test-hevy:
-    node --test scripts/hevy-import.test.mjs scripts/hevy/workout.test.mjs
+    node --test scripts/hevy-import.test.mjs connectors/hevy/workout.test.mjs
 
 # Import workouts into a running Engine. Start with just hevy-import --help.
 [positional-arguments]
@@ -135,7 +138,7 @@ test-check-plan:
 
 [private]
 test-release-bom:
-    node --test desktop/scripts/release-bom.test.mjs desktop/scripts/release-build-contract.test.mjs desktop/scripts/release-pipeline.test.mjs desktop/scripts/release-preflight.test.mjs desktop/scripts/release-channel-local.test.mjs desktop/scripts/release-manifest.test.mjs desktop/scripts/release-plan.test.mjs desktop/scripts/release-version.test.mjs desktop/scripts/build-macos-native.test.mjs desktop/scripts/macos-dock-policy.test.mjs desktop/scripts/publish-release.test.mjs desktop/scripts/package-macos-dmg.test.mjs desktop/scripts/macos-codesign.test.mjs desktop/scripts/verify-manifest-retry.test.mjs desktop/scripts/defender-gate.test.mjs
+    node --test desktop/scripts/release-bom.test.mjs desktop/scripts/release-build-contract.test.mjs desktop/scripts/release-pipeline.test.mjs desktop/scripts/release-preflight.test.mjs desktop/scripts/release-channel-local.test.mjs desktop/scripts/release-manifest.test.mjs desktop/scripts/release-plan.test.mjs desktop/scripts/release-version.test.mjs desktop/scripts/build-macos-native.test.mjs desktop/scripts/macos-dock-policy.test.mjs desktop/scripts/publish-release.test.mjs desktop/scripts/package-macos-dmg.test.mjs desktop/scripts/macos-codesign.test.mjs desktop/scripts/verify-manifest-retry.test.mjs desktop/scripts/defender-gate.test.mjs scripts/check-pr-title.test.mjs
 
 [private]
 test-desktop-contracts:

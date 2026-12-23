@@ -1,20 +1,33 @@
 use super::*;
 
+/// The delay before restart attempt `crash_streak` (1-based). The first
+/// attempts use [`RESTART_DELAYS`]; past them the delay doubles from the last
+/// entry until it hits [`MAX_RESTART_DELAY`]. The supervisor never stops
+/// restarting — the collection path must survive a core that cannot stay up.
+pub(crate) fn restart_delay(crash_streak: usize) -> Duration {
+    let index = crash_streak.saturating_sub(1);
+    if let Some(delay) = RESTART_DELAYS.get(index).copied() {
+        return delay;
+    }
+    let last = RESTART_DELAYS[RESTART_DELAYS.len() - 1];
+    // Past the initial delays the backoff doubles from the last entry:
+    // attempt 4 waits 30s*2, attempt 5 waits 30s*4, and so on.
+    let doublings = index.saturating_sub(RESTART_DELAYS.len() - 1) as u32;
+    last.saturating_mul(2u32.saturating_pow(doublings))
+        .min(MAX_RESTART_DELAY)
+}
+
 pub(crate) async fn wait_before_restart(
     state_path: &Path,
     crash_streak: usize,
     core_pid: Option<u32>,
     last_exit: Option<&ExitMetadata>,
 ) -> bool {
-    let index = crash_streak.saturating_sub(1);
-    let Some(delay) = RESTART_DELAYS.get(index).copied() else {
-        return true;
-    };
+    let delay = restart_delay(crash_streak);
     write_state(state_path, "restarting", crash_streak, core_pid, last_exit);
     crate::observability::stderr(format!(
-        "[mundus-engine] restart attempt {}/{} in {}s",
+        "[mundus-engine] restart attempt {} in {}s",
         crash_streak,
-        RESTART_DELAYS.len(),
         delay.as_secs()
     ));
     tokio::select! {

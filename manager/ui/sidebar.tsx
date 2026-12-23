@@ -2,6 +2,7 @@ import { Scroll, Text, View } from "nsh";
 import { Icon, settingsMetrics as M } from "./nsh-ui";
 import type { ApplicationTheme, IconName, NavGroup } from "./nsh-ui";
 import type { ManagerState } from "./state";
+import { TITLEBAR_HEIGHT } from "./chrome";
 
 /**
  * A colour moved toward black or white.
@@ -303,6 +304,10 @@ export function Sidebar(props: {
         paddingRight: GAP.padX,
       }}
     >
+      {/* The burger is the window's, drawn at the App's root so it stays when
+          this column collapses; the row it lives in keeps its height here, so
+          the first entry still clears the window's controls. */}
+      <View class="flex-row items-center" style={{ height: TITLEBAR_HEIGHT }} />
       <Scroll scrollbar={false} class="min-h-0 flex-1">
         <View style={{ gap: GAP.groupGap }}>
           {props.groups.map((group, index) => (

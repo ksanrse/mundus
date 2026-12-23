@@ -110,6 +110,19 @@ pub(super) async fn dispatch_standard(
                 .unwrap_or_else(LocalResponse::err),
             other => LocalResponse::err(format!("unknown engine operation {other}")),
         }
+    } else if operation == "connectors.auth.set" {
+        crate::connectors_auth::set(manager_state.data_dir(), &params)
+            .map(LocalResponse::ok)
+            .unwrap_or_else(LocalResponse::err)
+    } else if operation == "connectors.auth.check" {
+        match crate::connectors_auth::check(&params).await {
+            Ok(answer) => LocalResponse::ok(answer),
+            Err(error) => LocalResponse::err(error),
+        }
+    } else if operation == "connectors.auth.status" {
+        crate::connectors_auth::status(manager_state.data_dir())
+            .map(LocalResponse::ok)
+            .unwrap_or_else(LocalResponse::err)
     } else if operation == "report.submit" {
         // Отчёт об ошибке или идее: логи, креши и мету сборки собирает Engine —
         // приложение не знает ни путей, ни ОС (AGENTS.md, «Границы»).
@@ -124,7 +137,7 @@ pub(super) async fn dispatch_standard(
                 .await
                 .map(LocalResponse::ok),
             "data.storage" => manager_state
-                .data_storage(manager_state.data_dir())
+                .data_storage(manager_state.data_dir(), &ark_host)
                 .await
                 .map(LocalResponse::ok),
             "data.quarantine.clear" => manager_state

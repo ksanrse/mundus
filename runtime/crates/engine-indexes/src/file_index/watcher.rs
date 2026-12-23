@@ -116,32 +116,6 @@ fn apply_path(path: &Path, opts: &super::ScanOptions, roots: &[PathBuf], store: 
     }
 }
 
-/// Используется только regression-тестом C1 (2026-05-24); сохраняем чтобы
-/// при будущем refactor'е watcher'а сразу ловить ре-introduce бага «events
-/// queued before restart_watcher применяются к удалённому root'у».
-#[allow(dead_code)]
-pub(super) fn path_is_under_any_root(path: &Path, roots: &[PathBuf]) -> bool {
-    roots.iter().any(|root| is_path_under_root(path, root))
-}
-
-#[allow(dead_code)]
-fn is_path_under_root(path: &Path, root: &Path) -> bool {
-    let path_norm = path.to_string_lossy().to_lowercase();
-    let root_norm = root
-        .to_string_lossy()
-        .trim_end_matches(['\\', '/'])
-        .to_lowercase();
-    if root_norm.is_empty() {
-        return false;
-    }
-    if path_norm == root_norm {
-        return true;
-    }
-    let with_back = format!("{root_norm}\\");
-    let with_fwd = format!("{root_norm}/");
-    path_norm.starts_with(&with_back) || path_norm.starts_with(&with_fwd)
-}
-
 fn scan_options(store: &FileStore) -> super::Result<super::ScanOptions> {
     Ok(super::ScanOptions {
         exclude_noisy_folders: store.exclude_noisy_folders()?,
@@ -170,33 +144,9 @@ fn indexed_file(path: &Path) -> Option<IndexedFile> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ScanOptions;
     use super::*;
-
-    #[test]
-    fn events_outside_active_roots_are_dropped() {
-        // Regression C1 (2026-05-24): events queued before restart_watcher
-        // would still be applied to the store, re-inserting files from the
-        // just-removed scope.
-        let roots = vec![PathBuf::from(r"D:\Active")];
-        assert!(path_is_under_any_root(
-            Path::new(r"D:\Active\sub\note.md"),
-            &roots
-        ));
-        assert!(!path_is_under_any_root(
-            Path::new(r"D:\Removed\note.md"),
-            &roots
-        ));
-        // Case-insensitive — Windows paths can come back from notify lowercase.
-        assert!(path_is_under_any_root(
-            Path::new(r"d:\active\file.txt"),
-            &roots
-        ));
-        // No false-positive on shared prefix.
-        assert!(!path_is_under_any_root(
-            Path::new(r"D:\ActiveBackup\note.md"),
-            &roots
-        ));
-    }
+    use tempfile::tempdir;
 
     #[test]
     fn recursive_watcher_is_opt_in() {
@@ -206,5 +156,41 @@ mod tests {
         assert!(!watcher_enabled_from(None));
         assert!(!watcher_enabled_from(Some("0")));
         assert!(watcher_enabled_from(Some("1")));
+    }
+
+    #[test]
+    fn apply_path_drops_events_from_removed_roots() {
+        // Regression C1 (2026-05-24): events queued before restart_watcher may
+        // originate from a now-removed scope. apply_path re-reads the active
+        // roots per event and drops anything outside them, so the watcher
+        // cannot re-insert files the user just removed.
+        let data = tempdir().unwrap();
+        let active_root = tempdir().unwrap();
+        let removed_root = tempdir().unwrap();
+        let store = FileStore::open(&data.path().join("files.db")).unwrap();
+        // include_hidden: tempfile leaves are dot-dirs (.tmpXXXX); with
+        // hidden filtering on, a full path under one is rejected before the
+        // roots membership check is what decides the outcome. This test
+        // targets the roots check, so hidden filtering stays off.
+        let opts = ScanOptions {
+            exclude_noisy_folders: true,
+            respect_gitignore: true,
+            include_hidden: true,
+            ntfs_accelerated: false,
+            ignore_patterns: Vec::new(),
+        };
+        let roots = vec![active_root.path().to_path_buf()];
+
+        let stale = removed_root.path().join("stale-note.md");
+        std::fs::write(&stale, "v1").unwrap();
+        apply_path(&stale, &opts, &roots, &store);
+        assert!(store.search("stale-note", 10).unwrap().is_empty());
+
+        // Positive control: the same call applies an event from an active
+        // root, so the drop above is selective rather than drop-everything.
+        let fresh = active_root.path().join("fresh-note.md");
+        std::fs::write(&fresh, "v1").unwrap();
+        apply_path(&fresh, &opts, &roots, &store);
+        assert_eq!(store.search("fresh-note", 10).unwrap().len(), 1);
     }
 }

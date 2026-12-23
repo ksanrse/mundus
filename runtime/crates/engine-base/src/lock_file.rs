@@ -93,18 +93,17 @@ pub enum LockFileError {
 
 /// Resolve the Engine data directory (Win / Unix).
 ///
-/// Test override: если выставлен `MUNDUS_DATA_DIR` env (legacy `MUNDUS_DATA_DIR`
-/// принимается как fallback), она полностью заменяет base directory (lock-файл,
-/// singleton, ark.db — всё под этим dir). Это единственный безопасный способ
-/// переопределить путь в тестах — иначе тесты случайно укажут на реальный
-/// user data dir и потрут данные.
+/// Test override: если выставлен `MUNDUS_DATA_DIR` env, она полностью заменяет
+/// base directory (lock-файл, singleton, ark.db — всё под этим dir). Это
+/// единственный безопасный способ переопределить путь в тестах — иначе тесты
+/// случайно укажут на реальный user data dir и потрут данные.
 pub fn default_engine_lock_file_path() -> Result<std::path::PathBuf, LockFileError> {
     Ok(crate::data_dir::mundus_data_dir()?.join(ENGINE_LOCK_FILE_NAME))
 }
 
 /// Resolve base directory для всех Mundus backend файлов: lock, singleton,
-/// дефолтный ark.db. Уважает `MUNDUS_DATA_DIR` env override (тесты; legacy
-/// `MUNDUS_DATA_DIR` fallback), иначе — `%APPDATA%\Mundus` (Win) /
+/// дефолтный ark.db. Уважает `MUNDUS_DATA_DIR` env override (тесты), иначе —
+/// `%APPDATA%\Mundus` (Win) /
 /// `~/Library/Application Support/Mundus` (macOS) /
 /// `$XDG_CONFIG_HOME/Mundus` (other Unix). Учитывает brand-migration: если переезд
 /// с `%APPDATA%\Kosmos` не удался, эта сессия работает на legacy dir.
@@ -329,19 +328,18 @@ mod tests {
     }
 
     #[test]
-    fn mundus_data_dir_accepts_legacy_env_fallback() {
-        // MIGRATION(KOS-267): KOSMOS_DATA_DIR stays a fallback until cleanup.
+    fn mundus_data_dir_ignores_legacy_env_prefixes() {
+        // A pre-rename env export left over in a user's environment must not
+        // steer a fresh Engine to an old dir (issue #350).
         let _guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         // SAFETY: env var, доступ серилизуется через ENV_MUTEX.
         let dir = tempdir().unwrap();
-        let override_path = dir.path().to_path_buf();
+        let legacy_path = dir.path().to_path_buf();
         std::env::remove_var("MUNDUS_DATA_DIR");
-        std::env::set_var("KOSMOS_DATA_DIR", &override_path); // MIGRATION(KOS-267)
-        assert_eq!(
-            crate::brand::env("DATA_DIR"),
-            Some(override_path.to_string_lossy().into_owned())
-        );
-        // MUNDUS_ wins over the legacy name when both are set.
+        std::env::set_var("KOSMOS_DATA_DIR", &legacy_path);
+        std::env::set_var("KEPLER_DATA_DIR", &legacy_path);
+        assert_eq!(crate::brand::env("DATA_DIR"), None);
+        // The current prefix still wins.
         let primary = tempdir().unwrap();
         std::env::set_var("MUNDUS_DATA_DIR", primary.path());
         assert_eq!(
@@ -349,6 +347,7 @@ mod tests {
             Some(primary.path().to_string_lossy().into_owned())
         );
         std::env::remove_var("KOSMOS_DATA_DIR");
+        std::env::remove_var("KEPLER_DATA_DIR");
         std::env::remove_var("MUNDUS_DATA_DIR");
     }
 

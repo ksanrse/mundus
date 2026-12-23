@@ -17,15 +17,9 @@ const SOURCE_EXTENSIONS = new Set([".cjs", ".js", ".jsx", ".mjs", ".rs", ".ts", 
 const GRANDFATHERED = new Set([
   // Files above FAIL_LIMIT that predate it. Additions here require an
   // intentional review; drop an entry once its file is back under the limit.
-  "runtime/src/agents/app_server.rs",
-  "runtime/src/agents/definitions.rs",
-  "runtime/src/agents/tests.rs",
-  "runtime/src/bin/ark-markdown-bridge.rs",
   "runtime/src/engine_control.rs",
-  "runtime/src/focus.rs",
   "runtime/src/main.rs",
   "runtime/src/usage_tracker/mod.rs",
-  "runtime/tests/it/ark_markdown_bridge_worker.rs",
 ]);
 const IGNORED = new Set([
   ".git",
