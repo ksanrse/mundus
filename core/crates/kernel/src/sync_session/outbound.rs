@@ -127,6 +127,10 @@ impl SyncSession {
                 return;
             }
         };
+        // Entity HLCs come from the local vector, but usage cursors describe
+        // the peer's received prefix. Local cursors must not filter our own
+        // usage rows out of the page we send to that peer.
+        load_vector.retain(|key, _| !key.starts_with("@usage:"));
         merge_usage_cursors(&mut load_vector, remote_vector);
         // Hole-tolerant cursors: a relay must advertise these too —
         // it may itself have compacted refs the next hop still needs a claim
