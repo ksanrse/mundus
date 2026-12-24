@@ -57,6 +57,7 @@ pub mod protocol_usage;
 pub mod report;
 pub mod storage_maintenance;
 pub mod sync;
+pub mod syncd;
 #[cfg(test)]
 mod test_links;
 pub mod updater;
