@@ -1,0 +1,45 @@
+{"lang": "go", "trial": 0, "cold_ms": 3322.656333, "edit_ms": 653.4060839999997, "binary_kib": 2447.892578125}
+{"lang": "rust", "trial": 0, "cold_ms": 264.81870799999996, "edit_ms": 255.00333300000034, "binary_kib": 504.3515625}
+{"lang": "odin", "trial": 0, "cold_ms": 1698.0897909999992, "edit_ms": 1717.4035830000003, "binary_kib": 261.3671875}
+{"lang": "rust", "trial": 1, "cold_ms": 264.3646669999988, "edit_ms": 252.12325000000035, "binary_kib": 504.3515625}
+{"lang": "odin", "trial": 1, "cold_ms": 1696.874832999999, "edit_ms": 1697.466541999999, "binary_kib": 261.3671875}
+{"lang": "go", "trial": 1, "cold_ms": 3122.0462499999985, "edit_ms": 634.4421249999996, "binary_kib": 2447.892578125}
+{"lang": "odin", "trial": 2, "cold_ms": 1698.3197499999978, "edit_ms": 1732.8492919999974, "binary_kib": 261.3671875}
+{"lang": "go", "trial": 2, "cold_ms": 3128.7031249999977, "edit_ms": 624.305291999999, "binary_kib": 2447.892578125}
+{"lang": "rust", "trial": 2, "cold_ms": 252.28245799999982, "edit_ms": 251.67374999999836, "binary_kib": 504.3515625}
+{"lang": "go", "trial": 1, "insert_ms": 182.472791, "read_ms": 43.922542, "update_ms": 68.727125, "sync_ms": 7.942375, "total_ms": 303.064833, "rss_mib": 13.609375}
+{"lang": "rust", "trial": 1, "insert_ms": 164.639, "read_ms": 37.828, "update_ms": 61.331, "sync_ms": 6.126, "total_ms": 269.924, "rss_mib": 10.921875}
+{"lang": "odin", "trial": 1, "insert_ms": 164.59, "read_ms": 37.571, "update_ms": 61.02, "sync_ms": 6.033, "total_ms": 269.214, "rss_mib": 10.875}
+{"lang": "go", "trial": 2, "insert_ms": 181.639042, "read_ms": 40.602084, "update_ms": 61.882958, "sync_ms": 7.618834, "total_ms": 291.742918, "rss_mib": 13.75}
+{"lang": "odin", "trial": 2, "insert_ms": 164.437, "read_ms": 37.624, "update_ms": 61.762, "sync_ms": 6.09, "total_ms": 269.91299999999995, "rss_mib": 10.875}
+{"lang": "rust", "trial": 2, "insert_ms": 166.231, "read_ms": 37.573, "update_ms": 60.586, "sync_ms": 6.124, "total_ms": 270.514, "rss_mib": 10.921875}
+{"lang": "rust", "trial": 3, "insert_ms": 164.392, "read_ms": 37.673, "update_ms": 60.907, "sync_ms": 6.151, "total_ms": 269.123, "rss_mib": 10.921875}
+{"lang": "go", "trial": 3, "insert_ms": 182.519208, "read_ms": 39.9685, "update_ms": 64.0345, "sync_ms": 7.5695, "total_ms": 294.091708, "rss_mib": 13.5}
+{"lang": "odin", "trial": 3, "insert_ms": 167.482, "read_ms": 37.466, "update_ms": 60.617, "sync_ms": 5.948, "total_ms": 271.513, "rss_mib": 10.875}
+{"lang": "rust", "trial": 4, "insert_ms": 165.63, "read_ms": 37.871, "update_ms": 60.421, "sync_ms": 6.006, "total_ms": 269.928, "rss_mib": 10.921875}
+{"lang": "odin", "trial": 4, "insert_ms": 171.704, "read_ms": 41.879, "update_ms": 60.123, "sync_ms": 6.045, "total_ms": 279.75100000000003, "rss_mib": 10.875}
+{"lang": "go", "trial": 4, "insert_ms": 182.93025, "read_ms": 40.084416, "update_ms": 61.609208, "sync_ms": 7.498584, "total_ms": 292.122458, "rss_mib": 13.640625}
+{"lang": "odin", "trial": 5, "insert_ms": 164.35, "read_ms": 37.49, "update_ms": 60.706, "sync_ms": 6.019, "total_ms": 268.565, "rss_mib": 10.875}
+{"lang": "go", "trial": 5, "insert_ms": 182.145958, "read_ms": 40.910375, "update_ms": 61.729459, "sync_ms": 7.544375, "total_ms": 292.330167, "rss_mib": 13.609375}
+{"lang": "rust", "trial": 5, "insert_ms": 166.642, "read_ms": 37.67, "update_ms": 60.626, "sync_ms": 6.085, "total_ms": 271.02299999999997, "rss_mib": 10.921875}
+{"lang": "odin", "trial": 6, "insert_ms": 165.483, "read_ms": 37.878, "update_ms": 62.898, "sync_ms": 6.054, "total_ms": 272.313, "rss_mib": 10.875}
+{"lang": "rust", "trial": 6, "insert_ms": 165.228, "read_ms": 37.969, "update_ms": 59.861, "sync_ms": 6.02, "total_ms": 269.078, "rss_mib": 10.921875}
+{"lang": "go", "trial": 6, "insert_ms": 198.486792, "read_ms": 41.684, "update_ms": 62.596416, "sync_ms": 7.434041, "total_ms": 310.20124899999996, "rss_mib": 13.515625}
+{"lang": "go", "trial": 7, "insert_ms": 182.66, "read_ms": 40.275084, "update_ms": 62.366541, "sync_ms": 7.423917, "total_ms": 292.725542, "rss_mib": 13.484375}
+{"lang": "rust", "trial": 7, "insert_ms": 165.606, "read_ms": 37.819, "update_ms": 60.225, "sync_ms": 6.073, "total_ms": 269.723, "rss_mib": 10.921875}
+{"lang": "odin", "trial": 7, "insert_ms": 164.303, "read_ms": 37.689, "update_ms": 61.599, "sync_ms": 6.079, "total_ms": 269.67, "rss_mib": 10.875}
+{"lang": "go", "trial": 8, "insert_ms": 185.780959, "read_ms": 40.496375, "update_ms": 62.387542, "sync_ms": 7.569834, "total_ms": 296.23471, "rss_mib": 13.5}
+{"lang": "odin", "trial": 8, "insert_ms": 164.414, "read_ms": 37.639, "update_ms": 61.54, "sync_ms": 6.047, "total_ms": 269.64000000000004, "rss_mib": 10.875}
+{"lang": "rust", "trial": 8, "insert_ms": 165.949, "read_ms": 37.744, "update_ms": 61.437, "sync_ms": 5.999, "total_ms": 271.129, "rss_mib": 10.921875}
+{"lang": "rust", "trial": 9, "insert_ms": 166.362, "read_ms": 38.14, "update_ms": 60.634, "sync_ms": 6.127, "total_ms": 271.26300000000003, "rss_mib": 10.921875}
+{"lang": "go", "trial": 9, "insert_ms": 182.540792, "read_ms": 40.286333, "update_ms": 63.18175, "sync_ms": 7.439375, "total_ms": 293.44825000000003, "rss_mib": 13.625}
+{"lang": "odin", "trial": 9, "insert_ms": 166.495, "read_ms": 37.907, "update_ms": 61.7, "sync_ms": 6.064, "total_ms": 272.166, "rss_mib": 10.875}
+{"lang": "rust", "trial": 10, "insert_ms": 165.743, "read_ms": 38.199, "update_ms": 63.94, "sync_ms": 6.147, "total_ms": 274.029, "rss_mib": 10.921875}
+{"lang": "odin", "trial": 10, "insert_ms": 165.935, "read_ms": 37.737, "update_ms": 62.149, "sync_ms": 6.184, "total_ms": 272.00500000000005, "rss_mib": 10.875}
+{"lang": "go", "trial": 10, "insert_ms": 182.77425, "read_ms": 40.555458, "update_ms": 63.695125, "sync_ms": 7.613166, "total_ms": 294.637999, "rss_mib": 13.515625}
+{"lang": "odin", "trial": 11, "insert_ms": 165.842, "read_ms": 37.835, "update_ms": 61.527, "sync_ms": 6.09, "total_ms": 271.294, "rss_mib": 10.875}
+{"lang": "go", "trial": 11, "insert_ms": 182.819125, "read_ms": 40.029125, "update_ms": 62.941375, "sync_ms": 7.582334, "total_ms": 293.371959, "rss_mib": 13.59375}
+{"lang": "rust", "trial": 11, "insert_ms": 165.936, "read_ms": 37.987, "update_ms": 61.623, "sync_ms": 6.023, "total_ms": 271.569, "rss_mib": 10.921875}
+{"lang": "odin", "trial": 12, "insert_ms": 165.052, "read_ms": 37.769, "update_ms": 60.869, "sync_ms": 6.024, "total_ms": 269.714, "rss_mib": 10.875}
+{"lang": "rust", "trial": 12, "insert_ms": 165.794, "read_ms": 37.787, "update_ms": 61.919, "sync_ms": 6.091, "total_ms": 271.591, "rss_mib": 10.921875}
+{"lang": "go", "trial": 12, "insert_ms": 183.03525, "read_ms": 39.97125, "update_ms": 62.729292, "sync_ms": 7.5115, "total_ms": 293.247292, "rss_mib": 13.609375}
