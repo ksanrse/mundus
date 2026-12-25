@@ -323,7 +323,7 @@ try {
     JSON.stringify(peers),
   );
   const peersCli = mgmtCli(a, ["peers", "--node", "device-b"]);
-  assert.equal(peersCli.code, 0, peersCli.stderr);
+  assert.equal(peersCli.code, 0, peersCli.stdout + peersCli.stderr);
   assert.match(peersCli.stdout, /device-a/, peersCli.stdout);
   console.log("PASS peers: remote list returns the target's own peers (HTTP + CLI)");
 
@@ -341,7 +341,7 @@ try {
   assert.equal(conflicts.object_id, "obj-ops-seed", JSON.stringify(conflicts));
   assert.ok(conflicts.conflicts && typeof conflicts.conflicts === "object");
   const diagCli = mgmtCli(a, ["diag", "--node", "device-b", "--object-id", "obj-ops-seed"]);
-  assert.equal(diagCli.code, 0, diagCli.stderr);
+  assert.equal(diagCli.code, 0, diagCli.stdout + diagCli.stderr);
   assert.ok(
     diagCli.body?.summary && diagCli.body?.storage && diagCli.body?.conflicts,
     diagCli.stdout,
@@ -354,13 +354,16 @@ try {
   assert.equal(after.profileId, "headless-ops", JSON.stringify(after));
   assert.equal(after.name, "Headless Ops");
   assert.equal(after.active, true);
+  // The kernel enforces optimistic concurrency on the device revision: the
+  // second write must name the revision the first write created (1).
   const cliPolicyFile = join(root, "policy.json");
   await writeFile(
     cliPolicyFile,
     JSON.stringify({
-      profile_id: "headless-ops-cli",
+      profile_id: "headless-ops",
       name: "Headless Ops CLI",
       active: true,
+      expected_revision: 1,
       rules: [],
     }),
   );
@@ -372,16 +375,16 @@ try {
     "--policy-file",
     cliPolicyFile,
   ]);
-  assert.equal(setCli.code, 0, setCli.stderr);
+  assert.equal(setCli.code, 0, setCli.stdout + setCli.stderr);
   const getCli = mgmtCli(a, ["policy", "get", "--node", "device-b"]);
-  assert.equal(getCli.code, 0, getCli.stderr);
-  assert.match(getCli.stdout, /headless-ops-cli/, getCli.stdout);
+  assert.equal(getCli.code, 0, getCli.stdout + getCli.stderr);
+  assert.match(getCli.stdout, /Headless Ops CLI/, getCli.stdout);
   console.log("PASS policy: get/set round-trip on the target's local profile (HTTP + CLI)");
 
   // ── Remote sync start (restart while running): ack accepted:true, then ──
   // ── the target re-admits and data flows again. ────────────────────────
   const startCli = mgmtCli(a, ["sync", "start", "--node", "device-b"]);
-  assert.equal(startCli.code, 0, startCli.stderr);
+  assert.equal(startCli.code, 0, startCli.stdout + startCli.stderr);
   assert.equal(startCli.body?.accepted, true, startCli.stdout);
   await a.put("obj-ops-after-start", "after start");
   await waitFor(
@@ -430,7 +433,7 @@ try {
   await a.put("obj-ops-pre-disable", "pre disable");
   await waitFor(() => object(b.dir, "obj-ops-pre-disable"), "pre-disable catch-up on B", 45000);
   const disableCli = mgmtCli(a, ["device", "disable", "device-a", "--node", "device-b"]);
-  assert.equal(disableCli.code, 0, disableCli.stderr);
+  assert.equal(disableCli.code, 0, disableCli.stdout + disableCli.stderr);
   // Both endpoints reconnect (B is the dialer and re-dials from its
   // persisted ticket); the registry Disable refuses the session.
   await a.stopViaCli();
