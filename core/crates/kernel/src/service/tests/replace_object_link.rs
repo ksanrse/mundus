@@ -29,7 +29,7 @@ async fn setup(state: &Arc<ServiceState>, db_path: String) {
     )
     .unwrap();
     for id in ["task-1", "project-a", "project-b"] {
-        let object = DataCoreObjectWrite {
+        let object = MundusCoreObjectWrite {
             id: id.to_string(),
             type_id: "replace-link-type".to_string(),
             type_version: Some("0.0.0-legacy".to_string()),

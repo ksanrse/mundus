@@ -12,7 +12,7 @@ async fn snapshot(state: &Arc<ServiceState>, id: &str) -> ObjectWriteSnapshot {
     .unwrap()
 }
 
-async fn object(state: &Arc<ServiceState>, id: &str) -> ::domain::types::DataCoreObject {
+async fn object(state: &Arc<ServiceState>, id: &str) -> ::domain::types::MundusCoreObject {
     serde_json::from_value(
         handle_request(state, Request::GetObject { id: id.to_string() })
             .await
@@ -21,15 +21,15 @@ async fn object(state: &Arc<ServiceState>, id: &str) -> ::domain::types::DataCor
     .unwrap()
 }
 
-fn task(id: &str, title: &str) -> DataCoreObjectWrite {
+fn task(id: &str, title: &str) -> MundusCoreObjectWrite {
     let mut object = canonical_task_object(Some("0.2.0"), canonical_task_props());
     object.id = id.to_string();
     object.title = title.to_string();
     object
 }
 
-fn project(id: &str, title: &str) -> DataCoreObjectWrite {
-    DataCoreObjectWrite {
+fn project(id: &str, title: &str) -> MundusCoreObjectWrite {
+    MundusCoreObjectWrite {
         id: id.to_string(),
         type_id: "core.project".to_string(),
         type_version: Some("0.1.0".to_string()),
@@ -53,7 +53,7 @@ fn project(id: &str, title: &str) -> DataCoreObjectWrite {
 
 async fn guarded_upsert(
     state: &Arc<ServiceState>,
-    object: DataCoreObjectWrite,
+    object: MundusCoreObjectWrite,
     expected_snapshot: ObjectWriteSnapshot,
 ) -> Result<Value, String> {
     handle_request(
@@ -68,7 +68,7 @@ async fn guarded_upsert(
     .await
 }
 
-fn remote_entity(object: &DataCoreObject, title: &str, hlc: &str, deleted: bool) -> SyncEntity {
+fn remote_entity(object: &MundusCoreObject, title: &str, hlc: &str, deleted: bool) -> SyncEntity {
     let value = serde_json::to_value(object).unwrap();
     let Value::Object(mut data) = value else {
         panic!("expected JSON object, got {value:?}")

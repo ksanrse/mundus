@@ -237,7 +237,7 @@ pub fn watermark(connection: &Connection) -> Result<i64, String> {
 }
 
 pub fn bootstrap_committed_feed_heads(conn: &Connection) -> Result<(), String> {
-    conn.execute_batch("SAVEPOINT data_core_feed_heads_bootstrap")
+    conn.execute_batch("SAVEPOINT mundus_core_feed_heads_bootstrap")
         .map_err(|error| error.to_string())?;
     let result = (|| -> Result<(), String> {
         let bootstrapped = conn
@@ -280,12 +280,12 @@ pub fn bootstrap_committed_feed_heads(conn: &Connection) -> Result<(), String> {
     })();
     match result {
         Ok(()) => conn
-            .execute_batch("RELEASE data_core_feed_heads_bootstrap")
+            .execute_batch("RELEASE mundus_core_feed_heads_bootstrap")
             .map_err(|error| error.to_string()),
         Err(error) => {
             let _ = conn.execute_batch(
-                "ROLLBACK TO data_core_feed_heads_bootstrap; \
-                 RELEASE data_core_feed_heads_bootstrap",
+                "ROLLBACK TO mundus_core_feed_heads_bootstrap; \
+                 RELEASE mundus_core_feed_heads_bootstrap",
             );
             Err(error)
         }

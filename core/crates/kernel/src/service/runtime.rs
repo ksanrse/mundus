@@ -15,7 +15,7 @@ pub(super) fn get_db_handle(state: &ServiceState) -> Result<db::DbHandle, String
         .ok_or_else(|| "Database is not initialized.".to_string())
 }
 
-/// Путь к live DataCore DB. Общий accessor для `db_backup`,
+/// Путь к live Mundus Core DB. Общий accessor для `db_backup`,
 /// `db_backup_list/validate/restore` — restore резолвит `<dir>/backups/`
 /// от этого пути.
 pub(super) fn current_db_path(state: &ServiceState) -> Result<String, String> {
@@ -52,7 +52,7 @@ fn backup_pause_ms() -> u64 {
 
 /// Thread-scoped background priority (CPU + I/O) для backup-потока.
 /// `THREAD_MODE_BACKGROUND_BEGIN` на Windows; no-op иначе. RAII (Drop → END).
-/// НЕ process-wide — сервис обслуживает интерактивные DataCore ops.
+/// НЕ process-wide — сервис обслуживает интерактивные Mundus Core ops.
 #[cfg(windows)]
 mod background_priority {
     pub struct BackgroundThreadGuard {

@@ -1,5 +1,5 @@
 use domain::hlc::HLC;
-use domain::types::{DataCoreObject, ObjectLink};
+use domain::types::{MundusCoreObject, ObjectLink};
 use rusqlite::Connection;
 
 /// Selects the revision source used by canonical inbound sync.
@@ -15,7 +15,7 @@ pub enum InboundObjectRevision {
 /// are kept together so a caller transaction can roll back the complete change.
 pub fn apply_inbound_object_snapshot(
     connection: &Connection,
-    object: &DataCoreObject,
+    object: &MundusCoreObject,
     links: &[ObjectLink],
     source_hlc: &str,
     revision: InboundObjectRevision,
@@ -52,7 +52,7 @@ pub fn apply_inbound_object_snapshot(
 mod tests {
     use super::{apply_inbound_object_snapshot, InboundObjectRevision};
     use crate::schema::CREATE_TABLES;
-    use domain::types::{DataCoreObject, ObjectLink};
+    use domain::types::{MundusCoreObject, ObjectLink};
     use rusqlite::Connection;
     use serde_json::json;
 
@@ -87,8 +87,8 @@ mod tests {
         connection
     }
 
-    fn object(id: &str, title: &str) -> DataCoreObject {
-        DataCoreObject {
+    fn object(id: &str, title: &str) -> MundusCoreObject {
+        MundusCoreObject {
             id: id.into(),
             type_id: "note".into(),
             type_version: "1.0.0".into(),

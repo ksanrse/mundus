@@ -308,7 +308,7 @@ async fn service_call_refuses_aliased_registration_parameters() {
     )
     .await
     .unwrap();
-    let service = DataCoreService::open(fixture.db_path().to_str().unwrap())
+    let service = MundusCoreService::open(fixture.db_path().to_str().unwrap())
         .await
         .expect("production actor opens the database");
 

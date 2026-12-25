@@ -1,4 +1,4 @@
-use domain::types::{DataCoreObject, DataCoreObjectSummary};
+use domain::types::{MundusCoreObject, MundusCoreObjectSummary};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
 
@@ -38,7 +38,7 @@ pub fn object_type_registry_exists(conn: &Connection) -> Result<bool, String> {
 
 /// Persist an already-canonical object projection and keep its search index in
 /// the caller's transaction.
-pub fn upsert_object(conn: &Connection, object: &DataCoreObject) -> Result<(), String> {
+pub fn upsert_object(conn: &Connection, object: &MundusCoreObject) -> Result<(), String> {
     let has_type_version: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('objects') WHERE name='type_version')",
@@ -53,7 +53,7 @@ pub fn upsert_object(conn: &Connection, object: &DataCoreObject) -> Result<(), S
         )
         .map_err(|error| error.to_string())?;
     }
-    conn.execute_batch("SAVEPOINT data_core_upsert_object")
+    conn.execute_batch("SAVEPOINT mundus_core_upsert_object")
         .map_err(|error| error.to_string())?;
     let result = (|| {
         conn.execute(
@@ -85,18 +85,18 @@ pub fn upsert_object(conn: &Connection, object: &DataCoreObject) -> Result<(), S
         .map_err(|error| error.to_string())?;
         index_object_for_search(conn, object)
     })();
-    finish_savepoint(conn, "data_core_upsert_object", result)
+    finish_savepoint(conn, "mundus_core_upsert_object", result)
 }
 
 pub fn delete_object(conn: &Connection, id: &str) -> Result<(), String> {
-    conn.execute_batch("SAVEPOINT data_core_delete_object")
+    conn.execute_batch("SAVEPOINT mundus_core_delete_object")
         .map_err(|error| error.to_string())?;
     let result = (|| {
         conn.execute("DELETE FROM objects WHERE id = ?1", params![id])
             .map_err(|error| error.to_string())?;
         remove_object_from_search(conn, id)
     })();
-    finish_savepoint(conn, "data_core_delete_object", result)
+    finish_savepoint(conn, "mundus_core_delete_object", result)
 }
 
 fn finish_savepoint(
@@ -117,8 +117,8 @@ fn parse_json_or_default(raw: String) -> Value {
     serde_json::from_str(&raw).unwrap_or_else(|_| json!({}))
 }
 
-fn map_object_row(row: &Row<'_>) -> rusqlite::Result<DataCoreObject> {
-    Ok(DataCoreObject {
+fn map_object_row(row: &Row<'_>) -> rusqlite::Result<MundusCoreObject> {
+    Ok(MundusCoreObject {
         id: row.get(0)?,
         type_id: row.get(1)?,
         type_version: row.get(2)?,
@@ -131,8 +131,8 @@ fn map_object_row(row: &Row<'_>) -> rusqlite::Result<DataCoreObject> {
     })
 }
 
-fn map_object_summary_row(row: &Row<'_>) -> rusqlite::Result<DataCoreObjectSummary> {
-    Ok(DataCoreObjectSummary {
+fn map_object_summary_row(row: &Row<'_>) -> rusqlite::Result<MundusCoreObjectSummary> {
+    Ok(MundusCoreObjectSummary {
         id: row.get(0)?,
         type_id: row.get(1)?,
         type_version: row.get(2)?,
@@ -152,7 +152,7 @@ fn type_id_in_clause(ids: &[String]) -> String {
     format!("type_id IN ({placeholders})")
 }
 
-pub fn list_objects(conn: &Connection) -> Result<Vec<DataCoreObject>, String> {
+pub fn list_objects(conn: &Connection) -> Result<Vec<MundusCoreObject>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT id, type_id, type_version, title, content_json, props_json, created_at,
@@ -168,7 +168,7 @@ pub fn list_objects(conn: &Connection) -> Result<Vec<DataCoreObject>, String> {
         .map_err(|error| error.to_string())
 }
 
-pub fn list_object_summaries(conn: &Connection) -> Result<Vec<DataCoreObjectSummary>, String> {
+pub fn list_object_summaries(conn: &Connection) -> Result<Vec<MundusCoreObjectSummary>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT id, type_id, type_version, title, props_json, created_at, updated_at,
@@ -185,7 +185,7 @@ pub fn list_object_summaries(conn: &Connection) -> Result<Vec<DataCoreObjectSumm
 pub fn list_objects_by_type(
     conn: &Connection,
     type_id: &str,
-) -> Result<Vec<DataCoreObject>, String> {
+) -> Result<Vec<MundusCoreObject>, String> {
     let type_ids = crate::type_registry::stored_type_ids_for_query(conn, type_id)?;
     let sql = format!(
         "SELECT id, type_id, type_version, title, content_json, props_json, created_at, updated_at,
@@ -203,7 +203,7 @@ pub fn list_objects_by_type(
 pub fn list_object_summaries_by_type(
     conn: &Connection,
     type_id: &str,
-) -> Result<Vec<DataCoreObjectSummary>, String> {
+) -> Result<Vec<MundusCoreObjectSummary>, String> {
     let type_ids = crate::type_registry::stored_type_ids_for_query(conn, type_id)?;
     let sql = format!(
         "SELECT id, type_id, type_version, title, props_json, created_at, updated_at, deleted_at
@@ -221,7 +221,7 @@ pub fn list_object_summaries_by_type(
 pub fn list_running_time_entries(
     conn: &Connection,
     source_filter: Option<&str>,
-) -> Result<Vec<DataCoreObject>, String> {
+) -> Result<Vec<MundusCoreObject>, String> {
     let type_ids = crate::type_registry::stored_type_ids_for_query(conn, "core.time-entry")?;
     let base_sql = format!(
         "SELECT id, type_id, type_version, title, content_json, props_json, created_at, updated_at,
@@ -256,7 +256,7 @@ pub fn list_running_time_entries(
 pub fn get_objects_by_ids(
     conn: &Connection,
     ids: &[String],
-) -> Result<Vec<DataCoreObject>, String> {
+) -> Result<Vec<MundusCoreObject>, String> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -277,7 +277,7 @@ pub fn get_objects_by_ids(
         .map_err(|error| error.to_string())
 }
 
-pub fn get_object(conn: &Connection, id: &str) -> Result<Option<DataCoreObject>, String> {
+pub fn get_object(conn: &Connection, id: &str) -> Result<Option<MundusCoreObject>, String> {
     conn.query_row(
         "SELECT id, type_id, type_version, title, content_json, props_json, created_at, updated_at,
          deleted_at FROM objects WHERE id = ?1",
@@ -316,7 +316,7 @@ pub fn rebuild_object_search_fts(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-pub fn index_object_for_search(conn: &Connection, object: &DataCoreObject) -> Result<(), String> {
+pub fn index_object_for_search(conn: &Connection, object: &MundusCoreObject) -> Result<(), String> {
     if !object_search_fts_exists(conn)? {
         return Ok(());
     }
@@ -462,7 +462,7 @@ mod tests {
     fn object_upsert_and_delete_keep_the_fts_projection_atomic() {
         let connection = database();
         ensure_object_search_fts(&connection).expect("FTS schema creates");
-        let object = DataCoreObject {
+        let object = MundusCoreObject {
             id: "written".into(),
             type_id: "note".into(),
             type_version: "1.0.0".into(),

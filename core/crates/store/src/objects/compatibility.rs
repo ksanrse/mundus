@@ -1,7 +1,7 @@
-use domain::types::DataCoreObject;
+use domain::types::MundusCoreObject;
 use rusqlite::Connection;
 
-pub fn upsert_object_compat(conn: &Connection, object: &DataCoreObject) -> Result<(), String> {
+pub fn upsert_object_compat(conn: &Connection, object: &MundusCoreObject) -> Result<(), String> {
     if super::object_type_registry_exists(conn)? {
         let (canonical_type_id, canonical_version) =
             crate::type_registry::resolve_object_type_identity(

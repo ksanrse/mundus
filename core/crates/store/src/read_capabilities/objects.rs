@@ -2,25 +2,25 @@ use super::ObjectReadCapabilities;
 use crate::data_volume::{DataVolumeEstimate, DataVolumeQuery};
 use domain::object_read::SearchResult;
 use domain::object_write::ObjectWriteSnapshot;
-use domain::types::{DataCoreObject, DataCoreObjectSummary};
+use domain::types::{MundusCoreObject, MundusCoreObjectSummary};
 
 impl ObjectReadCapabilities<'_> {
-    pub fn list(&self) -> Result<Vec<DataCoreObject>, String> {
+    pub fn list(&self) -> Result<Vec<MundusCoreObject>, String> {
         crate::objects::list_objects(self.connection)
     }
 
-    pub fn list_summaries(&self) -> Result<Vec<DataCoreObjectSummary>, String> {
+    pub fn list_summaries(&self) -> Result<Vec<MundusCoreObjectSummary>, String> {
         crate::objects::list_object_summaries(self.connection)
     }
 
-    pub fn list_by_type(&self, type_id: &str) -> Result<Vec<DataCoreObject>, String> {
+    pub fn list_by_type(&self, type_id: &str) -> Result<Vec<MundusCoreObject>, String> {
         crate::objects::list_objects_by_type(self.connection, type_id)
     }
 
     pub fn list_summaries_by_type(
         &self,
         type_id: &str,
-    ) -> Result<Vec<DataCoreObjectSummary>, String> {
+    ) -> Result<Vec<MundusCoreObjectSummary>, String> {
         crate::objects::list_object_summaries_by_type(self.connection, type_id)
     }
 
@@ -32,11 +32,11 @@ impl ObjectReadCapabilities<'_> {
         session.estimate_data_volume(query)
     }
 
-    pub fn list_running_time(&self, source: Option<&str>) -> Result<Vec<DataCoreObject>, String> {
+    pub fn list_running_time(&self, source: Option<&str>) -> Result<Vec<MundusCoreObject>, String> {
         crate::objects::list_running_time_entries(self.connection, source)
     }
 
-    pub fn get_by_ids(&self, ids: &[String]) -> Result<Vec<DataCoreObject>, String> {
+    pub fn get_by_ids(&self, ids: &[String]) -> Result<Vec<MundusCoreObject>, String> {
         crate::objects::get_objects_by_ids(self.connection, ids)
     }
 
@@ -44,7 +44,7 @@ impl ObjectReadCapabilities<'_> {
         crate::objects::search_objects(self.connection, query)
     }
 
-    pub fn get(&self, id: &str) -> Result<Option<DataCoreObject>, String> {
+    pub fn get(&self, id: &str) -> Result<Option<MundusCoreObject>, String> {
         crate::objects::get_object(self.connection, id)
     }
 

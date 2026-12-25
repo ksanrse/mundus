@@ -212,7 +212,7 @@ pub(super) async fn db_backup(
     // BACKUP_GATE удерживается на всё копирование —
     // `db_backup_restore` не может начаться посреди backup'а.
     std::thread::Builder::new()
-        .name("data-core-db-backup".to_string())
+        .name("mundus-core-db-backup".to_string())
         .spawn(move || {
             let _bg = background_priority::BackgroundThreadGuard::enter();
             let _gate = state_for_thread.backup_gate.blocking_lock();
@@ -278,7 +278,7 @@ pub(super) async fn db_backup_validate(
 
 // атомарный restore. Порядок захвата: BACKUP_GATE → DB handle.
 // Restore держит оба на всю операцию — ни backup, ни
-// обычные DataCore ops не выполняются параллельно, момента с отсутствующей
+// обычные Mundus Core ops не выполняются параллельно, момента с отсутствующей
 // или частично заменённой primary DB нет (Online Backup API пишет
 // destination транзакционно).
 pub(super) async fn db_backup_restore(
@@ -301,7 +301,7 @@ pub(super) async fn db_backup_restore(
     if validation["valid"] != json!(true) {
         return Err(validation["error"]
             .as_str()
-            .unwrap_or("snapshot is not valid for this DataCore database")
+            .unwrap_or("snapshot is not valid for this Mundus Core database")
             .to_string());
     }
 

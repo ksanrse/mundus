@@ -1,4 +1,4 @@
-use kernel::service::DataCoreService;
+use kernel::service::MundusCoreService;
 use serde_json::json;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -33,7 +33,7 @@ async fn old_database_with_pomodoro_and_integration_rows_still_opens_and_reads()
     }
     drop(connection);
 
-    let service = DataCoreService::open(path)
+    let service = MundusCoreService::open(path)
         .await
         .expect("old database opens with the current service");
     let entries = service
@@ -69,7 +69,7 @@ async fn old_database_with_pomodoro_and_integration_rows_still_opens_and_reads()
 async fn old_database_accepts_writes_and_advances_the_sync_version() {
     let (_directory, path) = copy_fixture();
 
-    let service = DataCoreService::open(path)
+    let service = MundusCoreService::open(path)
         .await
         .expect("old database opens with the current service");
 

@@ -2,7 +2,7 @@
 name = "store"
 version = "0.1.0"
 edition.workspace = true
-description = "SQLite adapters for DataCore persistence contracts"
+description = "SQLite adapters for Mundus Core persistence contracts"
 autotests = false
 
 [[test]]

@@ -1,13 +1,13 @@
 use super::{has_bootstrap, read_conflict_set, storage_error, TaskMergeStoreError};
 use domain::object_write::ObjectWriteSnapshot;
 use domain::task_merge::{TaskConflictSet, TaskMergeUnit};
-use domain::types::{DataCoreObject, ObjectLink};
+use domain::types::{MundusCoreObject, ObjectLink};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskMergeLocalMutationState {
-    pub object: Option<DataCoreObject>,
+    pub object: Option<MundusCoreObject>,
     pub source_links: Vec<ObjectLink>,
     pub has_bootstrap: bool,
     pub snapshot: ObjectWriteSnapshot,

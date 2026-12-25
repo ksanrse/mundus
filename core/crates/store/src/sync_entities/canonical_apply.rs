@@ -1,5 +1,5 @@
 use domain::hlc::HLC;
-use domain::types::{DataCoreObjectWrite, ObjectLink, SyncEntity};
+use domain::types::{MundusCoreObjectWrite, ObjectLink, SyncEntity};
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
@@ -81,7 +81,7 @@ pub fn apply_canonical_object_entity(
 
         let mut data = entity.data.clone();
         data.insert("id".into(), Value::String(entity.id.clone()));
-        let input: DataCoreObjectWrite = serde_json::from_value(Value::Object(data.clone()))
+        let input: MundusCoreObjectWrite = serde_json::from_value(Value::Object(data.clone()))
             .map_err(|error| error.to_string())?;
         let input_type_version = input.type_version.clone();
         let object = if domain::r#type::definitions::canonical_type_registrations()

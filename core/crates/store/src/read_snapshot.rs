@@ -83,12 +83,12 @@ pub mod test_support {
 mod tests {
     use super::{ReadSnapshotFailure, SqliteReader};
     use crate::objects::upsert_object_compat;
-    use domain::types::DataCoreObject;
+    use domain::types::MundusCoreObject;
     use serde_json::json;
     use std::sync::mpsc;
 
-    fn object(title: &str) -> DataCoreObject {
-        DataCoreObject {
+    fn object(title: &str) -> MundusCoreObject {
+        MundusCoreObject {
             id: "object".into(),
             type_id: "core.note".into(),
             type_version: "0.2.0".into(),

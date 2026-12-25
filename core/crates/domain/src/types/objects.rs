@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DataCoreObject {
+pub struct MundusCoreObject {
     pub id: String,
     pub type_id: String,
     pub type_version: String,
@@ -21,7 +21,7 @@ pub struct DataCoreObject {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DataCoreObjectSummary {
+pub struct MundusCoreObjectSummary {
     pub id: String,
     pub type_id: String,
     pub type_version: String,
@@ -35,7 +35,7 @@ pub struct DataCoreObjectSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DataCoreObjectWrite {
+pub struct MundusCoreObjectWrite {
     pub id: String,
     pub type_id: String,
     #[serde(default)]
@@ -50,9 +50,9 @@ pub struct DataCoreObjectWrite {
     pub deleted_at: Option<String>,
 }
 
-impl DataCoreObjectWrite {
-    pub fn with_type_version(self, type_version: String) -> DataCoreObject {
-        DataCoreObject {
+impl MundusCoreObjectWrite {
+    pub fn with_type_version(self, type_version: String) -> MundusCoreObject {
+        MundusCoreObject {
             id: self.id,
             type_id: self.type_id,
             type_version,

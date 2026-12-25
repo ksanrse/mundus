@@ -1,6 +1,6 @@
 use domain::object_write::ObjectWriteSnapshot;
 use domain::r#type::{prepare_resolved_object, CanonicalIngressError};
-use domain::types::{DataCoreObject, DataCoreObjectWrite, ObjectLink};
+use domain::types::{MundusCoreObject, MundusCoreObjectWrite, ObjectLink};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde::Serialize;
 
@@ -8,8 +8,8 @@ use serde::Serialize;
 /// callers perform any persistence or synchronization mutation.
 pub fn prepare_object(
     connection: &Connection,
-    input: DataCoreObjectWrite,
-) -> Result<DataCoreObject, CanonicalIngressError> {
+    input: MundusCoreObjectWrite,
+) -> Result<MundusCoreObject, CanonicalIngressError> {
     let input_type_id = input.type_id.clone();
     let requested_version = input.type_version.clone();
     let (canonical_type_id, resolved_version) = crate::type_registry::resolve_object_type_identity(
@@ -218,7 +218,7 @@ impl SqliteObjectWriteSession<'_> {
 
     pub(crate) fn persist_object(
         &self,
-        object: &DataCoreObject,
+        object: &MundusCoreObject,
         links: &[ObjectLink],
     ) -> Result<(), String> {
         crate::objects::upsert_object(self.connection, object)?;
@@ -257,7 +257,7 @@ impl SqliteObjectWriteSession<'_> {
 #[cfg(test)]
 mod tests {
     use super::prepare_object;
-    use domain::types::DataCoreObjectWrite;
+    use domain::types::MundusCoreObjectWrite;
     use rusqlite::Connection;
     use serde_json::json;
 
@@ -283,7 +283,7 @@ mod tests {
 
         let object = prepare_object(
             &connection,
-            DataCoreObjectWrite {
+            MundusCoreObjectWrite {
                 id: "note-1".into(),
                 type_id: "note.legacy".into(),
                 type_version: Some("0.0.0-legacy".into()),
@@ -305,7 +305,7 @@ mod tests {
     fn prepare_object_rejects_an_unknown_type() {
         let connection = Connection::open_in_memory().expect("database opens");
         crate::open::init_schema(&connection).expect("database schema initializes");
-        let write = DataCoreObjectWrite {
+        let write = MundusCoreObjectWrite {
             id: "unknown-type-object".into(),
             type_id: "missing.type".into(),
             type_version: Some("0.1.0".into()),

@@ -2,7 +2,7 @@
 
 use domain::hlc::HLC;
 use domain::types::{
-    DataCoreObject, ObjectType, SyncEntity, UsageDay, UsageSpanWrite, UsageTitleTotal,
+    MundusCoreObject, ObjectType, SyncEntity, UsageDay, UsageSpanWrite, UsageTitleTotal,
     VersionVector,
 };
 use rusqlite::Connection;
@@ -22,8 +22,8 @@ fn setup_db() -> Connection {
     connection
 }
 
-fn make_object(id: &str, type_id: &str, title: &str) -> DataCoreObject {
-    DataCoreObject {
+fn make_object(id: &str, type_id: &str, title: &str) -> MundusCoreObject {
+    MundusCoreObject {
         id: id.into(),
         type_id: type_id.into(),
         type_version: "0.0.0-legacy".into(),

@@ -103,7 +103,7 @@ pub use usage_event_recovery::{
 };
 pub use usage_rollback::{UsageRollbackFixture, UsageRollbackState};
 
-/// Owns a temporary DataCore database for the full lifetime of a test.
+/// Owns a temporary Mundus Core database for the full lifetime of a test.
 ///
 /// The database is initialized before callers start a writer actor. Tests may
 /// open a separate connection for setup or read-only assertions, but should

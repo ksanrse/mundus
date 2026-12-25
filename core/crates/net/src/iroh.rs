@@ -120,4 +120,4 @@ mod tests;
 pub use config::{from_pairing_ticket, from_ticket, IrohConfig};
 pub use registry::DeviceRegistry;
 pub use transport::IrohTransport;
-pub use transport_types::DATACORE_SYNC_ALPN;
+pub use transport_types::MUNDUS_CORE_SYNC_ALPN;

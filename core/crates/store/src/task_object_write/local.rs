@@ -1,17 +1,17 @@
 use crate::object_write::StoredObjectReceipt;
 use domain::object_write::ObjectWriteSnapshot;
-use domain::types::{DataCoreObject, DataCoreObjectWrite};
+use domain::types::{MundusCoreObject, MundusCoreObjectWrite};
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct LocalCoreTaskWrite {
-    object: DataCoreObjectWrite,
+    object: MundusCoreObjectWrite,
     expected_snapshot: Option<ObjectWriteSnapshot>,
     device_id: Option<String>,
 }
 
 impl LocalCoreTaskWrite {
     pub fn new(
-        object: DataCoreObjectWrite,
+        object: MundusCoreObjectWrite,
         expected_snapshot: Option<ObjectWriteSnapshot>,
         device_id: Option<String>,
     ) -> Self {
@@ -33,7 +33,7 @@ impl LocalCoreTaskWrite {
     pub fn into_parts(
         self,
     ) -> (
-        DataCoreObjectWrite,
+        MundusCoreObjectWrite,
         Option<ObjectWriteSnapshot>,
         Option<String>,
     ) {
@@ -43,7 +43,7 @@ impl LocalCoreTaskWrite {
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LocalCoreTaskWriteCommit {
-    pub object: DataCoreObject,
+    pub object: MundusCoreObject,
     pub receipt: StoredObjectReceipt,
 }
 

@@ -9,8 +9,8 @@ struct RequestFixture {
 }
 
 #[test]
-fn data_core_api_v1_requests_remain_deserializable() {
-    let fixtures = include_str!("../../../tests/fixtures/data-core-api-v1/requests.jsonl");
+fn mundus_core_api_v1_requests_remain_deserializable() {
+    let fixtures = include_str!("../../../tests/fixtures/mundus-core-api-v1/requests.jsonl");
     let mut seen = HashSet::new();
     for line in fixtures.lines() {
         let fixture: RequestFixture = serde_json::from_str(line).unwrap();

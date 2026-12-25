@@ -1,7 +1,7 @@
 use super::types::*;
 use serde_json::{json, Value};
 
-pub fn read_game_props(object: &crate::types::DataCoreObject) -> Result<GameProperties, String> {
+pub fn read_game_props(object: &crate::types::MundusCoreObject) -> Result<GameProperties, String> {
     use crate::r#type::validation::{validate_canonical, CanonicalValidationCode};
 
     let props = object.props_json.as_object().ok_or("invalid_game_props")?;

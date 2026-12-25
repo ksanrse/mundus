@@ -13,7 +13,7 @@ pub(super) async fn types_list(state: &Arc<ServiceState>) -> Result<Value, Strin
 
 /// Register a type supplied by an application through `types.register`.
 /// `schema` is either the JSON schema object or its serialized form; the type
-/// is stored in DataCore and survives Engine restarts.
+/// is stored in Mundus Core and survives Engine restarts.
 pub(super) async fn types_register(
     state: &Arc<ServiceState>,
     type_id: String,

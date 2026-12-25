@@ -6,13 +6,13 @@
 //! test here shares one process, so process-wide state needs a shared guard.
 
 mod canonical_validation;
-mod data_core_api_wire_baseline;
 mod fatsecret_type_registration;
 mod iroh_bidirectional_burst;
 mod iroh_data_admission;
 mod iroh_loopback_smoke;
 mod iroh_round_trip;
 mod iroh_ticket_pairing;
+mod mundus_core_api_wire_baseline;
 mod old_db_compat;
 mod registry_definition_authority;
 mod relay_round_trip;

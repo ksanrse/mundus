@@ -18,7 +18,7 @@ async fn seed_rpc_object(state: &Arc<ServiceState>, db_path: &str, id: &str, tit
     handle_request(
         state,
         Request::UpsertObject {
-            object: DataCoreObjectWrite {
+            object: MundusCoreObjectWrite {
                 id: id.to_string(),
                 type_id: "snap_type".to_string(),
                 type_version: Some("0.0.0-legacy".to_string()),

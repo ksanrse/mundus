@@ -9,7 +9,7 @@ use ::domain::sync_storage::SyncEntityMutationPort;
 /// Fresh per-test service state — replaces the old global `DB`/`SYNC`
 /// statics and the `TEST_DB_MUTEX` serialization they forced.
 pub(super) fn test_state() -> Arc<ServiceState> {
-    Arc::new(ServiceState::new(DataCoreHostConfig::default()))
+    Arc::new(ServiceState::new(MundusCoreHostConfig::default()))
 }
 
 /// Per-test fixture for tests that open `ark.db` in a tempdir. Field order
@@ -65,7 +65,7 @@ pub(super) async fn initialize_test_database(
 /// A canonical note write: the type every service test can rely on.
 pub(super) fn note_write(id: &str) -> Request {
     Request::UpsertObject {
-        object: DataCoreObjectWrite {
+        object: MundusCoreObjectWrite {
             id: id.to_string(),
             type_id: "core.note".to_string(),
             type_version: Some("0.2.0".to_string()),
@@ -163,7 +163,7 @@ mod pairing_iroh;
 mod pairing_proto;
 mod replace_object_link;
 mod request_config;
-/// atomic DataCore snapshot restore RPC (list/validate/restore).
+/// atomic Mundus Core snapshot restore RPC (list/validate/restore).
 mod snapshot_restore;
 mod snapshot_restore_identity;
 mod sync_lifecycle;
@@ -355,8 +355,8 @@ impl ::domain::sync_contracts::peer_control::PeerSessionControl for CapturingSyn
     }
 }
 
-fn canonical_task_object(type_version: Option<&str>, props_json: Value) -> DataCoreObjectWrite {
-    DataCoreObjectWrite {
+fn canonical_task_object(type_version: Option<&str>, props_json: Value) -> MundusCoreObjectWrite {
+    MundusCoreObjectWrite {
         id: "canonical-task-ingress".to_string(),
         type_id: "core.task".to_string(),
         type_version: type_version.map(str::to_owned),

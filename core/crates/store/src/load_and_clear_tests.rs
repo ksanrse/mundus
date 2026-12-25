@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::type_registry::upsert_object_type;
-use domain::types::{DataCoreObject, ObjectType};
+use domain::types::{MundusCoreObject, ObjectType};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
 
@@ -46,7 +46,7 @@ fn load_all_clear_and_raw_backup_preserve_phase2_registry_contract() {
     .unwrap();
     crate::objects::upsert_object_compat(
         &conn,
-        &DataCoreObject {
+        &MundusCoreObject {
             id: "user-object".into(),
             type_id: user.id.clone(),
             type_version: "0.0.0-legacy".into(),
@@ -81,8 +81,10 @@ fn load_all_clear_and_raw_backup_preserve_phase2_registry_contract() {
         Some("user.alias")
     );
     assert_eq!(exported.objects[0].type_version, "0.0.0-legacy");
-    let path =
-        std::env::temp_dir().join(format!("data-core-phase2-backup-{}.db", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "mundus-core-phase2-backup-{}.db",
+        std::process::id()
+    ));
     crate::snapshot::backup_connection_to_file(&conn, path.to_str().unwrap()).unwrap();
     let reopened = rusqlite::Connection::open(&path).unwrap();
     assert_eq!(

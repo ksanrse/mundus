@@ -41,7 +41,7 @@ pub use replication_storage::{
 };
 pub use sync_bind::SyncBind;
 pub use types::{
-    DataCoreObject, DataCoreObjectSummary, DataCoreObjectWrite, LoadAllData, ObjectLink,
+    LoadAllData, MundusCoreObject, MundusCoreObjectSummary, MundusCoreObjectWrite, ObjectLink,
     ObjectType, PeerRecord, Project, SyncEntity, Tag, TodoItem, TrackedApp, UsageEvent,
     UsageSession, VersionVector,
 };

@@ -6,13 +6,13 @@ use super::{
 };
 use crate::sync_versions::{bump_local_revision, LocalRevisionTarget};
 use domain::task_merge::{TaskMergeBootstrap, TaskMergeOperation};
-use domain::types::{DataCoreObject, ObjectLink};
+use domain::types::{MundusCoreObject, ObjectLink};
 use rusqlite::Connection;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskMergeLocalMutationPlan {
     pub expected_state: super::TaskMergeLocalMutationState,
-    pub object: DataCoreObject,
+    pub object: MundusCoreObject,
     pub source_links: Vec<ObjectLink>,
     pub bootstrap: Option<TaskMergeLocalBootstrapPlan>,
     pub operations: Vec<TaskMergeLocalOperation>,
@@ -32,7 +32,7 @@ pub struct TaskMergeLocalOperation {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskMergeLocalMutationResult {
-    pub object: Option<DataCoreObject>,
+    pub object: Option<MundusCoreObject>,
     pub object_revision: String,
     pub link_revisions: Vec<TaskMergeLocalLinkRevision>,
     pub hard_deleted: bool,
@@ -47,7 +47,7 @@ pub struct TaskMergeLocalLinkRevision {
 /// The bootstrap starts a task history for an object that existed under another
 /// type. The old projection cannot be a task baseline, so the incoming
 /// `core.task` is the baseline and the old object is replaced in place.
-fn is_type_replacement(existing: &DataCoreObject, bootstrap: &DataCoreObject) -> bool {
+fn is_type_replacement(existing: &MundusCoreObject, bootstrap: &MundusCoreObject) -> bool {
     existing.type_id != bootstrap.type_id
         && bootstrap.type_id == "core.task"
         && domain::r#type::definitions::is_supported_core_task_version(&bootstrap.type_version)

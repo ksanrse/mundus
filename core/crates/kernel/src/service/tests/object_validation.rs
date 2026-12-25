@@ -15,7 +15,7 @@ async fn canonical_object_write_read_and_filter_uses_core_type() {
     handle_request(
         &state,
         Request::UpsertObject {
-            object: DataCoreObjectWrite {
+            object: MundusCoreObjectWrite {
                 id: "alias-note".into(),
                 type_id: "core.note".into(),
                 type_version: Some("0.2.0".into()),
@@ -74,7 +74,7 @@ async fn upsert_object_with_invalid_type_id_is_err() {
         .unwrap();
 
     // type_id "nonexistent_type" не существует → FK violation в db::upsert_object
-    let object = DataCoreObjectWrite {
+    let object = MundusCoreObjectWrite {
         id: "obj-bad-type".to_string(),
         type_id: "nonexistent_type".to_string(),
         type_version: Some("0.0.0-legacy".to_string()),
@@ -118,7 +118,7 @@ async fn failed_upsert_object_persists_nothing() {
         .unwrap();
 
     // type_id "ghost_type" не существует → upsert упадёт на FK
-    let object = DataCoreObjectWrite {
+    let object = MundusCoreObjectWrite {
         id: "obj-ghost".to_string(),
         type_id: "ghost_type".to_string(),
         type_version: Some("0.0.0-legacy".to_string()),

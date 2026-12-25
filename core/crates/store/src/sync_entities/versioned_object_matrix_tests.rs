@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use domain::types::{DataCoreObject, ObjectType, SyncEntity};
+use domain::types::{MundusCoreObject, ObjectType, SyncEntity};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -17,7 +17,7 @@ fn apply_entity(connection: &mut Connection, entity: &SyncEntity) {
 }
 
 fn object_entity(id: &str, type_id: &str, title: &str) -> SyncEntity {
-    let object = DataCoreObject {
+    let object = MundusCoreObject {
         id: id.to_string(),
         type_id: type_id.to_string(),
         type_version: "1.0.0".to_string(),

@@ -1,6 +1,6 @@
 use domain::sync_storage::{InboundApplyOutcome, ReplayNotice};
 use domain::types::{
-    DataCoreObject, ObjectLink, ObjectType, SyncEntity, TrackedApp, UsageDay, UsageEvent,
+    MundusCoreObject, ObjectLink, ObjectType, SyncEntity, TrackedApp, UsageDay, UsageEvent,
     UsageSession,
 };
 use rusqlite::Connection;
@@ -102,7 +102,7 @@ fn apply_mutation(
             object_data
                 .entry("typeVersion".to_owned())
                 .or_insert_with(|| Value::String("0.0.0-legacy".into()));
-            let object = serde_json::from_value::<DataCoreObject>(Value::Object(object_data))
+            let object = serde_json::from_value::<MundusCoreObject>(Value::Object(object_data))
                 .map_err(|e| e.to_string())?;
             if !crate::object_types::is_definition_known(
                 connection,

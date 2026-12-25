@@ -198,6 +198,6 @@ pub(crate) async fn handle_request(
         // panicking request instead of dying silently.
         #[cfg(test)]
         #[allow(clippy::panic)]
-        Request::TestPanic => panic!("data-core-service test panic injection"),
+        Request::TestPanic => panic!("mundus-core-service test panic injection"),
     }
 }

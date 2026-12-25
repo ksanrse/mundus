@@ -1,4 +1,4 @@
-use crate::types::{DataCoreObject, TrackedApp, UsageEvent, UsageSession};
+use crate::types::{MundusCoreObject, TrackedApp, UsageEvent, UsageSession};
 use serde_json::json;
 
 pub(super) fn make_tracked_app(id: &str) -> TrackedApp {
@@ -61,8 +61,8 @@ pub(super) fn make_usage_event(
     }
 }
 
-pub(super) fn make_object(id: &str, type_id: &str, title: &str) -> DataCoreObject {
-    let mut object = DataCoreObject {
+pub(super) fn make_object(id: &str, type_id: &str, title: &str) -> MundusCoreObject {
+    let mut object = MundusCoreObject {
         id: id.to_string(),
         type_id: type_id.to_string(),
         type_version: "0.0.0-legacy".to_string(),

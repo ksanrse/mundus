@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 use super::connections::{handle_connection, ConnectionParams};
 use super::relay_watch::spawn_relay_connectivity_watch;
 use super::transport::IrohTransport;
-use super::transport_types::{OutgoingMessage, DATACORE_SYNC_ALPN};
+use super::transport_types::{OutgoingMessage, MUNDUS_CORE_SYNC_ALPN};
 use super::EndpointId;
 use crate::sync_bind::SyncBind;
 
@@ -25,7 +25,7 @@ impl SyncTransport for IrohTransport {
 
         let mut builder = Endpoint::builder(presets::Minimal)
             .relay_mode(relay_mode)
-            .alpns(vec![DATACORE_SYNC_ALPN.to_vec()]);
+            .alpns(vec![MUNDUS_CORE_SYNC_ALPN.to_vec()]);
 
         if let Some(secret_key) = self.config.secret_key.clone() {
             builder = builder.secret_key(secret_key);
@@ -191,7 +191,7 @@ impl SyncTransport for IrohTransport {
                         peer_addr.id
                     );
                     match dial_endpoint
-                        .connect(peer_addr.clone(), DATACORE_SYNC_ALPN)
+                        .connect(peer_addr.clone(), MUNDUS_CORE_SYNC_ALPN)
                         .await
                     {
                         Err(e) => {

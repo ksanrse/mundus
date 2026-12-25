@@ -1,8 +1,8 @@
 use super::*;
 
 // The `{"ok","data","error"}` response envelope now lives in the Engine's
-// `data_core_host` adapter; wire-shape coverage for it moved to
-// `runtime/src/data_core_host.rs` tests.
+// `mundus_core_host` adapter; wire-shape coverage for it moved to
+// `runtime/src/mundus_core_host.rs` tests.
 
 #[test]
 fn request_deserialization_ignores_optional_id_field() {

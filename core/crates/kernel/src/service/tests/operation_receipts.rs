@@ -117,7 +117,7 @@ async fn production_store_replays_receipt_written_by_the_previous_core_executor(
     let snapshot_before_reopen = write_snapshot(&fixture.state).await;
     fixture.shutdown().await;
 
-    let service = DataCoreService::open(fixture.db_path().to_str().unwrap())
+    let service = MundusCoreService::open(fixture.db_path().to_str().unwrap())
         .await
         .expect("production actor reopens the database");
     service

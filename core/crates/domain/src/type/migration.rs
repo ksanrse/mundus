@@ -10,7 +10,7 @@
 //! `core.task` only changes its version: links keep pointing at the same
 //! objects, and relation targets are derived from the target's own `type_id`.
 
-use crate::types::{DataCoreObject, DataCoreObjectWrite};
+use crate::types::{MundusCoreObject, MundusCoreObjectWrite};
 use serde_json::{Map, Value};
 
 /// Version and props of an object payload after migration.
@@ -45,7 +45,7 @@ pub fn migrate_payload(
 
 /// Rewrite a stored or freshly decoded object in place. Returns whether
 /// anything changed, so a caller can skip a row that is already current.
-pub fn migrate(object: &mut DataCoreObject) -> Result<bool, String> {
+pub fn migrate(object: &mut MundusCoreObject) -> Result<bool, String> {
     let Some(payload) = migrate_payload(&object.type_id, &object.props_json)? else {
         return Ok(false);
     };
@@ -59,7 +59,7 @@ pub fn migrate(object: &mut DataCoreObject) -> Result<bool, String> {
 
 /// Rewrite an inbound object write in place, before its type is resolved and
 /// its props are validated. Returns whether anything changed.
-pub fn migrate_write(object: &mut DataCoreObjectWrite) -> Result<bool, String> {
+pub fn migrate_write(object: &mut MundusCoreObjectWrite) -> Result<bool, String> {
     let Some(payload) = migrate_payload(&object.type_id, &object.props_json)? else {
         return Ok(false);
     };
@@ -123,11 +123,11 @@ fn reshape_props(type_id: &str, props: &mut Map<String, Value>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{migrate, migrate_write};
-    use crate::types::{DataCoreObject, DataCoreObjectWrite};
+    use crate::types::{MundusCoreObject, MundusCoreObjectWrite};
     use serde_json::{json, Value};
 
-    fn object(type_id: &str, type_version: &str, props: Value) -> DataCoreObject {
-        DataCoreObject {
+    fn object(type_id: &str, type_version: &str, props: Value) -> MundusCoreObject {
+        MundusCoreObject {
             id: "object-1".into(),
             type_id: type_id.into(),
             type_version: type_version.into(),
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn write_migration_rewrites_the_payload_before_resolution() {
-        let mut write = DataCoreObjectWrite {
+        let mut write = MundusCoreObjectWrite {
             id: "object-1".into(),
             type_id: "core.note".into(),
             type_version: Some("0.1.0".into()),

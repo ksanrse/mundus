@@ -1,10 +1,10 @@
 use super::{MergeError, TaskConflictSet, TaskMergeUnit, TaskMergeValue};
-use crate::types::DataCoreObject;
+use crate::types::MundusCoreObject;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
 pub fn value_for_unit(
-    object: &DataCoreObject,
+    object: &MundusCoreObject,
     unit: TaskMergeUnit,
 ) -> Result<TaskMergeValue, MergeError> {
     let value = match unit {
@@ -34,7 +34,7 @@ pub fn value_for_unit(
 }
 
 pub fn apply_unit_value(
-    object: &mut DataCoreObject,
+    object: &mut MundusCoreObject,
     unit: TaskMergeUnit,
     value: &TaskMergeValue,
 ) -> Result<(), MergeError> {
@@ -81,9 +81,9 @@ pub fn apply_unit_value(
 /// Materializes a deterministic visible task from each unit's current heads.
 /// Concurrent variants remain in the conflict sets for the caller to expose.
 pub fn materialize_task(
-    object: &DataCoreObject,
+    object: &MundusCoreObject,
     conflict_sets: &[TaskConflictSet],
-) -> Result<DataCoreObject, MergeError> {
+) -> Result<MundusCoreObject, MergeError> {
     let mut materialized = object.clone();
     let mut seen_units = BTreeSet::new();
 
@@ -124,8 +124,8 @@ mod tests {
     use crate::task_merge::{OperationId, TaskMergeBootstrap, TaskMergeUnit};
     use serde_json::json;
 
-    fn task() -> DataCoreObject {
-        DataCoreObject {
+    fn task() -> MundusCoreObject {
+        MundusCoreObject {
             id: "task-1".into(),
             type_id: "core.task".into(),
             type_version: "0.2.0".into(),

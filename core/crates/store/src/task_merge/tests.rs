@@ -6,7 +6,7 @@ use domain::task_merge::{
     OperationId, TaskMergeBootstrap, TaskMergeOperation, TaskMergeUnit, TaskMergeValue,
 };
 use domain::task_merge_sync::TaskMergeJournalRecord;
-use domain::types::{DataCoreObject, ObjectLink};
+use domain::types::{MundusCoreObject, ObjectLink};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -134,7 +134,7 @@ fn operation() -> TaskMergeOperation {
 fn bootstrap() -> TaskMergeBootstrap {
     TaskMergeBootstrap {
         id: OperationId::parse("10000000000000000000000000000000").expect("valid id"),
-        object: DataCoreObject {
+        object: MundusCoreObject {
             id: "task-1".into(),
             type_id: "core.task".into(),
             type_version: "0.2.0".into(),

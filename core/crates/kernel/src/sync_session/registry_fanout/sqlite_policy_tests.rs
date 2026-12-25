@@ -1,7 +1,7 @@
 use super::sqlite_test_support::*;
 use crate::db::{CommandContext, ObjectReadQuery, SaveLocalSyncProfileCommand};
 use crate::replication_storage::PeerIdentityBackend;
-use crate::types::{DataCoreObject, SyncEntity};
+use crate::types::{MundusCoreObject, SyncEntity};
 use ::domain::hlc::HLC;
 use ::domain::selective_sync::FilterV1;
 use ::domain::selective_sync::SyncMode;
@@ -261,7 +261,7 @@ async fn note_title(peer: &ActorPeer, id: &str) -> Option<String> {
         )
         .await
         .expect("read note object");
-    serde_json::from_value::<Option<DataCoreObject>>(value)
+    serde_json::from_value::<Option<MundusCoreObject>>(value)
         .expect("decode note object")
         .map(|note| note.title)
 }
@@ -276,7 +276,7 @@ fn pending_note_count(database: &std::path::Path, id: &str) -> i64 {
 
 async fn write_note(peer: &ActorPeer, id: &str, title: &str) {
     let hlc = HLC::now(&peer.storage.device_id()).to_string();
-    let object = DataCoreObject {
+    let object = MundusCoreObject {
         id: id.into(),
         type_id: "core.note".into(),
         type_version: "0.1.0".into(),
@@ -296,7 +296,7 @@ async fn write_note(peer: &ActorPeer, id: &str, title: &str) {
         .expect("serialize note fixture")
         .as_object()
         .cloned()
-        .expect("DataCoreObject serializes as an object");
+        .expect("MundusCoreObject serializes as an object");
     data.remove("id");
     peer.storage
         .apply_entity(&SyncEntity {

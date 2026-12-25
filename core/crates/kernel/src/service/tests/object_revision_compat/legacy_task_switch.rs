@@ -7,8 +7,8 @@ const LEGACY_ATLAS_TASK_SCHEMA: &str = concat!(
     r#""deadline":{"type":"string"},"priority":{"type":"integer"}}}"#
 );
 
-fn legacy_atlas_task(id: &str, title: &str) -> DataCoreObjectWrite {
-    DataCoreObjectWrite {
+fn legacy_atlas_task(id: &str, title: &str) -> MundusCoreObjectWrite {
+    MundusCoreObjectWrite {
         id: id.to_string(),
         type_id: "com.mundus.atlas.task".to_string(),
         type_version: Some("0.1.0".to_string()),

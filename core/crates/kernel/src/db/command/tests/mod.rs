@@ -52,7 +52,7 @@ async fn application_object_write_rolls_back_sqlite_transaction_on_port_error() 
         .unwrap();
     ::store::test_support::ObjectWriteRollbackFixture::reject_receipt_insert(&db_path).unwrap();
 
-    let object = crate::types::DataCoreObjectWrite {
+    let object = crate::types::MundusCoreObjectWrite {
         id: "transaction-port-rollback".into(),
         type_id: "core.task".into(),
         type_version: Some("0.2.0".into()),

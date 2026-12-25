@@ -5,7 +5,7 @@ use super::{
     list_objects, object_search_fts_exists, parse_json_or_default, search_text, Connection,
 };
 use domain::object_read::SearchResult;
-use domain::types::DataCoreObject;
+use domain::types::MundusCoreObject;
 use rusqlite::params;
 
 pub fn search_objects(conn: &Connection, query: &str) -> Result<Vec<SearchResult>, String> {
@@ -52,7 +52,7 @@ fn search_objects_with_fts(
         .query_map(params![fts_query], |row| {
             let content_json: String = row.get(4)?;
             let props_json: String = row.get(5)?;
-            Ok(DataCoreObject {
+            Ok(MundusCoreObject {
                 id: row.get(0)?,
                 type_id: row.get(1)?,
                 type_version: row.get(2)?,
@@ -146,7 +146,7 @@ fn build_fts_match_query(query_terms: &[String]) -> Option<String> {
     Some(terms.join(" AND "))
 }
 
-fn object_search_body(object: &DataCoreObject) -> String {
+fn object_search_body(object: &MundusCoreObject) -> String {
     let content = extract_plain_text_from_value(&object.content_json);
     let props = extract_plain_text_from_value(&object.props_json);
 

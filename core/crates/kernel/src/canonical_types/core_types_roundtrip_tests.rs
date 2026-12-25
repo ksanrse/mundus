@@ -1,4 +1,4 @@
-use crate::service::DataCoreService;
+use crate::service::MundusCoreService;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
@@ -89,7 +89,7 @@ fn core_types() -> Vec<(&'static str, Value)> {
 async fn every_core_type_round_trips_through_upsert_get_and_list() {
     let dir = crate::test_support::temp_dir();
     let db_path = dir.path().join("ark.db");
-    let service = DataCoreService::open(db_path.to_string_lossy().into_owned())
+    let service = MundusCoreService::open(db_path.to_string_lossy().into_owned())
         .await
         .expect("service opens with current core registrations");
 

@@ -15,7 +15,7 @@ async fn upsert_note(state: &Arc<ServiceState>, id: &str, title: &str) {
     handle_request(
         state,
         Request::UpsertObject {
-            object: DataCoreObjectWrite {
+            object: MundusCoreObjectWrite {
                 id: id.into(),
                 type_id: "core.note".into(),
                 type_version: Some("0.2.0".into()),
