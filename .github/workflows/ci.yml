@@ -77,7 +77,7 @@ jobs:
           cargo deny check bans
           node scripts/check-dep-pins.mjs
 
-      - name: ARK dependency graph checker tests
+      - name: DataCore dependency graph checker tests
         run: node --test scripts/check-dependency-graph.test.mjs
 
       # Warn-only until the KOS-340 dep cleanup clears the existing advisories;
@@ -104,9 +104,9 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            ark_target: x86_64-pc-windows-msvc
+            data_core_target: x86_64-pc-windows-msvc
           - os: macos-15
-            ark_target: aarch64-apple-darwin
+            data_core_target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     # One hosted macOS request at a time for this account: the arm64 pool is
     # the contended part, and asking twice at once lowers the odds for both.
@@ -137,7 +137,7 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
           rustup default "$RUST_VERSION"
-          rustup target add "${{ matrix.ark_target }}"
+          rustup target add "${{ matrix.data_core_target }}"
 
       # gpui needs the Metal shader compiler; recent macOS runners no longer
       # ship it by default.
@@ -163,15 +163,15 @@ jobs:
             manager -> target
           save-if: ${{ github.event_name != 'pull_request' }}
 
-      - name: Verify desktop ARK graph and release target
+      - name: Verify desktop DataCore graph and release target
         run: |
-          node scripts/check-dependency-graph.mjs --profile desktop --target "${{ matrix.ark_target }}"
-          cargo check --locked --release -p kernel --features desktop-net --target "${{ matrix.ark_target }}"
+          node scripts/check-dependency-graph.mjs --profile desktop --target "${{ matrix.data_core_target }}"
+          cargo check --locked --release -p kernel --features desktop-net --target "${{ matrix.data_core_target }}"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ark-dependency-graph-desktop-${{ matrix.ark_target }}
-          path: target/ark-dependency-graph/desktop-${{ matrix.ark_target }}.json
+          name: data-core-dependency-graph-desktop-${{ matrix.data_core_target }}
+          path: target/data-core-dependency-graph/desktop-${{ matrix.data_core_target }}.json
           if-no-files-found: error
 
       # Mirrors the clippy step of the local gate, plus --locked so a
@@ -186,7 +186,7 @@ jobs:
         run: cargo build --locked --workspace --all-targets
 
       # `just test-rust` locally: the script builds the fixture bins
-      # (ark-markdown-bridge et al.) first — `cargo test` skips
+      # (data-core-markdown-bridge et al.) first — `cargo test` skips
       # required-feature bins and catalog_bridge_runs_through_service would
       # fail on a clean runner — then runs nextest across the workspace.
       # Nextest rather than `cargo test` because the local gate runs nextest
@@ -204,7 +204,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ark-sqlite-durability-${{ matrix.ark_target }}
+          name: data-core-sqlite-durability-${{ matrix.data_core_target }}
           path: sqlite-commit-durability.log
           if-no-files-found: error
 
@@ -284,15 +284,15 @@ jobs:
             echo "RANLIB_aarch64_linux_android=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib"
           } >> "$GITHUB_ENV"
 
-      - name: Verify mobile ARK graph and release target
+      - name: Verify mobile DataCore graph and release target
         run: |
           node scripts/check-dependency-graph.mjs --profile mobile --target aarch64-linux-android
           cargo check --locked --release -p engine-mobile --target aarch64-linux-android
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ark-dependency-graph-mobile-aarch64-linux-android
-          path: target/ark-dependency-graph/mobile-aarch64-linux-android.json
+          name: data-core-dependency-graph-mobile-aarch64-linux-android
+          path: target/data-core-dependency-graph/mobile-aarch64-linux-android.json
           if-no-files-found: error
 
   # Headless Linux server packaging (docs/linux-server.md). The mundus-server
