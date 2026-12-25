@@ -213,8 +213,7 @@ function mgmtCli(endpoint, args) {
 
 const a = new Endpoint("a", "device-a"),
   b = new Endpoint("b", "device-b"),
-  c = new Endpoint("c", "device-c"),
-  d = new Endpoint("d", "device-d");
+  c = new Endpoint("c", "device-c");
 let succeeded = false;
 try {
   await a.start();
@@ -248,16 +247,6 @@ try {
   );
   await c.stop();
   console.log("PASS setup: device C declined by A");
-
-  // Device D pairs with A (the disable victim: a peer that HAS access).
-  await d.start();
-  await d.pairViaCli(codeFile);
-  await pendingOn(a, "device-d");
-  await a.pairAccept("device-d");
-  await waitFor(() => existsSync(peerTicketFile(d.dir)), "peer ticket on D", 45000);
-  await d.put("obj-ops-d-seed", "d seed");
-  await waitFor(() => object(a.dir, "obj-ops-d-seed"), "D seed catch-up on A", 45000);
-  console.log("PASS setup: device D paired with A and replicating");
 
   // ── Permission refusals: the unpaired target is refused for EVERY op. ──
   const policyDoc = { profile_id: "headless-ops", name: "Headless Ops", active: true, rules: [] };
@@ -463,27 +452,34 @@ try {
   console.log("PASS revoke: declining a stranger's pending pairing refused (502, CLI exit 4)");
 
   // ── Devices disable: the disabled peer loses access on reconnect. ──
-  // B (not the victim) asks A to disable D, keeping the ack channel alive.
-  await d.put("obj-ops-pre-disable", "pre disable");
-  await waitFor(() => object(a.dir, "obj-ops-pre-disable"), "pre-disable catch-up on A", 45000);
-  const disableCli = mgmtCli(b, ["device", "disable", "device-d", "--node", "device-a"]);
-  assert.equal(disableCli.code, 0, disableCli.stdout + disableCli.stderr);
-  // D re-dials from its persisted ticket; the registry Disable refuses it.
-  await d.stopViaCli();
-  await d.start();
-  await sleep(20000); // give D's reconnect attempt time to be refused
-  const refusedD = mgmtCli(d, ["status", "--node", "device-a"]);
-  assert.equal(refusedD.code, 4, refusedD.stdout + refusedD.stderr);
-  assert.match(refusedD.stdout, /unauthorized|peer_offline/, refusedD.stdout);
-  await d.put("obj-ops-post-disable", "post disable");
-  assert.ok(object(d.dir, "obj-ops-post-disable"), "the put landed locally on D");
+  // A asks B to disable A itself. The disable tears down the very session
+  // carrying the acknowledgement, so the call may answer peer_offline
+  // (exit 4) even though it executed — the effect is asserted below.
+  await a.put("obj-ops-pre-disable", "pre disable");
+  await waitFor(() => object(b.dir, "obj-ops-pre-disable"), "pre-disable catch-up on B", 45000);
+  const disableCli = mgmtCli(a, ["device", "disable", "device-a", "--node", "device-b"]);
+  assert.ok(
+    disableCli.code === 0 || (disableCli.code === 4 && /peer_offline/.test(disableCli.stdout)),
+    disableCli.stdout + disableCli.stderr,
+  );
+  // Both endpoints reconnect (B is the dialer and re-dials from its
+  // persisted ticket); the registry Disable refuses the session.
+  await a.stopViaCli();
+  await b.stopViaCli();
+  await a.start();
+  await b.start();
+  await sleep(20000); // give B's reconnect attempt time to be refused
+  const refused = mgmtCli(a, ["status", "--node", "device-b"]);
+  assert.equal(refused.code, 4, refused.stdout + refused.stderr);
+  assert.match(refused.stdout, /unauthorized|peer_offline/, refused.stdout);
+  await a.put("obj-ops-post-disable", "post disable");
+  assert.ok(object(a.dir, "obj-ops-post-disable"), "the put landed locally on A");
   await sleep(15000);
-  assert.equal(object(a.dir, "obj-ops-post-disable"), undefined, "disabled D must not sync to A");
+  assert.equal(object(b.dir, "obj-ops-post-disable"), undefined, "disabled A must not sync to B");
   console.log("PASS devices disable: disabled peer loses access on reconnect (no data flow)");
 
   await a.stopViaCli();
   await b.stopViaCli();
-  await d.stopViaCli();
   succeeded = true;
   console.log(`PASS mundus-server mgmt-ops headless acceptance: ${root}`);
 } finally {
