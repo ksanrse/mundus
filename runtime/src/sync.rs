@@ -7,8 +7,8 @@ use std::path::Path;
 use kernel::SyncBind;
 use serde_json::{json, Value};
 
-use crate::ark_host::ArkHost;
 use crate::auth;
+use crate::data_core_host::DataCoreHost;
 
 type DynError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -70,7 +70,7 @@ mod bind;
 pub use bind::lan_bind_at_boot;
 
 pub async fn start_lan_sync(
-    ark: &ArkHost,
+    data_core: &DataCoreHost,
     space_id: &str,
     device_id: &str,
     device_name: &str,
@@ -106,7 +106,7 @@ pub async fn start_lan_sync(
     }
 
     // iroh transport selection, mirrors MUNDUS_RELAY_URL above. The env vars
-    // are only read here (cheap — this crate talks to the in-process ARK
+    // are only read here (cheap — this crate talks to the in-process DataCore
     // service over JSON-RPC and never links iroh); the embedded kernel,
     // always built with the iroh transport, acts on them in start_sync.
     if let Some(ticket) = crate::brand::env("IROH_PEER_TICKET") {
@@ -115,7 +115,7 @@ pub async fn start_lan_sync(
         }
     }
 
-    let response = ark.request("sync.start", params).await?;
+    let response = data_core.request("sync.start", params).await?;
     if response.ok {
         return Ok(());
     }
@@ -136,7 +136,7 @@ pub async fn start_lan_sync(
 /// Call this only after `start_lan_sync` returns `Ok(())` — `GetOwnIrohTicket`
 /// returns `null` until sync has actually started with iroh selected (see
 /// the service's `handle_get_own_iroh_ticket`).
-pub async fn print_iroh_pairing_code_if_enabled(ark: &ArkHost) {
+pub async fn print_iroh_pairing_code_if_enabled(data_core: &DataCoreHost) {
     let iroh_requested = crate::brand::env("IROH")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
@@ -144,7 +144,7 @@ pub async fn print_iroh_pairing_code_if_enabled(ark: &ArkHost) {
         return;
     }
 
-    match ark.request("sync.ticket", json!({})).await {
+    match data_core.request("sync.ticket", json!({})).await {
         Ok(response) if response.ok => match response.data.as_str() {
             Some(ticket) if !ticket.is_empty() => {
                 let banner = "=".repeat(ticket.len().max(24) + 22);

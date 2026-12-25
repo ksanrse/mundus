@@ -1,23 +1,25 @@
 use super::*;
 
-async fn fixture() -> (tempfile::TempDir, Arc<ArkHost>, ManagerState) {
+async fn fixture() -> (tempfile::TempDir, Arc<DataCoreHost>, ManagerState) {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("ark.db");
-    let ark = Arc::new(ArkHost::open(db_path.to_str().unwrap()).await.unwrap());
+    let data_core = Arc::new(DataCoreHost::open(db_path.to_str().unwrap()).await.unwrap());
     let state = ManagerState::new(dir.path().to_path_buf());
-    (dir, ark, state)
+    (dir, data_core, state)
 }
 
-async fn shutdown_ark(ark: Arc<ArkHost>) {
-    let ark = Arc::try_unwrap(ark).unwrap_or_else(|_| panic!("manager test released ARK handles"));
-    ark.shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
+async fn shutdown_ark(data_core: Arc<DataCoreHost>) {
+    let data_core = Arc::try_unwrap(data_core)
+        .unwrap_or_else(|_| panic!("manager test released DataCore handles"));
+    data_core
+        .shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
         .await
         .unwrap();
 }
 
 #[tokio::test]
 async fn data_page_counts_core_objects() {
-    let (_dir, ark, state) = fixture().await;
+    let (_dir, data_core, state) = fixture().await;
     for (id, type_id, props) in [
         (
             "task-1",
@@ -45,7 +47,7 @@ async fn data_page_counts_core_objects() {
             json!({"description":null,"kind":"note","voice":null}),
         ),
     ] {
-        let result = ark
+        let result = data_core
             .request(
                 "objects.upsert",
                 json!({"object": {
@@ -65,7 +67,7 @@ async fn data_page_counts_core_objects() {
         assert!(result.ok, "{result:?}");
     }
 
-    let types = state.data_types(&ark).await.unwrap();
+    let types = state.data_types(&data_core).await.unwrap();
     let types = types.as_array().unwrap();
     let count_of = |id: &str| {
         types
@@ -78,7 +80,7 @@ async fn data_page_counts_core_objects() {
 
     for queried in ["core.task", "core.note"] {
         let list = state
-            .data_list(&ark, &json!({"type_id": queried, "limit": 50}))
+            .data_list(&data_core, &json!({"type_id": queried, "limit": 50}))
             .await
             .unwrap();
         let items = list["items"].as_array().unwrap();
@@ -87,10 +89,10 @@ async fn data_page_counts_core_objects() {
         assert!(items.iter().all(|item| item["type_id"] == queried));
     }
 
-    let all = state.data_list(&ark, &json!({})).await.unwrap();
+    let all = state.data_list(&data_core, &json!({})).await.unwrap();
     assert_eq!(all["items"].as_array().unwrap().len(), 3);
 
-    let summary = state.data_summary(&ark).await.unwrap();
+    let summary = state.data_summary(&data_core).await.unwrap();
     let task = summary["types"]
         .as_array()
         .unwrap()
@@ -100,15 +102,15 @@ async fn data_page_counts_core_objects() {
         .clone();
     assert_eq!(task["name"], "Задача");
     assert_eq!(task["count"], 2);
-    shutdown_ark(ark).await;
+    shutdown_ark(data_core).await;
 }
 
 /// `search_objects` returns `{entryId, line, text}` hits, not object
 /// rows — the page used to discard all of them.
 #[tokio::test]
 async fn data_search_resolves_hits_back_to_objects() {
-    let (_dir, ark, state) = fixture().await;
-    let created = ark
+    let (_dir, data_core, state) = fixture().await;
+    let created = data_core
         .request(
             "objects.upsert",
             json!({"object": {
@@ -131,7 +133,7 @@ async fn data_search_resolves_hits_back_to_objects() {
         .unwrap();
     assert!(created.ok, "{created:?}");
     let found = state
-        .data_search(&ark, &json!({"query": "orchidee"}))
+        .data_search(&data_core, &json!({"query": "orchidee"}))
         .await
         .unwrap();
     let items = found["items"].as_array().unwrap();
@@ -140,10 +142,10 @@ async fn data_search_resolves_hits_back_to_objects() {
     assert_eq!(items[0]["type_id"], "core.note");
     assert!(!items[0]["excerpt"].as_str().unwrap().is_empty());
     assert!(state
-        .data_search(&ark, &json!({"query": "   "}))
+        .data_search(&data_core, &json!({"query": "   "}))
         .await
         .is_err());
-    shutdown_ark(ark).await;
+    shutdown_ark(data_core).await;
 }
 
 #[test]

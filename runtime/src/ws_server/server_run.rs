@@ -43,7 +43,7 @@ impl WsServer {
                         }
                     };
                     let task_id = self.lifecycle.next_task.fetch_add(1, Ordering::Relaxed);
-                    let ark_host = self.ark_host.clone();
+                    let data_core_host = self.data_core_host.clone();
                     let token = self.auth_token.clone();
                     let bus = self.command_bus.clone();
                     let protocol_usage = self.protocol_usage.clone();
@@ -90,7 +90,7 @@ impl WsServer {
                         // The task cannot execute any connection code until its
                         // JoinHandle has replaced the Reserved slot below.
                         if let Err(e) = handle_connection(
-                            stream, ark_host, token, bus,
+                            stream, data_core_host, token, bus,
                             protocol_usage, correlation_id, dispatcher, owner_lease,
                             desktop_authority, task_shutdown,
                         ).await {

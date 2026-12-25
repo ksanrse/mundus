@@ -49,7 +49,7 @@ pub(crate) async fn send_desktop_lease_when_ready(
     electron_pid: u32,
     credential: String,
 ) -> Result<(), engine_control::ControlError> {
-    // Engine cold start includes ARK/SQLite initialization and can exceed two
+    // Engine cold start includes DataCore/SQLite initialization and can exceed two
     // seconds on a real user profile. Keep a bounded wait, but do not kill a
     // healthy child before it reaches its authenticated control phase.
     let deadline = Instant::now() + DESKTOP_LEASE_READY_TIMEOUT;

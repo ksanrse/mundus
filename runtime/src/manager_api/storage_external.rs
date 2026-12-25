@@ -59,7 +59,7 @@ pub(super) fn add_external_storage(value: &mut Value, data_dir: &Path, package_r
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let category = classify(&name, false);
-                // Only the installed roaming ARK database is represented in БД.
+                // Only the installed roaming DataCore database is represented in БД.
                 if !matches!(category, Category::Database) {
                     add_root(value, &entry.path(), category, &mut counted);
                 }

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
 
-use crate::ark::ArkHost;
 use crate::config::BindChoice;
+use crate::data_core::DataCoreHost;
 use crate::device;
 
 const KNOWN_PEERS_KEY: &str = "sync.peers";
@@ -57,7 +57,7 @@ pub(crate) fn pair_escalation_bind(choice: BindChoice) -> SyncBind {
 }
 
 pub(crate) async fn resolve_boot_bind(
-    ark: &ArkHost,
+    data_core: &DataCoreHost,
     choice: BindChoice,
     device_id: &str,
     has_stored_ticket: bool,
@@ -66,8 +66,8 @@ pub(crate) async fn resolve_boot_bind(
         BindChoice::Loopback => Ok(SyncBind::Loopback),
         BindChoice::Lan => Ok(SyncBind::AllInterfaces),
         BindChoice::Auto => {
-            let known = get_sync_kv(ark, KNOWN_PEERS_KEY).await;
-            let removed = get_sync_kv(ark, REMOVED_PEERS_KEY).await;
+            let known = get_sync_kv(data_core, KNOWN_PEERS_KEY).await;
+            let removed = get_sync_kv(data_core, REMOVED_PEERS_KEY).await;
             Ok(boot_bind(
                 has_paired_peers(known.as_deref(), removed.as_deref(), device_id)
                     || has_stored_ticket,
@@ -76,8 +76,8 @@ pub(crate) async fn resolve_boot_bind(
     }
 }
 
-async fn get_sync_kv(ark: &ArkHost, key: &str) -> Option<String> {
-    let value = ark.call("kv.get", json!({ "key": key })).await.ok()?;
+async fn get_sync_kv(data_core: &DataCoreHost, key: &str) -> Option<String> {
+    let value = data_core.call("kv.get", json!({ "key": key })).await.ok()?;
     value.as_str().map(str::to_owned)
 }
 
@@ -124,7 +124,7 @@ pub(crate) async fn resolve_sync_port(
 }
 
 pub(crate) async fn start_sync(
-    ark: &Arc<ArkHost>,
+    data_core: &Arc<DataCoreHost>,
     device_id: &str,
     device_name: &str,
     sync_port: u16,
@@ -138,25 +138,26 @@ pub(crate) async fn start_sync(
     // The sync shared secret likewise stays out of argv; like the Desktop
     // Engine it is read from the environment when present.
     let auth_secret = engine_base::brand::env("AUTH_SECRET");
-    ark.call(
-        "sync.start",
-        json!({
-            "space_id": device::resolve_space_id(),
-            "device_id": device_id,
-            "device_name": device_name,
-            "app_version": engine_base::build_info::display_version(),
-            "port": sync_port,
-            "seed_addresses": null,
-            "use_iroh": true,
-            "bind": bind,
-            "discovery_enabled": false,
-            "pairing_connect": false,
-            "auth_secret": auth_secret,
-            "iroh_peer_ticket": peer_ticket,
-            "iroh_relay_url": iroh_relay_url,
-        }),
-    )
-    .await?;
+    data_core
+        .call(
+            "sync.start",
+            json!({
+                "space_id": device::resolve_space_id(),
+                "device_id": device_id,
+                "device_name": device_name,
+                "app_version": engine_base::build_info::display_version(),
+                "port": sync_port,
+                "seed_addresses": null,
+                "use_iroh": true,
+                "bind": bind,
+                "discovery_enabled": false,
+                "pairing_connect": false,
+                "auth_secret": auth_secret,
+                "iroh_peer_ticket": peer_ticket,
+                "iroh_relay_url": iroh_relay_url,
+            }),
+        )
+        .await?;
     Ok(())
 }
 
@@ -169,10 +170,10 @@ pub(crate) struct OwnPairingTicket {
 /// binds (relay homing can take a moment). `None` when no ticket appeared
 /// within the bounded wait — the lock file is still written without one.
 pub(crate) async fn own_pairing_ticket(
-    ark: &Arc<ArkHost>,
+    data_core: &Arc<DataCoreHost>,
 ) -> Result<Option<OwnPairingTicket>, String> {
     for _ in 0..100 {
-        let value = ark.call("sync.ticket", json!({})).await?;
+        let value = data_core.call("sync.ticket", json!({})).await?;
         if let Some(ticket) = value.as_str().filter(|ticket| !ticket.is_empty()) {
             let address = kernel::iroh_transport::from_pairing_ticket(ticket)?;
             let envelope = domain::sync_contracts::pairing_ticket::encode_pairing_ticket(

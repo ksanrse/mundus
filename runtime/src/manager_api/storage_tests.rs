@@ -24,7 +24,7 @@ fn storage_breakdown_splits_known_dirs_and_buckets_the_rest() {
     let root = dir.path();
     put(root, "ark.db", 4096);
     put(root, "ark.db-wal", 10);
-    put(root, "backups/ark-backup.db", 100);
+    put(root, "backups/data-core-backup.db", 100);
     put(root, "backups/ark.db-shm", 5);
     put(root, "models/other.bin", 30);
     put(root, "packages/blobs/deadbeef.bin", 400);
@@ -153,14 +153,14 @@ async fn dev_engine_inventory_uses_installed_data_and_packages() {
     put(dev.path(), "dev-only-storage-fixture/payload", 123);
     put(dev.path(), "packages/dev-only-package-fixture/payload", 456);
     // The page breakdown is fetched from the kernel, so the test engine
-    // hosts a real (fixture) ARK like the data tests do.
-    let ark = std::sync::Arc::new(
-        crate::ark_host::ArkHost::open(dev.path().join("ark.db").to_str().unwrap())
+    // hosts a real (fixture) DataCore like the data tests do.
+    let data_core = std::sync::Arc::new(
+        crate::data_core_host::DataCoreHost::open(dev.path().join("ark.db").to_str().unwrap())
             .await
             .unwrap(),
     );
     let value = state
-        .data_storage(&dev.path().join("packages"), &ark)
+        .data_storage(&dev.path().join("packages"), &data_core)
         .await
         .unwrap();
     assert_eq!(
@@ -171,9 +171,10 @@ async fn dev_engine_inventory_uses_installed_data_and_packages() {
     assert!(!response.contains("dev-only-storage-fixture"));
     assert!(!response.contains("dev-only-package-fixture"));
     assert!(!response.contains(&dev.path().to_string_lossy().into_owned()));
-    let ark = std::sync::Arc::try_unwrap(ark);
-    let ark = ark.unwrap_or_else(|_| panic!("test released ARK handles"));
-    ark.shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
+    let data_core = std::sync::Arc::try_unwrap(data_core);
+    let data_core = data_core.unwrap_or_else(|_| panic!("test released DataCore handles"));
+    data_core
+        .shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
         .await
         .unwrap();
 }

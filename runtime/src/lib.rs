@@ -4,10 +4,10 @@
 // and in test builds, which carry platform-gated fixtures.
 #![cfg_attr(any(test, not(windows)), allow(dead_code))]
 
-// Mundus backend — headless ARK host runtime.
+// Mundus backend — headless DataCore host runtime.
 //
 // Этот крейт extracted из Electron-шелла в Phase 0 pivot. Содержит
-// весь backend layer без UI: WS server, in-process ARK host, singleton,
+// весь backend layer без UI: WS server, in-process DataCore host, singleton,
 // lock-file discovery, протокол handshake, auth, LAN sync wiring.
 //
 // Используется двумя binaries:
@@ -24,9 +24,9 @@
 pub use engine_base::*;
 
 // Package runtime removed: the Engine no longer hosts legacy packages,
-// worker processes, grants or the package store. The in-process ARK host and
+// worker processes, grants or the package store. The in-process DataCore host and
 // the native-app registry stay in the Engine.
-pub mod ark_host;
+pub mod data_core_host;
 pub mod native_apps;
 
 pub mod appearance;

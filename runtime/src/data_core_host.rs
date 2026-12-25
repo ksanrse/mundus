@@ -1,30 +1,30 @@
-// In-process ARK host — wraps `kernel::service::ArkService` directly.
+// In-process DataCore host — wraps `kernel::service::DataCoreService` directly.
 // (Was: supervisor for the kernel-rpc child process over newline-delimited
-// JSON-RPC. The sidecar is gone; the Engine hosts ARK as a library now.)
+// JSON-RPC. The sidecar is gone; the Engine hosts DataCore as a library now.)
 
-use kernel::service::ArkService;
+use kernel::service::DataCoreService;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::broadcast;
 
 #[derive(Debug, Error)]
-pub enum ArkHostError {
+pub enum DataCoreHostError {
     #[error("JSON: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("ark service returned error: {0}")]
+    #[error("DataCore service returned error: {0}")]
     RpcError(String),
-    #[error("ark service unavailable: {0}")]
+    #[error("DataCore service unavailable: {0}")]
     Unavailable(String),
 }
 
-pub type ArkResult<T> = Result<T, ArkHostError>;
+pub type DataCoreResult<T> = Result<T, DataCoreHostError>;
 
-impl From<kernel::service::ArkServiceError> for ArkHostError {
-    fn from(error: kernel::service::ArkServiceError) -> Self {
+impl From<kernel::service::DataCoreServiceError> for DataCoreHostError {
+    fn from(error: kernel::service::DataCoreServiceError) -> Self {
         match error {
-            kernel::service::ArkServiceError::Request(message) => Self::RpcError(message),
-            kernel::service::ArkServiceError::Busy(message) => {
-                Self::RpcError(format!("ark service busy: {message}"))
+            kernel::service::DataCoreServiceError::Request(message) => Self::RpcError(message),
+            kernel::service::DataCoreServiceError::Busy(message) => {
+                Self::RpcError(format!("DataCore service busy: {message}"))
             }
             other => Self::Unavailable(other.to_string()),
         }
@@ -34,7 +34,7 @@ impl From<kernel::service::ArkServiceError> for ArkHostError {
 /// Same wire shape the sidecar returned; kept so the ~36 runtime callers and
 /// the `{"ok","data","error"}` contract stay unchanged.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ArkResponse {
+pub struct DataCoreResponse {
     pub ok: bool,
     #[serde(default)]
     pub data: serde_json::Value,
@@ -42,18 +42,18 @@ pub struct ArkResponse {
     pub error: Option<String>,
 }
 
-/// In-process ARK service handle. Requests are dispatched to the service's
+/// In-process DataCore service handle. Requests are dispatched to the service's
 /// dedicated worker thread (sequential, FIFO — same ordering the sidecar's
 /// serial stdin loop provided, so single-writer/transaction semantics are
 /// unchanged). Events arrive from the service's broadcast bus and are
 /// re-published on `events_tx` together with engine-side `emit_event`s.
-pub struct ArkHost {
-    service: Option<ArkService>,
+pub struct DataCoreHost {
+    service: Option<DataCoreService>,
     events_tx: broadcast::Sender<(String, serde_json::Value)>,
     events_task: Option<tokio::task::JoinHandle<()>>,
 }
 
-impl Drop for ArkHost {
+impl Drop for DataCoreHost {
     fn drop(&mut self) {
         if let Some(events_task) = self.events_task.take() {
             events_task.abort();
@@ -61,27 +61,27 @@ impl Drop for ArkHost {
     }
 }
 
-impl ArkHost {
-    /// Trusted package-install seam. The ARK side owns the SQLite transaction;
+impl DataCoreHost {
+    /// Trusted package-install seam. The DataCore side owns the SQLite transaction;
     /// callers never receive a database handle or issue arbitrary SQL.
-    /// Open (create if needed) the ARK database at `db_path` and start the
-    /// service worker. Same semantics as the old `ArkHost::spawn` + `init`.
-    pub async fn open(db_path: &str) -> ArkResult<Self> {
+    /// Open (create if needed) the DataCore database at `db_path` and start the
+    /// service worker. Same semantics as the old `DataCoreHost::spawn` + `init`.
+    pub async fn open(db_path: &str) -> DataCoreResult<Self> {
         // Host config: the real %SystemRoot%, resolved once here via
         // GetSystemWindowsDirectoryW. kernel marks exes under it as system
         // apps; a request param would let clients lie about that, so it lives
         // in construction-time config. On failure we warn and pass None —
         // nothing gets misclassified.
-        let service = ArkService::open_with_host_config(
+        let service = DataCoreService::open_with_host_config(
             db_path,
-            kernel::service::ArkHostConfig {
+            kernel::service::DataCoreHostConfig {
                 windows_dir: system_windows_dir().map(str::to_string),
             },
         )
         .await
         .map_err(|error| {
-            ArkHostError::RpcError(format!(
-                "failed to open ARK database at {db_path} (locked by a stale kernel-rpc \
+            DataCoreHostError::RpcError(format!(
+                "failed to open DataCore database at {db_path} (locked by a stale kernel-rpc \
                  or another Engine?): {error}"
             ))
         })?;
@@ -108,36 +108,36 @@ impl ArkHost {
         })
     }
 
-    /// Execute one ARK request — same `{"operation": "...", ...params}`
+    /// Execute one DataCore request — same `{"operation": "...", ...params}`
     /// envelope and `{"ok","data","error"}` response shape as the sidecar had.
     /// `ok:false` errors stay *responses* (callers inspect them); only a dead
-    /// service maps to `Err(ArkHostError::Unavailable)`.
+    /// service maps to `Err(DataCoreHostError::Unavailable)`.
     pub async fn request(
         &self,
         operation: &str,
         params: serde_json::Value,
-    ) -> ArkResult<ArkResponse> {
+    ) -> DataCoreResult<DataCoreResponse> {
         let service = self
             .service
             .as_ref()
-            .expect("ArkHost service is present until shutdown");
+            .expect("DataCoreHost service is present until shutdown");
         match service.call(operation, params).await {
-            Ok(data) => Ok(ArkResponse {
+            Ok(data) => Ok(DataCoreResponse {
                 ok: true,
                 data,
                 error: None,
             }),
-            Err(kernel::service::ArkServiceError::Request(error)) => Ok(ArkResponse {
+            Err(kernel::service::DataCoreServiceError::Request(error)) => Ok(DataCoreResponse {
                 ok: false,
                 data: serde_json::Value::Null,
                 error: Some(error),
             }),
-            Err(kernel::service::ArkServiceError::Busy(error)) => Ok(ArkResponse {
+            Err(kernel::service::DataCoreServiceError::Busy(error)) => Ok(DataCoreResponse {
                 ok: false,
                 data: serde_json::Value::Null,
-                error: Some(format!("ark service busy: {error}")),
+                error: Some(format!("DataCore service busy: {error}")),
             }),
-            Err(error) => Err(ArkHostError::Unavailable(error.to_string())),
+            Err(error) => Err(DataCoreHostError::Unavailable(error.to_string())),
         }
     }
 
@@ -145,7 +145,7 @@ impl ArkHost {
         self.events_tx.subscribe()
     }
     /// Публикует engine-side событие в общий broadcast — все подключённые WS
-    /// клиенты получат его как обычный ark event. Для событий, которые
+    /// клиенты получат его как обычный DataCore event. Для событий, которые
     /// порождает сам runtime (например `db_restored` после `db_backup_restore`:
     /// Core завершает restore синхронным ответом и сам события не шлёт).
     pub fn emit_event(&self, payload: serde_json::Value) {
@@ -153,19 +153,19 @@ impl ArkHost {
             let _ = self.events_tx.send((name.to_owned(), payload));
         }
     }
-    /// Diagnostics: number of ARK handler panics the service worker caught
+    /// Diagnostics: number of DataCore handler panics the service worker caught
     /// (each followed by a DB reopen).
     pub fn panic_count(&self) -> u64 {
         self.service
             .as_ref()
-            .expect("ArkHost service is present until shutdown")
+            .expect("DataCoreHost service is present until shutdown")
             .panic_count()
     }
 
-    /// Stop accepting work and wait for the ARK worker to close its database
+    /// Stop accepting work and wait for the DataCore worker to close its database
     /// owner before returning. Call this during orderly Engine shutdown and
     /// before removing a database directory in tests.
-    pub async fn shutdown(mut self, deadline: std::time::Instant) -> ArkResult<()> {
+    pub async fn shutdown(mut self, deadline: std::time::Instant) -> DataCoreResult<()> {
         if let Some(events_task) = self.events_task.take() {
             events_task.abort();
             let _ = events_task.await;
@@ -173,7 +173,7 @@ impl ArkHost {
         let service = self
             .service
             .take()
-            .expect("ArkHost service is present until shutdown");
+            .expect("DataCoreHost service is present until shutdown");
         service.shutdown(deadline).await.map_err(Into::into)
     }
 }
@@ -209,7 +209,7 @@ fn system_windows_dir() -> Option<&'static str> {
 mod tests {
     use super::*;
 
-    async fn shutdown(host: ArkHost) {
+    async fn shutdown(host: DataCoreHost) {
         host.shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
             .await
             .unwrap();
@@ -222,14 +222,14 @@ mod tests {
     async fn request_returns_ok_data_and_error_envelopes() {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("ark.db");
-        let host = ArkHost::open(db_path.to_str().unwrap()).await.unwrap();
+        let host = DataCoreHost::open(db_path.to_str().unwrap()).await.unwrap();
 
         let failed = host
             .request("objects.get", serde_json::json!({"id": "missing"}))
             .await
             .unwrap();
         // unknown/missing object returns null data or an error envelope —
-        // either way it must be a well-formed ArkResponse, not an Err.
+        // either way it must be a well-formed DataCoreResponse, not an Err.
         assert!(failed.ok || failed.error.is_some());
 
         let malformed = host
@@ -244,7 +244,7 @@ mod tests {
     #[tokio::test]
     async fn saturated_request_uses_the_existing_error_envelope() {
         let dir = tempfile::tempdir().unwrap();
-        let host = ArkHost::open(dir.path().join("ark.db").to_str().unwrap())
+        let host = DataCoreHost::open(dir.path().join("ark.db").to_str().unwrap())
             .await
             .unwrap();
 
@@ -254,7 +254,7 @@ mod tests {
                 serde_json::json!({ "payload": "x".repeat(9 * 1024 * 1024) }),
             )
             .await
-            .expect("admission errors remain ArkResponse values");
+            .expect("admission errors remain DataCoreResponse values");
         assert!(!response.ok);
         assert!(response.error.unwrap().contains("admission size limits"));
         shutdown(host).await;
@@ -263,20 +263,20 @@ mod tests {
     #[tokio::test]
     async fn emit_event_reaches_subscribers() {
         let dir = tempfile::tempdir().unwrap();
-        let host = ArkHost::open(dir.path().join("ark.db").to_str().unwrap())
+        let host = DataCoreHost::open(dir.path().join("ark.db").to_str().unwrap())
             .await
             .unwrap();
         let mut rx = host.subscribe_events();
-        host.emit_event(serde_json::json!({"event": "ark_host_test_event"}));
+        host.emit_event(serde_json::json!({"event": "data_core_host_test_event"}));
         let (name, _) = tokio::time::timeout(std::time::Duration::from_secs(60), rx.recv())
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(name, "ark_host_test_event");
+        assert_eq!(name, "data_core_host_test_event");
         shutdown(host).await;
     }
 
-    /// the real %SystemRoot% is resolved at ArkHost::open and fed to
+    /// the real %SystemRoot% is resolved at DataCoreHost::open and fed to
     /// usage analytics as host config — no request param, no env guess.
     #[tokio::test]
     async fn analytics_marks_system_app_from_host_windows_dir() {
@@ -284,7 +284,7 @@ mod tests {
             return; // non-Windows host: nothing to classify
         };
         let dir = tempfile::tempdir().unwrap();
-        let host = ArkHost::open(dir.path().join("ark.db").to_str().unwrap())
+        let host = DataCoreHost::open(dir.path().join("ark.db").to_str().unwrap())
             .await
             .unwrap();
         let exe = format!("{windows_dir}\\explorer.exe");

@@ -1,4 +1,4 @@
-//! Engine-owned, per-device appearance preferences. Never stored in ARK/sync.
+//! Engine-owned, per-device appearance preferences. Never stored in DataCore/sync.
 //!
 //! Unscoped `appearance.get`/`appearance.set` keep their original shape for
 //! Manager backward compatibility. Scoped `{app_id}` / `{app_id, patch}`

@@ -1,6 +1,6 @@
 //! Mundus Server — the autonomous headless host for the DataCore kernel.
 //!
-//! Same `kernel::service::ArkService` the Desktop Engine hosts in-process,
+//! Same `kernel::service::DataCoreService` the Desktop Engine hosts in-process,
 //! same sync operations and wire names, but none of the desktop modules: no
 //! tray, no updater, no usage tracker, no supervisor. The binary owns one
 //! data dir (exactly one SQLite writer per dir — it refuses a dir that holds
@@ -15,11 +15,11 @@
 //!           `mundus-server.lock.json` inside
 //!   control `127.0.0.1:<http_port>` with `Authorization: Bearer <token>`
 
-mod ark;
 mod client;
 mod commands;
 mod config;
 mod control;
+mod data_core;
 mod device;
 mod dirs;
 mod errors;

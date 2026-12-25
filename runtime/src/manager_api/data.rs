@@ -5,7 +5,7 @@
 //! visible alongside the first-party core types.
 
 use super::ManagerState;
-use crate::ark_host::ArkHost;
+use crate::data_core_host::DataCoreHost;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -43,8 +43,8 @@ fn registered_types(data: &Value) -> Vec<RegisteredType> {
 
 /// The registry read is additive to the summary: when it fails the buckets
 /// still emit, just without registry names and order.
-async fn fetch_registry(ark: &Arc<ArkHost>) -> Vec<RegisteredType> {
-    match ark.request("types.list", json!({})).await {
+async fn fetch_registry(data_core: &Arc<DataCoreHost>) -> Vec<RegisteredType> {
+    match data_core.request("types.list", json!({})).await {
         Ok(response) if response.ok => registered_types(&response.data),
         Ok(response) => {
             tracing::warn!(
@@ -140,12 +140,12 @@ fn newest_version(recorded: &str, candidate: &str) -> bool {
 }
 
 impl ManagerState {
-    pub async fn data_summary(&self, ark: &Arc<ArkHost>) -> Result<Value, String> {
-        let rows = ark
+    pub async fn data_summary(&self, data_core: &Arc<DataCoreHost>) -> Result<Value, String> {
+        let rows = data_core
             .request("objects.list", json!({"summaries": true}))
             .await
             .map_err(|e| e.to_string())?;
-        let registry = fetch_registry(ark).await;
+        let registry = fetch_registry(data_core).await;
         let (types, total) = collect_type_buckets(
             rows.data.as_array().map(Vec::as_slice).unwrap_or_default(),
             &registry,
@@ -157,12 +157,12 @@ impl ManagerState {
         }))
     }
 
-    pub async fn data_types(&self, ark: &Arc<ArkHost>) -> Result<Value, String> {
-        let response = ark
+    pub async fn data_types(&self, data_core: &Arc<DataCoreHost>) -> Result<Value, String> {
+        let response = data_core
             .request("objects.list", json!({"summaries": true}))
             .await
             .map_err(|e| e.to_string())?;
-        let registry = fetch_registry(ark).await;
+        let registry = fetch_registry(data_core).await;
         let (types, _) = collect_type_buckets(
             response
                 .data
@@ -174,7 +174,11 @@ impl ManagerState {
         Ok(Value::Array(types))
     }
 
-    pub async fn data_list(&self, ark: &Arc<ArkHost>, params: &Value) -> Result<Value, String> {
+    pub async fn data_list(
+        &self,
+        data_core: &Arc<DataCoreHost>,
+        params: &Value,
+    ) -> Result<Value, String> {
         let limit = bounded_limit(params.get("limit"), MAX_BROWSE_PAGE)?;
         let offset = parse_cursor(params.get("cursor"))?;
         // One unfiltered read keeps registered and package-defined types in
@@ -183,7 +187,7 @@ impl ManagerState {
             .get("type_id")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let response = ark
+        let response = data_core
             .request("objects.list", json!({"summaries": true}))
             .await
             .map_err(|e| e.to_string())?;
@@ -201,7 +205,11 @@ impl ManagerState {
         Ok(json!({"items": items, "next_cursor": next_cursor}))
     }
 
-    pub async fn data_search(&self, ark: &Arc<ArkHost>, params: &Value) -> Result<Value, String> {
+    pub async fn data_search(
+        &self,
+        data_core: &Arc<DataCoreHost>,
+        params: &Value,
+    ) -> Result<Value, String> {
         let query = params
             .get("query")
             .and_then(Value::as_str)
@@ -210,7 +218,7 @@ impl ManagerState {
         if query.is_empty() || query.len() > 256 {
             return Err("invalid-query".into());
         }
-        let response = ark
+        let response = data_core
             .request("objects.list", json!({"query": query}))
             .await
             .map_err(|e| e.to_string())?;
@@ -227,7 +235,7 @@ impl ManagerState {
         if ids.is_empty() {
             return Ok(json!({"items": [], "truncated": false}));
         }
-        let objects = ark
+        let objects = data_core
             .request("objects.list", json!({"ids": ids}))
             .await
             .map_err(|e| e.to_string())?;

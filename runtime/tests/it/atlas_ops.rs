@@ -1,6 +1,6 @@
 use engine::appearance::AppearanceStore;
 use engine::engine_dispatch::DispatchClient;
-use kernel::service::ArkService;
+use kernel::service::DataCoreService;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
@@ -24,7 +24,7 @@ fn note(id: &str, title: &str) -> Value {
 async fn atlas_ten_operations_through_ark_service_and_appearance_handler() {
     let directory = tempfile::tempdir().expect("atlas ops temp dir");
     let db_path = directory.path().join("ark.db");
-    let service = ArkService::open(db_path.to_string_lossy().into_owned())
+    let service = DataCoreService::open(db_path.to_string_lossy().into_owned())
         .await
         .expect("service opens");
 

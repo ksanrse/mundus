@@ -145,7 +145,7 @@ async fn stop(target: &Target) -> Result<ExitCode, String> {
     };
     client.post("/v1/admin/shutdown", &json!({})).await?;
     // Confirm the graceful stop: the server removes its lock file during
-    // shutdown, after the ARK writer has closed. The deadline safely exceeds
+    // shutdown, after the DataCore writer has closed. The deadline safely exceeds
     // the server's worst-case bounded graceful path (see shutdown.rs).
     let lock = lock_path(target);
     let deadline = Instant::now() + CLI_STOP_TIMEOUT;
@@ -154,7 +154,8 @@ async fn stop(target: &Target) -> Result<ExitCode, String> {
     }
     if lock.exists() {
         return Err(format!(
-            "server did not stop within {CLI_STOP_TIMEOUT:?} of the shutdown request              (worst-case graceful path is {GRACEFUL_SHUTDOWN_BUDGET:?})"
+            "server did not stop within {CLI_STOP_TIMEOUT:?} of the shutdown request \
+             (worst-case graceful path is {GRACEFUL_SHUTDOWN_BUDGET:?})"
         ));
     }
     println!("mundus-server stopped");

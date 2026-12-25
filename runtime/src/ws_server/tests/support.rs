@@ -1,15 +1,18 @@
 use super::*;
-pub(super) async fn production_ws_fixture(
-) -> (tempfile::TempDir, Arc<crate::ark_host::ArkHost>, WsServer) {
+pub(super) async fn production_ws_fixture() -> (
+    tempfile::TempDir,
+    Arc<crate::data_core_host::DataCoreHost>,
+    WsServer,
+) {
     let dir = tempfile::tempdir().unwrap();
 
-    let ark = Arc::new(
-        crate::ark_host::ArkHost::open(&dir.path().join("ark.db").to_string_lossy())
+    let data_core = Arc::new(
+        crate::data_core_host::DataCoreHost::open(&dir.path().join("ark.db").to_string_lossy())
             .await
             .unwrap(),
     );
     let ws = WsServer::bind(
-        ark.clone(),
+        data_core.clone(),
         "test-token".repeat(8),
         dir.path().to_path_buf(),
         Arc::new(crate::app_index::AppIndex::new(dir.path(), dir.path().join("icons")).unwrap()),
@@ -20,12 +23,14 @@ pub(super) async fn production_ws_fixture(
     )
     .await
     .unwrap();
-    (dir, ark, ws)
+    (dir, data_core, ws)
 }
 
-pub(super) async fn shutdown_test_ark(ark: Arc<crate::ark_host::ArkHost>) {
-    let ark = Arc::try_unwrap(ark).unwrap_or_else(|_| panic!("test still owns ArkHost handles"));
-    ark.shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
+pub(super) async fn shutdown_test_ark(data_core: Arc<crate::data_core_host::DataCoreHost>) {
+    let data_core = Arc::try_unwrap(data_core)
+        .unwrap_or_else(|_| panic!("test still owns DataCoreHost handles"));
+    data_core
+        .shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
         .await
         .unwrap();
 }

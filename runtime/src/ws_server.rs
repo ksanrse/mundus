@@ -13,9 +13,9 @@ use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::app_index::AppIndex;
-use crate::ark_host::ArkHost;
 use crate::auth;
 use crate::command_bus::{ClientId, CommandBus, CommandBusEvent, CommandManifest};
+use crate::data_core_host::DataCoreHost;
 use crate::db_backup;
 use crate::diagnostics::{RpcDiagnostics, SharedRpcDiagnostics};
 use crate::file_index::{FileIndex, FileIndexSettingsPatch};

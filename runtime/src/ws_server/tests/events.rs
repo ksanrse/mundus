@@ -21,7 +21,7 @@ fn note_write(id: &str) -> serde_json::Value {
 
 #[tokio::test]
 async fn an_object_written_over_rpc_reaches_the_websocket_subscriber() {
-    let (_dir, ark, server) = production_ws_fixture().await;
+    let (_dir, data_core, server) = production_ws_fixture().await;
     let shutdown = server.shutdown_handle();
     let port = server.port();
     let task = tokio::spawn(server.run());
@@ -59,7 +59,7 @@ async fn an_object_written_over_rpc_reaches_the_websocket_subscriber() {
     drop(socket);
     shutdown.shutdown().await.unwrap();
     task.await.unwrap().unwrap();
-    shutdown_test_ark(ark).await;
+    shutdown_test_ark(data_core).await;
 }
 
 /// Minimal HTTP/1.1 POST: the engine API's own client is not a dependency of
@@ -95,7 +95,7 @@ async fn post_json(port: u16, path: &str, token: &str, body: &str) -> (u16, serd
 
 #[tokio::test]
 async fn an_object_written_over_http_reaches_another_websocket_subscriber() {
-    let (_dir, ark, server) = production_ws_fixture().await;
+    let (_dir, data_core, server) = production_ws_fixture().await;
     let token = "test-token".repeat(8);
     let dispatcher = server.dispatcher();
     let ws_shutdown = server.shutdown_handle();
@@ -155,5 +155,5 @@ async fn an_object_written_over_http_reaches_another_websocket_subscriber() {
     drop(api_dir);
     ws_shutdown.shutdown().await.unwrap();
     ws_task.await.unwrap().unwrap();
-    shutdown_test_ark(ark).await;
+    shutdown_test_ark(data_core).await;
 }

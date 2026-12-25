@@ -3,7 +3,7 @@
 //! Two duties, both off the hot path:
 //!   * `usage_sync_log` compaction in ark.db — the superseded-ref rule lives
 //!     in kernel (`compact_usage_sync_log` op); here we only drive it in
-//!     bounded batches with a pause between calls, so the serial ARK worker
+//!     bounded batches with a pause between calls, so the serial DataCore worker
 //!     stays responsive and no write lock is held across the sweep;
 //!   * `file-index.db` prune + bounded VACUUM (policy in
 //!     `file_index::maintenance`), on a blocking thread.
@@ -20,7 +20,7 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use tokio::task::JoinHandle;
 
-use crate::ark_host::ArkHost;
+use crate::data_core_host::DataCoreHost;
 use crate::file_index::FileIndex;
 
 const LAST_RUN_KEY: &str = "mundus.last_storage_maintenance_ts";
@@ -44,8 +44,8 @@ fn initial_delay_ms() -> u64 {
         .unwrap_or(180_000)
 }
 
-async fn read_last_run(ark: &ArkHost) -> Option<DateTime<Utc>> {
-    let resp = ark
+async fn read_last_run(data_core: &DataCoreHost) -> Option<DateTime<Utc>> {
+    let resp = data_core
         .request("kv.get", json!({ "key": LAST_RUN_KEY }))
         .await
         .ok()?;
@@ -54,8 +54,8 @@ async fn read_last_run(ark: &ArkHost) -> Option<DateTime<Utc>> {
         .map(|d| d.with_timezone(&Utc))
 }
 
-async fn write_last_run(ark: &ArkHost) {
-    let _ = ark
+async fn write_last_run(data_core: &DataCoreHost) {
+    let _ = data_core
         .request(
             "kv.set",
             json!({ "key": LAST_RUN_KEY, "value": Utc::now().to_rfc3339() }),
@@ -68,8 +68,8 @@ async fn write_last_run(ark: &ArkHost) {
 /// no origin gets the journal-head bound, every one is bounded by its
 /// contiguous cursor. The `get_sync_kv` error propagates: a failed read
 /// must surface as a maintenance failure, not silently pin own refs.
-async fn own_usage_device_id(ark: &ArkHost) -> Result<Option<String>, String> {
-    let resp = ark
+async fn own_usage_device_id(data_core: &DataCoreHost) -> Result<Option<String>, String> {
+    let resp = data_core
         .request("kv.get", json!({ "key": "usage_tracker.device_id" }))
         .await
         .map_err(|e| e.to_string())?;
@@ -91,11 +91,11 @@ fn compact_params(own_device_id: Option<&str>) -> serde_json::Value {
     params
 }
 
-async fn compact_usage_sync_log(ark: &ArkHost) -> Result<u64, String> {
-    let params = compact_params(own_usage_device_id(ark).await?.as_deref());
+async fn compact_usage_sync_log(data_core: &DataCoreHost) -> Result<u64, String> {
+    let params = compact_params(own_usage_device_id(data_core).await?.as_deref());
     let mut total = 0_u64;
     for _ in 0..COMPACT_MAX_BATCHES {
-        let resp = ark
+        let resp = data_core
             .request("usage.log.compact", params.clone())
             .await
             .map_err(|e| e.to_string())?;
@@ -113,14 +113,14 @@ async fn compact_usage_sync_log(ark: &ArkHost) -> Result<u64, String> {
     ))
 }
 
-pub fn spawn(ark: Arc<ArkHost>, file_index: Arc<FileIndex>) -> JoinHandle<()> {
+pub fn spawn(data_core: Arc<DataCoreHost>, file_index: Arc<FileIndex>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let interval = std::time::Duration::from_secs(interval_hours() * 3600);
         let mut wait = std::time::Duration::from_millis(initial_delay_ms());
         loop {
             tokio::time::sleep(wait).await;
             wait = interval;
-            let due = match read_last_run(&ark).await {
+            let due = match read_last_run(&data_core).await {
                 Some(last) => {
                     Utc::now().signed_duration_since(last)
                         >= chrono::Duration::hours(interval_hours() as i64)
@@ -130,7 +130,7 @@ pub fn spawn(ark: Arc<ArkHost>, file_index: Arc<FileIndex>) -> JoinHandle<()> {
             if !due {
                 continue;
             }
-            match compact_usage_sync_log(&ark).await {
+            match compact_usage_sync_log(&data_core).await {
                 Ok(0) => {}
                 Ok(deleted) => {
                     tracing::info!(deleted, "usage_sync_log compaction done")
@@ -158,7 +158,7 @@ pub fn spawn(ark: Arc<ArkHost>, file_index: Arc<FileIndex>) -> JoinHandle<()> {
                 Ok(Err(e)) => tracing::warn!(error = %e, "file-index maintenance failed"),
                 Err(e) => tracing::warn!(error = %e, "file-index maintenance task failed"),
             }
-            write_last_run(&ark).await;
+            write_last_run(&data_core).await;
         }
     })
 }

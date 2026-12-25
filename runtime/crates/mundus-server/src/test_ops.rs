@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::ark::ArkHost;
+use crate::data_core::DataCoreHost;
 
 pub(crate) async fn handle(
-    ark: &Arc<ArkHost>,
+    data_core: &Arc<DataCoreHost>,
     device_id: &str,
     device_name: &str,
     body: &Value,
@@ -20,24 +20,24 @@ pub(crate) async fn handle(
         .and_then(Value::as_str)
         .ok_or_else(|| "test op requires op".to_string())?;
     match operation {
-        "seed" => seed(ark, device_id, device_name, body).await,
+        "seed" => seed(data_core, device_id, device_name, body).await,
         "put" | "upsert" | "upsert_object" => {
             let id = required_id(body)?;
             let title = title(body);
-            upsert_object(ark, device_id, &id, &title).await?;
+            upsert_object(data_core, device_id, &id, &title).await?;
             Ok(json!({ "id": id }))
         }
         "get" => {
             let id = required_id(body)?;
-            ark.call("objects.get", json!({ "id": id })).await
+            data_core.call("objects.get", json!({ "id": id })).await
         }
-        "list" => ark.call("objects.list", json!({})).await,
+        "list" => data_core.call("objects.list", json!({})).await,
         _ => Err(format!("unsupported test op: {operation}")),
     }
 }
 
 async fn seed(
-    ark: &Arc<ArkHost>,
+    data_core: &Arc<DataCoreHost>,
     device_id: &str,
     device_name: &str,
     body: &Value,
@@ -48,75 +48,78 @@ async fn seed(
     let session_id = format!("{id}-session");
     let event_id = format!("{id}-event");
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    upsert_object(ark, device_id, &id, &title).await?;
-    ark.call(
-        "usage.apps.upsert",
-        json!({
-            "tracked_app": {
-                "id": app_id,
-                "platform": "linux",
-                "exePath": "/usr/bin/true",
-                "normalizedExePath": "/usr/bin/true",
-                "processName": "mundus-server-fixture",
-                "displayName": "Mundus server fixture",
-                "publisher": null,
-                "iconRef": null,
-                "firstSeenAt": now,
-                "lastSeenAt": now,
-            },
-            "device_id": device_id,
-        }),
-    )
-    .await?;
-    ark.call(
-        "usage.sessions.upsert",
-        json!({
-            "usage_session": {
-                "id": session_id,
-                "trackedAppId": app_id,
-                "deviceId": device_id,
-                "deviceName": device_name,
-                "platform": "linux",
-                "startedAt": now,
-                "endedAt": null,
-                "runtimeMs": 1000,
-                "foregroundMs": 1000,
-                "idleMs": 0,
-                "windowTitle": title,
-                "processName": "mundus-server-fixture",
-                "exePath": "/usr/bin/true",
-                "pidStart": null,
-                "pidEnd": null,
-                "metaJson": {},
-            },
-            "device_id": device_id,
-        }),
-    )
-    .await?;
-    ark.call(
-        "usage.events.upsert",
-        json!({
-            "usage_event": {
-                "id": event_id,
-                "trackedAppId": app_id,
-                "usageSessionId": session_id,
-                "deviceId": device_id,
-                "deviceName": device_name,
-                "platform": "linux",
-                "occurredAt": now,
-                "kind": "foreground",
-                "windowTitle": title,
-                "processName": "mundus-server-fixture",
-                "exePath": "/usr/bin/true",
-                "pid": null,
-                "isForeground": true,
-                "isIdle": false,
-                "metaJson": {},
-            },
-            "device_id": device_id,
-        }),
-    )
-    .await?;
+    upsert_object(data_core, device_id, &id, &title).await?;
+    data_core
+        .call(
+            "usage.apps.upsert",
+            json!({
+                "tracked_app": {
+                    "id": app_id,
+                    "platform": "linux",
+                    "exePath": "/usr/bin/true",
+                    "normalizedExePath": "/usr/bin/true",
+                    "processName": "mundus-server-fixture",
+                    "displayName": "Mundus server fixture",
+                    "publisher": null,
+                    "iconRef": null,
+                    "firstSeenAt": now,
+                    "lastSeenAt": now,
+                },
+                "device_id": device_id,
+            }),
+        )
+        .await?;
+    data_core
+        .call(
+            "usage.sessions.upsert",
+            json!({
+                "usage_session": {
+                    "id": session_id,
+                    "trackedAppId": app_id,
+                    "deviceId": device_id,
+                    "deviceName": device_name,
+                    "platform": "linux",
+                    "startedAt": now,
+                    "endedAt": null,
+                    "runtimeMs": 1000,
+                    "foregroundMs": 1000,
+                    "idleMs": 0,
+                    "windowTitle": title,
+                    "processName": "mundus-server-fixture",
+                    "exePath": "/usr/bin/true",
+                    "pidStart": null,
+                    "pidEnd": null,
+                    "metaJson": {},
+                },
+                "device_id": device_id,
+            }),
+        )
+        .await?;
+    data_core
+        .call(
+            "usage.events.upsert",
+            json!({
+                "usage_event": {
+                    "id": event_id,
+                    "trackedAppId": app_id,
+                    "usageSessionId": session_id,
+                    "deviceId": device_id,
+                    "deviceName": device_name,
+                    "platform": "linux",
+                    "occurredAt": now,
+                    "kind": "foreground",
+                    "windowTitle": title,
+                    "processName": "mundus-server-fixture",
+                    "exePath": "/usr/bin/true",
+                    "pid": null,
+                    "isForeground": true,
+                    "isIdle": false,
+                    "metaJson": {},
+                },
+                "device_id": device_id,
+            }),
+        )
+        .await?;
     Ok(json!({
         "object_id": id,
         "tracked_app_id": app_id,
@@ -126,36 +129,37 @@ async fn seed(
 }
 
 async fn upsert_object(
-    ark: &Arc<ArkHost>,
+    data_core: &Arc<DataCoreHost>,
     device_id: &str,
     id: &str,
     title: &str,
 ) -> Result<(), String> {
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    ark.call(
-        "objects.upsert",
-        json!({
-            "object": {
-                "id": id,
-                "typeId": "core.note",
-                "typeVersion": "0.2.0",
-                "title": title,
-                "contentJson": {
-                    "type": "doc",
-                    "content": [{
-                        "type": "paragraph",
-                        "content": [{"type": "text", "text": title}],
-                    }],
+    data_core
+        .call(
+            "objects.upsert",
+            json!({
+                "object": {
+                    "id": id,
+                    "typeId": "core.note",
+                    "typeVersion": "0.2.0",
+                    "title": title,
+                    "contentJson": {
+                        "type": "doc",
+                        "content": [{
+                            "type": "paragraph",
+                            "content": [{"type": "text", "text": title}],
+                        }],
+                    },
+                    "propsJson": {"description": title, "kind": "note", "voice": null},
+                    "createdAt": "2026-01-01T00:00:00.000Z",
+                    "updatedAt": now,
+                    "deletedAt": null,
                 },
-                "propsJson": {"description": title, "kind": "note", "voice": null},
-                "createdAt": "2026-01-01T00:00:00.000Z",
-                "updatedAt": now,
-                "deletedAt": null,
-            },
-            "device_id": device_id,
-        }),
-    )
-    .await?;
+                "device_id": device_id,
+            }),
+        )
+        .await?;
     Ok(())
 }
 
