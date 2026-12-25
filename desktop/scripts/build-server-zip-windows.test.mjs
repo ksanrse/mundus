@@ -66,7 +66,10 @@ test("dosDateTime clamps to the DOS range and pins midnight", () => {
   const { dosDate, dosTime } = dosDateTime(Date.UTC(2026, 11, 25, 13, 14, 15) / 1000);
   assert.equal(dosDate, ((2026 - 1980) << 9) | (12 << 5) | 25);
   assert.equal(dosTime, (13 << 11) | (14 << 5) | 7);
-  assert.deepEqual(dosDateTime(Date.UTC(2200, 0, 1) / 1000).dosDate, ((2107 - 1980) << 9) | (1 << 5) | 1);
+  assert.deepEqual(
+    dosDateTime(Date.UTC(2200, 0, 1) / 1000).dosDate,
+    ((2107 - 1980) << 9) | (1 << 5) | 1,
+  );
 });
 
 test("createZip sorts entries and round-trips every payload", () => {
@@ -123,7 +126,9 @@ test("buildServerZip packs a deterministic zip with sidecar and BOM", async () =
     assert.deepEqual(await readFile(first.file), await readFile(second.file));
     // Sidecar matches the zip bytes.
     const sidecar = await readFile(`${first.file}.sha512`, "utf8");
-    const digest = createHash("sha512").update(await readFile(first.file)).digest("hex");
+    const digest = createHash("sha512")
+      .update(await readFile(first.file))
+      .digest("hex");
     assert.equal(sidecar, `${digest}  ${first.stem}.zip\n`);
     // Entries: the installer and the binary, sorted, round-tripping.
     const zip = await readFile(first.file);
@@ -132,7 +137,11 @@ test("buildServerZip packs a deterministic zip with sidecar and BOM", async () =
       entries.map((entry) => entry.name),
       [INSTALLER_NAME, SERVER_BINARY].sort(),
     );
-    inflateEntry(zip, entries.find((entry) => entry.name === SERVER_BINARY), await readFile(binary));
+    inflateEntry(
+      zip,
+      entries.find((entry) => entry.name === SERVER_BINARY),
+      await readFile(binary),
+    );
     inflateEntry(
       zip,
       entries.find((entry) => entry.name === INSTALLER_NAME),
@@ -159,8 +168,14 @@ async function fakeRoot() {
   const root = await tempDir("mundus-srv-root-");
   await mkdir(path.join(root, "desktop"), { recursive: true });
   await mkdir(path.join(root, "runtime", "crates", "engine-base", "src"), { recursive: true });
-  await writeFile(path.join(root, "desktop", "release-versions.json"), JSON.stringify({ win: "0.10.0" }));
-  await writeFile(path.join(root, "toolchain.json"), JSON.stringify({ node: "24.15.0", rust: "1.95.0" }));
+  await writeFile(
+    path.join(root, "desktop", "release-versions.json"),
+    JSON.stringify({ win: "0.10.0" }),
+  );
+  await writeFile(
+    path.join(root, "toolchain.json"),
+    JSON.stringify({ node: "24.15.0", rust: "1.95.0" }),
+  );
   await writeFile(
     path.join(root, "runtime", "crates", "engine-base", "src", "protocol_version.rs"),
     'pub const API_VERSION: &str = "1.0.0";\n',
@@ -187,7 +202,8 @@ test("buildServerZip fails closed when no binary and no bin target exist", async
 test("buildServerZip rejects a malformed commit", async () => {
   const dir = await tempDir("mundus-srv-commit-");
   await assert.rejects(
-    () => buildServerZip({ root: REPO_ROOT, commit: "abc", binary: import.meta.filename, outDir: dir }),
+    () =>
+      buildServerZip({ root: REPO_ROOT, commit: "abc", binary: import.meta.filename, outDir: dir }),
     /40-character/,
   );
 });

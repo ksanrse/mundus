@@ -213,8 +213,10 @@ async function main() {
     const arg = args[i];
     if (arg === "--skip-build") options.skipBuild = true;
     else if (arg === "--skip-if-no-bin-target") options.allowMissingBinTarget = true;
-    else if (arg === "--binary") options.binary = path.resolve(args[++i] ?? fail("--binary needs a value"));
-    else if (arg === "--out-dir") options.outDir = path.resolve(args[++i] ?? fail("--out-dir needs a value"));
+    else if (arg === "--binary")
+      options.binary = path.resolve(args[++i] ?? fail("--binary needs a value"));
+    else if (arg === "--out-dir")
+      options.outDir = path.resolve(args[++i] ?? fail("--out-dir needs a value"));
     else if (arg === "--help" || arg === "-h") {
       console.log(
         "usage: node desktop/scripts/build-server-zip-windows.mjs [--skip-build] [--skip-if-no-bin-target] [--binary PATH] [--out-dir DIR]",
