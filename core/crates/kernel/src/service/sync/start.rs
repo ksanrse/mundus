@@ -163,7 +163,7 @@ pub(crate) async fn handle_start_sync(
             },
             transport,
         );
-        wire_sync_session_events(&sync_session).await;
+        wire_sync_session_events(state, &sync_session).await;
         sync_session.start().await?;
         Some(sync_session)
     } else if transport_choice == TransportChoice::Iroh {
@@ -225,7 +225,7 @@ pub(crate) async fn handle_start_sync(
             },
             iroh_transport.clone(),
         )?;
-        wire_sync_session_events(&sync_session).await;
+        wire_sync_session_events(state, &sync_session).await;
         // Only a `connect_with_pairing_code` start is a pairing intent
         // (`pairing_connect`); boot restores replay the stored ticket for an
         // already-paired endpoint, whose Hello passes on the stored key —

@@ -1,0 +1,224 @@
+//! Closed wire structs for the P2P management protocol (the `mgmt_request` /
+//! `mgmt_response` frames defined in `messages.rs`).
+//!
+//! Parameters are a closed bag: every field is optional, unknown fields are
+//! rejected at deserialize time, and each allowlisted operation accepts only
+//! the fields declared for it — the kernel validates that matrix on both the
+//! origin (fail fast before sending) and the target (authoritative gate), so
+//! a future operation cannot smuggle data past an old peer's parser.
+//!
+//! Results carry the typed `status` payload (built by the session itself)
+//! plus a `payload` value that passes the wrapped kernel handler's output
+//! through unchanged. The operation allowlist — not the payload shape — is
+//! what keeps the channel closed: the origin can only request allowlisted
+//! operations with closed parameters, and the target only ever answers with
+//! its own handler output for those operations.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::SyncPolicyRuleWire;
+
+/// Closed parameter bag for management operations. Which fields an operation
+/// accepts is validated per operation by the kernel (see
+/// `sync_session::mgmt`); fields an operation does not accept are refused
+/// with `bad_request` instead of being silently ignored.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct MgmtParamsWire {
+    /// `sync.policy.get`/`sync.policy.set`: reserved per-peer policy selector.
+    /// The wrapped kernel operations manage the target's own local profile
+    /// only, so targets refuse this field with `bad_request` for now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_device_id: Option<String>,
+    /// `sync.pair.decline` / `devices.disable`: the subject device id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
+    /// `sync.policy.set`: the policy to write (validated like the local op).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<MgmtPolicySetWire>,
+    /// `diag.summary`: usage time bindings for the wrapped `usage.summary`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bindings: Option<Vec<crate::types::UsageTimeBinding>>,
+    /// `diag.summary`: optional inclusive range start for `usage.summary`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range_start: Option<String>,
+    /// `diag.summary`: optional inclusive range end for `usage.summary`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range_end: Option<String>,
+    /// `diag.conflicts`: the object whose merge conflicts are listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_id: Option<String>,
+    /// `diag.conflicts`: optional single merge unit; absent lists every unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<crate::task_merge::TaskMergeUnit>,
+}
+
+/// The policy payload of `sync.policy.set`, mirroring the local
+/// `sync.policy.set` operation's inputs so the target validates them exactly
+/// like a local write (rule count bound, filter parsing, expected revision).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MgmtPolicySetWire {
+    pub profile_id: String,
+    pub name: String,
+    pub active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revision: Option<i64>,
+    #[serde(default)]
+    pub rules: Vec<SyncPolicyRuleWire>,
+}
+
+/// The `status` operation payload: the target's own identity and its
+/// authenticated peer set. Deliberately free of secrets — the CLI redacts
+/// before printing anyway.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MgmtStatusWire {
+    pub device_id: String,
+    pub device_name: String,
+    pub running: bool,
+    pub peers: Vec<String>,
+}
+
+/// Closed result bag: either an `ok` payload or an error code string.
+///
+/// `status` is the typed payload of the `status` operation. `payload` carries
+/// the wrapped kernel handler's output for every other operation (peer list,
+/// policy profile, diagnostics composites, action acknowledgements) — see the
+/// module docs for why the allowlist, not this shape, is the closure.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MgmtResultWire {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<MgmtStatusWire>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sync_contracts::wire::{deserialize_message, serialize_message, LanSyncMessage};
+
+    #[test]
+    fn mgmt_params_round_trip_with_every_field() {
+        let params = MgmtParamsWire {
+            peer_device_id: Some("device-peer".to_string()),
+            device_id: Some("device-b".to_string()),
+            policy: Some(MgmtPolicySetWire {
+                profile_id: "phone".to_string(),
+                name: "Phone".to_string(),
+                active: true,
+                expected_revision: Some(2),
+                rules: vec![SyncPolicyRuleWire {
+                    resource_kind: "type".to_string(),
+                    resource_id: "core.note".to_string(),
+                    mode: crate::selective_sync::SyncMode::Full,
+                    filter: serde_json::json!({"version": 1}),
+                }],
+            }),
+            bindings: Some(vec![crate::types::UsageTimeBinding {
+                binding_id: "b1".to_string(),
+                binding_name: "Game".to_string(),
+                match_type: "process".to_string(),
+                match_value: "game.exe".to_string(),
+            }]),
+            range_start: Some("2026-01-01".to_string()),
+            range_end: Some("2026-01-31".to_string()),
+            object_id: Some("object-1".to_string()),
+            unit: Some(crate::task_merge::TaskMergeUnit::Title),
+        };
+        let raw = serde_json::to_string(&params).expect("params serialize");
+        assert_eq!(
+            serde_json::from_str::<MgmtParamsWire>(&raw).expect("params round trip"),
+            params
+        );
+    }
+
+    #[test]
+    fn mgmt_params_reject_unknown_fields() {
+        let raw = "{\"type\":\"mgmt_request\",\"request_id\":\"r\",\
+                   \"target_device_id\":\"t\",\"origin_device_id\":\"o\",\
+                   \"operation\":\"status\",\"params\":{\"smuggled\":true},\
+                   \"deadline_ms\":1}";
+        assert_eq!(deserialize_message(raw), None);
+    }
+
+    #[test]
+    fn mgmt_request_round_trips_through_the_wire_format() {
+        let message = LanSyncMessage::MgmtRequest {
+            request_id: "req-1".to_string(),
+            target_device_id: "device-b".to_string(),
+            origin_device_id: "device-a".to_string(),
+            operation: "sync.policy.set".to_string(),
+            params: MgmtParamsWire {
+                policy: Some(MgmtPolicySetWire {
+                    profile_id: "phone".to_string(),
+                    name: "Phone".to_string(),
+                    active: false,
+                    expected_revision: None,
+                    rules: vec![],
+                }),
+                ..MgmtParamsWire::default()
+            },
+            deadline_ms: 1_700_000_000_000,
+        };
+        let raw = serialize_message(&message);
+        assert!(raw.contains("\"type\":\"mgmt_request\""), "{raw}");
+        assert_eq!(deserialize_message(&raw), Some(message));
+    }
+
+    #[test]
+    fn mgmt_response_round_trips_with_status_payload_and_error_results() {
+        let ok = LanSyncMessage::MgmtResponse {
+            request_id: "req-1".to_string(),
+            origin_device_id: "device-a".to_string(),
+            target_device_id: "device-b".to_string(),
+            result: MgmtResultWire {
+                ok: true,
+                status: Some(MgmtStatusWire {
+                    device_id: "device-b".to_string(),
+                    device_name: "B".to_string(),
+                    running: true,
+                    peers: vec!["device-a".to_string()],
+                }),
+                payload: None,
+                error: None,
+            },
+        };
+        let raw = serialize_message(&ok);
+        assert!(raw.contains("\"type\":\"mgmt_response\""), "{raw}");
+        assert_eq!(deserialize_message(&raw), Some(ok));
+
+        let payload = LanSyncMessage::MgmtResponse {
+            request_id: "req-2".to_string(),
+            origin_device_id: "device-a".to_string(),
+            target_device_id: "device-b".to_string(),
+            result: MgmtResultWire {
+                ok: true,
+                status: None,
+                payload: Some(serde_json::json!({"accepted": true})),
+                error: None,
+            },
+        };
+        assert_eq!(
+            deserialize_message(&serialize_message(&payload)),
+            Some(payload)
+        );
+
+        let err = LanSyncMessage::MgmtResponse {
+            request_id: "req-3".to_string(),
+            origin_device_id: "device-a".to_string(),
+            target_device_id: "device-b".to_string(),
+            result: MgmtResultWire {
+                ok: false,
+                status: None,
+                payload: None,
+                error: Some("unauthorized".to_string()),
+            },
+        };
+        assert_eq!(deserialize_message(&serialize_message(&err)), Some(err));
+    }
+}

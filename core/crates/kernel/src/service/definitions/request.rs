@@ -39,6 +39,7 @@ fn accepted_parameter_names(operation: &str) -> Option<&'static [&'static str]> 
         "usage.apps.labels" => Some(&["app_ids"]),
         "usage.timeline" => Some(&["day", "device_id", "offset", "limit", "include_titles"]),
         "sync.node.status" => Some(&["node", "op"]),
+        "sync.node.op" => Some(&["node", "op", "params"]),
         _ => None,
     }
 }
@@ -369,6 +370,19 @@ pub(crate) enum Request {
         /// is `op` because `operation` is the envelope's internal tag.
         #[serde(default)]
         op: Option<String>,
+    },
+    /// Run one allowlisted management operation against a paired peer over
+    /// the management wire protocol (see `crate::sync_session::mgmt`).
+    /// `op` is the wire operation id and `params` the closed parameter bag;
+    /// both are validated per operation before any frame is sent. The result
+    /// is always a value envelope — `ok: true` with the result payloads, or
+    /// `ok: false` with a stable error code.
+    #[serde(rename = "sync.node.op")]
+    NodeOp {
+        node: String,
+        op: String,
+        #[serde(default)]
+        params: ::domain::sync_contracts::wire::MgmtParamsWire,
     },
     #[serde(rename = "sync.policy.get")]
     SyncPolicyGet,

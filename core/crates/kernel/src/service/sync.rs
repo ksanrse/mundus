@@ -16,7 +16,7 @@ pub(crate) use self::events::announce_inbound_change;
 use self::events::{
     wire_relay_registry_fanout, wire_server_registry_fanout, wire_sync_session_events,
 };
-pub(crate) use self::mgmt::handle_node_status;
+pub(crate) use self::mgmt::{handle_node_op, handle_node_status, mgmt_executor};
 // Re-exported so `service.rs` can import it as `self::sync::handle_start_sync`.
 pub(crate) use self::start::handle_start_sync;
 // The pairing handlers; the param builders are exercised by tests only.

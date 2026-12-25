@@ -76,8 +76,8 @@ use self::sync::{
     handle_accept_pairing, handle_add_seed_peer, handle_broadcast_change, handle_cancel_pairing,
     handle_connect_with_pairing_code, handle_decline_pairing, handle_disconnect_peer,
     handle_get_connected_peers, handle_get_own_iroh_ticket, handle_get_sync_snapshot,
-    handle_node_status, handle_show_pairing_code, handle_start_sync, handle_start_sync_with_params,
-    handle_stop_sync,
+    handle_node_op, handle_node_status, handle_show_pairing_code, handle_start_sync,
+    handle_start_sync_with_params, handle_stop_sync,
 };
 
 /// Per-service state — what used to be the sidecar's process-wide globals

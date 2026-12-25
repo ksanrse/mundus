@@ -1,5 +1,4 @@
-//! P2P node management, v1 vertical slice: the `status` operation over the
-//! existing sync transport.
+//! P2P node management over the existing sync transport.
 //!
 //! Wire frames (`mgmt_request` / `mgmt_response`) ride the same addressed
 //! peer session as data sync and are only ever sent to a peer that
@@ -9,31 +8,42 @@
 //! authenticated peer of an admitted registry session that negotiated
 //! `mgmt_v1`; pairing alone grants reachability, not authorization.
 //!
+//! The operation allowlist (`ops.rs`) covers five remote-management families:
+//! node state (`status`), sync control (`sync.start`/`sync.stop`), sync
+//! policy (`sync.policy.get`/`sync.policy.set`), device management and
+//! revocation (`sync.peers`, `sync.pair.decline`, `devices.disable`), and
+//! diagnostics (`diag.summary`, `diag.storage`, `diag.conflicts`). Every
+//! operation except `status` wraps an existing kernel handler through the
+//! executor bridge the service layer wires onto the session; `status` is
+//! answered from the session's own peer table.
+//!
 //! Correlation key is (origin_device_id, request_id). The origin keeps a
 //! pending map of oneshot senders bounded by the end-to-end deadline; the
 //! target keeps a short-lived response cache so a duplicate request_id is
-//! answered from the cache instead of re-executing (the idempotency key
-//! future write operations will reuse). Relays never execute operations and
-//! v1 has no third-party routing: a target the origin is not paired with
-//! fails closed before any frame is sent.
+//! answered from the cache instead of re-executing (the idempotency key write
+//! operations reuse). Relays never execute operations and there is no
+//! third-party routing: a target the origin is not paired with fails closed
+//! before any frame is sent.
 //!
-//! Layout: `state.rs` holds the pending map and the idempotency cache,
-//! `session.rs` the `SyncSession` request/response machinery.
+//! Layout: `ops.rs` holds the allowlist, the parameter matrix and the
+//! executor bridge type, `session.rs` the origin-side request flow,
+//! `target.rs` the target-side validate-execute-answer flow, `state.rs` the
+//! pending map and the idempotency cache.
 
 use serde_json::{json, Value};
 
 use super::*;
 
+mod ops;
 mod session;
 mod state;
+mod target;
 
+pub(crate) use ops::{
+    mgmt_operation_allowed, validate_mgmt_params, MgmtExecutorCallback, MGMT_HOLD_OPERATION,
+};
 pub(crate) use state::{MgmtPendingMap, MgmtResponseCache};
 
-/// The v1 operation allowlist. Anything else is `unknown_operation`.
-pub(crate) const MGMT_OPERATIONS_V1: &[&str] = &["status"];
-/// Test-only fault injection: accepted only under `MUNDUS_MGMT_TEST_OPS=1`,
-/// never answered — the origin's deadline produces the `timeout` error.
-pub(crate) const MGMT_HOLD_OPERATION: &str = "mgmt_hold";
 /// End-to-end deadline on the origin; target execution stays well under it.
 pub(crate) const MGMT_DEADLINE: Duration = Duration::from_secs(10);
 /// Receivers drop frames whose deadline is stale by more than this hint.
@@ -53,12 +63,12 @@ pub(crate) const MGMT_ERROR_CODES: &[&str] = &[
 ];
 
 /// The origin-side outcome of one management request.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum MgmtOutcome {
     Ok {
         request_id: String,
         target: String,
-        status: MgmtStatusWire,
+        result: MgmtResultWire,
     },
     Err {
         code: &'static str,
@@ -78,17 +88,10 @@ impl MgmtOutcome {
 
     pub(crate) fn from_result(request_id: String, target: &str, result: MgmtResultWire) -> Self {
         if result.ok {
-            return match result.status {
-                Some(status) => Self::Ok {
-                    request_id,
-                    target: target.to_string(),
-                    status,
-                },
-                None => Self::err(
-                    "target_error",
-                    Some(request_id),
-                    "target answered ok without a status payload".to_string(),
-                ),
+            return Self::Ok {
+                request_id,
+                target: target.to_string(),
+                result,
             };
         }
         let code = result.error.as_deref().unwrap_or("target_error");
@@ -104,20 +107,30 @@ impl MgmtOutcome {
         )
     }
 
-    /// The kernel-operation envelope: `ok: true` with the status payload, or
+    /// The kernel-operation envelope: `ok: true` with the result payloads, or
     /// `ok: false` with a stable error code the control route maps to HTTP.
     pub(crate) fn into_json(self) -> Value {
         match self {
             Self::Ok {
                 request_id,
                 target,
-                status,
-            } => json!({
-                "ok": true,
-                "request_id": request_id,
-                "target": target,
-                "status": serde_json::to_value(&status).unwrap_or(Value::Null),
-            }),
+                result,
+            } => {
+                let mut envelope = serde_json::Map::new();
+                envelope.insert("ok".to_string(), Value::Bool(true));
+                envelope.insert("request_id".to_string(), Value::String(request_id));
+                envelope.insert("target".to_string(), Value::String(target));
+                if let Some(status) = result.status {
+                    envelope.insert(
+                        "status".to_string(),
+                        serde_json::to_value(status).unwrap_or(Value::Null),
+                    );
+                }
+                if let Some(payload) = result.payload {
+                    envelope.insert("payload".to_string(), payload);
+                }
+                Value::Object(envelope)
+            }
             Self::Err {
                 code,
                 request_id,
@@ -130,17 +143,6 @@ impl MgmtOutcome {
             }),
         }
     }
-}
-
-fn mgmt_test_ops_enabled() -> bool {
-    std::env::var("MUNDUS_MGMT_TEST_OPS").ok().as_deref() == Some("1")
-}
-
-/// The allowlist check shared by the origin (fail fast before sending) and
-/// the target (the authoritative execution gate).
-pub(crate) fn mgmt_operation_allowed(operation: &str) -> bool {
-    MGMT_OPERATIONS_V1.contains(&operation)
-        || (mgmt_test_ops_enabled() && operation == MGMT_HOLD_OPERATION)
 }
 
 pub(crate) fn unix_ms_now() -> u64 {
@@ -162,8 +164,8 @@ pub(super) async fn handle_message(
             target_device_id,
             origin_device_id,
             operation,
+            params,
             deadline_ms,
-            ..
         } => {
             relay
                 .handle_mgmt_request(
@@ -172,6 +174,7 @@ pub(super) async fn handle_message(
                     target_device_id,
                     origin_device_id,
                     operation,
+                    params,
                     deadline_ms,
                 )
                 .await;
@@ -199,3 +202,7 @@ pub(super) async fn handle_message(
 #[cfg(test)]
 #[path = "mgmt_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mgmt_target_tests.rs"]
+mod target_tests;

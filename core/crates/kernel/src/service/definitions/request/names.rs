@@ -56,6 +56,7 @@ pub(crate) const OPERATION_NAMES: &[&str] = &[
     "sync.peers",
     "sync.snapshot",
     "sync.node.status",
+    "sync.node.op",
     "sync.policy.get",
     "sync.policy.set",
     "devices.snapshot",

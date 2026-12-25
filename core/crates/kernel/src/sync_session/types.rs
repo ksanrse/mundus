@@ -10,7 +10,7 @@ use crate::sync_transport::SyncTransportHandle;
 use crate::types::VersionVector;
 use ::domain::sync_contracts::wire::LanSyncMessage;
 
-use super::mgmt::{MgmtPendingMap, MgmtResponseCache};
+use super::mgmt::{MgmtExecutorCallback, MgmtPendingMap, MgmtResponseCache};
 
 pub(super) const TAG: &str = "[SyncSession]";
 pub(super) const SYNC_LOAD_PAGE_SIZE: usize = 100;
@@ -99,6 +99,10 @@ pub struct SyncSession {
     /// target-side idempotency cache for answered ones (see `mgmt.rs`).
     pub(super) mgmt_pending: Mutex<MgmtPendingMap>,
     pub(super) mgmt_cache: Mutex<MgmtResponseCache>,
+    /// Target-side execution bridge for management operations that wrap
+    /// kernel handlers, wired by the service layer when it starts the
+    /// session (see `mgmt::ops::MgmtExecutorCallback`).
+    pub(super) mgmt_executor: Mutex<Option<MgmtExecutorCallback>>,
     pub(super) incoming_sync: Arc<Mutex<Option<IncomingSyncState>>>,
     pub(super) on_change: Arc<Mutex<Option<OnChangeCallback>>>,
     pub(super) on_peer_connect: Arc<Mutex<Option<OnPeerConnectCallback>>>,

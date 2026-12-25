@@ -163,6 +163,7 @@ pub(crate) async fn handle_request(
         Request::GetConnectedPeers => system::get_connected_peers(state).await,
         Request::GetSyncSnapshot => system::get_sync_snapshot(state).await,
         Request::NodeStatus { node, op } => handle_node_status(state, node, op).await,
+        Request::NodeOp { node, op, params } => handle_node_op(state, node, &op, params).await,
         Request::SyncPolicyGet => system::sync_policy_get(state).await,
         Request::SyncPolicySet {
             profile_id,
