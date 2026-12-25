@@ -1,6 +1,6 @@
-# kernel — the ARK runtime crate
+# kernel — the DataCore runtime crate
 
-`core/crates/kernel` is the shared Rust + SQLite runtime ("ARK") vendored
+`core/crates/kernel` is the shared Rust + SQLite runtime for DataCore, vendored
 into cortex (subtree merge, KOS-129). The Engine hosts it **in-process** via
 `kernel::service::ArkService` — the old `kernel-rpc` sidecar binary no
 longer exists (`runtime/src/ark_host.rs` is the host wrapper).

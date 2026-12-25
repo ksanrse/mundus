@@ -1,6 +1,6 @@
-# ARK: the data core behind the Atlas client
+# DataCore: the data core behind the Atlas client
 
-ARK is the user-data core that ships inside the Mundus Engine. One client talks
+DataCore (formerly ARK) is the user-data core that ships inside the Mundus Engine. One client talks
 to it — Atlas — and every feature that touches user data goes through the
 Engine's operation surface into `ArkService`. There is no package marketplace,
 no `.kspkg` runtime, and no third-party workers: a capability that needs user
