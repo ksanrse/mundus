@@ -59,13 +59,35 @@ test("the real repository pins derive a valid BOM", async () => {
   );
   assert.equal(bom.value.release.version, versions.win);
   assert.equal(bom.value.id, `mundus-desktop-${versions.win}-win`);
+  // The server BOM derives from the same checkout on the product version.
+  const server = await deriveReleaseBom(repoRoot, "linux", COMMIT);
+  assert.equal(server.value.release.version, versions.win);
+  assert.equal(server.value.id, `mundus-server-${versions.win}-linux`);
+  assert.equal(server.value.source.toolchain.target, "x86_64-unknown-linux-gnu");
 });
 
 test("an unknown platform or a malformed commit is rejected", async () => {
   const root = await fixture();
-  await assert.rejects(() => deriveReleaseBom(root, "linux", COMMIT), /Unknown platform "linux"/);
+  await assert.rejects(
+    () => deriveReleaseBom(root, "freebsd", COMMIT),
+    /Unknown platform "freebsd"/,
+  );
   await assert.rejects(() => deriveReleaseBom(root, "win", "abc"), /40-character/);
   await assert.rejects(() => deriveReleaseBom(root, "win", "A".repeat(40)), /40-character/);
+});
+
+test("linux derives a server BOM on the product version (no own pin key)", async () => {
+  const root = await fixture();
+  // The fixture pins only win: the server reads the product version from
+  // there (KOS-233), so no linux key is needed in release-versions.json.
+  const linux = await deriveReleaseBom(root, "linux", COMMIT);
+  assert.equal(linux.value.id, "mundus-server-0.10.0-linux");
+  assert.equal(linux.value.release.platform, "linux");
+  assert.equal(linux.value.release.version, "0.10.0");
+  assert.equal(linux.value.source.toolchain.target, "x86_64-unknown-linux-gnu");
+  // The desktop BOMs are byte-identical to before: same id shape.
+  const win = await deriveReleaseBom(root, "win", COMMIT);
+  assert.equal(win.value.id, "mundus-desktop-0.10.0-win");
 });
 
 test("mac derives a BOM with the apple silicon target (KOS-349)", async () => {

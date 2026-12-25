@@ -294,3 +294,33 @@ jobs:
           name: ark-dependency-graph-mobile-aarch64-linux-android
           path: target/ark-dependency-graph/mobile-aarch64-linux-android.json
           if-no-files-found: error
+
+  # Headless Linux server packaging (docs/linux-server.md). The mundus-server
+  # bin target is not in the workspace yet, so this job gates what exists
+  # today: the installer's shell syntax and the static + fixture-driven
+  # packaging tests (which pack a real tarball from a fixture binary).
+  # nightly-release.yml wires the real artifact job for when the target lands.
+  server-packaging:
+    name: Server packaging (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Read toolchain pins
+        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node)' >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@249970729cb0ef3589644e92b4886f43607fa02 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Installer shell syntax
+        run: bash -n desktop/install-linux.sh
+
+      - name: Server packaging contract tests
+        run: node --test desktop/install-linux.test.mjs desktop/scripts/build-server-tarball.test.mjs

@@ -9,6 +9,16 @@ The Linux packaging path does not ship a desktop shell: the Windows installer
 is the only supported end-user package. Linux development is therefore Engine
 and package-contract development, not Electron/Vue development.
 
+## Headless server delivery
+
+Alongside Engine development, `docs/linux-server.md` defines the standalone
+headless server delivery: the `mundus-server` binary (assumed to be produced
+by `cargo build --release`) packaged as a reproducible tarball with a
+per-user `systemd --user` installer (`desktop/install-linux.sh`), a distinct
+data dir `~/.local/share/mundus-server`, and CI/nightly artifact plumbing.
+Build it with `just build-server` (Linux); the packaging contract tests run
+in `just test-desktop-contracts`.
+
 ## Toolchain
 
 ```text

@@ -18,7 +18,16 @@ const TARGETS = {
   win: "x86_64-pc-windows-msvc",
   // macos-latest is Apple Silicon; the nightly mac job builds host-native.
   mac: "aarch64-apple-darwin",
+  // The headless server ships as a tarball (desktop/scripts/build-server-tarball.mjs),
+  // not a desktop installer; x86_64 is the only Linux target planned.
+  linux: "x86_64-unknown-linux-gnu",
 };
+// One product, one version (KOS-233): the server carries the Desktop product
+// version, so its BOM reads the win pin — the version pin file grows no
+// linux key and no version or tag changes.
+const VERSION_CHANNEL = { win: "win", mac: "mac", linux: "win" };
+// The BOM id names the deliverable: desktop installer vs headless server.
+const PRODUCT = { win: "mundus-desktop", mac: "mundus-desktop", linux: "mundus-server" };
 const COMMIT = /^[0-9a-f]{40}$/;
 
 export async function deriveReleaseBom(root, platform, commit) {
@@ -30,11 +39,11 @@ export async function deriveReleaseBom(root, platform, commit) {
     "utf8",
   );
 
-  const version = readReleaseVersion({ root, platform });
+  const version = readReleaseVersion({ root, platform: VERSION_CHANNEL[platform] });
   const engineApi = /pub const API_VERSION: &str = "([^"]+)"/.exec(protocol)?.[1];
   const value = {
     schema_version: RELEASE_BOM_SCHEMA_VERSION,
-    id: `mundus-desktop-${version}-${platform}`,
+    id: `${PRODUCT[platform]}-${version}-${platform}`,
     release: { version, channel: "production", platform },
     source: {
       repository: REPOSITORY,

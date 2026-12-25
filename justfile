@@ -99,6 +99,12 @@ build-mac:
     node desktop/scripts/build-macos-native.mjs
     node desktop/scripts/build-desktop.mjs --platform mac --skip-preflight
 
+# Headless Linux server tarball: mundus-server binary + install-linux.sh + unit.
+# Skips with a NOT_BUILT notice until the mundus-server bin target exists.
+[linux]
+build-server:
+    node desktop/scripts/build-server-tarball.mjs --skip-if-no-bin-target
+
 # Engine binary and its sidecar files for the installer.
 build-backend:
     node desktop/scripts/build-backend.mjs
@@ -143,7 +149,7 @@ test-release-bom:
 [private]
 test-desktop-contracts:
     node scripts/check-brand.mjs
-    node --test desktop/build/installer-shortcut.test.mjs desktop/build/installer-script.test.mjs desktop/build/installer-cwd-contract.test.mjs desktop/scripts/engine-distribution.test.mjs desktop/scripts/engine-bootstrap-contract.test.mjs desktop/scripts/build-package-components.test.mjs desktop/scripts/ensure-nsis.test.mjs
+    node --test desktop/build/installer-shortcut.test.mjs desktop/build/installer-script.test.mjs desktop/build/installer-cwd-contract.test.mjs desktop/scripts/engine-distribution.test.mjs desktop/scripts/engine-bootstrap-contract.test.mjs desktop/scripts/build-package-components.test.mjs desktop/scripts/ensure-nsis.test.mjs desktop/install-linux.test.mjs desktop/scripts/build-server-tarball.test.mjs
 
 [private]
 test-native-build:

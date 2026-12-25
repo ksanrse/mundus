@@ -515,3 +515,60 @@ jobs:
         env:
           MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: just verify-channel-mac
+
+  # Headless Linux server artifact (docs/linux-server.md). Plumbing only:
+  # the job packs the reproducible tarball and uploads it as a workflow
+  # artifact — nothing is published to the GitHub release (no asset upload,
+  # no manifest merge) until the server has a publish channel of its own.
+  # needs: [plan] like release-mac, so a red server job never gates the
+  # Windows/mac publish. Until the mundus-server bin target lands in the
+  # workspace the build step runs with --skip-if-no-bin-target, reports
+  # NOT_BUILT and uploads nothing; the same job starts producing the
+  # artifact automatically once the target exists (drop the flag then).
+  release-linux-server:
+    needs: [plan]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Read toolchain pins
+        shell: bash
+        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust)' >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@249970729cb0ef3589644e92b4886f43607fa02 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          cache-on-failure: true
+          workspaces: |
+            . -> target
+            core -> target
+
+      # The version reaches the build through MUNDUS_BUILD_VERSION exactly
+      # like the desktop jobs: a nightly carries X.Y.Z-nightly.N without
+      # touching the pin, and the tree stays the planned commit.
+      - name: Build mundus-server tarball
+        env:
+          MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
+        run: node desktop/scripts/build-server-tarball.mjs --skip-if-no-bin-target
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-linux-server
+          path: desktop/release/mundus-server-*
+          # NOT_BUILT until the bin target lands: warn, never fail the nightly.
+          if-no-files-found: warn
+          retention-days: 1

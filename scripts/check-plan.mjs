@@ -92,6 +92,10 @@ function classify(file) {
     return TXT_BUILD_INPUTS.test(path) ? "full" : [];
   if (isFullInfluence(path)) return "full";
   if (isDocumentation(path) || ASSET_EXTENSIONS.test(path)) return [];
+  // The headless Linux server packaging (installer script, systemd unit and
+  // their static tests) is validated by the desktop-contracts suite that runs
+  // them; the tarball build script itself fails closed via isFullInfluence.
+  if (/^desktop\/(?:install-linux\.|server\/)/.test(path)) return ["desktop-contracts", "format"];
   if (/^desktop\//.test(path)) return ["format"];
   if (/^runtime\//.test(path)) return ["rustfmt", "clippy", "test:rust", "runtime-staging"];
   // core/ is the vendored upstream subtree: crate sources join the workspace

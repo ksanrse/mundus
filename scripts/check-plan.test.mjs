@@ -27,6 +27,15 @@ test("desktop scripts select format", () => {
   assert.match(result.stderr, /desktop\/scripts\/engine-distribution\.mjs/);
 });
 
+test("server packaging files select the desktop-contracts gate that runs them", () => {
+  for (const file of [
+    "desktop/install-linux.sh",
+    "desktop/install-linux.test.mjs",
+    "desktop/server/mundus-server.service",
+  ])
+    assert.deepEqual(plan("--files", file).json.checks, ["desktop-contracts", "format"], file);
+});
+
 test("Rust, native, and packaging files expand conservatively", () => {
   assert.deepEqual(plan("--files", "runtime/src/lib.rs").json.checks, [
     "rustfmt",

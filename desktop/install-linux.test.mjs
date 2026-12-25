@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+// Static contract tests for the headless Linux server delivery: the installer
+// shell script and the systemd user unit. Pure file reads — no installer,
+// systemctl, or sudo is ever executed here (docs/linux-server.md).
+
+const desktopDir = import.meta.dirname;
+const script = readFileSync(path.join(desktopDir, "install-linux.sh"), "utf8");
+const unit = readFileSync(path.join(desktopDir, "server", "mundus-server.service"), "utf8");
+
+test("the installer is strict-mode bash and never escalates", () => {
+  assert.match(script, /^#!\/usr\/bin\/env bash$/m);
+  assert.match(script, /^set -euo pipefail$/m);
+  // Comments may say "no sudo"; code may not contain it.
+  const code = script
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+  assert.doesNotMatch(code, /\bsudo\b/);
+  assert.doesNotMatch(code, /^\s*su\b/m);
+  // Root is refused, not used: the script must run as the owning user.
+  assert.match(script, /\[ "\$\{EUID\}" -ne 0 \]/);
+  assert.match(script, /Linux-only/);
+});
+
+test("every systemctl invocation is a --user invocation", () => {
+  // Command positions only: line start or after a shell separator. Quoted
+  // mentions (die/say messages) and `command -v` probes are not invocations.
+  const calls = [...script.matchAll(/(?:^\s*|[|&;{]\s*)systemctl\b[^|;&\n]*/gm)].map((m) =>
+    m[0].replace(/^\s*[|&;{]?\s*/, ""),
+  );
+  assert.ok(calls.length >= 5, "expected the installer to manage the user service");
+  for (const call of calls) assert.match(call, /^systemctl --user\b/, call);
+  assert.doesNotMatch(unit, /^\s*User=/m);
+});
+
+test("the install layout is the per-user server layout", () => {
+  for (const expected of [
+    'BIN_DEST="$HOME/.local/bin/mundus-server"',
+    'CONFIG_DIR="$HOME/.config/mundus"',
+    'UNIT_DEST="$HOME/.config/systemd/user/$UNIT_NAME"',
+    'DATA_DIR="$HOME/.local/share/mundus-server"',
+    'LOCK_NAME="mundus-server.lock.json"',
+    'UNIT_NAME="mundus-server.service"',
+  ])
+    assert.ok(script.includes(expected), `missing ${expected}`);
+  // Config and data dirs are owner-only.
+  assert.match(script, /chmod 700 "\$CONFIG_DIR" "\$DATA_DIR"/);
+});
+
+test("the installer refuses to share a Desktop Engine data dir", () => {
+  // Exactly one SQLite writer per data dir: a Desktop lock name in the
+  // server data dir is a hard stop, not a warning.
+  assert.match(script, /DESKTOP_LOCK_NAME="engine\.lock\.json"/);
+  assert.match(script, /\[ ! -e "\$DATA_DIR\/\$DESKTOP_LOCK_NAME" \]/);
+  assert.match(script, /refusing to share a data dir/);
+});
+
+test("the binary swap is atomic and the update preserves data", () => {
+  // Stage beside the destination, then rename on the same volume.
+  assert.match(script, /install -m 0755 "\$SCRIPT_DIR\/mundus-server" "\$tmp_bin"/);
+  assert.match(script, /mv -f -- "\$tmp_bin" "\$BIN_DEST"/);
+  // A running service is stopped for the swap and started again after it.
+  assert.match(script, /systemctl --user stop "\$UNIT_NAME"/);
+  assert.match(script, /systemctl --user start "\$UNIT_NAME"/);
+  // The install path creates the data dir but never deletes anything in it:
+  // the only rm -rf in the script sits in the uninstall --purge branch
+  // (asserted by the uninstall test below).
+  assert.match(script, /mkdir -p "\$CONFIG_DIR" "\$DATA_DIR"/);
+});
+
+test("uninstall preserves data unless --purge is passed explicitly", () => {
+  assert.match(script, /--uninstall/);
+  assert.match(script, /--purge/);
+  // rm -rf appears only inside the purge branch, only on the two server dirs.
+  const rmRfLines = script.split("\n").filter((line) => line.includes("rm -rf"));
+  assert.equal(rmRfLines.length, 1);
+  assert.match(rmRfLines[0], /rm -rf "\$DATA_DIR" "\$CONFIG_DIR"/);
+  const purgeAt = script.indexOf('if [ "$PURGE" = 1 ]');
+  assert.ok(purgeAt >= 0 && script.indexOf("rm -rf") > purgeAt);
+  // The preserved-data message names both dirs.
+  assert.match(script, /data preserved at \$DATA_DIR and config at \$CONFIG_DIR/);
+});
+
+test("the installer prints the exact enable/start/status/logs commands", () => {
+  assert.match(script, /systemctl --user enable --now \$UNIT_NAME/);
+  assert.match(script, /systemctl --user status \$UNIT_NAME/);
+  assert.match(script, /journalctl --user -u \$UNIT_NAME -f/);
+  assert.match(script, /systemctl --user daemon-reload/);
+});
+
+test("the installer prints the Manager-code pairing flow with --code-file", () => {
+  assert.match(script, /pair --code-file \$CONFIG_DIR\/pairing-code\.txt/);
+  assert.match(script, /MUNDUS_DATA_DIR="\$DATA_DIR" \$BIN_DEST pair/);
+  // The code file is owner-only and removed after pairing.
+  assert.match(script, /install -m 600 \/dev\/stdin \$CONFIG_DIR\/pairing-code\.txt/);
+  assert.match(script, /rm -f \$CONFIG_DIR\/pairing-code\.txt/);
+});
+
+test("the unit runs the server binary on the distinct server data dir", () => {
+  assert.match(unit, /^\[Unit\]$/m);
+  assert.match(unit, /^\[Service\]$/m);
+  assert.match(unit, /^\[Install\]$/m);
+  assert.match(unit, /^ExecStart=%h\/\.local\/bin\/mundus-server$/m);
+  assert.match(unit, /^Environment=MUNDUS_DATA_DIR=%h\/\.local\/share\/mundus-server$/m);
+  assert.match(unit, /^Environment=MUNDUS_HEADLESS=1$/m);
+  assert.match(unit, /^WantedBy=default\.target$/m);
+  assert.match(unit, /^Restart=on-failure$/m);
+  assert.match(unit, /^UMask=0077$/m);
+});
+
+test("the unit never points at the Desktop Engine profile", () => {
+  // Comments may name the Desktop lock to warn about it; directives may not.
+  const directives = unit
+    .split("\n")
+    .filter((line) => !line.startsWith("#"))
+    .join("\n");
+  assert.doesNotMatch(directives, /engine\.lock\.json/);
+  assert.doesNotMatch(directives, /\.config\/Mundus/);
+  assert.doesNotMatch(directives, /mundus-engine/);
+  assert.doesNotMatch(directives, /\bsudo\b/);
+});

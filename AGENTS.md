@@ -18,7 +18,10 @@ macOS собирается и проверяется в CI, Linux годится
   `manager/ui/bundle.js`, который лежит в репозитории и вшивается в exe
   (`include_str!`), поэтому свежий клон собирается без `nsh`. Отдельный Cargo
   workspace со своим `Cargo.lock`, корневой `cargo`-команды его не затрагивают.
-- `desktop/` — скрипты установщика (NSIS), релизный BOM и публикация.
+- `desktop/` — скрипты установщика (NSIS), релизный BOM и публикация;
+  headless Linux-сервер: `desktop/install-linux.sh`,
+  `desktop/server/mundus-server.service`,
+  `desktop/scripts/build-server-tarball.mjs` (контракт — `docs/linux-server.md`).
 - `scripts/` — локальный гейт (`check-*.mjs`), `dev.mjs`; `docs/` — решения и
   замеры (`docs/experiments/` — журнал измерений, не правила).
 
