@@ -75,10 +75,14 @@ itself; the registered task does not run script files, see below):
 powershell -ExecutionPolicy Bypass -File .\install-windows-server.ps1 install .\mundus-server-<version>-win-x86_64.zip
 ```
 
-The installer refuses to run elevated, verifies the `.sha512` sidecar when
+The installer refuses to run elevated (a real install is per-user and must
+not land in another account's profile), verifies the `.sha512` sidecar when
 present, creates the config/data/log dirs, and installs the binary
 atomically (same-volume stage + rename, with rollback on failure). It
-registers nothing yet.
+registers nothing yet. In isolated mode — all three `MUNDUS_SERVER_*_DIR`
+test overrides set, so every path is explicit — the elevated refusal is
+skipped; that is what lets the fixture tests run on CI runners, which
+execute elevated.
 
 ## Enable, start, status, logs
 

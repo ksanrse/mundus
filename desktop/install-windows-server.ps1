@@ -31,7 +31,9 @@
 # outside tests): MUNDUS_SERVER_PROGRAMS_DIR, MUNDUS_SERVER_CONFIG_DIR and
 # MUNDUS_SERVER_DATA_DIR override the three base dirs, MUNDUS_SERVER_SCHTASKS_BIN
 # overrides schtasks.exe, MUNDUS_SERVER_CLI_BIN overrides the binary used for
-# the status/stop CLI calls.
+# the status/stop CLI calls. With all three dir overrides set the installer
+# runs in isolated mode: every path is explicit and the elevated-run refusal
+# is skipped (CI runners execute elevated).
 
 param(
     [Parameter(Position = 0)][string]$Command = '',
@@ -268,11 +270,18 @@ function Uninstall-Server([bool]$WipeData) {
     }
 }
 
-# Refuse elevation: everything here is per-user, and an elevated install
-# would land in the wrong profile's dirs.
-$principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
-if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Die 'refusing to run elevated; the server installs per-user, without admin'
+# Refuse elevation for real installs: everything here is per-user, and an
+# elevated install can land in another account's profile. When all three
+# documented test seams (the MUNDUS_SERVER_*_DIR overrides) are set the
+# installer is in isolated mode — every path is explicit and overridden —
+# so the check is skipped there; the fixture tests need this because CI
+# runners execute elevated.
+$isolated = $env:MUNDUS_SERVER_PROGRAMS_DIR -and $env:MUNDUS_SERVER_CONFIG_DIR -and $env:MUNDUS_SERVER_DATA_DIR
+if (-not $isolated) {
+    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Die 'refusing to run elevated; the server installs per-user, without admin'
+    }
 }
 
 switch ($Command.ToLowerInvariant()) {
