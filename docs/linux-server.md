@@ -2,7 +2,8 @@
 
 `mundus-server` is the headless Linux delivery of the Mundus server: the same
 Mundus Core stack the Desktop runs, packaged as a single binary plus a per-user
-systemd service. No root, no sudo, no desktop shell. This document is the
+service (systemd `--user` when available, a direct-run background process
+otherwise). No root, no sudo, no desktop shell. This document is the
 delivery contract; the packaging lives in `desktop/`.
 
 Status: the `mundus-server` bin target, packaging, installer, BOM target and
@@ -15,7 +16,9 @@ target is absent.
 | --- | --- | --- |
 | Binary | `~/.local/bin/mundus-server` | installed atomically (stage + rename) |
 | Config | `~/.config/mundus/` | mode 0700; pairing code files live here |
-| Unit | `~/.config/systemd/user/mundus-server.service` | `systemd --user`, no root |
+| Unit | `~/.config/systemd/user/mundus-server.service` | `systemd --user`, no root; systemd backend only |
+| Pid file | `~/.local/share/mundus-server/mundus-server.pid` | direct-run backend only (no systemd) |
+| Logs | `~/.local/share/mundus-server/logs/` | daily JSON from the binary; direct-run console log inside |
 | Data | `~/.local/share/mundus-server/` | mode 0700; **distinct from the Desktop profile** |
 | Lock | `<data>/mundus-server.lock.json` | `{ pid, http_port, auth_token }` once running; the auth token must never be shared |
 
@@ -72,13 +75,18 @@ cd mundus-server-<version>-linux-x86_64
 ./install-linux.sh          # the installer sits in the extracted directory
 ```
 
-The installer is strict-mode bash, refuses to run as root, uses only
-`systemctl --user`, and prints the exact commands below when it finishes.
-It creates the config and data dirs (0700), installs the binary to
-`~/.local/bin` atomically, installs the unit, and runs
-`systemctl --user daemon-reload`.
+The installer is strict-mode bash, refuses to run as root, and prints the
+exact commands below when it finishes. It creates the config and data dirs
+(0700) and installs the binary to `~/.local/bin` atomically. The service
+backend is chosen automatically:
 
-## Enable, start, status, logs
+- **systemd (default)** — when `systemctl` exists: installs the unit to
+  `~/.config/systemd/user/` and runs `systemctl --user daemon-reload`.
+- **direct-run (fallback)** — when `systemctl` is absent (NAS boxes, minimal
+  images): no unit is installed; the server runs as a plain background
+  process managed through a pid file (see the next section).
+
+## Enable, start, status, logs (systemd backend)
 
 ```text
 systemctl --user enable --now mundus-server.service   # start now + at every login
@@ -88,15 +96,72 @@ journalctl --user -u mundus-server.service -f         # logs (follow)
 systemctl --user stop mundus-server.service           # stop the service
 ```
 
+The installer also accepts `start`, `stop` and `status` subcommands that
+dispatch to the active backend (`./install-linux.sh status` works on both).
+
+## Devices without systemd (direct-run fallback)
+
+On devices where `systemctl` does not exist (NAS appliances, minimal
+images), the installer falls back to a **direct-run** backend: the server
+runs as a plain background process, no unit file is installed, and the
+layout, update and uninstall contract stay exactly the same. Additional
+files, all under the data dir:
+
+| What | Path | Notes |
+| --- | --- | --- |
+| Pid file | `<data>/mundus-server.pid` | written by the launcher; update/uninstall manage the server through it |
+| Console log | `<data>/logs/mundus-server.console.log` | stdout/stderr of the background process |
+| Daily logs | `<data>/logs/mundus-server.<DATE>` | written by the binary itself, same as the systemd path |
+
+Exact commands (printed by the installer; they work from any directory):
+
+```text
+start:  nohup ~/.local/bin/mundus-server --data-dir ~/.local/share/mundus-server \
+          >>~/.local/share/mundus-server/logs/mundus-server.console.log 2>&1 </dev/null &
+        echo $! > ~/.local/share/mundus-server/mundus-server.pid
+stop:   ~/.local/bin/mundus-server stop --data-dir ~/.local/share/mundus-server \
+          && rm -f ~/.local/share/mundus-server/mundus-server.pid
+status: ~/.local/bin/mundus-server status
+logs:   tail -f ~/.local/share/mundus-server/logs/mundus-server.console.log
+```
+
+Or through the installer while the extracted directory exists:
+`./install-linux.sh start | stop | status`.
+
+Behavior notes:
+
+- `--data-dir` pins the server to its own data dir (the systemd unit pins
+  the equivalent env var; the Windows task pins the same flag), so a stray
+  environment cannot drift it onto the Desktop profile.
+- Always start through the printed command or the installer subcommand: the
+  pid file is what update and uninstall use to find the running server. A
+  server started some other way is invisible to them.
+- Stop is graceful first (`mundus-server stop`, the loopback control API —
+  the single SQLite writer and the lock file need a clean shutdown), with a
+  bounded SIGTERM fallback that only fires when `/proc/<pid>/cmdline`
+  confirms the pid is really the installed binary. A stale pid file never
+  kills a stranger process; `kill -9` is never used.
+- Update re-run from a newer tarball stops a running direct-run server,
+  swaps the binary atomically and restarts it; uninstall stops it and
+  removes the binary and pid file (`--purge` still only deletes the two
+  exact per-user dirs).
+- There is no login hook without systemd: `nohup` survives the installing
+  shell exiting, but an SSH session teardown can still take the process
+  group down on some appliances. For survive-reboot/survive-session operation
+  start it under `setsid`/`tmux`, or from the device's own init (cron
+  `@reboot`, rc.local) — that choice belongs to the device owner.
+
 Once running, `<data>/mundus-server.lock.json` holds `{ pid, http_port,
 auth_token }` — the same shape as the Desktop `engine.lock.json`, under the
 server's own name and dir. The lock file carries the loopback auth token:
 never paste or share it, and never share pairing codes. Prefer
 `mundus-server status` over reading the lock file directly — it discovers
 the lock in the default server data dir itself and prints status without
-tokens. Stop the service through the service manager
-(`systemctl --user stop mundus-server.service`), not by killing the process:
-the single SQLite writer and the lock file need a clean shutdown.
+tokens. Stop it gracefully, never by killing the process: the single SQLite
+writer and the lock file need a clean shutdown. On the systemd backend stop
+through the service manager (`systemctl --user stop mundus-server.service`);
+on the direct-run backend use `mundus-server stop` (or
+`./install-linux.sh stop`), never `kill -9`.
 
 ## Update (preserves data)
 
@@ -104,7 +169,9 @@ Download (or build) a newer tarball, extract it, and re-run the installer
 (`install-linux.sh`) from the new directory. The installer stops a running
 service, replaces the binary and unit atomically, and starts the service
 again if it was active. The data dir is never touched: `ark.db`,
-`mundus-device-id.txt` and the lock file stay in place.
+`mundus-device-id.txt` and the lock file stay in place. On the direct-run
+backend the same holds: a running server (found through the pid file) is
+stopped gracefully, the binary is swapped, and it is started again.
 
 ## Uninstall (preserves data)
 
@@ -137,7 +204,8 @@ would violate the one-SQLite-writer rule.
    # paste the code, then Ctrl-D
    ```
 
-3. With `mundus-server.service` running, pair:
+3. With the server running (`mundus-server.service` on the systemd backend,
+   the direct-run process otherwise), pair:
 
    ```text
    ~/.local/bin/mundus-server pair --code-file ~/.config/mundus/pairing-code.txt
@@ -152,30 +220,73 @@ would violate the one-SQLite-writer rule.
 
 ## CI and nightly plumbing
 
-- `ci.yml` job `server-packaging` (ubuntu-24.04): `bash -n` on the installer
-  plus the static and fixture-driven packaging tests
-  (`desktop/install-linux.test.mjs`,
-  `desktop/scripts/build-server-tarball.test.mjs`).
+- `ci.yml` job `server-packaging` (ubuntu-24.04): `bash -n` on the installer,
+  the static packaging tests (`desktop/install-linux.test.mjs`,
+  `desktop/scripts/build-server-tarball.test.mjs`) and the fixture tests
+  (`desktop/install-linux.fixture.test.mjs`), which execute the installer on
+  the Linux runner against a temporary `HOME`, a stub CLI and a `PATH`
+  without `systemctl` — the direct-run fallback is exercised for real. No
+  real profile, service manager or sudo is touched.
 - `nightly-release.yml` job `release-linux-server` (`needs: [plan]`, like
   `release-mac`): builds the tarball with `MUNDUS_BUILD_VERSION` and uploads
   it as the workflow artifact `release-linux-server`. It never gates the
-  Windows/mac publish and never publishes: no release asset upload, no
-  manifest merge. A missing binary or artifact fails the job closed
+  Windows/mac publish. A missing binary or artifact fails the job closed
   (`if-no-files-found: error`).
+- `nightly-release.yml` job `publish-linux-server` (`needs: [plan, release,
+  release-linux-server]`, the KOS-349 ordering pattern): downloads the
+  artifact and publishes it — `publish-release.mjs --platform linux` uploads
+  the tarball to the GitHub release and merges `platforms.linux` into
+  `manifest.json`, then `just verify-channel-linux` checks the feed. The
+  Linux server tarball IS published today; the Windows server zip is not
+  (see `docs/windows-server.md`).
 - The release BOM gains the `linux` target
   (`desktop/scripts/release-bom.mjs`); the manifest schema already reserves
-  the `linux` platform key (`desktop/scripts/release-manifest.mjs`), so a
-  future publish channel can merge a `platforms.linux` entry without a
-  schema change.
+  the `linux` platform key (`desktop/scripts/release-manifest.mjs`).
+
+## aarch64 (ARM64) assessment — owner decision pending
+
+`desktop/scripts/build-server-tarball.mjs` is x86_64-only today
+(`SERVER_ARCH = "x86_64"`, artifact stem `...-linux-x86_64`, BOM target
+`x86_64-unknown-linux-gnu`). ARM64 Linux (Raspberry Pi, ARM VPS) is **not**
+supported, and this is deliberately not half-implemented. Exactly what is
+missing:
+1. **Packaging script**: `build-server-tarball.mjs` hardcodes the arch; it
+   needs an arch parameter (the macOS sibling
+   `build-server-tarball-macos.mjs` already has `appleArch()`), an
+   `aarch64-unknown-linux-gnu` entry in `release-bom.mjs` `TARGETS`, and the
+   artifact naming `...-linux-aarch64`.
+2. **CI runner**: `release-linux-server` runs on `ubuntu-24.04` (x86_64).
+   Two options, both owner decisions: (a) cross-compile on the x86_64 runner
+   — needs `rustup target add aarch64-unknown-linux-gnu` plus the
+   `gcc-aarch64-linux-gnu` linker (apt) because `ring` (iroh `tls-ring`)
+   and bundled `rusqlite` compile C/asm; (b) a native ARM runner
+   (`ubuntu-24.04-arm` hosted runners) — availability/billing for this repo
+   is an owner call.
+3. **Verification gap**: an aarch64 binary cannot be smoke-run on an x86_64
+   runner without qemu-user; no Linux server smoke story exists on any arch
+   today (the job only packs). A cross-built tarball would ship unexercised.
+4. **Not missing**: `install-linux.sh` and the direct-run fallback are
+   arch-agnostic (no change needed); the dependency tree cross-compiles in
+   principle (pure-Rust stack plus ring/bundled SQLite, both handled by
+   `gcc-aarch64-linux-gnu`), but that is unproven until a real cross build
+   runs in CI.
+
+Recommended next step for the owner: pick runner strategy (2), then implement
+(1) behind it; do not advertise ARM64 tarballs before (3) has an answer.
 
 ## Tests
 
 ```text
-node --test desktop/install-linux.test.mjs              # static: installer + unit contracts
-node --test desktop/scripts/build-server-tarball.test.mjs  # fixture tarball, reproducibility (Linux)
-bash -n desktop/install-linux.sh                        # shell syntax
+node --test desktop/install-linux.test.mjs               # static: installer + unit contracts
+node --test desktop/install-linux.fixture.test.mjs        # executes the installer (Linux hosts only)
+node --test desktop/scripts/build-server-tarball.test.mjs # fixture tarball, reproducibility (Linux)
+bash -n desktop/install-linux.sh                         # shell syntax
 ```
 
-Both test files also run in the local gate via `just test-desktop-contracts`
-(part of `just test-static`). Nothing in the tests executes the installer,
-`systemctl`, or `sudo`.
+The static tests also run in the local gate via `just test-desktop-contracts`
+(part of `just test-static`); the fixture file is wired into the ci.yml
+`server-packaging` job (the justfile recipe list is maintained separately).
+The fixture tests execute the installer only against a temporary `HOME` with
+a stub CLI and a `PATH` without `systemctl`; on non-Linux hosts they skip
+explicitly. Nothing in the tests executes the real `systemctl`, `sudo`, or a
+real server binary.
