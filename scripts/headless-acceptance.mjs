@@ -341,6 +341,12 @@ try {
   await noPairingState(c.dir, "device-a");
   console.log("PASS decline persists no pairing state; pump records last_error");
 
+  // Tear C down here: the stale-lock scenario below restarts it from a clean
+  // slate. A still-running C would make the duplicate start refuse on the
+  // singleton, leave the original server holding the lock, and `status`
+  // would correctly report running (exit 0) instead of not-running (exit 3).
+  await c.stop();
+
   // Offline conflict convergence (test ops only, loopback). Full row
   // equality AND version-vector equality — title alone must not pass.
   await b.testOp({ op: "sync_stop" });
