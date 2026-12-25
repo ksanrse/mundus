@@ -5,9 +5,9 @@
 //! tray, no updater, no usage tracker, no supervisor. The binary owns one
 //! data dir (exactly one SQLite writer per dir — it refuses a dir that holds
 //! a Desktop `engine.lock.json`), serves a loopback-only HTTP control API
-//! behind a generated bearer token, and is driven by the `status` / `stop` /
-//! `pair --code-file` subcommands, which discover the running server through
-//! `<data-dir>/mundus-server.lock.json` (mode 0600).
+//! behind a generated bearer token, and is driven by the `status` / `peers`
+//! / `stop` / `pair --code-file` subcommands, which discover the running
+//! server through `<data-dir>/mundus-server.lock.json` (mode 0600).
 //!
 //! The run path (node lifecycle, control plane, sync, state files) lives in
 //! the shared `mundus-node` crate; this crate keeps only the CLI surface —
@@ -23,6 +23,7 @@
 mod client;
 mod commands;
 mod config;
+mod peers;
 mod presence;
 
 use std::process::ExitCode;
@@ -48,6 +49,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
         }
         Ok(
             command @ (config::Command::Status(..)
+            | config::Command::Peers(_)
             | config::Command::Stop(_)
             | config::Command::Pair(..)),
         ) => match commands::execute(command).await {
