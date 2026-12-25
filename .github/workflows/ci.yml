@@ -185,10 +185,9 @@ jobs:
       - name: Build workspace
         run: cargo build --locked --workspace --all-targets
 
-      # `just test-rust` locally: the script builds the fixture bins
-      # (mundus-core-markdown-bridge et al.) first — `cargo test` skips
-      # required-feature bins and catalog_bridge_runs_through_service would
-      # fail on a clean runner — then runs nextest across the workspace.
+      # `just test-rust` locally: the script builds the engine bins first so
+      # the nextest run reuses the artifacts, then runs nextest across the
+      # workspace.
       # Nextest rather than `cargo test` because the local gate runs nextest
       # (.config/nextest.toml pins the version, timeouts and test groups);
       # a different runner here could pass what the gate fails.

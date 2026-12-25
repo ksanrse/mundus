@@ -115,10 +115,7 @@ CI на GitHub запускается на каждый PR и на push в `main
   выдаёт каждому прогону свой временный каталог.
 - Узкий цикл правка → проверка: `node scripts/quick-check.mjs` (крейты по
   `git status`; `--check-only`, `--files …`, фильтр nextest позиционно) или
-  `cargo check -p <crate> --all-targets` и `cargo nextest run -p <crate>`.
-  Для `engine` добавляй
-  `--features package-worker-fixture,markdown-bridge-fixture`. Manager:
-  `just check-manager`. Полный гейт обязателен перед push.
+  `cargo check -p <crate> --all-targets` и `cargo nextest run -p <crate>`. Manager: `just check-manager`. Полный гейт обязателен перед push.
 - Линкер и флаги кодогенерации держи в `.cargo/config.toml`, не в
   `RUSTFLAGS`: тогда кеш сборки общий у всех рабочих копий.
 

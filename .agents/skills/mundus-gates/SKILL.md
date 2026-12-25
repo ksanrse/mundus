@@ -22,9 +22,6 @@ CI на GitHub — источник истины. Локальный гейт н
 | Manager | `just check-manager` |
 | Страницы Manager | `nsh check .` и `nsh test <file> --target windows` в `manager/ui` |
 
-Для крейта `engine` в узком цикле добавляй
-`--features package-worker-fixture,markdown-bridge-fixture`.
-
 ## Правила, которые ломают чаще всего
 
 - Rust-тесты только через `cargo nextest`, процесс на тест. Обычный `cargo test`

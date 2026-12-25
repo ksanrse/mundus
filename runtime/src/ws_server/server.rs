@@ -112,10 +112,6 @@ impl WsServer {
         self.dispatcher.clone()
     }
 
-    pub fn registration_count(&self) -> usize {
-        self.command_bus.registration_count_sync()
-    }
-
     pub fn command_bus_handle(&self) -> Arc<CommandBus> {
         self.command_bus.clone()
     }
