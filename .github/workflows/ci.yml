@@ -355,4 +355,4 @@ jobs:
           if ($errors -and $errors.Count -gt 0) { $errors | ForEach-Object { Write-Output $_.Message }; exit 1 }
 
       - name: Server packaging contract tests
-        run: node --test desktop/install-windows-server.test.mjs desktop/scripts/build-server-zip-windows.test.mjs
+        run: node --test desktop/install-windows-server.test.mjs desktop/install-windows-server.fixture.test.mjs desktop/scripts/build-server-zip-windows.test.mjs

@@ -153,7 +153,7 @@ test-release-bom:
 [private]
 test-desktop-contracts:
     node scripts/check-brand.mjs
-    node --test desktop/build/installer-shortcut.test.mjs desktop/build/installer-script.test.mjs desktop/build/installer-cwd-contract.test.mjs desktop/scripts/engine-distribution.test.mjs desktop/scripts/engine-bootstrap-contract.test.mjs desktop/scripts/build-package-components.test.mjs desktop/scripts/ensure-nsis.test.mjs desktop/install-linux.test.mjs desktop/scripts/build-server-tarball.test.mjs desktop/install-windows-server.test.mjs desktop/scripts/build-server-zip-windows.test.mjs
+    node --test desktop/build/installer-shortcut.test.mjs desktop/build/installer-script.test.mjs desktop/build/installer-cwd-contract.test.mjs desktop/scripts/engine-distribution.test.mjs desktop/scripts/engine-bootstrap-contract.test.mjs desktop/scripts/build-package-components.test.mjs desktop/scripts/ensure-nsis.test.mjs desktop/install-linux.test.mjs desktop/scripts/build-server-tarball.test.mjs desktop/install-windows-server.test.mjs desktop/install-windows-server.fixture.test.mjs desktop/scripts/build-server-zip-windows.test.mjs
 
 [private]
 test-native-build:

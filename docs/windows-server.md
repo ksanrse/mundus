@@ -163,6 +163,7 @@ the one-SQLite-writer rule.
 - `ci.yml` job `server-packaging-windows` (windows-latest): parses the
   installer with the PowerShell language parser and runs the static and
   fixture-driven packaging tests (`desktop/install-windows-server.test.mjs`,
+  `desktop/install-windows-server.fixture.test.mjs`,
   `desktop/scripts/build-server-zip-windows.test.mjs`). The fixture tests
   run the installer only against temporary directories with a stub
   `schtasks.exe` and a stub CLI — they never register a real task, never
@@ -180,8 +181,9 @@ the one-SQLite-writer rule.
 ## Tests
 
 ```text
-node --test desktop/install-windows-server.test.mjs
-node --test desktop/scripts/build-server-zip-windows.test.mjs
+node --test desktop/install-windows-server.test.mjs           # static contracts + PowerShell parse check
+node --test desktop/install-windows-server.fixture.test.mjs    # fixture-driven installer runs (stubbed)
+node --test desktop/scripts/build-server-zip-windows.test.mjs  # zip reproducibility, sidecar, BOM
 ```
 
 Both test files also run in the local gate via `just test-desktop-contracts`
