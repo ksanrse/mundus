@@ -9,7 +9,7 @@ const parts: StoragePart[] = [
   {
     id: "database",
     label: "База данных",
-    description: "Рабочая база DataCore",
+    description: "Рабочая база Mundus Core",
     bytes: 2_400_000_000,
     size: "2.4 ГБ",
     detail: [
