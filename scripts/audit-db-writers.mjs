@@ -12,7 +12,7 @@ import {
 } from "./rust-source-scan.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dataCoreSourceRoots = [
+const mundusCoreSourceRoots = [
   path.join(repoRoot, "core", "crates", "kernel", "src"),
   path.join(repoRoot, "core", "crates", "store", "src"),
 ];
@@ -44,7 +44,7 @@ function lineStarts(source) {
   return starts;
 }
 
-export async function collectWriterFindings(sourceRoots = dataCoreSourceRoots, root = repoRoot) {
+export async function collectWriterFindings(sourceRoots = mundusCoreSourceRoots, root = repoRoot) {
   const roots = Array.isArray(sourceRoots) ? sourceRoots : [sourceRoots];
   const files = (await Promise.all(roots.map((sourceRoot) => collectRustFiles(sourceRoot))))
     .flat()
@@ -139,7 +139,7 @@ async function loadAllowlist(file) {
     if (entry === null || Object.getPrototypeOf(entry) !== Object.prototype)
       throw new Error(`invalid writer allowlist entry: ${JSON.stringify(entry)}`);
     if (
-      !dataCoreSourceRoots.some((root) =>
+      !mundusCoreSourceRoots.some((root) =>
         String(entry.path ?? "").startsWith(
           `${path.relative(repoRoot, root).split(path.sep).join("/")}/`,
         ),
@@ -159,11 +159,11 @@ async function loadAllowlist(file) {
 
 function formatInventory(findings, fileCount) {
   const production = findings.filter(({ scope }) => scope === "production");
-  const sourceRoots = dataCoreSourceRoots
+  const sourceRoots = mundusCoreSourceRoots
     .map((root) => path.relative(repoRoot, root).split(path.sep).join("/"))
     .join(" and ");
   const output = [
-    "# DataCore SQLite writer census",
+    "# Mundus Core SQLite writer census",
     "",
     `Generated from ${sourceRoots}; ${production.length} production matches, ${fileCount} Rust files scanned. Findings in test files, inline #[cfg(test)] modules, and #[cfg(debug_assertions)] adapters are shown separately. This is a source inventory, not proof of runtime reachability or writer ownership.`,
   ];
@@ -187,7 +187,7 @@ export async function runAudit(args = process.argv.slice(2)) {
     const differences = compareAllowlist(findings, entries);
     if (differences.length) {
       process.stderr.write(
-        `DataCore SQLite writer census changed (${differences.length} differences):\n`,
+        `Mundus Core SQLite writer census changed (${differences.length} differences):\n`,
       );
       for (const difference of differences) process.stderr.write(`- ${difference}\n`);
       process.stderr.write(
@@ -196,12 +196,12 @@ export async function runAudit(args = process.argv.slice(2)) {
       return 1;
     }
     process.stdout.write(
-      `DataCore SQLite writer census passed: ${entries.length} path/category counts match.\n`,
+      `Mundus Core SQLite writer census passed: ${entries.length} path/category counts match.\n`,
     );
     return 0;
   }
   const files = (
-    await Promise.all(dataCoreSourceRoots.map((root) => collectRustFiles(root)))
+    await Promise.all(mundusCoreSourceRoots.map((root) => collectRustFiles(root)))
   ).flat();
   process.stdout.write(formatInventory(findings, files.length));
   return 0;
@@ -213,7 +213,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       process.exitCode = status;
     },
     (error) => {
-      process.stderr.write(`DataCore SQLite writer census failed: ${error.message}\n`);
+      process.stderr.write(`Mundus Core SQLite writer census failed: ${error.message}\n`);
       process.exitCode = 1;
     },
   );

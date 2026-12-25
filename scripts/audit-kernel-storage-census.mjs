@@ -58,7 +58,7 @@ export async function renderInventory() {
     byScopeAndCategory.set(key, (byScopeAndCategory.get(key) ?? 0) + 1);
   }
   const output = [
-    "# DataCore Core storage census",
+    "# Mundus Core Core storage census",
     "",
     `Generated from the current Core source. The scanner found ${commands.length} typed operations and ${violations.length} SQLite ownership references. It scans all Rust sources and labels standalone tests, inline tests, debug-only code, and production separately. It does not infer policy ownership or discover indirect SQL hidden behind helper calls.`,
     "",
@@ -102,7 +102,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   renderInventory().then(
     (inventory) => process.stdout.write(inventory),
     (error) => {
-      process.stderr.write(`DataCore Core storage census failed: ${error.message}\n`);
+      process.stderr.write(`Mundus Core Core storage census failed: ${error.message}\n`);
       process.exitCode = 1;
     },
   );

@@ -26,7 +26,7 @@ const CHECK_ORDER = [
   "package-manager",
   "release-bom",
   "desktop-contracts",
-  "data-core-db-writers",
+  "mundus-core-db-writers",
   "rustfmt",
   "clippy",
   "test:rust",
@@ -84,7 +84,7 @@ function classify(file) {
     /^scripts\/(?:audit-db-writers(?:\.test)?|rust-source-scan)\.mjs$/.test(path) ||
     path === "scripts/db-writers.allow.json"
   )
-    return ["data-core-db-writers", "format"];
+    return ["mundus-core-db-writers", "format"];
   if (Object.hasOwn(DOC_CONTRACTS, path)) return DOC_CONTRACTS[path];
   // Prose under component trees is read by no check unless DOC_CONTRACTS
   // lists it; core/ docs keep falling through to the core/ rule below.
@@ -104,7 +104,7 @@ function classify(file) {
   // Manifests/lockfiles under core/ already failed
   // closed via isFullInfluence above.
   if (/^core\/crates\/kernel\/.*\.rs$/.test(path))
-    return ["data-core-db-writers", "rustfmt", "clippy", "test:rust"];
+    return ["mundus-core-db-writers", "rustfmt", "clippy", "test:rust"];
   if (/^core\/crates\//.test(path)) return ["rustfmt", "clippy", "test:rust"];
   if (/^core\//.test(path)) return [];
   // The Manager is a standalone Cargo workspace (own [workspace] table), so

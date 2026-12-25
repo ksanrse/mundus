@@ -1,4 +1,4 @@
-// Hevy flattens a workout to one row per set; DataCore keeps one `core.workout`
+// Hevy flattens a workout to one row per set; Mundus Core keeps one `core.workout`
 // object. This module owns that grouping and the canonical shape it produces.
 //
 // `props` must satisfy core.workout exactly as registered in

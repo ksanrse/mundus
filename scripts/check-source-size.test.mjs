@@ -138,7 +138,7 @@ test("only the explicit debt baseline is grandfathered", async () => {
 
 test("pruned baseline entries under 500 lines are no longer exempt", async () => {
   const pruned = [
-    "runtime/src/data_core_host.rs",
+    "runtime/src/mundus_core_host.rs",
     "runtime/src/db_backup.rs",
     "runtime/src/manager_api.rs",
     "runtime/src/engine_api/server.rs",

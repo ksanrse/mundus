@@ -1,5 +1,5 @@
 // Measurements, in one place: Hevy writes kilograms or pounds, kilometres or
-// miles, and DataCore stores kg and metres. The original value and unit travel on
+// miles, and Mundus Core stores kg and metres. The original value and unit travel on
 // beside the converted one, so the conversion is never lossy for the reader.
 
 const KG_PER_LB = 0.45359237;

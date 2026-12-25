@@ -87,7 +87,7 @@ export function validateDependencyGraph(metadata) {
   return errors;
 }
 
-export function validateArkNetSourceBoundary(sources) {
+export function validateMundusCoreNetSourceBoundary(sources) {
   const forbidden = [
     "SyncRuntimeStorage",
     "IntegrationReplicationBackend",
@@ -160,7 +160,7 @@ async function main() {
   }
 
   const metadata = JSON.parse(cargo(["metadata", "--locked", "--no-deps", "--format-version=1"]));
-  const sourceBoundary = validateArkNetSourceBoundary(
+  const sourceBoundary = validateMundusCoreNetSourceBoundary(
     await rustSources(path.join(ROOT, "core/crates/net/src"), ROOT),
   );
   const errors = [...validateDependencyGraph(metadata), ...sourceBoundary];
@@ -221,12 +221,12 @@ async function main() {
   const output = path.join(
     ROOT,
     "target",
-    "data-core-dependency-graph",
+    "mundus-core-dependency-graph",
     `${profile}-${target}.json`,
   );
   await mkdir(path.dirname(output), { recursive: true });
   await writeFile(output, `${JSON.stringify(artifact, null, 2)}\n`);
-  console.log(`DataCore dependency graph passed: ${profile} ${target}`);
+  console.log(`Mundus Core dependency graph passed: ${profile} ${target}`);
   console.log(`Graph artifact: ${path.relative(ROOT, output)}`);
 }
 

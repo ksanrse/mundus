@@ -11,7 +11,7 @@ import {
   RUNTIME_BINARIES,
   stageRuntimeBinaries,
 } from "./runtime-staging.mjs";
-import { DATACORE_SOURCE, DATACORE_SOURCE_DIR } from "./kernel-source.mjs";
+import { MUNDUS_CORE_SOURCE, MUNDUS_CORE_SOURCE_DIR } from "./kernel-source.mjs";
 
 const shellRoot = fileURLToPath(new URL("..", import.meta.url));
 const cortexRoot = path.resolve(shellRoot, "..");
@@ -19,8 +19,8 @@ const cortexRoot = path.resolve(shellRoot, "..");
 test("non-default Cargo runtime is the one mapped into the Windows package", () => {
   assert.deepEqual(RUNTIME_BINARIES, ["mundus-engine"]);
   assert.equal(existsSync(path.join(cortexRoot, "core", ".git")), false);
-  assert.equal(DATACORE_SOURCE, "core/crates/kernel");
-  assert.equal(DATACORE_SOURCE_DIR, path.join(cortexRoot, "core", "crates", "kernel"));
+  assert.equal(MUNDUS_CORE_SOURCE, "core/crates/kernel");
+  assert.equal(MUNDUS_CORE_SOURCE_DIR, path.join(cortexRoot, "core", "crates", "kernel"));
 
   const root = mkdtempSync(path.join(os.tmpdir(), "mundus-runtime-stage-"));
   try {
