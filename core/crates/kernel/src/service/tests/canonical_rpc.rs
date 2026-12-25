@@ -31,7 +31,7 @@ fn remove_test_database(path: &Path) {
 #[test]
 fn dotted_type_rpc_hits_real_handler_and_omitted_upsert_resolves_current() {
     let state = test_state();
-    let path = std::env::temp_dir().join(format!("ark-phase2-rpc-{}.db", std::process::id()));
+    let path = std::env::temp_dir().join(format!("data-core-phase2-rpc-{}.db", std::process::id()));
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         initialize_test_database(&state, path.to_string_lossy().into_owned())
@@ -144,8 +144,10 @@ fn dotted_type_rpc_hits_real_handler_and_omitted_upsert_resolves_current() {
 #[test]
 fn dotted_type_rpc_handlers_cover_aliases_versions_nulls_and_ordering() {
     let state = test_state();
-    let path =
-        std::env::temp_dir().join(format!("ark-phase2-rpc-matrix-{}.db", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "data-core-phase2-rpc-matrix-{}.db",
+        std::process::id()
+    ));
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         initialize_test_database(&state, path.to_string_lossy().into_owned())

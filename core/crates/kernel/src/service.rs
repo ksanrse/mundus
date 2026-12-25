@@ -1,11 +1,11 @@
-//! In-process ARK service — the request dispatcher that used to live inside
+//! In-process DataCore service — the request dispatcher that used to live inside
 //! the `kernel-rpc` sidecar binary, now hosted by the Engine in the same
 //! process.
 //!
 //! ## Threading model
 //!
 //! The sidecar processed stdin requests strictly sequentially on its own
-//! tokio runtime. `ArkService` mirrors that contract with a **dedicated
+//! tokio runtime. `DataCoreService` mirrors that contract with a **dedicated
 //! worker thread** running a private multi_thread tokio runtime (4 workers —
 //! the sidecar used `#[tokio::main]` = multi_thread; iroh and the sync
 //! client loops rely on background-task parallelism):
@@ -17,8 +17,8 @@
 //!   * background work spawned by handlers (`broadcast_local_change`, sync
 //!     client loops, beacon discovery) runs on the same worker runtime;
 //!   * events go out through the process-wide `crate::events` broadcast bus
-//!     (`ArkService::subscribe` returns a receiver on it — note the bus is
-//!     shared by every `ArkService` instance in the process; the Engine
+//!     (`DataCoreService::subscribe` returns a receiver on it — note the bus is
+//!     shared by every `DataCoreService` instance in the process; the Engine
 //!     hosts exactly one).
 //!
 //! ## Fault isolation
@@ -80,7 +80,7 @@ use self::sync::{
 };
 
 /// Per-service state — what used to be the sidecar's process-wide globals
-/// (`DB`, `DB_PATH`, `SYNC`, `BACKUP_GATE`), scoped to one `ArkService`
+/// (`DB`, `DB_PATH`, `SYNC`, `BACKUP_GATE`), scoped to one `DataCoreService`
 /// instance so a single process can host several services (tests do;
 /// production hosts exactly one).
 /// Host-provided environment facts the service must not discover on its own
@@ -88,7 +88,7 @@ use self::sync::{
 /// the Engine resolved via `GetSystemWindowsDirectoryW`; usage analytics
 /// marks rows under it as system apps. `None` marks nothing.
 #[derive(Clone, Debug, Default)]
-pub struct ArkHostConfig {
+pub struct DataCoreHostConfig {
     pub windows_dir: Option<String>,
 }
 
@@ -97,7 +97,7 @@ pub(crate) struct ServiceState {
     db: StdMutex<Option<DbHandle>>,
     /// Unique owner of the writer actor; service lifecycle alone shuts it down.
     db_owner: StdMutex<Option<db::DbOwner>>,
-    /// Path to the live ARK DB (set by `init`). `db_backup` opens a separate
+    /// Path to the live DataCore DB (set by `init`). `db_backup` opens a separate
     /// read connection so it does not hold the DB mutex for the whole copy.
     db_path: StdMutex<Option<String>>,
     sync: TokioMutex<Option<Arc<SyncRuntime>>>,
@@ -111,7 +111,7 @@ pub(crate) struct ServiceState {
 }
 
 impl ServiceState {
-    fn new(host_config: ArkHostConfig) -> Self {
+    fn new(host_config: DataCoreHostConfig) -> Self {
         Self {
             db: StdMutex::new(None),
             db_owner: StdMutex::new(None),
@@ -123,31 +123,31 @@ impl ServiceState {
     }
 }
 
-/// Error channel for [`ArkService::call`].
+/// Error channel for [`DataCoreService::call`].
 #[derive(Debug, thiserror::Error)]
-pub enum ArkServiceError {
+pub enum DataCoreServiceError {
     /// The handler rejected the request — equivalent to the sidecar's
     /// `{"ok": false, "error": ...}` response line.
     #[error("{0}")]
     Request(String),
     /// The request never reached the worker (service dropped or worker dead).
-    #[error("ark service unavailable: {0}")]
+    #[error("DataCore service unavailable: {0}")]
     Unavailable(String),
     /// Admission is bounded; callers may retry after pressure subsides.
-    #[error("ark service busy: {0}")]
+    #[error("DataCore service busy: {0}")]
     Busy(String),
 }
 
 struct ServiceJob {
     request: Request,
-    reply: oneshot::Sender<Result<Value, ArkServiceError>>,
+    reply: oneshot::Sender<Result<Value, DataCoreServiceError>>,
     _admission: AdmissionPermit,
 }
 
-/// In-process handle to the ARK runtime. Cheap to keep in an `Arc`; dropping
+/// In-process handle to the DataCore runtime. Cheap to keep in an `Arc`; dropping
 /// it closes the job channel so the worker finishes its in-flight request,
 /// stops sync, and exits.
-pub struct ArkService {
+pub struct DataCoreService {
     jobs: Option<mpsc::Sender<ServiceJob>>,
     admission: RequestAdmission,
     worker: Option<std::thread::JoinHandle<()>>,
@@ -155,22 +155,22 @@ pub struct ArkService {
     shutdown_deadline: Arc<StdMutex<Option<Instant>>>,
 }
 
-impl ArkService {
-    /// Open (create if needed) the ARK database, then spawn the service worker.
-    pub async fn open(db_path: impl Into<String>) -> Result<Self, ArkServiceError> {
-        Self::open_with_host_config(db_path, ArkHostConfig::default()).await
+impl DataCoreService {
+    /// Open (create if needed) the DataCore database, then spawn the service worker.
+    pub async fn open(db_path: impl Into<String>) -> Result<Self, DataCoreServiceError> {
+        Self::open_with_host_config(db_path, DataCoreHostConfig::default()).await
     }
 
-    /// `open` + host-provided environment facts (see [`ArkHostConfig`]).
+    /// `open` + host-provided environment facts (see [`DataCoreHostConfig`]).
     pub async fn open_with_host_config(
         db_path: impl Into<String>,
-        host_config: ArkHostConfig,
-    ) -> Result<Self, ArkServiceError> {
+        host_config: DataCoreHostConfig,
+    ) -> Result<Self, DataCoreServiceError> {
         let db_path = db_path.into();
         let state = Arc::new(ServiceState::new(host_config));
         let (db, owner) = db::DbHandle::open(db_path.clone())
             .await
-            .map_err(|error| ArkServiceError::Unavailable(error.to_string()))?;
+            .map_err(|error| DataCoreServiceError::Unavailable(error.to_string()))?;
         *state.db.lock().unwrap_or_else(|error| error.into_inner()) = Some(db);
         *state
             .db_owner
@@ -187,7 +187,7 @@ impl ArkService {
             panic_count.clone(),
             shutdown_deadline.clone(),
         )
-        .map_err(|e| ArkServiceError::Unavailable(format!("worker spawn failed: {e}")))?;
+        .map_err(|e| DataCoreServiceError::Unavailable(format!("worker spawn failed: {e}")))?;
         let service = Self {
             jobs: Some(jobs),
             admission: RequestAdmission::new(),
@@ -202,11 +202,15 @@ impl ArkService {
     /// `{"operation": "...", ...params}` envelope, without the JSON framing.
     /// Requests run strictly sequentially on the worker (FIFO). Admission is
     /// immediate and bounded by both retained request count and estimated size.
-    pub async fn call(&self, operation: &str, params: Value) -> Result<Value, ArkServiceError> {
+    pub async fn call(
+        &self,
+        operation: &str,
+        params: Value,
+    ) -> Result<Value, DataCoreServiceError> {
         let admission = self
             .admission
             .try_admit(operation, &params)
-            .map_err(|error| ArkServiceError::Busy(error.to_string()))?;
+            .map_err(|error| DataCoreServiceError::Busy(error.to_string()))?;
         let mut envelope = match params {
             Value::Object(map) => map,
             Value::Null => serde_json::Map::new(),
@@ -217,10 +221,10 @@ impl ArkService {
             }
         };
         definitions::reject_unknown_parameters(operation, &envelope)
-            .map_err(ArkServiceError::Request)?;
+            .map_err(DataCoreServiceError::Request)?;
         envelope.insert("operation".into(), Value::String(operation.to_owned()));
         let request: Request = serde_json::from_value(Value::Object(envelope))
-            .map_err(|e| ArkServiceError::Request(e.to_string()))?;
+            .map_err(|e| DataCoreServiceError::Request(e.to_string()))?;
         let (tx, rx) = oneshot::channel();
         let job = ServiceJob {
             request,
@@ -230,23 +234,25 @@ impl ArkService {
         let jobs = self
             .jobs
             .as_ref()
-            .ok_or_else(|| ArkServiceError::Unavailable("service shut down".into()))?;
+            .ok_or_else(|| DataCoreServiceError::Unavailable("service shut down".into()))?;
         match jobs.try_send(job) {
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(_job)) => {
-                return Err(ArkServiceError::Busy("request queue is full".into()));
+                return Err(DataCoreServiceError::Busy("request queue is full".into()));
             }
             Err(mpsc::error::TrySendError::Closed(_job)) => {
-                return Err(ArkServiceError::Unavailable("worker channel closed".into()));
+                return Err(DataCoreServiceError::Unavailable(
+                    "worker channel closed".into(),
+                ));
             }
         }
         rx.await
-            .map_err(|_| ArkServiceError::Unavailable("worker dropped reply".into()))?
+            .map_err(|_| DataCoreServiceError::Unavailable("worker dropped reply".into()))?
     }
 
-    /// Subscribe to the ARK event stream (`entity_changed`, `peer_connected`,
+    /// Subscribe to the DataCore event stream (`entity_changed`, `peer_connected`,
     /// `object_upserted`, `db_backup_result`, ...). The bus is process-wide —
-    /// every `ArkService` in the process shares it.
+    /// every `DataCoreService` in the process shares it.
     pub fn subscribe(&self) -> tokio::sync::broadcast::Receiver<Value> {
         crate::events::subscribe()
     }
@@ -259,7 +265,7 @@ impl ArkService {
 
     /// Stop ingress, finish sync producers, drain accepted DB work, and close
     /// the unique writer owner before the deadline.
-    pub async fn shutdown(mut self, deadline: Instant) -> Result<(), ArkServiceError> {
+    pub async fn shutdown(mut self, deadline: Instant) -> Result<(), DataCoreServiceError> {
         *self
             .shutdown_deadline
             .lock()
@@ -276,16 +282,16 @@ impl ArkService {
         .await
         {
             Ok(Ok(Ok(()))) => Ok(()),
-            Ok(Ok(Err(panic))) => Err(ArkServiceError::Unavailable(panic_message(&*panic))),
-            Ok(Err(error)) => Err(ArkServiceError::Unavailable(error.to_string())),
-            Err(_) => Err(ArkServiceError::Unavailable(
+            Ok(Ok(Err(panic))) => Err(DataCoreServiceError::Unavailable(panic_message(&*panic))),
+            Ok(Err(error)) => Err(DataCoreServiceError::Unavailable(error.to_string())),
+            Err(_) => Err(DataCoreServiceError::Unavailable(
                 "service shutdown deadline elapsed".into(),
             )),
         }
     }
 }
 
-impl Drop for ArkService {
+impl Drop for DataCoreService {
     fn drop(&mut self) {
         if self.worker.is_some() {
             *self
@@ -309,7 +315,7 @@ fn spawn_worker(
 ) -> std::io::Result<(mpsc::Sender<ServiceJob>, std::thread::JoinHandle<()>)> {
     let (tx, rx) = mpsc::channel::<ServiceJob>(admission::REQUEST_QUEUE_CAPACITY);
     let worker = std::thread::Builder::new()
-        .name("ark-service".to_string())
+        .name("data-core-service".to_string())
         .spawn(move || {
             // A private multi_thread runtime — mirrors the sidecar's
             // `#[tokio::main]`. Requests still run one-at-a-time (the loop
@@ -323,7 +329,7 @@ fn spawn_worker(
             {
                 Ok(rt) => rt,
                 Err(error) => {
-                    eprintln!("[ark-service] failed to build worker runtime: {error}");
+                    eprintln!("[data-core-service] failed to build worker runtime: {error}");
                     return;
                 }
             };
@@ -346,20 +352,24 @@ async fn worker_loop(
                 .await;
         match outcome {
             Ok(result) => {
-                let _ = job.reply.send(result.map_err(ArkServiceError::Request));
+                let _ = job
+                    .reply
+                    .send(result.map_err(DataCoreServiceError::Request));
             }
             Err(panic) => {
                 let count = panic_count.fetch_add(1, Ordering::SeqCst) + 1;
                 let message = panic_message(&*panic);
                 eprintln!(
-                    "[ark-service] handler panicked: {message}; stopping service (panic #{count})"
+                    "[data-core-service] handler panicked: {message}; stopping (panic #{count})"
                 );
-                let _ = job.reply.send(Err(ArkServiceError::Unavailable(format!(
-                    "request outcome unknown after handler panic; service stopped: {message}"
-                ))));
+                let _ = job
+                    .reply
+                    .send(Err(DataCoreServiceError::Unavailable(format!(
+                        "request outcome unknown after handler panic; service stopped: {message}"
+                    ))));
                 rx.close();
                 while let Ok(queued) = rx.try_recv() {
-                    let _ = queued.reply.send(Err(ArkServiceError::Request(
+                    let _ = queued.reply.send(Err(DataCoreServiceError::Request(
                         "request cancelled before start after service handler panic".into(),
                     )));
                 }
@@ -386,7 +396,7 @@ async fn worker_loop(
     };
     if let Some(mut owner) = owner {
         if let Err(error) = owner.shutdown(deadline).await {
-            eprintln!("[ark-service] database owner shutdown failed: {error}");
+            eprintln!("[data-core-service] database owner shutdown failed: {error}");
         }
     }
 }

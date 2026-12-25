@@ -15,7 +15,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use domain::types::ArkObject;
+use domain::types::DataCoreObject;
 use rusqlite::{Connection, Row};
 use serde_json::Value;
 
@@ -72,7 +72,7 @@ pub fn migrate_core_objects(connection: &Connection) -> Result<MigrationReport, 
     })
 }
 
-fn pending_objects(connection: &Connection) -> Result<Vec<ArkObject>, String> {
+fn pending_objects(connection: &Connection) -> Result<Vec<DataCoreObject>, String> {
     let mut statement = connection
         .prepare(concat!(
             "SELECT id,type_id,type_version,title,content_json,props_json,created_at,",
@@ -96,7 +96,7 @@ fn pending_objects(connection: &Connection) -> Result<Vec<ArkObject>, String> {
     Ok(pending)
 }
 
-fn map_object_row(row: &Row<'_>) -> rusqlite::Result<Option<ArkObject>> {
+fn map_object_row(row: &Row<'_>) -> rusqlite::Result<Option<DataCoreObject>> {
     let content_json: String = row.get(4)?;
     let props_json: String = row.get(5)?;
     let (Some(content_json), Some(props_json)) =
@@ -104,7 +104,7 @@ fn map_object_row(row: &Row<'_>) -> rusqlite::Result<Option<ArkObject>> {
     else {
         return Ok(None);
     };
-    Ok(Some(ArkObject {
+    Ok(Some(DataCoreObject {
         id: row.get(0)?,
         type_id: row.get(1)?,
         type_version: row.get(2)?,
@@ -121,7 +121,7 @@ fn parse_json(raw: &str) -> Option<Value> {
     serde_json::from_str(raw).ok()
 }
 
-fn apply(connection: &Connection, pending: &[ArkObject]) -> Result<(), String> {
+fn apply(connection: &Connection, pending: &[DataCoreObject]) -> Result<(), String> {
     connection
         .execute_batch("SAVEPOINT core_object_migration")
         .map_err(|error| error.to_string())?;

@@ -107,7 +107,7 @@ pub(super) async fn task_merge_append(
 
 pub(super) async fn upsert_object(
     state: &Arc<ServiceState>,
-    object: ArkObjectWrite,
+    object: DataCoreObjectWrite,
     expected_snapshot: Option<ObjectWriteSnapshot>,
     operation_id: Option<String>,
     device_id: Option<String>,

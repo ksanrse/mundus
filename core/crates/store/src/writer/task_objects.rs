@@ -89,12 +89,12 @@ pub(super) fn apply_local_core_task_write_in(
 
 fn apply_local_core_task_write_body(
     transaction: &Transaction<'_>,
-    object: domain::types::ArkObjectWrite,
+    object: domain::types::DataCoreObjectWrite,
     expected_snapshot: Option<domain::object_write::ObjectWriteSnapshot>,
     device_id: Option<String>,
 ) -> Result<
     (
-        domain::types::ArkObject,
+        domain::types::DataCoreObject,
         crate::object_write::ObjectWriteResult,
     ),
     TaskObjectWriteError,

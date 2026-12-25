@@ -2,7 +2,7 @@
 name = "domain"
 version = "0.1.0"
 edition.workspace = true
-description = "Pure domain contracts for the ARK exocortex"
+description = "Pure domain contracts for the DataCore exocortex"
 
 [dependencies]
 async-trait.workspace = true

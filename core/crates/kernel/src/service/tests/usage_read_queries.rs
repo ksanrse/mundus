@@ -78,7 +78,7 @@ async fn usage_analytics_answers_to_the_atlas_client_name() {
     )
     .await
     .unwrap();
-    let service = ArkService::open(fixture.db_path().to_str().unwrap())
+    let service = DataCoreService::open(fixture.db_path().to_str().unwrap())
         .await
         .expect("production actor opens the database");
 
@@ -112,7 +112,7 @@ async fn usage_summary_is_reached_by_its_wire_name() {
     )
     .await
     .unwrap();
-    let service = ArkService::open(fixture.db_path().to_str().unwrap())
+    let service = DataCoreService::open(fixture.db_path().to_str().unwrap())
         .await
         .expect("production actor opens the database");
 

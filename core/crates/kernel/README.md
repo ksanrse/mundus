@@ -1,12 +1,12 @@
-# ARK Core
+# DataCore Core
 
-ARK Core is the canonical local-first data runtime for Kosmos. It composes the Store-backed runtime and exposes it to the Kosmos Engine in-process through `kernel::service::ArkService`.
+DataCore Core is the canonical local-first data runtime for Kosmos. It composes the Store-backed runtime and exposes it to the Kosmos Engine in-process through `kernel::service::DataCoreService`.
 
 ## Source Layout
 
 The Rust workspace lives in `core/`. Its main crate boundaries are:
 
-- `kernel` exposes `ArkService` and composes runtime, storage, sync, and
+- `kernel` exposes `DataCoreService` and composes runtime, storage, sync, and
   network components. It owns request admission and the database actor
   lifecycle while preserving the Engine JSON contract.
 - `store` owns SQLite connections, schema and SQL adapters, the single
@@ -29,7 +29,7 @@ node scripts/check-dependency-graph.mjs --profile mobile --target aarch64-linux-
 
 ## Service Contract
 
-`kernel::service::ArkService` serves the JSON-RPC operation set in-process: the Engine submits requests and receives responses/events directly, with the same newline-delimited JSON framing semantics the retired `kernel-rpc` sidecar used on stdin/stdout.
+`kernel::service::DataCoreService` serves the JSON-RPC operation set in-process: the Engine submits requests and receives responses/events directly, with the same newline-delimited JSON framing semantics the retired `kernel-rpc` sidecar used on stdin/stdout.
 
 Requests may include an optional `id`; responses echo it. Requests without `id` still work.
 
@@ -63,9 +63,9 @@ trusted Node process. The sidecar-based example below is retained for migration
 reference and does not describe the current in-process Engine integration.
 
 ```ts
-import { ArkClient } from "@kosmos/ark";
+import { DataCoreClient } from "@kosmos/ark";
 
-const ark = new ArkClient({
+const data_core = new DataCoreClient({
   spaceId: "main",
   deviceId: "my-app-main",
   deviceName: "My App",
@@ -73,7 +73,7 @@ const ark = new ArkClient({
   sidecarPath: "path/to/kernel-rpc.exe",
 });
 
-await ark.objects.upsert({
+await data_core.objects.upsert({
   id: "object-id",
   typeId: "core.game",
   typeVersion: "0.1.0",
@@ -90,7 +90,7 @@ The SDK initializes the sidecar before write/read calls when it owns the process
 
 ## Data Model
 
-ARK currently contains:
+DataCore currently contains:
 
 - Legacy task tables: `todos`, `projects`, `areas`, `tags`, `headings`
 - Usage tables: `tracked_apps`, `usage_sessions`, `usage_events`
@@ -109,22 +109,22 @@ Runtime query endpoints include:
 
 ## Sync State
 
-Local writes through `ArkService` update `lan_sync.version_vector` and durable delete tombstones. `store::sync_versions::bump_sync_version_vector` is the shared persistence helper for direct Rust writers such as `services/usage-tracker`; callers keep the version update inside their existing transaction.
+Local writes through `DataCoreService` update `lan_sync.version_vector` and durable delete tombstones. `store::sync_versions::bump_sync_version_vector` is the shared persistence helper for direct Rust writers such as `services/usage-tracker`; callers keep the version update inside their existing transaction.
 
 Delete propagation depends on durable tombstones in `sync_tombstones`. Apply errors are surfaced as `Result` values instead of being silently ignored.
 
 ## App Integration Rules
 
-- Renderer processes should not talk to ARK directly.
+- Renderer processes should not talk to DataCore directly.
 - Electron preload should expose narrow app-specific APIs.
 - Electron main should use `@kosmos/ark` or app-specific wrappers around it.
-- Apps should not write directly into ARK SQLite tables.
-- Migration scripts may read source databases directly, but target ARK writes should go through ARK RPC/SDK.
+- Apps should not write directly into DataCore SQLite tables.
+- Migration scripts may read source databases directly, but target DataCore writes should go through DataCore RPC/SDK.
 - If a Rust process must write directly, it must call `kernel::db` helpers that update sync state.
 
 ## Current Limitations
 
-- Relay sync is wired into the in-process service (`kernel::service::ArkService`).
+- Relay sync is wired into the in-process service (`kernel::service::DataCoreService`).
 - LAN sync supports optional HMAC peer authentication, but traffic is not encrypted yet.
 - Generic object search uses SQLite FTS5 when available and falls back to safe in-memory matching when FTS is unavailable or a query cannot be parsed.
 - Some historical docs/scripts remain as migration aids and should not be treated as the current integration contract.

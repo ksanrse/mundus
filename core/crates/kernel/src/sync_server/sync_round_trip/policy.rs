@@ -9,7 +9,7 @@ use kernel::direct_client::{new_direct_client, DirectClient};
 use kernel::replication_storage::PeerIdentityBackend;
 use kernel::sync_server::SyncRuntimeStorage;
 use kernel::sync_server::SyncServer;
-use kernel::types::{ArkObject, PeerRecord, SyncEntity};
+use kernel::types::{DataCoreObject, PeerRecord, SyncEntity};
 use kernel::SqliteStorageBackend;
 use serde_json::json;
 use std::sync::Arc;
@@ -73,7 +73,7 @@ async fn make_policy_storage(
 }
 
 fn book_entity(title: &str, counter: u64) -> SyncEntity {
-    let object = ArkObject {
+    let object = DataCoreObject {
         id: "book-1".into(),
         type_id: "book".into(),
         type_version: "0.0.0-legacy".into(),
@@ -110,7 +110,7 @@ async fn stored_book_title(peer: &PolicyStorage) -> Option<String> {
         )
         .await
         .expect("read book object");
-    serde_json::from_value::<Option<ArkObject>>(value)
+    serde_json::from_value::<Option<DataCoreObject>>(value)
         .expect("decode book object")
         .map(|book| book.title)
 }

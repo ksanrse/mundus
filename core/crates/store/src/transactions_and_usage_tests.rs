@@ -2,7 +2,8 @@
 
 use domain::hlc::HLC;
 use domain::types::{
-    ArkObject, ObjectType, SyncEntity, UsageDay, UsageSpanWrite, UsageTitleTotal, VersionVector,
+    DataCoreObject, ObjectType, SyncEntity, UsageDay, UsageSpanWrite, UsageTitleTotal,
+    VersionVector,
 };
 use rusqlite::Connection;
 use serde_json::json;
@@ -21,8 +22,8 @@ fn setup_db() -> Connection {
     connection
 }
 
-fn make_object(id: &str, type_id: &str, title: &str) -> ArkObject {
-    ArkObject {
+fn make_object(id: &str, type_id: &str, title: &str) -> DataCoreObject {
+    DataCoreObject {
         id: id.into(),
         type_id: type_id.into(),
         type_version: "0.0.0-legacy".into(),

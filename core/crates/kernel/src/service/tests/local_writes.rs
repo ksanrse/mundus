@@ -10,7 +10,7 @@ async fn local_object_and_usage_writes_record_sync_state() {
         .await
         .unwrap();
 
-    let object = ArkObjectWrite {
+    let object = DataCoreObjectWrite {
         id: "obj-local-write".to_string(),
         type_id: "core.game".to_string(),
         type_version: Some("0.1.0".to_string()),
@@ -170,7 +170,7 @@ async fn local_object_type_and_link_writes_record_sync_state() {
     let timestamp = "2026-04-24T00:00:00.000Z".to_string();
     ::store::test_support::seed_legacy_type(&db_path, "rpc-game-type", "Game").unwrap();
 
-    let source = ArkObjectWrite {
+    let source = DataCoreObjectWrite {
         id: "source-object".to_string(),
         type_id: "rpc-game-type".to_string(),
         type_version: Some("0.0.0-legacy".to_string()),
@@ -181,7 +181,7 @@ async fn local_object_type_and_link_writes_record_sync_state() {
         updated_at: timestamp.clone(),
         deleted_at: None,
     };
-    let target = ArkObjectWrite {
+    let target = DataCoreObjectWrite {
         id: "target-object".to_string(),
         type_id: "rpc-game-type".to_string(),
         type_version: Some("0.0.0-legacy".to_string()),

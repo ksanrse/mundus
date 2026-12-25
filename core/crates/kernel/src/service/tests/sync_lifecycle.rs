@@ -158,7 +158,7 @@ async fn upsert_object_broadcasts_live_change_to_peers() {
 
     let captured = setup_sync_with_capturing_transport(&state).await;
 
-    let object = ArkObjectWrite {
+    let object = DataCoreObjectWrite {
         id: "live-obj-1".to_string(),
         type_id: "core.note".to_string(),
         type_version: Some("0.2.0".to_string()),
@@ -211,7 +211,7 @@ async fn delete_object_broadcasts_live_change_with_deleted_flag() {
         .unwrap();
 
     // Создаём объект сначала
-    let object = ArkObjectWrite {
+    let object = DataCoreObjectWrite {
         id: "live-obj-del".to_string(),
         type_id: "core.note".to_string(),
         type_version: Some("0.2.0".to_string()),

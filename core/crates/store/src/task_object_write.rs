@@ -4,7 +4,7 @@ use crate::task_mutation::SqliteTaskMutationSession;
 use crate::task_mutation::{self};
 use domain::hlc::HLC;
 use domain::object_write::RemoteObjectWrite;
-use domain::types::{ArkObjectWrite, ObjectLink};
+use domain::types::{DataCoreObjectWrite, ObjectLink};
 use std::cmp::Ordering;
 
 mod authenticated;
@@ -21,7 +21,7 @@ const CORE_TASK_ID: &str = "core.task";
 
 enum Input {
     Local {
-        object: ArkObjectWrite,
+        object: DataCoreObjectWrite,
         links: Vec<ObjectLink>,
     },
     Remote(RemoteObjectWrite),

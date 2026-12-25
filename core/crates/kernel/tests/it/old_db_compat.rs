@@ -1,4 +1,4 @@
-use kernel::service::ArkService;
+use kernel::service::DataCoreService;
 use serde_json::json;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -33,7 +33,7 @@ async fn old_database_with_pomodoro_and_integration_rows_still_opens_and_reads()
     }
     drop(connection);
 
-    let service = ArkService::open(path)
+    let service = DataCoreService::open(path)
         .await
         .expect("old database opens with the current service");
     let entries = service

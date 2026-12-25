@@ -1,5 +1,5 @@
 use crate::r#type::{AliasRecord, TypeSummary, TypeVersion};
-use crate::types::{ArkObject, ObjectLink, ObjectType, TrackedApp, UsageEvent, UsageSession};
+use crate::types::{DataCoreObject, ObjectLink, ObjectType, TrackedApp, UsageEvent, UsageSession};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -8,7 +8,7 @@ pub struct LoadAllData {
     pub tracked_apps: Vec<TrackedApp>,
     pub usage_sessions: Vec<UsageSession>,
     pub usage_events: Vec<UsageEvent>,
-    pub objects: Vec<ArkObject>,
+    pub objects: Vec<DataCoreObject>,
     pub object_types: Vec<ObjectType>,
     pub object_type_summaries: Vec<TypeSummary>,
     pub object_type_versions: Vec<TypeVersion>,

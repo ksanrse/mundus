@@ -12,11 +12,11 @@ pub use usage::*;
 mod tests {
     use serde_json::json;
 
-    use super::{ArkObjectWrite, PeerRecord, SyncEntity};
+    use super::{DataCoreObjectWrite, PeerRecord, SyncEntity};
 
     #[test]
     fn object_write_uses_core_note_type_and_default_json_shape() {
-        let object: ArkObjectWrite = serde_json::from_value(json!({
+        let object: DataCoreObjectWrite = serde_json::from_value(json!({
             "id": "object-1",
             "typeId": "core.note",
             "typeVersion": "0.1.0",

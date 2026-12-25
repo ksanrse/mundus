@@ -7,7 +7,7 @@ use crate::objects::{
 use crate::pending_objects::insert_pending_object;
 use crate::type_registry::{register_alias, upsert_object_type};
 use domain::r#type::AliasRecord;
-use domain::types::{ArkObject, ObjectType, SyncEntity};
+use domain::types::{DataCoreObject, ObjectType, SyncEntity};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -168,7 +168,7 @@ fn legacy_upsert_rejects_alias_canonical_collision_atomically() {
     for id in ["object-a", "object-b"] {
         crate::objects::upsert_object_compat(
             &conn,
-            &ArkObject {
+            &DataCoreObject {
                 id: id.into(),
                 type_id: "type-a".into(),
                 type_version: type_version.clone(),
@@ -238,7 +238,7 @@ fn persisted_object_and_summary_carry_exact_type_version() {
 
     crate::objects::upsert_object_compat(
         &conn,
-        &ArkObject {
+        &DataCoreObject {
             id: "object-1".into(),
             type_id: "slice2_type".into(),
             type_version: "0.0.0-legacy".into(),

@@ -13,9 +13,9 @@ const VALUE_STRING_OVERHEAD: usize = 64;
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum AdmissionError {
-    #[error("ark request exceeds admission size limits")]
+    #[error("DataCore request exceeds admission size limits")]
     Oversized,
-    #[error("ark request queue is full")]
+    #[error("DataCore request queue is full")]
     Saturated,
 }
 

@@ -13,11 +13,11 @@ pub use migration::{migrate, migrate_write};
 /// Validate and materialize an object write after its type identity has been
 /// resolved by the persistence boundary.
 pub fn prepare_resolved_object(
-    input: crate::types::ArkObjectWrite,
+    input: crate::types::DataCoreObjectWrite,
     canonical_type_id: &str,
     resolved_version: &str,
     registration: Option<&TypeRegistration>,
-) -> Result<crate::types::ArkObject, CanonicalIngressError> {
+) -> Result<crate::types::DataCoreObject, CanonicalIngressError> {
     use validation::{validate_canonical, CanonicalValidationCode};
 
     let input_type_id = input.type_id.clone();

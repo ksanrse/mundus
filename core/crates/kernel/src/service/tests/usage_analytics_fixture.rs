@@ -10,25 +10,25 @@ pub(super) const MS_PER_SECOND: i64 = 1_000;
 pub(super) const MS_PER_DAY: i64 = 86_400_000;
 pub(super) const DEVICE: &str = "range-device";
 
-pub(super) async fn open_service() -> (ServiceFixture, ArkService) {
+pub(super) async fn open_service() -> (ServiceFixture, DataCoreService) {
     let fixture = service_fixture();
     let db_path = fixture.db_path().to_string_lossy().into_owned();
     initialize_test_database(&fixture.state, db_path.clone())
         .await
         .unwrap();
-    let service = ArkService::open(&db_path)
+    let service = DataCoreService::open(&db_path)
         .await
         .expect("the service opens the database");
     (fixture, service)
 }
 
-pub(super) async fn close(fixture: ServiceFixture, service: ArkService) {
+pub(super) async fn close(fixture: ServiceFixture, service: DataCoreService) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     service.shutdown(deadline).await.unwrap();
     fixture.shutdown().await;
 }
 
-pub(super) async fn record_app(service: &ArkService, id: &str, display_name: &str) {
+pub(super) async fn record_app(service: &DataCoreService, id: &str, display_name: &str) {
     service
         .call(
             "usage.apps.upsert",
@@ -50,7 +50,7 @@ pub(super) async fn record_app(service: &ArkService, id: &str, display_name: &st
 }
 
 pub(super) async fn record_span(
-    service: &ArkService,
+    service: &DataCoreService,
     start: i64,
     end: i64,
     app_id: &str,
@@ -74,7 +74,7 @@ pub(super) async fn record_span(
         .expect("the span write is accepted");
 }
 
-pub(super) async fn analytics(service: &ArkService, operation: &str, params: Value) -> Value {
+pub(super) async fn analytics(service: &DataCoreService, operation: &str, params: Value) -> Value {
     service
         .call(operation, params)
         .await

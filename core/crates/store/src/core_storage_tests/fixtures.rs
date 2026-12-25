@@ -80,8 +80,8 @@ pub(super) fn make_usage_event(
     }
 }
 
-pub(super) fn make_object(id: &str, type_id: &str, title: &str) -> ArkObject {
-    ArkObject {
+pub(super) fn make_object(id: &str, type_id: &str, title: &str) -> DataCoreObject {
+    DataCoreObject {
         id: id.to_string(),
         type_id: type_id.to_string(),
         type_version: domain::r#type::definitions::current_canonical_version(type_id)

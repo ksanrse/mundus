@@ -1,4 +1,4 @@
-use crate::types::ArkObjectWrite;
+use crate::types::DataCoreObjectWrite;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -156,7 +156,7 @@ pub struct GameUpsertFacts {
 
 #[derive(Debug, Clone)]
 pub struct GameUpsertPlan {
-    pub object: ArkObjectWrite,
+    pub object: DataCoreObjectWrite,
     pub effective_device_id: String,
     pub local: GameLocalState,
     pub quarantine: GameQuarantine,

@@ -19,8 +19,8 @@ fn setup_file_db() -> (crate::test_support::TestTempDir, String, Connection) {
     (dir, db_str, conn)
 }
 
-fn make_object(id: &str, type_id: &str, title: &str) -> domain::types::ArkObject {
-    domain::types::ArkObject {
+fn make_object(id: &str, type_id: &str, title: &str) -> domain::types::DataCoreObject {
+    domain::types::DataCoreObject {
         id: id.to_owned(),
         type_id: type_id.to_owned(),
         type_version: "0.0.0-legacy".to_owned(),

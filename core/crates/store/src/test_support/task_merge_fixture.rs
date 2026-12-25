@@ -1,12 +1,12 @@
 use std::path::Path;
 
 use domain::task_merge::{TaskConflictSet, TaskMergeBootstrap, TaskMergeOperation, TaskMergeUnit};
-use domain::types::ArkObject;
+use domain::types::DataCoreObject;
 use rusqlite::Connection;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskMergeState {
-    pub object: Option<ArkObject>,
+    pub object: Option<DataCoreObject>,
     pub bootstrap: Option<TaskMergeBootstrap>,
     pub title_conflicts: Option<TaskConflictSet>,
     pub operations: Vec<TaskMergeOperation>,

@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArkObject {
+pub struct DataCoreObject {
     pub id: String,
     pub type_id: String,
     pub type_version: String,
@@ -21,7 +21,7 @@ pub struct ArkObject {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArkObjectSummary {
+pub struct DataCoreObjectSummary {
     pub id: String,
     pub type_id: String,
     pub type_version: String,
@@ -35,7 +35,7 @@ pub struct ArkObjectSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArkObjectWrite {
+pub struct DataCoreObjectWrite {
     pub id: String,
     pub type_id: String,
     #[serde(default)]
@@ -50,9 +50,9 @@ pub struct ArkObjectWrite {
     pub deleted_at: Option<String>,
 }
 
-impl ArkObjectWrite {
-    pub fn with_type_version(self, type_version: String) -> ArkObject {
-        ArkObject {
+impl DataCoreObjectWrite {
+    pub fn with_type_version(self, type_version: String) -> DataCoreObject {
+        DataCoreObject {
             id: self.id,
             type_id: self.type_id,
             type_version,

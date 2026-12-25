@@ -12,7 +12,7 @@ struct WireFixture {
 
 #[test]
 fn lan_wire_v1_fixtures_decode_and_preserve_exact_current_bytes() {
-    let fixtures = include_str!("../fixtures/ark-api-wire-v1/lan.jsonl");
+    let fixtures = include_str!("../fixtures/data-core-api-wire-v1/lan.jsonl");
     let mut seen = HashSet::new();
     for line in fixtures.lines() {
         let fixture: WireFixture =

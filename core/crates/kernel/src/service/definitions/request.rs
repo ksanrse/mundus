@@ -302,7 +302,7 @@ pub(crate) enum Request {
     },
     #[serde(rename = "objects.upsert")]
     UpsertObject {
-        object: ArkObjectWrite,
+        object: DataCoreObjectWrite,
         #[serde(default, rename = "expectedSnapshot")]
         expected_snapshot: Option<ObjectWriteSnapshot>,
         #[serde(default, rename = "operationId")]

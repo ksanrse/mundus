@@ -5,7 +5,7 @@ use crate::db::{
 };
 use crate::replication_storage::PeerIdentityBackend;
 use crate::sync_bind::SyncBind;
-use crate::types::{ArkObject, ArkObjectWrite};
+use crate::types::{DataCoreObject, DataCoreObjectWrite};
 use ::domain::selective_sync::{FilterV1, SyncMode};
 use ::domain::sync_policy::SyncProfileRule;
 use ::net::iroh::RelayMode;
@@ -125,7 +125,7 @@ pub(super) async fn task_title(peer: &ActorPeer, id: &str) -> Option<String> {
         )
         .await
         .expect("read task object");
-    serde_json::from_value::<Option<ArkObject>>(value)
+    serde_json::from_value::<Option<DataCoreObject>>(value)
         .expect("decode task object")
         .map(|task| task.title)
 }
@@ -153,7 +153,7 @@ pub(super) async fn write_task(peer: &ActorPeer, id: &str, title: &str) {
             CommandContext::engine(),
             None,
             LocalCoreTaskWrite::new(
-                ArkObjectWrite {
+                DataCoreObjectWrite {
                     id: id.into(),
                     type_id: "core.task".into(),
                     type_version: Some("0.2.0".into()),

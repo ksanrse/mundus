@@ -4,7 +4,7 @@ use super::{
 use crate::committed_feed::append_committed_change;
 use domain::sync_policy::PolicyIdentity;
 use domain::sync_storage::{CommittedFeedDeliveryPage, PolicyBoundFeedReadError};
-use domain::types::ArkObject;
+use domain::types::DataCoreObject;
 
 #[test]
 fn projection_keeps_selected_locator_and_payload_in_one_read_snapshot() {
@@ -29,7 +29,7 @@ fn projection_keeps_selected_locator_and_payload_in_one_read_snapshot() {
     writer
         .execute_batch(crate::schema::CREATE_TABLES)
         .expect("writer schema initializes");
-    let initial = ArkObject {
+    let initial = DataCoreObject {
         id: "snapshot-object".into(),
         type_id: "core.note".into(),
         type_version: "0.1.0".into(),

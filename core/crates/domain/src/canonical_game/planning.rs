@@ -1,5 +1,5 @@
 use super::types::*;
-use crate::types::ArkObjectWrite;
+use crate::types::DataCoreObjectWrite;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -15,8 +15,8 @@ pub fn game_props(command: &GameUpsertCommand) -> Value {
     })
 }
 
-pub fn object_write(command: &GameUpsertCommand) -> ArkObjectWrite {
-    ArkObjectWrite {
+pub fn object_write(command: &GameUpsertCommand) -> DataCoreObjectWrite {
+    DataCoreObjectWrite {
         id: command.id.clone(),
         type_id: GAME_TYPE_ID.into(),
         type_version: Some(GAME_VERSION.into()),

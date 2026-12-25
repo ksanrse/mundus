@@ -53,7 +53,7 @@ fn operation(id: char, parents: &[char], title: &str) -> TaskMergeOperation {
 fn bootstrap() -> TaskMergeBootstrap {
     TaskMergeBootstrap {
         id: OperationId::parse("10000000000000000000000000000000").unwrap(),
-        object: crate::types::ArkObject {
+        object: crate::types::DataCoreObject {
             id: "wire-task".into(),
             type_id: "core.task".into(),
             type_version: "0.2.0".into(),
