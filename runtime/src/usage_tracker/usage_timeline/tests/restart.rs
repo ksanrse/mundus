@@ -53,7 +53,7 @@ fn the_open_tail_survives_a_crash() {
 }
 
 #[test]
-fn an_ark_outage_keeps_every_fragment_not_just_four() {
+fn an_mundus_core_outage_keeps_every_fragment_not_just_four() {
     let dir = tempfile::tempdir().unwrap();
     let keys = (0..6)
         .map(|index| app(&format!("app-{index}")))
@@ -63,7 +63,7 @@ fn an_ark_outage_keeps_every_fragment_not_just_four() {
         step(&mut before, Some(keys[0].clone()), 1_000, true);
         let mut now_unix = 1_060;
         for key in &keys {
-            // DataCore is down for the whole outage.
+            // Mundus Core is down for the whole outage.
             step(&mut before, Some(key.clone()), now_unix, false);
             now_unix += 10;
         }
@@ -98,7 +98,7 @@ fn replay_repeats_until_the_store_accepts_it() {
         assert_eq!(before.owed.len(), 1);
     }
 
-    // A restart that still cannot reach DataCore must not consume the journal.
+    // A restart that still cannot reach Mundus Core must not consume the journal.
     let mut second = timeline_in(dir.path());
     assert!(step(&mut second, None, 2_000, false).is_empty());
     assert_eq!(second.owed.len(), 1);
@@ -122,7 +122,7 @@ fn closing_the_foreground_before_a_crash_is_recovered() {
     {
         let mut before = timeline_in(dir.path());
         step(&mut before, Some(key), 1_000, true);
-        // No foreground any more, and DataCore refuses the closing range.
+        // No foreground any more, and Mundus Core refuses the closing range.
         assert!(step(&mut before, None, 1_020, false).is_empty());
         assert_eq!(before.owed.len(), 1);
     }

@@ -1,6 +1,6 @@
-//! Minimal in-process host for `kernel::service::DataCoreService`.
+//! Minimal in-process host for `kernel::service::MundusCoreService`.
 //!
-//! The Desktop Engine wraps the service in `runtime/src/data_core_host.rs` with
+//! The Desktop Engine wraps the service in `runtime/src/mundus_core_host.rs` with
 //! event re-publishing for its WebSocket clients; the server has no WS
 //! clients, so this wrapper keeps only what the control API needs: open,
 //! one operation call, panic count, orderly shutdown. Operation names,
@@ -8,21 +8,21 @@
 
 use std::time::Instant;
 
-use kernel::service::{DataCoreService, DataCoreServiceError};
+use kernel::service::{MundusCoreService, MundusCoreServiceError};
 use serde_json::Value;
 
-pub(crate) struct DataCoreHost {
-    service: DataCoreService,
+pub(crate) struct MundusCoreHost {
+    service: MundusCoreService,
 }
 
-impl DataCoreHost {
-    /// Open (create if needed) the DataCore database at `db_path` and start the
+impl MundusCoreHost {
+    /// Open (create if needed) the Mundus Core database at `db_path` and start the
     /// service worker. The caller holds the data-dir singleton first, so
     /// this is the only writer for the dir.
     pub(crate) async fn open(db_path: &str) -> Result<Self, String> {
-        let service = DataCoreService::open(db_path)
-            .await
-            .map_err(|error| format!("failed to open DataCore database at {db_path}: {error}"))?;
+        let service = MundusCoreService::open(db_path).await.map_err(|error| {
+            format!("failed to open Mundus Core database at {db_path}: {error}")
+        })?;
         Ok(Self { service })
     }
 
@@ -32,7 +32,7 @@ impl DataCoreHost {
     pub(crate) async fn call(&self, operation: &str, params: Value) -> Result<Value, String> {
         match self.service.call(operation, params).await {
             Ok(data) => Ok(data),
-            Err(DataCoreServiceError::Request(error)) => {
+            Err(MundusCoreServiceError::Request(error)) => {
                 Err(format!("{operation} rejected: {error}"))
             }
             Err(error) => Err(format!("{operation} failed: {error}")),
@@ -49,6 +49,6 @@ impl DataCoreHost {
         self.service
             .shutdown(deadline)
             .await
-            .map_err(|error| format!("DataCore shutdown failed: {error}"))
+            .map_err(|error| format!("Mundus Core shutdown failed: {error}"))
     }
 }

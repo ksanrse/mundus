@@ -1,5 +1,5 @@
 //! One tracker tick for the journal tests: the same order `record_tick` uses,
-//! with DataCore replaced by a flag the test flips.
+//! with Mundus Core replaced by a flag the test flips.
 
 use super::super::*;
 use std::path::Path;

@@ -24,7 +24,7 @@ fn storage_breakdown_splits_known_dirs_and_buckets_the_rest() {
     let root = dir.path();
     put(root, "ark.db", 4096);
     put(root, "ark.db-wal", 10);
-    put(root, "backups/data-core-backup.db", 100);
+    put(root, "backups/mundus-core-backup.db", 100);
     put(root, "backups/ark.db-shm", 5);
     put(root, "models/other.bin", 30);
     put(root, "packages/blobs/deadbeef.bin", 400);
@@ -93,7 +93,7 @@ fn storage_breakdown_on_empty_dir_reports_zero() {
 /// A corrupt or non-sqlite ark.db must not kill the breakdown: categories
 /// still carry their byte counts and the database entry just has no detail.
 #[test]
-fn storage_breakdown_survives_a_non_sqlite_ark_db() {
+fn storage_breakdown_survives_a_non_sqlite_mundus_core_db() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     put(root, "ark.db", 4096); // zeroed pages — not a sqlite header
@@ -153,14 +153,14 @@ async fn dev_engine_inventory_uses_installed_data_and_packages() {
     put(dev.path(), "dev-only-storage-fixture/payload", 123);
     put(dev.path(), "packages/dev-only-package-fixture/payload", 456);
     // The page breakdown is fetched from the kernel, so the test engine
-    // hosts a real (fixture) DataCore like the data tests do.
-    let data_core = std::sync::Arc::new(
-        crate::data_core_host::DataCoreHost::open(dev.path().join("ark.db").to_str().unwrap())
+    // hosts a real (fixture) Mundus Core like the data tests do.
+    let mundus_core = std::sync::Arc::new(
+        crate::mundus_core_host::MundusCoreHost::open(dev.path().join("ark.db").to_str().unwrap())
             .await
             .unwrap(),
     );
     let value = state
-        .data_storage(&dev.path().join("packages"), &data_core)
+        .data_storage(&dev.path().join("packages"), &mundus_core)
         .await
         .unwrap();
     assert_eq!(
@@ -171,9 +171,9 @@ async fn dev_engine_inventory_uses_installed_data_and_packages() {
     assert!(!response.contains("dev-only-storage-fixture"));
     assert!(!response.contains("dev-only-package-fixture"));
     assert!(!response.contains(&dev.path().to_string_lossy().into_owned()));
-    let data_core = std::sync::Arc::try_unwrap(data_core);
-    let data_core = data_core.unwrap_or_else(|_| panic!("test released DataCore handles"));
-    data_core
+    let mundus_core = std::sync::Arc::try_unwrap(mundus_core);
+    let mundus_core = mundus_core.unwrap_or_else(|_| panic!("test released Mundus Core handles"));
+    mundus_core
         .shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
         .await
         .unwrap();

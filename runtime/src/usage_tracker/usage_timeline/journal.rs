@@ -2,7 +2,7 @@
 //!
 //! A tracker tick hands the store only the wall clock the store is missing, so
 //! between two writes the newest observation lives in memory alone. That is the
-//! minute a crash used to eat, together with the whole queue an DataCore outage had
+//! minute a crash used to eat, together with the whole queue an Mundus Core outage had
 //! built up. This file keeps that tail in the Engine data dir and gives it back
 //! on the next start.
 //!

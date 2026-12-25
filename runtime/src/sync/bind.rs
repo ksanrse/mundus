@@ -18,7 +18,7 @@
 use kernel::SyncBind;
 use serde_json::{json, Value};
 
-use crate::data_core_host::DataCoreHost;
+use crate::mundus_core_host::MundusCoreHost;
 
 const KNOWN_PEERS_KEY: &str = "sync.peers";
 const REMOVED_PEERS_KEY: &str = "sync.removed_peers";
@@ -54,8 +54,8 @@ pub fn has_paired_peers(
     })
 }
 
-async fn get_sync_kv(data_core: &DataCoreHost, key: &str) -> Option<String> {
-    let resp = data_core
+async fn get_sync_kv(mundus_core: &MundusCoreHost, key: &str) -> Option<String> {
+    let resp = mundus_core
         .request("kv.get", json!({ "key": key }))
         .await
         .ok()?;
@@ -96,7 +96,7 @@ async fn ensure_firewall_rule_via_service() -> bool {
 }
 
 /// Resolve where sync may bind this boot. See the module notes above.
-pub async fn lan_bind_at_boot(data_core: &DataCoreHost, self_device_id: &str) -> SyncBind {
+pub async fn lan_bind_at_boot(mundus_core: &MundusCoreHost, self_device_id: &str) -> SyncBind {
     if ensure_firewall_rule_via_service().await {
         return SyncBind::AllInterfaces;
     }
@@ -104,8 +104,8 @@ pub async fn lan_bind_at_boot(data_core: &DataCoreHost, self_device_id: &str) ->
     // LAN-reachable sync right now.
     let explicit_peer = crate::brand::env("IROH_PEER_TICKET").is_some_and(|t| !t.trim().is_empty());
     let paired = has_paired_peers(
-        get_sync_kv(data_core, KNOWN_PEERS_KEY).await.as_deref(),
-        get_sync_kv(data_core, REMOVED_PEERS_KEY).await.as_deref(),
+        get_sync_kv(mundus_core, KNOWN_PEERS_KEY).await.as_deref(),
+        get_sync_kv(mundus_core, REMOVED_PEERS_KEY).await.as_deref(),
         self_device_id,
     );
     boot_bind(paired || explicit_peer, false)

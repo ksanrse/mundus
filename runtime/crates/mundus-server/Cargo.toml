@@ -2,7 +2,7 @@
 name = "mundus-server"
 version = "0.1.0"
 edition.workspace = true
-description = "Mundus Server — autonomous headless DataCore host (iroh sync, loopback control); no desktop modules"
+description = "Mundus Server — autonomous headless Mundus Core host (iroh sync, loopback control); no desktop modules"
 
 [lib]
 name = "mundus_server"
@@ -16,7 +16,7 @@ name = "mundus-server"
 path = "src/main.rs"
 
 [dependencies]
-# The real DataCore runtime, hosted in-process exactly like the Desktop
+# The real Mundus Core runtime, hosted in-process exactly like the Desktop
 # Engine hosts it — same kernel/store/domain/sync/net code, no rewrite.
 # Default features keep desktop-net (iroh portmapper + metrics).
 kernel = { path = "../../../core/crates/kernel", package = "kernel" }

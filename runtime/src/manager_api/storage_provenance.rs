@@ -6,7 +6,7 @@ pub(super) fn sqlite_label(path: &Path) -> Option<String> {
     let base = match name.split_once(".db").map(|(stem, _)| stem) {
         Some("app-index") => "Каталог приложений",
         Some("file-index") => "Каталог файлов",
-        Some("data_core") => "Данные DataCore",
+        Some("mundus_core") => "Данные Mundus Core",
         Some("engine-supervisor.lock") => "Реестр фонового Engine",
         Some("mundus-singleton.lock") => "Реестр запуска Engine",
         _ => return None,
@@ -43,7 +43,7 @@ pub(super) fn database_breakdown(value: &mut Value, db_parts: Option<&Value>) {
         Some(Value::Array(parts)) => parts.clone(),
         _ => vec![json!({
             "id": "database_file",
-            "label": "Файл данных DataCore — разбивка недоступна",
+            "label": "Файл данных Mundus Core — разбивка недоступна",
             "bytes": file_bytes
         })],
     };
@@ -54,7 +54,7 @@ pub(super) fn database_breakdown(value: &mut Value, db_parts: Option<&Value>) {
     if attributed > file_bytes {
         detail = vec![json!({
             "id": "database_file",
-            "label": "Файл данных DataCore — новые страницы ещё в журнале",
+            "label": "Файл данных Mundus Core — новые страницы ещё в журнале",
             "bytes": file_bytes
         })];
     }

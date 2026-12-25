@@ -9,8 +9,8 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 
 use crate::config::BindChoice;
-use crate::data_core::DataCoreHost;
 use crate::device;
+use crate::mundus_core::MundusCoreHost;
 
 const KNOWN_PEERS_KEY: &str = "sync.peers";
 const REMOVED_PEERS_KEY: &str = "sync.removed_peers";
@@ -57,7 +57,7 @@ pub(crate) fn pair_escalation_bind(choice: BindChoice) -> SyncBind {
 }
 
 pub(crate) async fn resolve_boot_bind(
-    data_core: &DataCoreHost,
+    mundus_core: &MundusCoreHost,
     choice: BindChoice,
     device_id: &str,
     has_stored_ticket: bool,
@@ -66,8 +66,8 @@ pub(crate) async fn resolve_boot_bind(
         BindChoice::Loopback => Ok(SyncBind::Loopback),
         BindChoice::Lan => Ok(SyncBind::AllInterfaces),
         BindChoice::Auto => {
-            let known = get_sync_kv(data_core, KNOWN_PEERS_KEY).await;
-            let removed = get_sync_kv(data_core, REMOVED_PEERS_KEY).await;
+            let known = get_sync_kv(mundus_core, KNOWN_PEERS_KEY).await;
+            let removed = get_sync_kv(mundus_core, REMOVED_PEERS_KEY).await;
             Ok(boot_bind(
                 has_paired_peers(known.as_deref(), removed.as_deref(), device_id)
                     || has_stored_ticket,
@@ -76,8 +76,11 @@ pub(crate) async fn resolve_boot_bind(
     }
 }
 
-async fn get_sync_kv(data_core: &DataCoreHost, key: &str) -> Option<String> {
-    let value = data_core.call("kv.get", json!({ "key": key })).await.ok()?;
+async fn get_sync_kv(mundus_core: &MundusCoreHost, key: &str) -> Option<String> {
+    let value = mundus_core
+        .call("kv.get", json!({ "key": key }))
+        .await
+        .ok()?;
     value.as_str().map(str::to_owned)
 }
 
@@ -124,7 +127,7 @@ pub(crate) async fn resolve_sync_port(
 }
 
 pub(crate) async fn start_sync(
-    data_core: &Arc<DataCoreHost>,
+    mundus_core: &Arc<MundusCoreHost>,
     device_id: &str,
     device_name: &str,
     sync_port: u16,
@@ -138,7 +141,7 @@ pub(crate) async fn start_sync(
     // The sync shared secret likewise stays out of argv; like the Desktop
     // Engine it is read from the environment when present.
     let auth_secret = engine_base::brand::env("AUTH_SECRET");
-    data_core
+    mundus_core
         .call(
             "sync.start",
             json!({
@@ -170,10 +173,10 @@ pub(crate) struct OwnPairingTicket {
 /// binds (relay homing can take a moment). `None` when no ticket appeared
 /// within the bounded wait — the lock file is still written without one.
 pub(crate) async fn own_pairing_ticket(
-    data_core: &Arc<DataCoreHost>,
+    mundus_core: &Arc<MundusCoreHost>,
 ) -> Result<Option<OwnPairingTicket>, String> {
     for _ in 0..100 {
-        let value = data_core.call("sync.ticket", json!({})).await?;
+        let value = mundus_core.call("sync.ticket", json!({})).await?;
         if let Some(ticket) = value.as_str().filter(|ticket| !ticket.is_empty()) {
             let address = kernel::iroh_transport::from_pairing_ticket(ticket)?;
             let envelope = domain::sync_contracts::pairing_ticket::encode_pairing_ticket(

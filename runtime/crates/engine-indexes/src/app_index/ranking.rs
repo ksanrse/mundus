@@ -1,7 +1,7 @@
 // Ranking — name match + frecency boost.
 //
 // Simple v1: prefix > word-prefix > substring > none. Frecency multiplier
-// из usage events (DataCore usage_event_obj). BM25 / fuzzy — позже если нужно.
+// из usage events (Mundus Core usage_event_obj). BM25 / fuzzy — позже если нужно.
 
 use crate::app_index::app::App;
 use serde::Serialize;

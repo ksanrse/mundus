@@ -12,8 +12,8 @@ use engine_base::lock_file::write_owner_only_json;
 
 use crate::config::TRANSPORT;
 use crate::control::{ControlState, Route};
-use crate::data_core::DataCoreHost;
 use crate::lock::{read_peer_ticket, LOCK_FILE_NAME};
+use crate::mundus_core::MundusCoreHost;
 
 use super::test_ops;
 use crate::sync as sync_ops;
@@ -38,11 +38,11 @@ pub(crate) async fn execute(
         Route::Snapshot => {
             // Pairing-outcome persistence lives in the background pump, not
             // here: no client poll is required for it to happen.
-            call(&state.data_core, "sync.snapshot", json!({}))
+            call(&state.mundus_core, "sync.snapshot", json!({}))
                 .await
                 .map_err(internal)
         }
-        Route::Peers => call(&state.data_core, "sync.peers", json!({}))
+        Route::Peers => call(&state.mundus_core, "sync.peers", json!({}))
             .await
             .map_err(internal),
         Route::PairShow => pair_show(state).await,
@@ -65,7 +65,7 @@ pub(crate) async fn execute(
             "transport": TRANSPORT,
             "uptime_ms": state.started.elapsed().as_millis() as u64,
             "requests": state.requests.load(std::sync::atomic::Ordering::Relaxed),
-            "data_core_panics": state.data_core.panic_count(),
+            "mundus_core_panics": state.mundus_core.panic_count(),
             "test_ops": state.config.test_ops,
         })),
         Route::TestOps => {
@@ -73,13 +73,18 @@ pub(crate) async fn execute(
                 return Err((StatusCode::NOT_FOUND, "test ops are disabled".to_string()));
             }
             match body.get("op").and_then(Value::as_str) {
-                Some("sync_stop") => call(&state.data_core, "sync.stop", json!({}))
+                Some("sync_stop") => call(&state.mundus_core, "sync.stop", json!({}))
                     .await
                     .map_err(internal),
                 Some("sync_start") => start_stopped_sync(state).await.map_err(internal),
-                _ => test_ops::handle(&state.data_core, &state.device_id, &state.device_name, body)
-                    .await
-                    .map_err(internal),
+                _ => test_ops::handle(
+                    &state.mundus_core,
+                    &state.device_id,
+                    &state.device_name,
+                    body,
+                )
+                .await
+                .map_err(internal),
             }
         }
         Route::NotFound => Err((StatusCode::NOT_FOUND, "route not found".to_string())),
@@ -96,7 +101,7 @@ pub(crate) async fn execute(
 /// loopback (single-machine use and tests).
 async fn pair_show(state: &ControlState) -> Result<Value, RouteError> {
     let result = call(
-        &state.data_core,
+        &state.mundus_core,
         "sync.pair.show",
         json!({"bind": state.pair_bind}),
     )
@@ -137,7 +142,7 @@ async fn pair_connect(state: &ControlState, body: &Value) -> Result<Value, Route
     // here, not inside the kernel.
     parse_pairing_ticket(&code).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
     let result = call(
-        &state.data_core,
+        &state.mundus_core,
         "sync.pair.connect",
         json!({"pairing_code": code, "bind": state.pair_bind}),
     )
@@ -156,13 +161,17 @@ async fn pair_decision(
 ) -> Result<Value, RouteError> {
     let device_id = string_field(body, &["device_id", "deviceId"])
         .ok_or_else(|| (StatusCode::BAD_REQUEST, "device_id is required".to_string()))?;
-    call(&state.data_core, operation, json!({"device_id": device_id}))
-        .await
-        .map_err(internal)
+    call(
+        &state.mundus_core,
+        operation,
+        json!({"device_id": device_id}),
+    )
+    .await
+    .map_err(internal)
 }
 
 async fn pair_cancel(state: &ControlState) -> Result<Value, RouteError> {
-    let result = call(&state.data_core, "sync.pair.cancel", json!({}))
+    let result = call(&state.mundus_core, "sync.pair.cancel", json!({}))
         .await
         .map_err(internal)?;
     // Drop the in-memory attempt only; a previously stored peer ticket is
@@ -175,7 +184,7 @@ async fn start_stopped_sync(state: &ControlState) -> Result<Value, String> {
     let port = sync_ops::available_sync_port(state.boot_bind).await?;
     let peer_ticket = read_peer_ticket(&state.config.data_dir)?;
     sync_ops::start_sync(
-        &state.data_core,
+        &state.mundus_core,
         &state.device_id,
         &state.device_name,
         port,
@@ -201,8 +210,12 @@ async fn update_lock_ticket(state: &ControlState, ticket: Option<String>) -> Res
         .map_err(|error| error.to_string())
 }
 
-async fn call(data_core: &DataCoreHost, operation: &str, params: Value) -> Result<Value, String> {
-    data_core.call(operation, params).await
+async fn call(
+    mundus_core: &MundusCoreHost,
+    operation: &str,
+    params: Value,
+) -> Result<Value, String> {
+    mundus_core.call(operation, params).await
 }
 
 fn string_field(body: &Value, names: &[&str]) -> Option<String> {

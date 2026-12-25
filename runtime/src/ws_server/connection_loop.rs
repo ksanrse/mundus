@@ -7,7 +7,7 @@ pub(super) async fn run(args: ConnectionLoopArgs) -> Result<(), WsServerError> {
         mut sink,
         mut stream,
         command_bus,
-        data_core_host,
+        mundus_core_host,
         correlation_id,
         client_id,
         desktop_authority,
@@ -16,7 +16,7 @@ pub(super) async fn run(args: ConnectionLoopArgs) -> Result<(), WsServerError> {
         hello,
     } = args;
     let mut bus_rx = command_bus.subscribe();
-    let mut data_core_evt_rx = data_core_host.subscribe_events();
+    let mut mundus_core_evt_rx = mundus_core_host.subscribe_events();
 
     loop {
         tokio::select! {
@@ -51,7 +51,7 @@ pub(super) async fn run(args: ConnectionLoopArgs) -> Result<(), WsServerError> {
                 }
             }
 
-            aevt = data_core_evt_rx.recv() => {
+            aevt = mundus_core_evt_rx.recv() => {
                 match aevt {
                     Ok((_name, payload)) => {
                         let text = Message::Text(payload.to_string().into());

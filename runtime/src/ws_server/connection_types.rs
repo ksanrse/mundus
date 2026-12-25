@@ -9,7 +9,7 @@ pub(super) struct ConnectionLoopArgs {
         tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
     >,
     pub(super) command_bus: Arc<CommandBus>,
-    pub(super) data_core_host: Arc<DataCoreHost>,
+    pub(super) mundus_core_host: Arc<MundusCoreHost>,
     pub(super) correlation_id: Arc<String>,
     pub(super) client_id: ClientId,
     pub(super) desktop_authority: Arc<crate::desktop_authority::DesktopAuthorityRegistry>,

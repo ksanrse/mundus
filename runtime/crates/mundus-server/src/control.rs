@@ -24,15 +24,15 @@ use tokio::sync::{watch, Mutex};
 use tokio::task::JoinSet;
 
 use crate::config::Config;
-use crate::data_core::DataCoreHost;
 use crate::lock::ServerLockFile;
+use crate::mundus_core::MundusCoreHost;
 
 use super::routes;
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 pub(crate) struct ControlState {
-    pub(crate) data_core: Arc<DataCoreHost>,
+    pub(crate) mundus_core: Arc<MundusCoreHost>,
     pub(crate) config: Arc<Config>,
     pub(crate) device_id: String,
     pub(crate) device_name: String,

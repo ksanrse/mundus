@@ -6,7 +6,7 @@ use super::*;
 )]
 pub(super) async fn dispatch_operation(
     request: crate::engine_dispatch::DispatchRequest,
-    data_core_host: Arc<DataCoreHost>,
+    mundus_core_host: Arc<MundusCoreHost>,
     command_bus: Arc<CommandBus>,
     app_index: Arc<AppIndex>,
     file_index: Arc<FileIndex>,
@@ -26,7 +26,7 @@ pub(super) async fn dispatch_operation(
     }
     let response = dispatch_standard::dispatch_standard(
         request,
-        data_core_host,
+        mundus_core_host,
         command_bus,
         app_index,
         file_index,

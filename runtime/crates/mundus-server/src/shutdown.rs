@@ -2,7 +2,7 @@
 //!
 //! Every step of the server shutdown path has an explicit deadline, so the
 //! worst graceful path is a known constant and the `stop` CLI can wait
-//! safely longer than it. The lock file is removed only after the DataCore writer
+//! safely longer than it. The lock file is removed only after the Mundus Core writer
 //! has closed, so clients never observe a half-shut-down server as running.
 
 use std::time::Duration;
@@ -14,9 +14,9 @@ pub(crate) const PUMP_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bounded `sync.stop` call during shutdown; a stuck sync must not skip the
 /// database close.
 pub(crate) const SYNC_STOP_TIMEOUT: Duration = Duration::from_secs(10);
-/// Deadline handed to `DataCoreService::shutdown` for draining and closing the
+/// Deadline handed to `MundusCoreService::shutdown` for draining and closing the
 /// database owner.
-pub(crate) const DATACORE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const MUNDUS_CORE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Worst-case graceful shutdown: every bounded step runs sequentially
 /// (5 + 5 + 10 + 30 = 50s) plus margin for lock removal and process exit.
@@ -29,8 +29,8 @@ pub(crate) const CLI_STOP_TIMEOUT: Duration = Duration::from_secs(90);
 #[cfg(test)]
 mod tests {
     use super::{
-        CLI_STOP_TIMEOUT, CONTROL_STOP_TIMEOUT, DATACORE_SHUTDOWN_TIMEOUT,
-        GRACEFUL_SHUTDOWN_BUDGET, PUMP_STOP_TIMEOUT, SYNC_STOP_TIMEOUT,
+        CLI_STOP_TIMEOUT, CONTROL_STOP_TIMEOUT, GRACEFUL_SHUTDOWN_BUDGET,
+        MUNDUS_CORE_SHUTDOWN_TIMEOUT, PUMP_STOP_TIMEOUT, SYNC_STOP_TIMEOUT,
     };
     use std::time::Duration;
 
@@ -39,7 +39,7 @@ mod tests {
         let steps = CONTROL_STOP_TIMEOUT
             + PUMP_STOP_TIMEOUT
             + SYNC_STOP_TIMEOUT
-            + DATACORE_SHUTDOWN_TIMEOUT;
+            + MUNDUS_CORE_SHUTDOWN_TIMEOUT;
         assert!(
             GRACEFUL_SHUTDOWN_BUDGET >= steps,
             "budget {:?} must cover the summed steps {:?}",

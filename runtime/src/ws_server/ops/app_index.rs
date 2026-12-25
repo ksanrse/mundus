@@ -25,7 +25,7 @@ pub(in crate::ws_server) async fn handle_app_index_op(
                 None => return LocalResponse::err("app_index.search: missing 'query'"),
             };
             let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(8) as usize;
-            // Frecency: пустой UsageStats в v1. TODO: join из DataCore usage_event_obj.
+            // Frecency: пустой UsageStats в v1. TODO: join из Mundus Core usage_event_obj.
             let usage = UsageStats::empty();
             let results: Vec<_> = app_index
                 .search(&query, limit, &usage)

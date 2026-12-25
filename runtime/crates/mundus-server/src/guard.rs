@@ -1,4 +1,4 @@
-//! Data-dir safety gates that run before the DataCore database is opened.
+//! Data-dir safety gates that run before the Mundus Core database is opened.
 
 use std::path::Path;
 

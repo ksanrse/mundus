@@ -2,7 +2,7 @@
 //! Development session data/package overrides are deliberately excluded.
 
 use super::ManagerState;
-use crate::data_core_host::DataCoreHost;
+use crate::mundus_core_host::MundusCoreHost;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -227,13 +227,13 @@ impl ManagerState {
     pub async fn data_storage(
         &self,
         _package_root: &Path,
-        data_core: &Arc<DataCoreHost>,
+        mundus_core: &Arc<MundusCoreHost>,
     ) -> Result<Value, String> {
         // Storage describes the installed product, even when this RPC is served
         // by a development Engine with a separate data/package directory.
         let data_dir = crate::data_dir::mundus_config_dir().map_err(|e| e.to_string())?;
         let package_root = data_dir.join("packages");
-        let db_parts = match data_core.request("storage.breakdown", json!({})).await {
+        let db_parts = match mundus_core.request("storage.breakdown", json!({})).await {
             Ok(response) if response.ok && response.data.is_array() => Some(response.data),
             Ok(response) => {
                 tracing::warn!(

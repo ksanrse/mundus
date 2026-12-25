@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::data_core::DataCoreHost;
+use crate::mundus_core::MundusCoreHost;
 
 pub(crate) async fn handle(
-    data_core: &Arc<DataCoreHost>,
+    mundus_core: &Arc<MundusCoreHost>,
     device_id: &str,
     device_name: &str,
     body: &Value,
@@ -20,24 +20,24 @@ pub(crate) async fn handle(
         .and_then(Value::as_str)
         .ok_or_else(|| "test op requires op".to_string())?;
     match operation {
-        "seed" => seed(data_core, device_id, device_name, body).await,
+        "seed" => seed(mundus_core, device_id, device_name, body).await,
         "put" | "upsert" | "upsert_object" => {
             let id = required_id(body)?;
             let title = title(body);
-            upsert_object(data_core, device_id, &id, &title).await?;
+            upsert_object(mundus_core, device_id, &id, &title).await?;
             Ok(json!({ "id": id }))
         }
         "get" => {
             let id = required_id(body)?;
-            data_core.call("objects.get", json!({ "id": id })).await
+            mundus_core.call("objects.get", json!({ "id": id })).await
         }
-        "list" => data_core.call("objects.list", json!({})).await,
+        "list" => mundus_core.call("objects.list", json!({})).await,
         _ => Err(format!("unsupported test op: {operation}")),
     }
 }
 
 async fn seed(
-    data_core: &Arc<DataCoreHost>,
+    mundus_core: &Arc<MundusCoreHost>,
     device_id: &str,
     device_name: &str,
     body: &Value,
@@ -48,8 +48,8 @@ async fn seed(
     let session_id = format!("{id}-session");
     let event_id = format!("{id}-event");
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    upsert_object(data_core, device_id, &id, &title).await?;
-    data_core
+    upsert_object(mundus_core, device_id, &id, &title).await?;
+    mundus_core
         .call(
             "usage.apps.upsert",
             json!({
@@ -69,7 +69,7 @@ async fn seed(
             }),
         )
         .await?;
-    data_core
+    mundus_core
         .call(
             "usage.sessions.upsert",
             json!({
@@ -95,7 +95,7 @@ async fn seed(
             }),
         )
         .await?;
-    data_core
+    mundus_core
         .call(
             "usage.events.upsert",
             json!({
@@ -129,13 +129,13 @@ async fn seed(
 }
 
 async fn upsert_object(
-    data_core: &Arc<DataCoreHost>,
+    mundus_core: &Arc<MundusCoreHost>,
     device_id: &str,
     id: &str,
     title: &str,
 ) -> Result<(), String> {
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    data_core
+    mundus_core
         .call(
             "objects.upsert",
             json!({

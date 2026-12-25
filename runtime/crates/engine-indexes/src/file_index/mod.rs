@@ -1,6 +1,6 @@
 // File Index v1 — host-local filename/path search for Mundus launcher.
 //
-// Storage lives in `<data_dir>/file-index.db`, not DataCore. File paths are tied to
+// Storage lives in `<data_dir>/file-index.db`, not Mundus Core. File paths are tied to
 // this machine and the index can be rebuilt from disk.
 
 mod async_ops;

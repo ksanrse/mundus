@@ -17,7 +17,7 @@
 //! suspend and resume with a fresh interval after it.
 //!
 //! Two more things bound what a crash costs. The queue below is what the store
-//! still owes, so it is both what an DataCore outage accumulates and what a restart
+//! still owes, so it is both what an Mundus Core outage accumulates and what a restart
 //! has to pick up; [`tail_journal`] mirrors it and the open heartbeat to a small
 //! file in the Engine data dir, and the first tick of the next run replays it
 //! before it observes anything new. Replay re-sends ranges, and the store
@@ -36,8 +36,8 @@ mod tail_journal;
 
 #[cfg(windows)]
 use {
-    super::{data_core_request, ActiveSession, TrackerIdentity},
-    crate::data_core_host::DataCoreHost,
+    super::{mundus_core_request, ActiveSession, TrackerIdentity},
+    crate::mundus_core_host::MundusCoreHost,
     serde_json::json,
     std::sync::Arc,
 };
@@ -45,7 +45,7 @@ use {cursor::UsageSpanCursor, tail_journal::TailJournal};
 
 /// A state that keeps being in the foreground persists its new time this often.
 const USAGE_SPAN_HEARTBEAT_SECS: i64 = 60;
-/// Ranges a failed write may owe the store. An DataCore outage must not grow tracker
+/// Ranges a failed write may owe the store. An Mundus Core outage must not grow tracker
 /// memory, and the journal must not grow the data dir, but the bound is high
 /// enough that a real outage keeps every state change instead of four.
 const MAX_OWED_FRAGMENTS: usize = 64;
@@ -169,7 +169,7 @@ impl UsageTimeline {
     #[cfg(windows)]
     pub(super) async fn record_tick(
         &mut self,
-        data_core: &Arc<DataCoreHost>,
+        mundus_core: &Arc<MundusCoreHost>,
         identity: &TrackerIdentity,
         current: Option<UsageTimelineKey>,
         now_unix: i64,
@@ -182,7 +182,7 @@ impl UsageTimeline {
         self.flush_journal(now_unix, false);
         let mut committed = false;
         while let Some(fragment) = self.owed.first().cloned() {
-            persist_compact_usage_span(data_core, identity, &fragment, updated_at).await?;
+            persist_compact_usage_span(mundus_core, identity, &fragment, updated_at).await?;
             self.commit();
             committed = true;
         }
@@ -268,7 +268,7 @@ impl UsageTimeline {
     #[cfg(windows)]
     pub(super) async fn shutdown(
         &mut self,
-        data_core: &Arc<DataCoreHost>,
+        mundus_core: &Arc<MundusCoreHost>,
         identity: &TrackerIdentity,
         now_unix: i64,
         updated_at: &str,
@@ -279,7 +279,7 @@ impl UsageTimeline {
         // this shutdown still replays instead of losing the range.
         self.flush_journal(now_unix, false);
         while let Some(fragment) = self.owed.first().cloned() {
-            if persist_compact_usage_span(data_core, identity, &fragment, updated_at)
+            if persist_compact_usage_span(mundus_core, identity, &fragment, updated_at)
                 .await
                 .is_err()
             {
@@ -383,13 +383,13 @@ impl UsageTimeline {
 
 #[cfg(windows)]
 async fn persist_compact_usage_span(
-    data_core: &Arc<DataCoreHost>,
+    mundus_core: &Arc<MundusCoreHost>,
     identity: &TrackerIdentity,
     fragment: &UsageSpanFragment,
     updated_at: &str,
 ) -> Result<(), String> {
-    data_core_request(
-        data_core,
+    mundus_core_request(
+        mundus_core,
         "usage.spans.upsert",
         json!({
             "usage_span": {

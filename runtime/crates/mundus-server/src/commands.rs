@@ -145,7 +145,7 @@ async fn stop(target: &Target) -> Result<ExitCode, String> {
     };
     client.post("/v1/admin/shutdown", &json!({})).await?;
     // Confirm the graceful stop: the server removes its lock file during
-    // shutdown, after the DataCore writer has closed. The deadline safely exceeds
+    // shutdown, after the Mundus Core writer has closed. The deadline safely exceeds
     // the server's worst-case bounded graceful path (see shutdown.rs).
     let lock = lock_path(target);
     let deadline = Instant::now() + CLI_STOP_TIMEOUT;

@@ -1,6 +1,6 @@
 // Periodic DB backup scheduler.
 //
-// Делает SQLite Online Backup DataCore базы в `<data_dir>/backups/`
+// Делает SQLite Online Backup Mundus Core базы в `<data_dir>/backups/`
 // `ark.db.backup-v1-YYYY-MM-DD-HHMMSS`
 // раз в N часов (default 24, override через MUNDUS_BACKUP_INTERVAL_HOURS).
 // Online Backup API не блокирует concurrent readers/writer — safe для live DB.
@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock};
 use chrono::{DateTime, Utc};
 use serde_json::json;
 
-use crate::data_core_host::DataCoreHost;
+use crate::mundus_core_host::MundusCoreHost;
 
 mod compress;
 mod retention;
@@ -65,8 +65,8 @@ fn parse_backup_timestamp(name: &str) -> Option<DateTime<Utc>> {
     Some(parsed.and_utc())
 }
 
-async fn read_last_backup_ts(data_core: &DataCoreHost) -> Option<DateTime<Utc>> {
-    let resp = data_core
+async fn read_last_backup_ts(mundus_core: &MundusCoreHost) -> Option<DateTime<Utc>> {
+    let resp = mundus_core
         .request("kv.get", json!({ "key": SYNC_KV_LAST_BACKUP }))
         .await
         .ok()?;
@@ -76,8 +76,11 @@ async fn read_last_backup_ts(data_core: &DataCoreHost) -> Option<DateTime<Utc>> 
         .map(|d| d.with_timezone(&Utc))
 }
 
-async fn write_last_backup_ts(data_core: &DataCoreHost, ts: DateTime<Utc>) -> Result<(), String> {
-    data_core
+async fn write_last_backup_ts(
+    mundus_core: &MundusCoreHost,
+    ts: DateTime<Utc>,
+) -> Result<(), String> {
+    mundus_core
         .request(
             "kv.set",
             json!({ "key": SYNC_KV_LAST_BACKUP, "value": ts.to_rfc3339() }),
@@ -253,7 +256,10 @@ fn enforce_retention(data_dir: &Path, backups_dir: &Path) {
 
 /// Сделать backup сейчас (без проверки interval). Используется в тестах и
 /// при manual trigger через future IPC. Возвращает path созданного файла.
-pub async fn run_backup_now(data_core: &DataCoreHost, data_dir: &Path) -> Result<PathBuf, String> {
+pub async fn run_backup_now(
+    mundus_core: &MundusCoreHost,
+    data_dir: &Path,
+) -> Result<PathBuf, String> {
     let _guard = BACKUP_LOCK
         .get_or_init(|| tokio::sync::Mutex::new(()))
         .lock()
@@ -268,14 +274,14 @@ pub async fn run_backup_now(data_core: &DataCoreHost, data_dir: &Path) -> Result
     // Подписка ДО запроса: backup в kernel service идёт async на отдельном
     // background-priority потоке, событие завершения может прийти раньше, чем
     // мы успеем подписаться после await'а RPC.
-    let mut events = data_core.subscribe_events();
+    let mut events = mundus_core.subscribe_events();
 
     eprintln!("[db-backup] starting → {dest_str}");
     let backup_started = std::time::Instant::now();
     // RPC возвращается сразу ({"started": true}) — копирование продолжается в
     // фоне, не блокируя серийный request-loop сервиса.
     BACKUP_ACTIVE.store(true, Ordering::SeqCst);
-    let start_result = data_core
+    let start_result = mundus_core
         .request("backup.create", json!({ "dest_path": dest_str.clone() }))
         .await
         .map_err(|e| format!("db_backup RPC failed: {e}"));
@@ -297,7 +303,7 @@ pub async fn run_backup_now(data_core: &DataCoreHost, data_dir: &Path) -> Result
         Err(e) => eprintln!("[db-backup] compression skipped, plain backup kept: {e}"),
     }
 
-    write_last_backup_ts(data_core, now).await?;
+    write_last_backup_ts(mundus_core, now).await?;
 
     enforce_retention(data_dir, &backups_dir);
 
@@ -332,11 +338,11 @@ fn snapshot_id(params: &serde_json::Value) -> Result<&str, String> {
 }
 
 async fn core_snapshot_request(
-    data_core: &DataCoreHost,
+    mundus_core: &MundusCoreHost,
     operation: &str,
     params: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let response = data_core
+    let response = mundus_core
         .request(operation, params)
         .await
         .map_err(|e| format!("{operation} RPC failed: {e}"))?;
@@ -348,19 +354,19 @@ async fn core_snapshot_request(
     Ok(response.data)
 }
 
-async fn list_snapshots(data_core: &DataCoreHost) -> Result<serde_json::Value, String> {
-    core_snapshot_request(data_core, "backup.list", json!({})).await
+async fn list_snapshots(mundus_core: &MundusCoreHost) -> Result<serde_json::Value, String> {
+    core_snapshot_request(mundus_core, "backup.list", json!({})).await
 }
 
 async fn validate_snapshot(
-    data_core: &DataCoreHost,
+    mundus_core: &MundusCoreHost,
     data_dir: &Path,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let id = snapshot_id(params)?;
     let (core_id, prepared) = compress::prepare_plain_for_core(data_dir, id).await?;
     let result =
-        core_snapshot_request(data_core, "backup.check", json!({ "backup_id": core_id })).await;
+        core_snapshot_request(mundus_core, "backup.check", json!({ "backup_id": core_id })).await;
     if let Some(plain) = prepared {
         let _ = std::fs::remove_file(plain);
     }
@@ -369,16 +375,20 @@ async fn validate_snapshot(
 
 /// Атомарный restore через Core. После успеха публикует `db_restored` всем
 /// WS клиентам (desktop shell, host apps): их in-memory состояние устарело,
-/// они обязаны перечитать DataCore.
+/// они обязаны перечитать Mundus Core.
 async fn restore_snapshot(
-    data_core: &DataCoreHost,
+    mundus_core: &MundusCoreHost,
     data_dir: &Path,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let id = snapshot_id(params)?;
     let (core_id, prepared) = compress::prepare_plain_for_core(data_dir, id).await?;
-    let report =
-        core_snapshot_request(data_core, "backup.restore", json!({ "backup_id": core_id })).await;
+    let report = core_snapshot_request(
+        mundus_core,
+        "backup.restore",
+        json!({ "backup_id": core_id }),
+    )
+    .await;
     // Распакованный plain-файл — временный: Core закончил, .gz остаётся.
     if let Some(plain) = prepared {
         let _ = std::fs::remove_file(plain);
@@ -389,7 +399,7 @@ async fn restore_snapshot(
     if let Some(fields) = report.as_object() {
         event.extend(fields.clone());
     }
-    data_core.emit_event(serde_json::Value::Object(event));
+    mundus_core.emit_event(serde_json::Value::Object(event));
     Ok(report)
 }
 
@@ -397,17 +407,17 @@ async fn restore_snapshot(
 /// list/validate/restore уходят в Core; create остаётся на scheduler'е выше.
 pub async fn handle_manager_op(
     op: &str,
-    data_core: &DataCoreHost,
+    mundus_core: &MundusCoreHost,
     data_dir: &Path,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     match op {
-        "db_backups.list" => list_snapshots(data_core).await,
-        "db_backups.create" => run_backup_now(data_core, data_dir)
+        "db_backups.list" => list_snapshots(mundus_core).await,
+        "db_backups.create" => run_backup_now(mundus_core, data_dir)
             .await
             .map(|path| json!({ "path": path })),
-        "db_backups.validate" => validate_snapshot(data_core, data_dir, params).await,
-        "db_backups.restore" => restore_snapshot(data_core, data_dir, params).await,
+        "db_backups.validate" => validate_snapshot(mundus_core, data_dir, params).await,
+        "db_backups.restore" => restore_snapshot(mundus_core, data_dir, params).await,
         _ => Err(format!("manager.{op}: unknown-operation")),
     }
 }
@@ -426,7 +436,7 @@ pub fn enforce_retention_now(data_dir: &Path) {
     }
 }
 
-pub async fn maybe_backup_on_startup(data_core: Arc<DataCoreHost>, data_dir: PathBuf) {
+pub async fn maybe_backup_on_startup(mundus_core: Arc<MundusCoreHost>, data_dir: PathBuf) {
     // Retention применяем на каждом старте, а не только когда backup due:
     // между интервалами orphan sidecar'ы и stale restore temps копились бы
     // бесконечно. Тот же BACKUP_LOCK, что у run_backup_now — cleanup не
@@ -450,7 +460,7 @@ pub async fn maybe_backup_on_startup(data_core: Arc<DataCoreHost>, data_dir: Pat
     }
 
     let interval = chrono::Duration::hours(interval_hours() as i64);
-    let last = read_last_backup_ts(&data_core).await;
+    let last = read_last_backup_ts(&mundus_core).await;
     let should_backup = match last {
         Some(ts) => {
             let elapsed = Utc::now().signed_duration_since(ts);
@@ -478,7 +488,7 @@ pub async fn maybe_backup_on_startup(data_core: Arc<DataCoreHost>, data_dir: Pat
     if !should_backup {
         return;
     }
-    if let Err(e) = run_backup_now(&data_core, &data_dir).await {
+    if let Err(e) = run_backup_now(&mundus_core, &data_dir).await {
         eprintln!("[db-backup] failed: {e}");
     }
 }

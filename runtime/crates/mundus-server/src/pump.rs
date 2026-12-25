@@ -15,7 +15,7 @@
 //!   resurrect one-shot pairing intents), previous peer state kept.
 //!
 //! The pump is shutdown-aware: it exits on the shutdown watch channel and is
-//! joined before the DataCore host is unwrapped.
+//! joined before the Mundus Core host is unwrapped.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -74,7 +74,7 @@ async fn pump_once(state: &ControlState) -> Result<(), String> {
         state.errors.clear_transient();
         return Ok(());
     };
-    let snapshot = state.data_core.call("sync.snapshot", json!({})).await?;
+    let snapshot = state.mundus_core.call("sync.snapshot", json!({})).await?;
     state.errors.clear_transient();
     let running = snapshot
         .get("running")

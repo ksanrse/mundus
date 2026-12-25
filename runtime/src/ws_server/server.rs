@@ -3,7 +3,7 @@ use super::*;
 pub struct WsServer {
     pub(super) listener: TcpListener,
     pub(super) dispatcher: crate::engine_dispatch::EngineDispatcher,
-    pub(super) data_core_host: Arc<DataCoreHost>,
+    pub(super) mundus_core_host: Arc<MundusCoreHost>,
     pub(super) auth_token: Arc<String>,
     pub(super) command_bus: Arc<CommandBus>,
     pub(super) protocol_usage: Arc<ProtocolUsageStore>,
@@ -15,7 +15,7 @@ impl WsServer {
     /// Биндит TcpListener на 127.0.0.1 + случайный свободный порт.
     #[allow(clippy::too_many_arguments)]
     pub async fn bind(
-        data_core_host: Arc<DataCoreHost>,
+        mundus_core_host: Arc<MundusCoreHost>,
         auth_token: String,
         data_dir: std::path::PathBuf,
         app_index: Arc<AppIndex>,
@@ -25,7 +25,7 @@ impl WsServer {
         correlation_id: String,
     ) -> Result<Self, WsServerError> {
         Self::bind_with_manager(
-            data_core_host,
+            mundus_core_host,
             auth_token,
             app_index,
             file_index,
@@ -41,7 +41,7 @@ impl WsServer {
     /// WebSocket clients.
     #[allow(clippy::too_many_arguments)]
     pub async fn bind_with_manager(
-        data_core_host: Arc<DataCoreHost>,
+        mundus_core_host: Arc<MundusCoreHost>,
         auth_token: String,
         app_index: Arc<AppIndex>,
         file_index: Arc<FileIndex>,
@@ -58,7 +58,7 @@ impl WsServer {
         let rpc_diagnostics: SharedRpcDiagnostics = Arc::new(RpcDiagnostics::new());
         let desktop_authority = Arc::new(crate::desktop_authority::DesktopAuthorityRegistry::new());
         let dispatcher = make_dispatcher(
-            data_core_host.clone(),
+            mundus_core_host.clone(),
             command_bus.clone(),
             app_index.clone(),
             file_index.clone(),
@@ -72,7 +72,7 @@ impl WsServer {
         Ok(WsServer {
             listener,
             dispatcher,
-            data_core_host,
+            mundus_core_host,
             auth_token: Arc::new(auth_token),
             command_bus,
             protocol_usage,
@@ -138,7 +138,7 @@ impl WsServer {
     reason = "dispatcher wiring shares the server's host handles"
 )]
 fn make_dispatcher(
-    data_core_host: Arc<DataCoreHost>,
+    mundus_core_host: Arc<MundusCoreHost>,
     command_bus: Arc<CommandBus>,
     app_index: Arc<AppIndex>,
     file_index: Arc<FileIndex>,
@@ -151,7 +151,7 @@ fn make_dispatcher(
     let cleanup_bus = command_bus.clone();
     let handler: crate::engine_dispatch::DispatchHandler =
         Arc::new(move |request: crate::engine_dispatch::DispatchRequest| {
-            let data_core_host = data_core_host.clone();
+            let mundus_core_host = mundus_core_host.clone();
             let command_bus = command_bus.clone();
             let app_index = app_index.clone();
             let file_index = file_index.clone();
@@ -164,7 +164,7 @@ fn make_dispatcher(
             Box::pin(async move {
                 Ok(dispatch_operation(
                     request,
-                    data_core_host,
+                    mundus_core_host,
                     command_bus,
                     app_index,
                     file_index,

@@ -1,4 +1,4 @@
-//! Server lifecycle: data-dir gates, singleton, DataCore open, identity, sync
+//! Server lifecycle: data-dir gates, singleton, Mundus Core open, identity, sync
 //! start, control listener, lock file, and orderly shutdown.
 
 use std::sync::Arc;
@@ -15,13 +15,13 @@ use domain::sync_contracts::pairing_ticket::parse_pairing_ticket;
 
 use crate::config::{Config, TRANSPORT};
 use crate::control::{self, ControlState};
-use crate::data_core::DataCoreHost;
 use crate::device;
 use crate::guard;
 use crate::lock::{self, LockGuard, ServerLockFile, SINGLETON_FILE_NAME};
 use crate::logging;
+use crate::mundus_core::MundusCoreHost;
 use crate::pump;
-use crate::shutdown::{CONTROL_STOP_TIMEOUT, DATACORE_SHUTDOWN_TIMEOUT, SYNC_STOP_TIMEOUT};
+use crate::shutdown::{CONTROL_STOP_TIMEOUT, MUNDUS_CORE_SHUTDOWN_TIMEOUT, SYNC_STOP_TIMEOUT};
 use crate::sync;
 
 pub(super) async fn run_config(config: Config) -> Result<(), String> {
@@ -37,7 +37,7 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
     let db_path = db_path
         .to_str()
         .ok_or_else(|| "data dir is not valid UTF-8".to_string())?;
-    let data_core = Arc::new(DataCoreHost::open(db_path).await?);
+    let mundus_core = Arc::new(MundusCoreHost::open(db_path).await?);
     let device_id = resolve_device_id(&config)?;
     let device_name = config
         .device_name
@@ -50,11 +50,12 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
         parse_pairing_ticket(ticket)?;
     }
     let boot_bind =
-        sync::resolve_boot_bind(&data_core, config.bind, &device_id, peer_ticket.is_some()).await?;
+        sync::resolve_boot_bind(&mundus_core, config.bind, &device_id, peer_ticket.is_some())
+            .await?;
     let pair_bind = sync::pair_escalation_bind(config.bind);
     let sync_port = sync::resolve_sync_port(&config.data_dir, boot_bind).await?;
     sync::start_sync(
-        &data_core,
+        &mundus_core,
         &device_id,
         &device_name,
         sync_port,
@@ -62,10 +63,11 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
         boot_bind,
     )
     .await?;
-    let (pairing_ticket, transport_public_key) = match sync::own_pairing_ticket(&data_core).await? {
-        Some(ticket) => (Some(ticket.envelope), Some(ticket.public_key)),
-        None => (None, None),
-    };
+    let (pairing_ticket, transport_public_key) =
+        match sync::own_pairing_ticket(&mundus_core).await? {
+            Some(ticket) => (Some(ticket.envelope), Some(ticket.public_key)),
+            None => (None, None),
+        };
     let auth_token = auth::generate_token();
     let listener = TcpListener::bind(config.control_addr)
         .await
@@ -87,7 +89,7 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
         started_at: chrono::Utc::now().to_rfc3339(),
     };
     let state = Arc::new(ControlState {
-        data_core: data_core.clone(),
+        mundus_core: mundus_core.clone(),
         config: Arc::new(config.clone()),
         device_id,
         device_name,
@@ -106,7 +108,7 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
     let mut server =
         tokio::spawn(async move { control::serve(listener, server_state, shutdown_rx).await });
     // Persists pairing outcomes without any client poll; joined before the
-    // DataCore host is unwrapped so no task outlives the service.
+    // Mundus Core host is unwrapped so no task outlives the service.
     let pairing_pump = pump::spawn(state.clone(), main_shutdown.clone());
     // This is deliberately the last startup write. Readers use the lock as
     // the discovery record only after the listener and sync runtime exist.
@@ -122,20 +124,20 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
     let pump_result = pump::stop(pairing_pump).await;
     drop(state);
     // Bounded: a stuck sync must not skip the database close.
-    match tokio::time::timeout(SYNC_STOP_TIMEOUT, data_core.call("sync.stop", json!({}))).await {
+    match tokio::time::timeout(SYNC_STOP_TIMEOUT, mundus_core.call("sync.stop", json!({}))).await {
         Ok(Ok(_)) => {}
         Ok(Err(error)) => tracing::warn!(%error, "failed to stop sync cleanly"),
         Err(_) => {
             tracing::warn!("sync.stop timed out during shutdown; closing the database anyway")
         }
     }
-    let shutdown_result = match Arc::try_unwrap(data_core) {
-        Ok(data_core) => {
-            data_core
-                .shutdown(Instant::now() + DATACORE_SHUTDOWN_TIMEOUT)
+    let shutdown_result = match Arc::try_unwrap(mundus_core) {
+        Ok(mundus_core) => {
+            mundus_core
+                .shutdown(Instant::now() + MUNDUS_CORE_SHUTDOWN_TIMEOUT)
                 .await
         }
-        Err(_) => Err("control server did not release DataCoreHost".to_string()),
+        Err(_) => Err("control server did not release MundusCoreHost".to_string()),
     };
     let remove_result = lock_guard.remove();
     wait_result?;

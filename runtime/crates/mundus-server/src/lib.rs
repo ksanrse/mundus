@@ -1,6 +1,6 @@
-//! Mundus Server — the autonomous headless host for the DataCore kernel.
+//! Mundus Server — the autonomous headless host for the Mundus Core kernel.
 //!
-//! Same `kernel::service::DataCoreService` the Desktop Engine hosts in-process,
+//! Same `kernel::service::MundusCoreService` the Desktop Engine hosts in-process,
 //! same sync operations and wire names, but none of the desktop modules: no
 //! tray, no updater, no usage tracker, no supervisor. The binary owns one
 //! data dir (exactly one SQLite writer per dir — it refuses a dir that holds
@@ -19,13 +19,13 @@ mod client;
 mod commands;
 mod config;
 mod control;
-mod data_core;
 mod device;
 mod dirs;
 mod errors;
 mod guard;
 mod lock;
 mod logging;
+mod mundus_core;
 mod presence;
 mod pump;
 mod routes;

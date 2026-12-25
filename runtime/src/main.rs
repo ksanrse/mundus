@@ -11,7 +11,7 @@
 // `--core-worker` режим содержит сам runtime («Electron only renders, Rust does
 // everything else»). Никакого UI: ни tray, ни launcher, ни окна. Только:
 //   * singleton lock (одна копия mundus-engine на машину),
-//   * open the DataCore service in-process,
+//   * open the Mundus Core service in-process,
 //   * WS server 127.0.0.1:<port>,
 //   * lock-file `engine.lock.json` для discovery.
 //   * start_sync в фоне (если не MUNDUS_SKIP_SYNC=1),
@@ -27,14 +27,13 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use engine::{
-    auth, backend_tray, crash_reporter,
-    data_core_host::DataCoreHost,
-    db_backup,
+    auth, backend_tray, crash_reporter, db_backup,
     engine_api::EngineApiServer,
     engine_control::{self, ControlMessage},
     engine_supervisor::{self, ProcessMode},
     lock_file::{self, EngineLockFile, ENGINE_LOCK_FILE_FORMAT_VERSION},
     manager_api::ManagerState,
+    mundus_core_host::MundusCoreHost,
     observability::{self, CORRELATION_ID_ENV},
     protocol_usage::ProtocolUsageStore,
     protocol_version::{API_VERSION, API_VERSION_CURRENT, PROTOCOL_VERSION},
@@ -47,7 +46,7 @@ use engine::{
 type DynError = Box<dyn std::error::Error + Send + Sync>;
 
 struct SetupState {
-    data_core: Arc<DataCoreHost>,
+    mundus_core: Arc<MundusCoreHost>,
     ws: WsServer,
     api: EngineApiServer,
     usage_diagnostics: Arc<UsageTrackerDiagnosticsState>,
@@ -167,7 +166,7 @@ async fn run_core_worker() -> ExitCode {
     };
 
     let SetupState {
-        data_core,
+        mundus_core,
         ws,
         api,
         usage_diagnostics,
@@ -225,13 +224,13 @@ async fn run_core_worker() -> ExitCode {
     // Runtime resolves the persisted Engine setting before creating the task.
     // The environment seam is test-only and is never persisted.
     let usage_tracker_handle = if usage_tracker_enabled {
-        let data_core_for_tracker = data_core.clone();
+        let mundus_core_for_tracker = mundus_core.clone();
         let icon_cache_dir = engine_lock_path
             .parent()
             .map(|p| p.join("app-icons"))
             .unwrap_or_else(|| PathBuf::from("app-icons"));
         let opts = UsageTrackerOpts::from_env().with_icon_cache_dir(icon_cache_dir);
-        let handle = usage_tracker::spawn(data_core_for_tracker, opts, usage_diagnostics.clone());
+        let handle = usage_tracker::spawn(mundus_core_for_tracker, opts, usage_diagnostics.clone());
         usage_diagnostics.mark_running();
         eprintln!("[mundus-engine] usage_tracker spawned (in-process)");
         Some(handle)
@@ -243,7 +242,7 @@ async fn run_core_worker() -> ExitCode {
     // с последнего, делаем online backup в `<data_dir>/backups/`. fire-and-forget
     // (background task), failure НЕ блокирует startup (см. db_backup module).
     {
-        let data_core_for_backup = data_core.clone();
+        let mundus_core_for_backup = mundus_core.clone();
         let backup_dir = engine_lock_path
             .parent()
             .map(|p| p.to_path_buf())
@@ -254,12 +253,12 @@ async fn run_core_worker() -> ExitCode {
             // совпадать с cold-start CPU/IO burst. (Понижение приоритета самого
             // копирования внутри kernel service — Phase 2, см. spec.)
             tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
-            db_backup::maybe_backup_on_startup(data_core_for_backup, backup_dir).await;
+            db_backup::maybe_backup_on_startup(mundus_core_for_backup, backup_dir).await;
         });
     }
 
-    // DataCore Host остаётся живым через clone (или базовый Arc) до конца main.
-    let _keep_ark_alive = data_core;
+    // Mundus Core Host остаётся живым через clone (или базовый Arc) до конца main.
+    let _keep_mundus_core_alive = mundus_core;
 
     let (backend_tray, mut tray_events) = backend_tray::start();
     eprintln!("[mundus-engine] ready. Ctrl+C для shutdown.");
@@ -498,10 +497,10 @@ async fn setup() -> Result<SetupState, DynError> {
 
     let db_path = std::env::var("MUNDUS_DB_PATH")
         .unwrap_or_else(|_| lock_dir.join("ark.db").to_string_lossy().into_owned());
-    tracing::info!(db_path = %db_path, "DataCore db path");
+    tracing::info!(db_path = %db_path, "Mundus Core db path");
 
-    let data_core = Arc::new(DataCoreHost::open(&db_path).await?);
-    tracing::info!("DataCore service opened in-process");
+    let mundus_core = Arc::new(MundusCoreHost::open(&db_path).await?);
+    tracing::info!("Mundus Core service opened in-process");
 
     let token = auth::generate_token();
     let usage_diagnostics = Arc::new(UsageTrackerDiagnosticsState::default());
@@ -559,7 +558,7 @@ async fn setup() -> Result<SetupState, DynError> {
     file_index.bind_self();
 
     let ws = WsServer::bind_with_manager(
-        data_core.clone(),
+        mundus_core.clone(),
         token.clone(),
         app_index.clone(),
         file_index.clone(),
@@ -605,9 +604,9 @@ async fn setup() -> Result<SetupState, DynError> {
     tracing::info!(path = ?engine_lock_path, "Engine lock-file written");
 
     // LAN sync must not gate local readiness. If its fixed discovery port is
-    // busy or slow, Eden/launcher still need immediate local DataCore access.
+    // busy or slow, Eden/launcher still need immediate local Mundus Core access.
     {
-        let data_core_for_sync = data_core.clone();
+        let mundus_core_for_sync = mundus_core.clone();
         let lock_dir_for_sync = lock_dir.clone();
         tokio::spawn(async move {
             if std::env::var("MUNDUS_SKIP_SYNC").as_deref() == Ok("1") {
@@ -629,9 +628,9 @@ async fn setup() -> Result<SetupState, DynError> {
             let device_name = sync::resolve_device_name();
             // the bind choice decides whether Windows shows a
             // firewall prompt for this exe path. Resolved before start_sync.
-            let bind = sync::lan_bind_at_boot(&data_core_for_sync, &device_id).await;
+            let bind = sync::lan_bind_at_boot(&mundus_core_for_sync, &device_id).await;
             match sync::start_lan_sync(
-                &data_core_for_sync,
+                &mundus_core_for_sync,
                 &space_id,
                 &device_id,
                 &device_name,
@@ -646,11 +645,11 @@ async fn setup() -> Result<SetupState, DynError> {
                         device_name = ?device_name,
                         "LAN sync started"
                     );
-                    sync::print_iroh_pairing_code_if_enabled(&data_core_for_sync).await;
+                    sync::print_iroh_pairing_code_if_enabled(&mundus_core_for_sync).await;
                 }
                 Err(e) => tracing::warn!(
                     error = %e,
-                    "start_sync failed; DataCore ops продолжат работать, sync — нет"
+                    "start_sync failed; Mundus Core ops продолжат работать, sync — нет"
                 ),
             }
         });
@@ -658,7 +657,7 @@ async fn setup() -> Result<SetupState, DynError> {
 
     // App discovery is useful but not part of backend readiness. Start it only
     // after WS + lock-file are ready, otherwise extension IPC requests can time
-    // out while the shell is still waiting for the DataCore bridge.
+    // out while the shell is still waiting for the Mundus Core bridge.
     {
         let ai = app_index.clone();
         let delay = startup_delay_ms("MUNDUS_APP_INDEX_INITIAL_DELAY_MS", 15_000);
@@ -713,10 +712,10 @@ async fn setup() -> Result<SetupState, DynError> {
 
     // Storage maintenance: usage_sync_log compaction in ark.db +
     // file-index.db prune/VACUUM, at most once per 24h, off the hot path.
-    storage_maintenance::spawn(data_core.clone(), file_index.clone());
+    storage_maintenance::spawn(mundus_core.clone(), file_index.clone());
 
     Ok(SetupState {
-        data_core,
+        mundus_core,
         ws,
         api,
         usage_diagnostics,
@@ -1061,15 +1060,15 @@ mod tests {
     #[tokio::test]
     async fn run_core_worker_readiness_requires_both_adapters_and_emits_ready_once() {
         let dir = tempfile::tempdir().unwrap();
-        let data_core = Arc::new(
-            DataCoreHost::open(&dir.path().join("ark.db").to_string_lossy())
+        let mundus_core = Arc::new(
+            MundusCoreHost::open(&dir.path().join("ark.db").to_string_lossy())
                 .await
                 .unwrap(),
         );
         let usage_diagnostics = Arc::new(UsageTrackerDiagnosticsState::default());
         let protocol_usage = Arc::new(ProtocolUsageStore::open(dir.path()).unwrap());
         let ws = WsServer::bind(
-            data_core.clone(),
+            mundus_core.clone(),
             "t".repeat(64),
             dir.path().to_path_buf(),
             Arc::new(
@@ -1230,9 +1229,9 @@ mod tests {
         let _ = http_task.await;
         drop(ws_dispatcher);
         drop(ws_command_bus);
-        let data_core =
-            Arc::try_unwrap(data_core).unwrap_or_else(|_| panic!("servers released DataCoreHost"));
-        data_core
+        let mundus_core = Arc::try_unwrap(mundus_core)
+            .unwrap_or_else(|_| panic!("servers released MundusCoreHost"));
+        mundus_core
             .shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
             .await
             .unwrap();
