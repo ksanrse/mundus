@@ -314,6 +314,13 @@ impl NativeComponent for ManagerBridge {
             // slice. The answer lands in `state.nodeStatus`.
             "node.status" => crate::node::ask_status(&self.context, &self.state, Self::id(args)),
 
+            // The other remote management families (mgmt-ops contract v2): the
+            // same relay as node.status, commands named after the CLI commands
+            // (the list is crate::node::COMMANDS); answer lands in `state.nodeOp`.
+            name if crate::node::COMMANDS.contains(&name) => {
+                crate::node::ask(&self.context, &self.state, name, args)
+            }
+
             // Backups: create, then restore the one the user picked.
             "backups.create" => {
                 loader.then_reload("storage", "manager.db_backups.create", json!({}), "storage")

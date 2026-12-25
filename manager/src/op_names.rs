@@ -176,3 +176,44 @@ fn the_node_status_command_reaches_the_node_client() {
         "bridge.rs no longer routes node.status to the node client"
     );
 }
+
+/// The remaining remote management commands (mgmt-ops contract v2) are wired
+/// the same way: the bridge dispatches the node module's own command list to
+/// the node client, and every listed command is mapped to a client method in
+/// `node/ops.rs`. The list is parsed out of the source, so a command added to
+/// it is checked the moment it is written.
+#[test]
+fn the_node_management_commands_reach_the_node_client() {
+    let bridge = include_str!("bridge.rs");
+    let ops = include_str!("node/ops.rs");
+    assert!(
+        bridge.contains("node::ask"),
+        "bridge.rs no longer routes node management commands to the node client"
+    );
+    assert!(
+        bridge.contains("node::COMMANDS"),
+        "bridge.rs no longer dispatches the node module's command list"
+    );
+
+    let declared = ops
+        .find("pub const COMMANDS")
+        .expect("node/ops.rs declares the command list");
+    let table = &ops[declared..];
+    let open = table.find("= &[").expect("COMMANDS is a slice literal");
+    let close = table[open..].find("];").expect("the list literal closes");
+    let commands: Vec<&str> = literals(&table[open..open + close])
+        .into_iter()
+        .map(|(_, _, content)| content)
+        .collect();
+    // Sentinel: an empty or short parse must fail, not pass vacuously.
+    assert!(
+        commands.len() >= 10,
+        "the COMMANDS parse missed entries: {commands:?}"
+    );
+    for command in commands {
+        assert!(
+            ops.contains(&format!("\"{command}\" =>")),
+            "node/ops.rs lists {command} in COMMANDS but run() maps it to no client method"
+        );
+    }
+}
