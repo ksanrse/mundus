@@ -1,6 +1,8 @@
 # Desktop packaging development
 
-The shipped Mundus Desktop package is Engine + GPUI components. There is no
+The shipped Mundus Desktop package is Engine + GPUI components + the
+mundus-server CLI (`resources\cli\mundus-server.exe` in the Windows payload,
+`Contents/MacOS/mundus-server` in the macOS bundle). There is no
 Electron shell, Vite dev server, or packaged Vue UI in this repository.
 
 The Manager lives in the manager directory. This directory owns packaging scripts and build resources.
@@ -17,14 +19,15 @@ This runs the same three stages as a release build, but without the preflight,
 BOM, receipt, and publish gates:
 
 ```text
-just build-backend                          # cargo release build + engine payload
+just build-backend                          # cargo release build + engine payload + CLI
 just build-package-components               # GPUI component staging
 node desktop/scripts/build-desktop.mjs --platform win --local   # NSIS installer
 ```
 
 `node desktop/scripts/build-desktop.mjs --platform win --local` stages the unpacked Engine payload
-(`resources\engine\`) and every built GPUI component under
-`desktop/.tmp/installer-stage`, compiles
+(`resources\engine\`), the product CLI (`resources\cli\mundus-server.exe`, built by
+`build-backend.mjs` into `.tmp/cli.next` — a missing binary fails the build) and every built
+GPUI component under `desktop/.tmp/installer-stage`, compiles
 `desktop/build/installer.nsi` with `makensis` (downloaded on demand into
 `desktop/.tmp/nsis`), and writes `desktop/release/Mundus-Setup-<ver>.exe` plus
 `desktop/release/manifest.json`. It never publishes and never touches the

@@ -27,6 +27,14 @@ export const ENGINE_BINARY_UNIX = "mundus-engine";
  */
 export const SERVER_BINARY_UNIX = "mundus-server";
 
+/**
+ * Server/CLI executable name on Windows. Ships inside the desktop installer
+ * payload at `resources/cli/mundus-server.exe` (staged by build-desktop.mjs,
+ * built by build-backend.mjs) and as the headless zip delivery
+ * (build-server-zip-windows.mjs).
+ */
+export const SERVER_BINARY_WIN = "mundus-server.exe";
+
 /** Per-user install dir: `%LOCALAPPDATA%\Programs\Mundus`. */
 export const PROGRAMS_DIR_NAME = PRODUCT_NAME;
 /** Roaming data root: `%APPDATA%\Mundus`. */

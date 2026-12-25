@@ -62,9 +62,11 @@ test("build retention clears only disposable next outputs and protects active bu
   try {
     mkdirSync(path.join(root, ".tmp", "runtime.next"), { recursive: true });
     mkdirSync(path.join(root, ".tmp", "engine.next"), { recursive: true });
+    mkdirSync(path.join(root, ".tmp", "cli.next"), { recursive: true });
     writeFileSync(path.join(root, ".tmp", "runtime.next", "stale"), "stale");
     cleanBuildIntermediates(root);
     assert.equal(existsSync(path.join(root, ".tmp", "runtime.next")), false);
+    assert.equal(existsSync(path.join(root, ".tmp", "cli.next")), false);
     const release = acquireBuildLock(root);
     assert.throws(() => acquireBuildLock(root), /build already active/);
     release();
