@@ -536,7 +536,7 @@ jobs:
         shell: bash
         run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust)' >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@249970729cb0ef3589644e92b4886f43607fa02 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
 
