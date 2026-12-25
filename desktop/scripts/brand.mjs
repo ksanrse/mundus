@@ -19,6 +19,14 @@ export const MANAGER_MAC_BIN = "Mundus";
 /** Engine binary stem on Unix hosts. */
 export const ENGINE_BINARY_UNIX = "mundus-engine";
 
+/**
+ * Server/CLI binary stem on Unix hosts. The mundus-server binary is the
+ * product CLI (`status`, `stop`, `pair --code-file`); it ships inside the
+ * macOS .app next to the Engine (package-macos-dmg.mjs) and as the headless
+ * server delivery on every platform.
+ */
+export const SERVER_BINARY_UNIX = "mundus-server";
+
 /** Per-user install dir: `%LOCALAPPDATA%\Programs\Mundus`. */
 export const PROGRAMS_DIR_NAME = PRODUCT_NAME;
 /** Roaming data root: `%APPDATA%\Mundus`. */

@@ -5,7 +5,9 @@ import { test } from "node:test";
 
 // Static contract tests for the headless Linux server delivery: the installer
 // shell script and the systemd user unit. Pure file reads — no installer,
-// systemctl, or sudo is ever executed here (docs/linux-server.md).
+// systemctl, or sudo is ever executed here (docs/linux-server.md). The
+// fixture tests that DO execute the installer live in
+// desktop/install-linux.fixture.test.mjs (Linux hosts only).
 
 const desktopDir = import.meta.dirname;
 const script = readFileSync(path.join(desktopDir, "install-linux.sh"), "utf8");
@@ -150,4 +152,116 @@ test("the unit never points at the Desktop Engine profile", () => {
   assert.doesNotMatch(directives, /\.config\/Mundus/);
   assert.doesNotMatch(directives, /mundus-engine/);
   assert.doesNotMatch(directives, /\bsudo\b/);
+});
+
+test("the installer falls back to direct-run when systemctl is absent", () => {
+  // systemd stays the default, but a missing systemctl is no longer fatal:
+  // NAS boxes without systemd get the direct-run backend instead.
+  assert.doesNotMatch(script, /systemd is required/);
+  assert.match(script, /command -v systemctl/);
+  assert.match(script, /USE_SYSTEMD=1/);
+  // The direct-run layout lives under the same per-user data dir.
+  for (const expected of [
+    'PID_FILE="$DATA_DIR/mundus-server.pid"',
+    'LOG_DIR="$DATA_DIR/logs"',
+    'CONSOLE_LOG="$LOG_DIR/mundus-server.console.log"',
+  ])
+    assert.ok(script.includes(expected), `missing ${expected}`);
+});
+
+test("the direct-run backend starts a pinned background process with a pid file", () => {
+  // --data-dir pins the server to its own data dir (the Windows task pins
+  // the same flag; the systemd unit pins the env var), so a stray
+  // environment cannot drift it onto the Desktop profile.
+  assert.match(
+    script,
+    /nohup "\$BIN_DEST" --data-dir "\$DATA_DIR" >>"\$CONSOLE_LOG" 2>&1 <\/dev\/null &/,
+  );
+  assert.match(script, /echo \$! >"\$PID_FILE"/);
+  // The pid file is what update/uninstall use to manage the server.
+  assert.match(script, /direct_running\(\)/);
+  assert.match(script, /kill -0 "\$pid"/);
+});
+
+test("the direct-run stop is graceful first and never kills a stranger", () => {
+  // Graceful stop through the server's own control API, never kill -9: the
+  // single SQLite writer and the lock file need a clean shutdown.
+  assert.match(script, /"\$BIN_DEST" stop --data-dir "\$DATA_DIR"/);
+  assert.doesNotMatch(script, /kill -9/);
+  // SIGTERM only as a bounded fallback, and only when /proc confirms the pid
+  // is really our binary — a stale pid file must never kill a stranger.
+  assert.match(script, /\/proc\/\$pid\/cmdline/);
+  assert.match(script, /grep -qx "\$BIN_DEST"/);
+  assert.match(script, /refusing to kill it/);
+});
+
+test("start, stop and status subcommands dispatch on the backend", () => {
+  assert.match(script, /start\|stop\|status\) MODE="\$1"/);
+  for (const expected of [
+    "start) start_server ;;",
+    "stop) stop_server ;;",
+    "status) status_server ;;",
+    "uninstall) uninstall ;;",
+  ])
+    assert.ok(script.includes(expected), `missing dispatch: ${expected}`);
+  // Both backends keep working through the same subcommands.
+  assert.match(script, /systemctl --user start "\$UNIT_NAME"/);
+  assert.match(script, /direct_start/);
+  assert.match(script, /direct_stop/);
+});
+
+test("the update path manages a direct-run server through the pid file", () => {
+  // A running direct-run server is stopped for the swap and restarted after
+  // it, exactly like an active systemd service.
+  assert.match(script, /elif direct_running; then/);
+  const installFn = script.slice(script.indexOf("do_install() {"), script.indexOf("uninstall() {"));
+  assert.match(installFn, /direct_stop/);
+  assert.match(installFn, /direct_start/);
+  assert.match(installFn, /updated and restarted/);
+});
+
+test("no function shadows a command the script invokes (recursion bug)", () => {
+  // bash resolves functions before PATH: the installer once had a function
+  // named `install` that also called the coreutils `install` binary for the
+  // atomic swap — every real run recursed into itself infinitely (caught by
+  // the fixture test executing the installer). Guard the whole function
+  // list against the commands the script invokes.
+  const functions = [...script.matchAll(/^([a-z_]+)\(\) \{/gm)].map((m) => m[1]);
+  for (const shadowed of [
+    "install",
+    "uname",
+    "mkdir",
+    "chmod",
+    "mv",
+    "rm",
+    "cat",
+    "kill",
+    "sleep",
+    "nohup",
+    "tr",
+    "grep",
+    "awk",
+    "dirname",
+    "systemctl",
+    "journalctl",
+  ])
+    assert.ok(
+      !functions.includes(shadowed),
+      `function ${shadowed}() shadows the ${shadowed} command`,
+    );
+  assert.ok(functions.includes("do_install"), "the install flow function is named do_install");
+  // The atomic swap still goes through the coreutils binary.
+  assert.match(script, /^  install -m 0755 "\$SCRIPT_DIR\/mundus-server" "\$tmp_bin"$/m);
+});
+
+test("the printed direct-run commands work from any directory", () => {
+  // The fallback heredoc prints raw commands (not installer subcommands), so
+  // they keep working after the extracted tarball directory is gone.
+  assert.match(
+    script,
+    /start:  nohup "\$BIN_DEST" --data-dir "\$DATA_DIR" >>"\$CONSOLE_LOG" 2>&1 <\/dev\/null & echo \\\$! >"\$PID_FILE"/,
+  );
+  assert.match(script, /stop:   "\$BIN_DEST" stop --data-dir "\$DATA_DIR" && rm -f "\$PID_FILE"/);
+  assert.match(script, /status: "\$BIN_DEST" status/);
+  assert.match(script, /logs:   tail -f "\$CONSOLE_LOG"/);
 });

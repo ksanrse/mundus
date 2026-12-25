@@ -173,7 +173,10 @@ the one-SQLite-writer rule.
   uploads it as the workflow artifact `release-windows-server`. It never
   gates the desktop publish and never publishes: no release asset upload, no
   manifest merge. A missing binary or artifact fails the job closed
-  (`if-no-files-found: error`).
+  (`if-no-files-found: error`). Unlike the Linux tarball — which
+  `publish-linux-server` publishes to the GitHub release today — the Windows
+  server zip has no publish job yet; that asymmetry is real, not an
+  oversight in this document.
 - The release BOM gains the `win-server` platform key
   (`desktop/scripts/release-bom.mjs`), reading the `win` version pin like
   the `linux` server key does.
@@ -186,7 +189,7 @@ node --test desktop/install-windows-server.fixture.test.mjs    # fixture-driven 
 node --test desktop/scripts/build-server-zip-windows.test.mjs  # zip reproducibility, sidecar, BOM
 ```
 
-Both test files also run in the local gate via `just test-desktop-contracts`
+These test files also run in the local gate via `just test-desktop-contracts`
 (part of `just test-static`). Nothing in the tests executes the real
 `schtasks.exe`, registers a real task, runs a real server binary or touches
 real user profiles; the PowerShell parse check only parses, never executes
