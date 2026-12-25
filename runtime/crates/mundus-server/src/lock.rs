@@ -7,6 +7,9 @@
 //!   refuses a second server on the same data dir.
 //! - `mundus-server-peer-ticket.json` — the peer ticket of a completed
 //!   outgoing pairing, replayed on the next boot.
+//! - `mundus-server-sync-port.txt` — the persisted sync port, reused across
+//!   restarts so the iroh endpoint address stays stable and stored peer
+//!   tickets remain valid.
 //! - `ark.db`, `mundus-device-id.txt` — the kernel's own files, names
 //!   unchanged from the Desktop Engine.
 
@@ -20,6 +23,11 @@ use engine_base::lock_file::{read_owner_only_json, write_owner_only_json};
 pub(crate) const LOCK_FILE_NAME: &str = "mundus-server.lock.json";
 pub(crate) const SINGLETON_FILE_NAME: &str = "mundus-server-singleton.lock.db";
 pub(crate) const PEER_TICKET_FILE_NAME: &str = "mundus-server-peer-ticket.json";
+/// Persisted sync port. Reused across restarts so the iroh endpoint address
+/// — and therefore every peer's stored ticket — stays valid. Without this a
+/// restarted loopback node (relays disabled, no discovery) is unreachable
+/// at its old ticket forever.
+pub(crate) const SYNC_PORT_FILE_NAME: &str = "mundus-server-sync-port.txt";
 /// The Desktop Engine's discovery lock. Its presence in a data dir means the
 /// dir is a Desktop profile — the server refuses to open it (exactly one
 /// SQLite writer per data dir).
@@ -118,11 +126,29 @@ fn peer_ticket_path(data_dir: &Path) -> PathBuf {
     data_dir.join(PEER_TICKET_FILE_NAME)
 }
 
+/// Read the persisted sync port, if any. A missing or unparseable file is
+/// treated as "no persisted port" — the caller allocates a fresh one.
+pub(crate) fn read_sync_port(data_dir: &Path) -> Option<u16> {
+    let path = data_dir.join(SYNC_PORT_FILE_NAME);
+    let raw = std::fs::read_to_string(&path).ok()?;
+    raw.trim().parse::<u16>().ok().filter(|port| *port != 0)
+}
+
+/// Persist the sync port so the next boot reuses it. Best-effort: a failure
+/// to persist must not prevent the server from starting.
+pub(crate) fn write_sync_port(data_dir: &Path, port: u16) {
+    let path = data_dir.join(SYNC_PORT_FILE_NAME);
+    if let Err(error) = std::fs::write(&path, port.to_string()) {
+        tracing::warn!(%error, "failed to persist sync port; reconnect after restart may break");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        read_lock, read_peer_ticket, write_peer_ticket, LockGuard, ServerLockFile,
-        DESKTOP_LOCK_FILE_NAME, LOCK_FILE_NAME, PEER_TICKET_FILE_NAME, SINGLETON_FILE_NAME,
+        read_lock, read_peer_ticket, read_sync_port, write_peer_ticket, write_sync_port, LockGuard,
+        ServerLockFile, DESKTOP_LOCK_FILE_NAME, LOCK_FILE_NAME, PEER_TICKET_FILE_NAME,
+        SINGLETON_FILE_NAME, SYNC_PORT_FILE_NAME,
     };
 
     fn lock() -> ServerLockFile {
@@ -143,6 +169,7 @@ mod tests {
         assert_eq!(LOCK_FILE_NAME, "mundus-server.lock.json");
         assert_eq!(SINGLETON_FILE_NAME, "mundus-server-singleton.lock.db");
         assert_eq!(PEER_TICKET_FILE_NAME, "mundus-server-peer-ticket.json");
+        assert_eq!(SYNC_PORT_FILE_NAME, "mundus-server-sync-port.txt");
         assert_eq!(DESKTOP_LOCK_FILE_NAME, "engine.lock.json");
         assert_ne!(LOCK_FILE_NAME, DESKTOP_LOCK_FILE_NAME);
     }
@@ -202,5 +229,28 @@ mod tests {
             read_peer_ticket(directory.path()).expect("read ticket"),
             Some("ticket-2".to_string())
         );
+    }
+
+    #[test]
+    fn sync_port_persists_across_reads() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        assert_eq!(read_sync_port(directory.path()), None);
+        write_sync_port(directory.path(), 43117);
+        assert_eq!(read_sync_port(directory.path()), Some(43117));
+        // A replacement port overwrites.
+        write_sync_port(directory.path(), 43118);
+        assert_eq!(read_sync_port(directory.path()), Some(43118));
+    }
+
+    #[test]
+    fn sync_port_rejects_zero_and_garbage() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join(SYNC_PORT_FILE_NAME);
+        std::fs::write(&path, "0").expect("write zero");
+        assert_eq!(read_sync_port(directory.path()), None);
+        std::fs::write(&path, "not-a-port").expect("write garbage");
+        assert_eq!(read_sync_port(directory.path()), None);
+        std::fs::write(&path, "99999").expect("write out of range");
+        assert_eq!(read_sync_port(directory.path()), None);
     }
 }

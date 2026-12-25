@@ -52,7 +52,7 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
     let boot_bind =
         sync::resolve_boot_bind(&ark, config.bind, &device_id, peer_ticket.is_some()).await?;
     let pair_bind = sync::pair_escalation_bind(config.bind);
-    let sync_port = sync::available_sync_port(boot_bind).await?;
+    let sync_port = sync::resolve_sync_port(&config.data_dir, boot_bind).await?;
     sync::start_sync(
         &ark,
         &device_id,
