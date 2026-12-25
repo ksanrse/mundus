@@ -1,4 +1,4 @@
-// The ARK side of the connector: what a `core.workout` write may contain, and
+// The DataCore side of the connector: what a `core.workout` write may contain, and
 // the check that says so before the Engine has to.
 //
 // The shape is frozen in core/crates/domain/src/type/definitions/workout.json

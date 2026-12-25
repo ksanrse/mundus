@@ -31,7 +31,7 @@ const desktopFeatures = [
   'iroh feature "portmapper"',
 ].join("\n");
 
-test("accepts the declared ARK dependency whitelist and ignores dev-only edges", () => {
+test("accepts the declared DataCore dependency whitelist and ignores dev-only edges", () => {
   const graph = metadata();
   graph.packages
     .find((pkg) => pkg.name === "kernel")

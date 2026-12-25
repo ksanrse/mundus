@@ -218,10 +218,15 @@ async function main() {
     ),
     irohFeatureTree: featureTree,
   };
-  const output = path.join(ROOT, "target", "ark-dependency-graph", `${profile}-${target}.json`);
+  const output = path.join(
+    ROOT,
+    "target",
+    "data-core-dependency-graph",
+    `${profile}-${target}.json`,
+  );
   await mkdir(path.dirname(output), { recursive: true });
   await writeFile(output, `${JSON.stringify(artifact, null, 2)}\n`);
-  console.log(`ARK dependency graph passed: ${profile} ${target}`);
+  console.log(`DataCore dependency graph passed: ${profile} ${target}`);
   console.log(`Graph artifact: ${path.relative(ROOT, output)}`);
 }
 

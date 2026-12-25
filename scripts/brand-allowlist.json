@@ -15,7 +15,7 @@
     },
     {
       "pattern": "[\"']kosmos[\"']",
-      "reason": "`publisher: \"kosmos\"` field persisted in package manifests of old installs and the `extensions.kosmos` key persisted in user ARK objects. KOS-265."
+      "reason": "`publisher: \"kosmos\"` field persisted in package manifests of old installs and the `extensions.kosmos` key persisted in user DataCore objects. KOS-265."
     },
     {
       "pattern": "x-kosmos-",
@@ -23,7 +23,7 @@
     },
     {
       "pattern": "vnd\\.kosmos\\.",
-      "reason": "Media types (application/vnd.kosmos.richtext+json) persisted inside user ARK objects."
+      "reason": "Media types (application/vnd.kosmos.richtext+json) persisted inside user DataCore objects."
     },
     {
       "pattern": "@kosmos/",
@@ -35,7 +35,7 @@
     },
     {
       "pattern": "\\bkosmos\\s*:",
-      "reason": "JSON field keys persisted in user ARK objects (extensions.kosmos) and package.json-adjacent pin structures of other repos."
+      "reason": "JSON field keys persisted in user DataCore objects (extensions.kosmos) and package.json-adjacent pin structures of other repos."
     },
     {
       "pattern": "kepler-shell",

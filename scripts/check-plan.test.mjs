@@ -51,7 +51,7 @@ test("Rust, native, and packaging files expand conservatively", () => {
 
 test("core subtree maps crates to rust checks and inert paths to none", () => {
   assert.deepEqual(plan("--files", "core/crates/kernel/src/lib.rs").json.checks, [
-    "ark-db-writers",
+    "data-core-db-writers",
     "rustfmt",
     "clippy",
     "test:rust",
@@ -61,14 +61,14 @@ test("core subtree maps crates to rust checks and inert paths to none", () => {
   assert.equal(plan("--files", "core/ark/packages/ark/package.json").json.full, true);
 });
 
-test("ARK writer census runs when its scanner, baseline, or tests change", () => {
+test("DataCore writer census runs when its scanner, baseline, or tests change", () => {
   for (const file of [
     "scripts/audit-db-writers.mjs",
     "scripts/audit-db-writers.test.mjs",
     "scripts/rust-source-scan.mjs",
     "scripts/db-writers.allow.json",
   ])
-    assert.ok(plan("--files", file).json.checks.includes("ark-db-writers"), file);
+    assert.ok(plan("--files", file).json.checks.includes("data-core-db-writers"), file);
 });
 
 test("the Manager maps to its standalone crate gate", () => {

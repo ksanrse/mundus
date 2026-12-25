@@ -12,7 +12,7 @@ const COMMANDS_BY_CHECK = {
   "package-manager": ["just", ["test-package-manager"]],
   "release-bom": ["just", ["test-release-bom"]],
   "desktop-contracts": ["just", ["test-desktop-contracts"]],
-  "ark-db-writers": ["just", ["test-db-writers"]],
+  "data-core-db-writers": ["just", ["test-db-writers"]],
   rustfmt: ["cargo", ["fmt", "--all", "--", "--check"]],
   clippy: ["cargo", ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]],
   "test:rust": ["just", ["test-rust"]],

@@ -307,7 +307,7 @@ try {
   );
   await b.put("obj-b-live", "From B");
   await waitFor(() => object(a.dir, "obj-b-live"), "live B to A change");
-  console.log("PASS CLI pairing, pump persistence without polls, ARK/usage replication");
+  console.log("PASS CLI pairing, pump persistence without polls, DataCore/usage replication");
 
   // Restart B: the stored ticket must re-admit it automatically, with no new
   // pairing and no CLI involvement.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Hevy → ARK: reads a Hevy export and writes `core.workout` objects through the
+// Hevy → DataCore: reads a Hevy export and writes `core.workout` objects through the
 // Engine's localhost RPC. No database, no external account, no stored
 // credential. Usage and the field mapping are in docs/hevy.md.
 
@@ -21,7 +21,7 @@ import { buildWorkoutDrafts, readSetRows } from "../connectors/hevy/workout.mjs"
 
 const USAGE = `Usage: node scripts/hevy-import.mjs (--csv <file> | --live) [options]
 
-Imports Hevy workouts into ARK as core.workout objects through the running
+Imports Hevy workouts into DataCore as core.workout objects through the running
 Engine's localhost RPC. Re-running the same export writes nothing.
 
   --csv <file>       Hevy export CSV (one row per set)

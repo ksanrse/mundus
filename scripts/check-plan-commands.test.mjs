@@ -52,7 +52,7 @@ test("selective checks emit just recipes and Rust stays on cargo", async () => {
   assert.deepEqual(run(["core/crates/kernel/src/service.rs"]), [
     "brand",
     "test-skips",
-    "ark-db-writers",
+    "data-core-db-writers",
     "rustfmt",
     "clippy",
     "test:rust",
@@ -80,16 +80,16 @@ test("pre-commit emits the source-size safeguard", async () => {
   ]);
 });
 
-test("ARK writer census runs the classified test and baseline command", async () => {
+test("DataCore writer census runs the classified test and baseline command", async () => {
   const { createPlan, executePlan } = await import("./check-plan.mjs");
   const seen = [];
   executePlan(createPlan({ files: ["core/crates/kernel/src/service.rs"] }), (command) => {
     seen.push(command);
     return 0;
   });
-  const census = seen.find(({ name }) => name === "ark-db-writers");
+  const census = seen.find(({ name }) => name === "data-core-db-writers");
   assert.deepEqual(census, {
-    name: "ark-db-writers",
+    name: "data-core-db-writers",
     command: "just",
     args: ["test-db-writers"],
   });

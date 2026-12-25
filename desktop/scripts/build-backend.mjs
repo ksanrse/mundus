@@ -84,5 +84,5 @@ if (process.platform === "win32") {
     sourceCommit,
   });
 }
-console.log(`[build-backend] staged Cortex and ARK runtime binaries`);
+console.log(`[build-backend] staged Cortex and DataCore runtime binaries`);
 if (engineVersion) console.log(`[build-backend] staged Engine ${engineVersion} (built from tree)`);

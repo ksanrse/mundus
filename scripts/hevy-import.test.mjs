@@ -186,10 +186,10 @@ test("a failed operation throws with the Engine's own error text", async () => {
     fetchImpl: async () => ({
       ok: false,
       status: 502,
-      text: async () => JSON.stringify({ ok: false, error: "ark service busy" }),
+      text: async () => JSON.stringify({ ok: false, error: "DataCore service busy" }),
     }),
   });
-  await assert.rejects(client.call("objects.upsert", {}), /ark service busy/);
+  await assert.rejects(client.call("objects.upsert", {}), /DataCore service busy/);
 });
 
 test("the lock file is read from the data dir the Engine actually uses", async () => {
