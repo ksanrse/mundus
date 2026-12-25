@@ -64,6 +64,7 @@ async fn transport_blocks_outbound_and_inbound_data_until_peer_is_ready() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
     transport_b.start(b_events_tx).await.expect("start B");
 
@@ -78,6 +79,7 @@ async fn transport_blocks_outbound_and_inbound_data_until_peer_is_ready() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
     transport_a.start(a_events_tx).await.expect("start A");
 
@@ -163,6 +165,7 @@ fn iroh_transport_validates_transport_key_format() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
 
     assert!(transport

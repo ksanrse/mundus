@@ -7,7 +7,9 @@
 // production, and the server's background pump — not any test poll — must
 // persist the peer ticket. What this proves: loopback lifecycle, control
 // auth, CLI status/stop/pair, single-writer and Desktop-dir refusal, pairing
-// consent, pump persistence, and automatic re-admission after restart.
+// consent, pump persistence, automatic re-admission after client restart,
+// and automatic reconnect after server restart (persisted sync port keeps
+// the iroh endpoint address stable so stored tickets remain valid).
 // What it does NOT prove: real Mac<->Linux/WAN/relay reconnect (left to the
 // parent review).
 import assert from "node:assert/strict";
@@ -187,6 +189,15 @@ class Endpoint {
   }
   async stop() {
     if (!this.child || this.exited) return;
+    // Windows has no SIGTERM delivery for console processes — Node's
+    // child.kill("SIGTERM") calls TerminateProcess, which the server cannot
+    // handle gracefully (exit code null, signal SIGTERM). Use the CLI stop
+    // command there; it asks the control API to shut down cleanly. Unix
+    // delivers SIGTERM to the tokio signal handler as expected.
+    if (process.platform === "win32") {
+      await this.stopViaCli();
+      return;
+    }
     const exited = this.exitPromise;
     this.child.kill("SIGTERM");
     const result = await Promise.race([exited, sleep(15000).then(() => null)]);
@@ -320,6 +331,44 @@ try {
   );
   console.log("PASS restart re-admits via stored ticket without re-pairing");
 
+  // Server-side restart: A (the always-on node) goes down and comes back.
+  // B's dial loop must reconnect automatically — no re-pairing, no CLI —
+  // because A reuses its persisted sync port and iroh identity, so the
+  // ticket B stored still points at a live address. Data written while A
+  // was down converges both ways after reconnect.
+  const aTransportKeyBefore = a.lock.transport_public_key;
+  const aSyncPortBefore = parseInt(
+    await readFile(join(a.dir, "mundus-server-sync-port.txt"), "utf8"),
+    10,
+  );
+  await a.stopViaCli();
+  await b.put("obj-b-while-a-down", "Written while A down");
+  await a.start();
+  assert.equal(a.lock.transport_public_key, aTransportKeyBefore);
+  const aSyncPortAfter = parseInt(
+    await readFile(join(a.dir, "mundus-server-sync-port.txt"), "utf8"),
+    10,
+  );
+  assert.equal(aSyncPortAfter, aSyncPortBefore, "sync port must persist across restarts");
+  await waitFor(
+    () => object(a.dir, "obj-b-while-a-down"),
+    "B's offline write reaches A after server restart",
+    45000,
+  );
+  await a.put("obj-a-after-server-restart", "Written after A restart");
+  await waitFor(
+    () => object(b.dir, "obj-a-after-server-restart"),
+    "A's new write reaches B after server restart reconnect",
+    45000,
+  );
+  assert.equal(
+    (await a.snapshot()).incoming_pairing_requests.some((p) => p.device_id === "device-b"),
+    false,
+    "no re-pairing prompt after server restart",
+  );
+  assert.equal((await b.snapshot()).outgoing_pairing, null);
+  console.log("PASS server restart: clients reconnect via persisted port without re-pairing");
+
   // Decline flow: C pairs via CLI, A declines; no state persists anywhere and
   // C's pump records the decline (visible via health last_error).
   await c.start();
@@ -372,7 +421,9 @@ try {
     "offline conflict convergence",
     45000,
   );
-  console.log("PASS offline concurrent conflict converges to identical revisions and version vectors");
+  console.log(
+    "PASS offline concurrent conflict converges to identical revisions and version vectors",
+  );
 
   // /v1/rpc applies the same method allowlist as path routes.
   const rpcWrongMethod = await a.request("/v1/rpc", {

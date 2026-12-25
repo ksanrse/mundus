@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,8 +36,18 @@ impl SyncTransport for IrohTransport {
         // sockets so the endpoint never listens on a LAN interface. The
         // IPv6 bind is not required: hosts without an IPv6 stack must
         // still start.
-        if self.config.bind == SyncBind::Loopback {
+        if self.config.bind == SyncBind::Loopback || self.config.bind_port.is_some() {
             let (v4, v6) = self.config.bind.iroh_bind_addrs();
+            let v4 = self
+                .config
+                .bind_port
+                .map(|port| SocketAddr::new(v4.ip(), port))
+                .unwrap_or(v4);
+            let v6 = self
+                .config
+                .bind_port
+                .map(|port| SocketAddr::new(v6.ip(), port))
+                .unwrap_or(v6);
             builder = builder
                 .bind_addr(v4)
                 .map_err(|e| format!("iroh transport: invalid bind {v4}: {e}"))?
