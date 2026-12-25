@@ -129,6 +129,10 @@ verify-channel:
 verify-channel-mac:
     node desktop/scripts/verify-release-channel.mjs --platform mac
 
+# The same assertion for the Linux server tarball of a release.
+verify-channel-linux:
+    node desktop/scripts/verify-release-channel.mjs --platform linux
+
 # Source and doc scans: file size, doc paths, brand, test skips.
 [private]
 test-source-size:

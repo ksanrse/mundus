@@ -202,3 +202,41 @@ test("a malformed commit is rejected before anything is packed", async () => {
     /40-character/,
   );
 });
+
+test(
+  "the build emits manifest.json + a release receipt for the publish handoff",
+  linuxOnly,
+  async () => {
+    const root = await fixture();
+    const outDir = outDirOf(root, "publish-handoff");
+    const result = await buildServerTarball({
+      root,
+      outDir,
+      commit: COMMIT,
+      skipBuild: true,
+      sourceDateEpoch: EPOCH,
+    });
+    assert.equal(result.skipped, false);
+
+    // manifest.json carries the platforms.linux entry for the tarball.
+    const manifest = JSON.parse(await readFile(path.join(outDir, "manifest.json"), "utf8"));
+    assert.equal(manifest.version, "0.10.0");
+    const entry = manifest.platforms.linux;
+    assert.ok(entry, "manifest has a platforms.linux entry");
+    assert.equal(entry.file, "mundus-server-0.10.0-linux-x86_64.tar.gz");
+    assert.equal(entry.target, "x86_64-unknown-linux-gnu");
+    assert.equal(entry.commit, COMMIT);
+
+    // The receipt pins the tarball + manifest and matches the BOM.
+    const receipt = JSON.parse(
+      await readFile(path.join(outDir, "release-receipt.v2.json"), "utf8"),
+    );
+    assert.equal(receipt.schema_version, 2);
+    assert.equal(receipt.inputs.platform, "linux");
+    assert.equal(receipt.inputs.version, "0.10.0");
+    assert.equal(receipt.inputs.commit, COMMIT);
+    const artifactPaths = receipt.artifacts.map((a) => a.path).sort();
+    assert.deepEqual(artifactPaths, ["manifest.json", "mundus-server-0.10.0-linux-x86_64.tar.gz"]);
+    assert.equal(result.receiptPath, path.join(outDir, "release-receipt.v2.json"));
+  },
+);
