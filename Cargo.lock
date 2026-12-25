@@ -2501,7 +2501,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mundus-server"
+name = "mundus-node"
 version = "0.1.0"
 dependencies = [
  "bytes",
@@ -2519,6 +2519,17 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "mundus-server"
+version = "0.1.0"
+dependencies = [
+ "engine-base",
+ "mundus-node",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

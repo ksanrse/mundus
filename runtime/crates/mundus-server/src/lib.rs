@@ -9,6 +9,11 @@
 //! `pair --code-file` subcommands, which discover the running server through
 //! `<data-dir>/mundus-server.lock.json` (mode 0600).
 //!
+//! The run path (node lifecycle, control plane, sync, state files) lives in
+//! the shared `mundus-node` crate; this crate keeps only the CLI surface —
+//! argument parsing and the client subcommands — and delegates `run` to
+//! `mundus_node::runtime::run_config` under the server [`NodeProfile`].
+//!
 //! Layout contract (matches `docs/linux-server.md` on the packaging branch):
 //!   data    `~/.local/share/mundus-server` (Linux/macOS; `--data-dir` or
 //!           `MUNDUS_DATA_DIR` override) — `ark.db`, `mundus-device-id.txt`,
@@ -18,25 +23,12 @@
 mod client;
 mod commands;
 mod config;
-mod control;
-mod device;
-mod dirs;
-mod errors;
-mod guard;
-mod lock;
-mod logging;
-mod mundus_core;
 mod presence;
-mod pump;
-mod routes;
-mod runtime;
-mod shutdown;
-mod sync;
-mod test_ops;
 
 use std::process::ExitCode;
 
 use engine_base::observability;
+use mundus_node::profile::NodeProfile;
 
 pub async fn run(args: Vec<String>) -> ExitCode {
     match config::parse(&args) {
@@ -44,13 +36,16 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             println!("{}", config::usage());
             ExitCode::SUCCESS
         }
-        Ok(config::Command::Run(config)) => match runtime::run_config(config).await {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                observability::stderr(format!("[mundus-server] {error}"));
-                ExitCode::FAILURE
+        Ok(config::Command::Run(config)) => {
+            let profile = NodeProfile::server();
+            match mundus_node::runtime::run_config(config, &profile).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    observability::stderr(format!("[mundus-server] {error}"));
+                    ExitCode::FAILURE
+                }
             }
-        },
+        }
         Ok(
             command @ (config::Command::Status(_)
             | config::Command::Stop(_)

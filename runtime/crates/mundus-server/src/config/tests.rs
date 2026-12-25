@@ -1,10 +1,12 @@
-use super::{parse, BindChoice, Command};
+use mundus_node::config::{BindChoice, NodeConfig};
+
+use super::{parse, Command};
 
 fn args(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_string()).collect()
 }
 
-fn run_config(values: &[&str]) -> super::Config {
+fn run_config(values: &[&str]) -> NodeConfig {
     match parse(&args(values)).expect("config parses") {
         Command::Run(config) => config,
         other => panic!("expected run command, got {other:?}"),

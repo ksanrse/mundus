@@ -10,7 +10,7 @@ use tokio::net::TcpListener;
 
 use crate::config::BindChoice;
 use crate::device;
-use crate::mundus_core::MundusCoreHost;
+use crate::host::MundusCoreHost;
 
 const KNOWN_PEERS_KEY: &str = "sync.peers";
 const REMOVED_PEERS_KEY: &str = "sync.removed_peers";

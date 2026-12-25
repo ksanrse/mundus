@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::mundus_core::MundusCoreHost;
+use crate::host::MundusCoreHost;
 
 pub(crate) async fn handle(
     mundus_core: &Arc<MundusCoreHost>,

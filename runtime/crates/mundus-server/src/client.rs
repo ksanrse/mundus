@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::lock;
+use mundus_node::lock;
 
 /// Bounded client timeouts: a dead or wedged server must surface as an
 /// error within a known time, not hang the CLI forever.
@@ -51,7 +51,8 @@ impl ControlClient {
         .await
         .map_err(|_| {
             format!(
-                "control API on 127.0.0.1:{} did not accept a connection within {CONNECT_TIMEOUT:?}",
+                "control API on 127.0.0.1:{} did not accept a connection \
+                 within {CONNECT_TIMEOUT:?}",
                 self.http_port
             )
         })?
@@ -63,7 +64,9 @@ impl ControlClient {
         })?;
         let payload = body.unwrap_or_default();
         let request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\
+             \r\n{payload}",
             self.auth_token,
             payload.len()
         );
@@ -144,7 +147,8 @@ mod tests {
 
     #[test]
     fn parses_error_envelopes_and_rejects_malformed_input() {
-        let raw = b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 30\r\n\r\n{\"ok\":false,\"error\":\"no\"}";
+        let raw = b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 30\r\n\r\n\
+                     {\"ok\":false,\"error\":\"no\"}";
         let (status, value) = parse_response(raw).expect("response parses");
         assert_eq!(status, 401);
         assert_eq!(value["ok"], false);

@@ -16,34 +16,20 @@ name = "mundus-server"
 path = "src/main.rs"
 
 [dependencies]
-# The real Mundus Core runtime, hosted in-process exactly like the Desktop
-# Engine hosts it — same kernel/store/domain/sync/net code, no rewrite.
-# Default features keep desktop-net (iroh portmapper + metrics).
-kernel = { path = "../../../core/crates/kernel", package = "kernel" }
-domain = { path = "../../../core/crates/domain" }
-# Brand, auth tokens, singleton guard, owner-only lock files, redacting log
-# writer, build metadata — shared with the Desktop Engine via engine-base.
+# The shared node implementation (host, sync, control plane, state files);
+# this crate keeps only the CLI surface and the client subcommands.
+mundus-node = { path = "../mundus-node" }
+# Brand, auth tokens, redacting log writer — shared with the Desktop Engine
+# via engine-base.
 engine-base = { path = "../engine-base" }
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "macros",
   "net",
   "time",
-  "sync",
-  "signal",
   "io-util",
 ] }
-# Loopback control API (HTTP/1.1). Same stack the Engine API uses.
-hyper = { version = "1", features = ["http1", "server"] }
-hyper-util = { version = "0.1", features = ["tokio"] }
-http-body-util = "0.1"
-bytes = "1"
-serde.workspace = true
 serde_json.workspace = true
-chrono.workspace = true
-tracing.workspace = true
-tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-tracing-appender = "0.2"
 
 [dev-dependencies]
 tempfile.workspace = true

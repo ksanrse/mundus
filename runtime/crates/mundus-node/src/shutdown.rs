@@ -20,11 +20,11 @@ pub(crate) const MUNDUS_CORE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30
 
 /// Worst-case graceful shutdown: every bounded step runs sequentially
 /// (5 + 5 + 10 + 30 = 50s) plus margin for lock removal and process exit.
-pub(crate) const GRACEFUL_SHUTDOWN_BUDGET: Duration = Duration::from_secs(60);
+pub const GRACEFUL_SHUTDOWN_BUDGET: Duration = Duration::from_secs(60);
 
 /// How long the `stop` CLI waits for the lock file to disappear. Safely
 /// longer than [`GRACEFUL_SHUTDOWN_BUDGET`].
-pub(crate) const CLI_STOP_TIMEOUT: Duration = Duration::from_secs(90);
+pub const CLI_STOP_TIMEOUT: Duration = Duration::from_secs(90);
 
 #[cfg(test)]
 mod tests {

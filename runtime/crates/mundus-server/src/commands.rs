@@ -12,11 +12,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
+use mundus_node::lock::LOCK_FILE_NAME;
+use mundus_node::shutdown::{CLI_STOP_TIMEOUT, GRACEFUL_SHUTDOWN_BUDGET};
+
 use crate::client::ControlClient;
 use crate::config::{Command, Target};
-use crate::lock::LOCK_FILE_NAME;
 use crate::presence::{self, Presence};
-use crate::shutdown::{CLI_STOP_TIMEOUT, GRACEFUL_SHUTDOWN_BUDGET};
 
 pub(crate) async fn execute(command: Command) -> Result<ExitCode, String> {
     match command {
@@ -39,7 +40,7 @@ fn lock_path(target: &Target) -> PathBuf {
 /// deleted by a racing client.
 fn not_running(
     target: &Target,
-    stale: Option<&crate::lock::ServerLockFile>,
+    stale: Option<&mundus_node::lock::ServerLockFile>,
 ) -> Result<ExitCode, String> {
     match stale {
         Some(lock) => {

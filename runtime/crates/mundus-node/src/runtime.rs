@@ -1,4 +1,4 @@
-//! Server lifecycle: data-dir gates, singleton, Mundus Core open, identity, sync
+//! Node lifecycle: data-dir gates, singleton, Mundus Core open, identity, sync
 //! start, control listener, lock file, and orderly shutdown.
 
 use std::sync::Arc;
@@ -13,20 +13,23 @@ use tokio::task::JoinHandle;
 
 use domain::sync_contracts::pairing_ticket::parse_pairing_ticket;
 
-use crate::config::{Config, TRANSPORT};
+use crate::config::{NodeConfig, TRANSPORT};
 use crate::control::{self, ControlState};
 use crate::device;
 use crate::guard;
+use crate::host::MundusCoreHost;
 use crate::lock::{self, LockGuard, ServerLockFile, SINGLETON_FILE_NAME};
 use crate::logging;
-use crate::mundus_core::MundusCoreHost;
+use crate::profile::NodeProfile;
 use crate::pump;
 use crate::shutdown::{CONTROL_STOP_TIMEOUT, MUNDUS_CORE_SHUTDOWN_TIMEOUT, SYNC_STOP_TIMEOUT};
 use crate::sync;
 
-pub(super) async fn run_config(config: Config) -> Result<(), String> {
+pub async fn run_config(config: NodeConfig, profile: &NodeProfile) -> Result<(), String> {
     guard::prepare_data_dir(&config.data_dir)?;
-    guard::refuse_desktop_data_dir(&config.data_dir)?;
+    if profile.refuse_desktop_dir {
+        guard::refuse_desktop_data_dir(&config.data_dir)?;
+    }
     let singleton_path = config.data_dir.join(SINGLETON_FILE_NAME);
     let _singleton = SingletonGuard::acquire(&singleton_path)
         .map_err(|error| format!("failed to acquire server singleton: {error}"))?;
@@ -150,7 +153,7 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
 
 /// `--device-id` must agree with the persisted identity: adopt it on first
 /// run, refuse a conflict, then fall through to the shared resolution.
-fn resolve_device_id(config: &Config) -> Result<String, String> {
+fn resolve_device_id(config: &NodeConfig) -> Result<String, String> {
     if let Some(requested) = config.device_id.as_deref() {
         let requested = requested.trim();
         if requested.is_empty() {

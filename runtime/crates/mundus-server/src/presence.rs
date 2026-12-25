@@ -10,7 +10,7 @@ use std::path::Path;
 
 use engine_base::auth::{self, AuthError};
 
-use crate::lock::{self, ServerLockFile, LOCK_FILE_NAME};
+use mundus_node::lock::{self, ServerLockFile, LOCK_FILE_NAME};
 
 pub(crate) enum Presence {
     /// No lock file at all.
@@ -73,7 +73,7 @@ pub(crate) fn remove_if_unchanged(
 #[cfg(test)]
 mod tests {
     use super::{check, remove_if_unchanged, Presence};
-    use crate::lock::{LockGuard, ServerLockFile};
+    use mundus_node::lock::{LockGuard, ServerLockFile};
 
     fn lock_with_pid(pid: u32) -> ServerLockFile {
         ServerLockFile {
@@ -131,11 +131,11 @@ mod tests {
         replacement.started_at = "2026-12-25T00:00:01Z".to_string();
         guard2.write(&replacement).expect("write replacement");
         assert!(!remove_if_unchanged(dir.path(), &stale).expect("check unchanged"));
-        assert!(dir.path().join(crate::lock::LOCK_FILE_NAME).exists());
+        assert!(dir.path().join(mundus_node::lock::LOCK_FILE_NAME).exists());
 
         // The unchanged stale record is removed.
         guard2.write(&stale).expect("restore stale");
         assert!(remove_if_unchanged(dir.path(), &stale).expect("remove stale"));
-        assert!(!dir.path().join(crate::lock::LOCK_FILE_NAME).exists());
+        assert!(!dir.path().join(mundus_node::lock::LOCK_FILE_NAME).exists());
     }
 }

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// Engine's `Mundus` config dir on purpose.
 pub(crate) const SERVER_DIR_NAME: &str = "mundus-server";
 
-pub(crate) fn resolve_data_dir(flag: Option<&str>) -> Result<PathBuf, String> {
+pub fn resolve_data_dir(flag: Option<&str>) -> Result<PathBuf, String> {
     if let Some(flag) = flag {
         let trimmed = flag.trim();
         if trimmed.is_empty() {

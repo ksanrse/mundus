@@ -12,8 +12,8 @@ use engine_base::lock_file::write_owner_only_json;
 
 use crate::config::TRANSPORT;
 use crate::control::{ControlState, Route};
+use crate::host::MundusCoreHost;
 use crate::lock::{read_peer_ticket, LOCK_FILE_NAME};
-use crate::mundus_core::MundusCoreHost;
 
 use super::test_ops;
 use crate::sync as sync_ops;

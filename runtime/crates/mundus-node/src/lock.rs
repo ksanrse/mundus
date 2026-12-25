@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use engine_base::lock_file::{read_owner_only_json, write_owner_only_json};
 
-pub(crate) const LOCK_FILE_NAME: &str = "mundus-server.lock.json";
+pub const LOCK_FILE_NAME: &str = "mundus-server.lock.json";
 pub(crate) const SINGLETON_FILE_NAME: &str = "mundus-server-singleton.lock.db";
 pub(crate) const PEER_TICKET_FILE_NAME: &str = "mundus-server-peer-ticket.json";
 /// Persisted sync port. Reused across restarts so the iroh endpoint address
@@ -34,26 +34,26 @@ pub(crate) const SYNC_PORT_FILE_NAME: &str = "mundus-server-sync-port.txt";
 pub(crate) const DESKTOP_LOCK_FILE_NAME: &str = "engine.lock.json";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct ServerLockFile {
-    pub(crate) pid: u32,
-    pub(crate) http_port: u16,
-    pub(crate) auth_token: String,
-    pub(crate) device_id: String,
-    pub(crate) transport: String,
+pub struct ServerLockFile {
+    pub pid: u32,
+    pub http_port: u16,
+    pub auth_token: String,
+    pub device_id: String,
+    pub transport: String,
     #[serde(default)]
-    pub(crate) transport_public_key: Option<String>,
+    pub transport_public_key: Option<String>,
     #[serde(default)]
-    pub(crate) pairing_ticket: Option<String>,
-    pub(crate) started_at: String,
+    pub pairing_ticket: Option<String>,
+    pub started_at: String,
 }
 
-pub(crate) struct LockGuard {
+pub struct LockGuard {
     path: PathBuf,
     written: bool,
 }
 
 impl LockGuard {
-    pub(crate) fn new(data_dir: &Path) -> Self {
+    pub fn new(data_dir: &Path) -> Self {
         Self {
             path: data_dir.join(LOCK_FILE_NAME),
             written: false,
@@ -66,7 +66,7 @@ impl LockGuard {
         remove_if_present(&self.path).map_err(|error| error.to_string())
     }
 
-    pub(crate) fn write(&mut self, value: &ServerLockFile) -> Result<(), String> {
+    pub fn write(&mut self, value: &ServerLockFile) -> Result<(), String> {
         write_owner_only_json(&self.path, value).map_err(|error| error.to_string())?;
         self.written = true;
         Ok(())
@@ -96,7 +96,7 @@ fn remove_if_present(path: &Path) -> std::io::Result<()> {
 }
 
 /// Read the discovery lock of a running server (client subcommands).
-pub(crate) fn read_lock(data_dir: &Path) -> Result<ServerLockFile, String> {
+pub fn read_lock(data_dir: &Path) -> Result<ServerLockFile, String> {
     read_owner_only_json(&data_dir.join(LOCK_FILE_NAME)).map_err(|error| {
         if error.kind() == ErrorKind::NotFound {
             format!(

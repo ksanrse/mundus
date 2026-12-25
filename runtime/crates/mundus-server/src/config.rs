@@ -6,38 +6,17 @@
 //! file), never as an argument. There is no `--auth-secret`, no `--transport`
 //! (iroh only) and no relay URL flag — a custom iroh relay is configured
 //! through the `MUNDUS_IROH_RELAY_URL` environment variable instead.
+//!
+//! The run-path parameters this parses into ([`NodeConfig`]) and the node
+//! lifecycle itself live in the shared `mundus-node` crate; this module is
+//! only the CLI surface.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use crate::dirs;
-
-/// The only transport this build ships. Pairing codes, lock files and
-/// health responses all report it; there is no transport flag.
-pub(crate) const TRANSPORT: &str = "iroh";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BindChoice {
-    /// Loopback until a paired peer (or a stored peer ticket) exists, then
-    /// all interfaces — the same boot policy the Desktop Engine uses.
-    Auto,
-    /// Explicit loopback: single-machine use and tests never bind off-loopback.
-    Loopback,
-    /// Explicit all-interfaces bind.
-    Lan,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct Config {
-    pub(crate) data_dir: PathBuf,
-    pub(crate) bind: BindChoice,
-    pub(crate) device_id: Option<String>,
-    pub(crate) device_name: Option<String>,
-    pub(crate) control_addr: SocketAddr,
-    pub(crate) test_ops: bool,
-    pub(crate) log_level: String,
-}
+use mundus_node::config::{BindChoice, NodeConfig};
+use mundus_node::dirs;
 
 /// A client subcommand target: the data dir the running server was started
 /// with, where `mundus-server.lock.json` is discovered.
@@ -48,7 +27,7 @@ pub(crate) struct Target {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Command {
-    Run(Config),
+    Run(NodeConfig),
     Status(Target),
     Stop(Target),
     Pair(Target, PathBuf),
@@ -216,7 +195,7 @@ fn parse_run(
     if !values.is_empty() {
         return Err(format!("unconsumed arguments: {:?}", values.keys()));
     }
-    Ok(Command::Run(Config {
+    Ok(Command::Run(NodeConfig {
         data_dir: dirs::resolve_data_dir(data_dir_flag.as_deref())?,
         bind,
         device_id,
