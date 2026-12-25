@@ -20,9 +20,8 @@
 // platform's. Nothing here publishes: the tarball is a local/CI artifact
 // until the server has a publish channel of its own.
 //
-// Until the `mundus-server` bin target exists in the workspace, CI passes
-// --skip-if-no-bin-target: the script then reports NOT_BUILT and exits 0
-// instead of failing the pipeline. Drop the flag once the target lands.
+// The optional --skip-if-no-bin-target remains for isolated fixtures; release
+// jobs build the real target and fail closed when it is absent.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

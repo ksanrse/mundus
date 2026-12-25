@@ -128,7 +128,7 @@ Exact commands:
   systemctl --user stop $UNIT_NAME             # stop the service
 
 First-connection pairing (control client of the running service):
-  1. In the Manager on your desktop: Server page -> "Код этого компьютера" -> Показать.
+  1. In the Manager on your desktop: Devices (Девайсы) page -> "Код этого компьютера" -> Показать.
   2. Write that code to an owner-only file on this machine:
        install -m 600 /dev/stdin $CONFIG_DIR/pairing-code.txt
   3. With the service running, pair — a control client of the running

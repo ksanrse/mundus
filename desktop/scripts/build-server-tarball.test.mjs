@@ -59,11 +59,8 @@ test("the tarball stem names the deliverable", () => {
   assert.equal(serverTarballStem("0.10.0"), "mundus-server-0.10.0-linux-x86_64");
 });
 
-test("the real workspace does not declare the server bin target yet", () => {
-  // Plumbing contract: until the server crate lands, the probe says no and
-  // the nightly job skips instead of failing. Flip this assertion when the
-  // mundus-server bin target is added to the workspace.
-  assert.equal(hasServerBinTarget(repoRoot), false);
+test("the real workspace declares the server bin target", () => {
+  assert.equal(hasServerBinTarget(repoRoot), true);
 });
 
 test("a checkout without the bin target skips or fails closed", async () => {

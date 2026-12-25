@@ -109,6 +109,7 @@ test("the installer prints the Manager-code pairing flow with --code-file", () =
   const end = script.indexOf("\nEOF\n", start);
   assert.ok(start >= 0 && end > start);
   const pairing = script.slice(start, end);
+  assert.match(pairing, /Devices \(Девайсы\) page/);
   assert.match(pairing, /\$BIN_DEST pair --code-file \$CONFIG_DIR\/pairing-code\.txt/);
   // The code file is owner-only and removed after pairing.
   assert.match(pairing, /install -m 600 \/dev\/stdin \$CONFIG_DIR\/pairing-code\.txt/);

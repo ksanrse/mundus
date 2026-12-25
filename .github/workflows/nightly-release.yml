@@ -516,15 +516,11 @@ jobs:
           MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: just verify-channel-mac
 
-  # Headless Linux server artifact (docs/linux-server.md). Plumbing only:
-  # the job packs the reproducible tarball and uploads it as a workflow
-  # artifact — nothing is published to the GitHub release (no asset upload,
-  # no manifest merge) until the server has a publish channel of its own.
-  # needs: [plan] like release-mac, so a red server job never gates the
-  # Windows/mac publish. Until the mundus-server bin target lands in the
-  # workspace the build step runs with --skip-if-no-bin-target, reports
-  # NOT_BUILT and uploads nothing; the same job starts producing the
-  # artifact automatically once the target exists (drop the flag then).
+  # Headless Linux server artifact (docs/linux-server.md). The job packs the
+  # reproducible tarball and uploads it as a workflow artifact — nothing is
+  # published to the GitHub release (no asset upload, no manifest merge)
+  # until the server has a publish channel of its own. needs: [plan] like
+  # release-mac, so a red server job never gates the Windows/mac publish.
   release-linux-server:
     needs: [plan]
     if: needs.plan.outputs.release == 'true'
@@ -563,12 +559,11 @@ jobs:
       - name: Build mundus-server tarball
         env:
           MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
-        run: node desktop/scripts/build-server-tarball.mjs --skip-if-no-bin-target
+        run: node desktop/scripts/build-server-tarball.mjs
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-linux-server
           path: desktop/release/mundus-server-*
-          # NOT_BUILT until the bin target lands: warn, never fail the nightly.
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 1

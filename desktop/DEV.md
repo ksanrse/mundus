@@ -76,10 +76,10 @@ unit), and `desktop/scripts/build-server-tarball.mjs` (reproducible tarball
 `just build-server` (Linux). The server BOM target is `linux`
 (`x86_64-unknown-linux-gnu`) in `desktop/scripts/release-bom.mjs`; it reads
 the product version from the `win` pin, so the pin file gains no key. The
-`mundus-server` bin target is assumed and lands separately — until then the
-build script skips with NOT_BUILT under `--skip-if-no-bin-target`. CI gates
-the packaging in the `server-packaging` job; the nightly wires the
-`release-linux-server` artifact job (upload only, never published).
+`mundus-server` bin target lives in `runtime/crates/mundus-server`; release
+builds fail closed if it is absent. CI gates the packaging in the
+`server-packaging` job; the nightly wires the `release-linux-server` artifact
+job (upload only, never published).
 Contract tests: `desktop/install-linux.test.mjs` and
 `desktop/scripts/build-server-tarball.test.mjs`, both in
 `just test-desktop-contracts`.

@@ -100,10 +100,9 @@ build-mac:
     node desktop/scripts/build-desktop.mjs --platform mac --skip-preflight
 
 # Headless Linux server tarball: mundus-server binary + install-linux.sh + unit.
-# Skips with a NOT_BUILT notice until the mundus-server bin target exists.
 [linux]
 build-server:
-    node desktop/scripts/build-server-tarball.mjs --skip-if-no-bin-target
+    node desktop/scripts/build-server-tarball.mjs
 
 # Engine binary and its sidecar files for the installer.
 build-backend:

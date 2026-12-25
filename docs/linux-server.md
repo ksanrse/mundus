@@ -1,14 +1,13 @@
 # Linux server: standalone headless delivery
 
 `mundus-server` is the headless Linux delivery of the Mundus server: the same
-Engine/ARK stack the Desktop runs, packaged as a single binary plus a per-user
+DataCore stack the Desktop runs, packaged as a single binary plus a per-user
 systemd service. No root, no sudo, no desktop shell. This document is the
 delivery contract; the packaging lives in `desktop/`.
 
-Status: the packaging, installer, BOM target and CI/nightly plumbing are in
-place. The `mundus-server` bin target itself is assumed — produced by
-`cargo build --release` — and lands separately; until then the build script
-reports NOT_BUILT (see [Build](#build)).
+Status: the `mundus-server` bin target, packaging, installer, BOM target and
+CI/nightly plumbing are integrated. Release builds fail closed if the binary
+target is absent.
 
 ## Layout (all per-user)
 
@@ -56,10 +55,6 @@ The version is the product version: the server BOM reads the `win` pin
 no `linux` key and no version or tag changes. `MUNDUS_BUILD_VERSION`
 overrides it for a nightly exactly like the desktop builds. The BOM target
 is `x86_64-unknown-linux-gnu` (`desktop/scripts/release-bom.mjs`).
-
-Until the `mundus-server` bin target exists in the workspace, pass
-`--skip-if-no-bin-target` (what `just build-server` and the nightly job do):
-the script prints NOT_BUILT and exits 0. Drop the flag once the target lands.
 
 Verify a downloaded tarball before extracting:
 
@@ -133,7 +128,7 @@ needs no `MUNDUS_DATA_DIR` override and no stop/start around it — and it
 must stay that way: a second manual server process on the same data dir
 would violate the one-SQLite-writer rule.
 
-1. In the Manager: **Server** page → «Код этого компьютера» → **Показать**
+1. In the Manager: **Девайсы** page → «Код этого компьютера» → **Показать**
    (`pairing.code`). The Manager shows this computer's pairing code.
 2. On the server machine, write that code to an owner-only file:
 
@@ -165,8 +160,8 @@ would violate the one-SQLite-writer rule.
   `release-mac`): builds the tarball with `MUNDUS_BUILD_VERSION` and uploads
   it as the workflow artifact `release-linux-server`. It never gates the
   Windows/mac publish and never publishes: no release asset upload, no
-  manifest merge. Until the bin target lands it reports NOT_BUILT and
-  uploads nothing (`if-no-files-found: warn`).
+  manifest merge. A missing binary or artifact fails the job closed
+  (`if-no-files-found: error`).
 - The release BOM gains the `linux` target
   (`desktop/scripts/release-bom.mjs`); the manifest schema already reserves
   the `linux` platform key (`desktop/scripts/release-manifest.mjs`), so a
