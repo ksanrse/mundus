@@ -92,5 +92,7 @@ nightly wires `release-linux-server` (artifact) and `publish-linux-server`
 into the manifest). The Windows zip (`release-windows-server`) is artifact-
 only today; the macOS server tarball has no CI job at all yet.
 Contract tests: `desktop/install-linux.test.mjs`,
-`desktop/install-linux.fixture.test.mjs` (CI only — the justfile recipe list
-is maintained separately) and `desktop/scripts/build-server-tarball.test.mjs`.
+`desktop/install-linux.fixture.test.mjs` (executes on Linux hosts — CI and
+Linux dev machines; skipped elsewhere) and
+`desktop/scripts/build-server-tarball.test.mjs`. All three run in the local
+gate via `just test-desktop-contracts`.
