@@ -19,6 +19,10 @@ use crate::engine::{self, Engine};
 mod snapshot;
 use snapshot::snapshot;
 
+#[path = "bridge_helpers.rs"]
+mod helpers;
+use helpers::{is_busy, ticket};
+
 /// Which page the sidebar is on. The pages ask for it and mirror what we say.
 const ROUTES: &[&str] = &[
     "server",
@@ -187,37 +191,9 @@ impl ManagerBridge {
     }
 }
 
-/// A pairing ticket is opaque: the Engine answers a string or an object, and
-/// the page shows whatever came back as text.
-fn ticket(value: Value) -> Value {
-    match value {
-        Value::String(ticket) => json!(ticket),
-        Value::Null => json!(""),
-        other => json!(other.to_string()),
-    }
-}
-
 /// A page the sidebar can open: one of the listed routes.
 fn is_route(route: &str) -> bool {
     ROUTES.contains(&route)
-}
-
-/// Whether a page still has something in flight.
-fn is_busy(route: &str, state: &Arc<Mutex<Value>>) -> bool {
-    let state = match state.lock() {
-        Ok(state) => state,
-        Err(_) => return false,
-    };
-    match route {
-        "server" => {
-            let percent = state["updates"]["percent"].as_f64().unwrap_or(0.0);
-            let downloading = state["updates"]["state"]
-                .as_str()
-                .is_some_and(|state| state == "downloading");
-            downloading && percent < 100.0
-        }
-        _ => false,
-    }
 }
 
 impl NativeComponent for ManagerBridge {
@@ -314,9 +290,18 @@ impl NativeComponent for ManagerBridge {
                 json!({ "device_id": Self::id(args) }),
                 "devices",
             ),
-            "sync.policy.set" => {
-                loader.then_reload("syncPolicy", "sync.policy.set", args.clone(), "devices")
-            }
+            "sync.policy.set" => loader.then_reload(
+                "syncPolicy",
+                "sync.policy.set",
+                json!({
+                    "profileId": args["profileId"].clone(),
+                    "name": args["name"].clone(),
+                    "active": args["active"].clone(),
+                    "expectedRevision": args["expectedRevision"].clone(),
+                    "rules": args["rules"].clone(),
+                }),
+                "devices",
+            ),
             "device.disable" => loader.then_reload(
                 "registry",
                 "devices.disable",

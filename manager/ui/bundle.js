@@ -4891,12 +4891,33 @@ const MODE_LABEL = {
 	metadata: "Метаданные",
 	none: "Нет"
 };
+/** The resource kinds the kernel accepts for sync policy rules. */
+const RESOURCE_KINDS = [
+	{
+		id: "type",
+		label: "Тип"
+	},
+	{
+		id: "dataset",
+		label: "Набор"
+	},
+	{
+		id: "blob",
+		label: "Блоб"
+	}
+];
 /** The device whose trust revocation awaits confirmation. Registry
 * revocation (`devices.disable`) is destructive and separate from
 * `sync.disconnect`: the device loses its trust anchor, not just the live
 * connection. The confirmation lives on the page, not in App.tsx, which is
 * already at its file-size limit. */
 const confirmDisable = signal("");
+/** The add-rule form state. The form doubles as profile creation: submitting
+* the first rule against a null profile creates it. */
+const addingRule = signal(false);
+const newRuleKind = signal("type");
+const newRuleId = signal("");
+const newRuleMode = signal("full");
 function DevicesPage(props) {
 	const state = () => props.state();
 	const peers = () => state().sync.peers;
@@ -4906,6 +4927,20 @@ function DevicesPage(props) {
 	* does not know reads as trusted: an older Engine may not answer the
 	* registry call at all. */
 	const trustOf = (id) => registry().devices.find((device) => device.deviceId === id)?.enabled ?? true;
+	/** Builds the sync.policy.set args. `expectedRevision` is sent only when
+	* updating an existing profile — the kernel treats `Some(0)` as a stale
+	* expectation for a first save, so a null profile sends none. */
+	const buildPolicyArgs = (rules) => {
+		const p = policy();
+		const args = {
+			profileId: p.profileId || "local-profile",
+			name: p.name || state().client.name || "Это устройство",
+			active: true,
+			rules
+		};
+		if (p.profileId) args.expectedRevision = p.revision;
+		return args;
+	};
 	/** Sends the policy with one rule's mode cycled. The Engine owns the
 	* revision check; the page sends what it last read. */
 	const cycleMode = (rule) => {
@@ -4913,14 +4948,30 @@ function DevicesPage(props) {
 			...existing,
 			mode: NEXT_MODE[existing.mode]
 		} : existing);
-		props.onCommand("sync.policy.set", {
-			profileId: policy().profileId,
-			name: policy().name,
-			active: policy().active,
-			expectedRevision: policy().revision,
-			rules
-		});
+		props.onCommand("sync.policy.set", buildPolicyArgs(rules));
 	};
+	/** Removes one rule from the policy. */
+	const removeRule = (rule) => {
+		const rules = policy().rules.filter((existing) => !(existing.resourceKind === rule.resourceKind && existing.resourceId === rule.resourceId));
+		props.onCommand("sync.policy.set", buildPolicyArgs(rules));
+	};
+	/** Adds the rule from the form, creating the profile on first use. A rule
+	* with the same kind and ID replaces the existing one. */
+	const addRule = () => {
+		const id = newRuleId().trim();
+		if (!id) return;
+		const rule = {
+			resourceKind: newRuleKind(),
+			resourceId: id,
+			mode: newRuleMode(),
+			filter: {}
+		};
+		const rules = [...policy().rules.filter((existing) => !(existing.resourceKind === rule.resourceKind && existing.resourceId === rule.resourceId)), rule];
+		addingRule.set(false);
+		newRuleId.set("");
+		props.onCommand("sync.policy.set", buildPolicyArgs(rules));
+	};
+	const ruleKey = (rule) => `${rule.resourceKind}:${rule.resourceId}`;
 	return component(Page, {
 		get colors() {
 			return props.colors;
@@ -5071,23 +5122,23 @@ function DevicesPage(props) {
 					})]);
 					return __nsh_hv1;
 				})(),
-				() => policy().rules.length ? (() => {
+				(() => {
 					const __nsh_hv3 = element("view");
 					insert(__nsh_hv3, [component(SectionLabel, {
 						get colors() {
 							return props.colors;
 						},
 						get children() {
-							return "Что этот компьютер отправляет";
+							return "Что этот компьютер получает";
 						}
 					}), component(Card, {
 						get colors() {
 							return props.colors;
 						},
 						get children() {
-							return policy().rules.map((rule, index, list) => component(CardRow, {
+							return [() => policy().rules.length ? policy().rules.map((rule, index, list) => component(CardRow, {
 								get key() {
-									return `${rule.resourceKind}:${rule.resourceId}`;
+									return ruleKey(rule);
 								},
 								get colors() {
 									return props.colors;
@@ -5099,27 +5150,186 @@ function DevicesPage(props) {
 									return `${rule.resourceKind} · ${MODE_LABEL[rule.mode] ?? rule.mode}`;
 								},
 								get last() {
-									return index === list.length - 1;
+									return index === list.length - 1 && !addingRule();
 								},
+								get right() {
+									return (() => {
+										const __nsh_hv4 = element("view");
+										prop(__nsh_hv4, "class", "flex-row items-center gap-2");
+										insert(__nsh_hv4, [component(PillButton, {
+											get colors() {
+												return props.colors;
+											},
+											get label() {
+												return MODE_LABEL[rule.mode] ?? rule.mode;
+											},
+											onPress: () => cycleMode(rule)
+										}), component(PillButton, {
+											get colors() {
+												return props.colors;
+											},
+											tone: "danger",
+											label: "Удалить",
+											onPress: () => removeRule(rule)
+										})]);
+										return __nsh_hv4;
+									})();
+								}
+							})) : component(CardRow, {
+								get colors() {
+									return props.colors;
+								},
+								get title() {
+									return policy().profileId ? "Нет правил" : "Профиль не настроен";
+								},
+								get subtitle() {
+									return policy().profileId && policy().active ? "Профиль активен, но правил нет: данные не принимаются. Добавьте правило." : "Добавьте правило, чтобы выбрать, какие данные этот компьютер принимает от связанных устройств.";
+								},
+								get last() {
+									return !addingRule();
+								}
+							}), () => addingRule() ? (() => {
+								const __nsh_hv5 = element("view");
+								bindProp(__nsh_hv5, "style", () => ({
+									paddingLeft: 16,
+									paddingRight: 16,
+									paddingTop: 10,
+									paddingBottom: 10,
+									gap: 8,
+									borderTopWidth: policy().rules.length ? 1 : 0,
+									borderColor: props.colors.border
+								}));
+								const __nsh_hv6 = element("view");
+								prop(__nsh_hv6, "class", "flex-row items-center gap-2");
+								const __nsh_hv7 = element("text");
+								bindProp(__nsh_hv7, "style", () => ({
+									fontSize: 12,
+									color: props.colors.muted,
+									width: 40
+								}));
+								const __nsh_hv8 = text("Тип");
+								append(__nsh_hv7, __nsh_hv8);
+								append(__nsh_hv6, __nsh_hv7);
+								insert(__nsh_hv6, () => RESOURCE_KINDS.map((kind) => component(PillButton, {
+									get key() {
+										return kind.id;
+									},
+									get colors() {
+										return props.colors;
+									},
+									get tone() {
+										return newRuleKind() === kind.id ? "accent" : "neutral";
+									},
+									get label() {
+										return kind.label;
+									},
+									onPress: () => newRuleKind.set(kind.id)
+								})));
+								const __nsh_hv9 = element("view");
+								prop(__nsh_hv9, "class", "flex-row items-center gap-2");
+								const __nsh_hv10 = element("text");
+								bindProp(__nsh_hv10, "style", () => ({
+									fontSize: 12,
+									color: props.colors.muted,
+									width: 40
+								}));
+								const __nsh_hv11 = text("ID");
+								append(__nsh_hv10, __nsh_hv11);
+								const __nsh_hv12 = element("view");
+								prop(__nsh_hv12, "class", "flex-1");
+								insert(__nsh_hv12, component(TextInput, {
+									get colors() {
+										return props.colors;
+									},
+									get value() {
+										return newRuleId();
+									},
+									placeholder: "core.task",
+									accessibilityLabel: "ID ресурса",
+									onChange: (value) => newRuleId.set(value)
+								}));
+								append(__nsh_hv9, __nsh_hv10);
+								append(__nsh_hv9, __nsh_hv12);
+								const __nsh_hv13 = element("view");
+								prop(__nsh_hv13, "class", "flex-row items-center gap-2");
+								const __nsh_hv14 = element("text");
+								bindProp(__nsh_hv14, "style", () => ({
+									fontSize: 12,
+									color: props.colors.muted,
+									width: 40
+								}));
+								const __nsh_hv15 = text("Режим");
+								append(__nsh_hv14, __nsh_hv15);
+								append(__nsh_hv13, __nsh_hv14);
+								insert(__nsh_hv13, () => [
+									"full",
+									"metadata",
+									"none"
+								].map((mode) => component(PillButton, {
+									key: mode,
+									get colors() {
+										return props.colors;
+									},
+									get tone() {
+										return newRuleMode() === mode ? "accent" : "neutral";
+									},
+									get label() {
+										return MODE_LABEL[mode];
+									},
+									onPress: () => newRuleMode.set(mode)
+								})));
+								const __nsh_hv16 = element("view");
+								prop(__nsh_hv16, "class", "flex-row items-center justify-end gap-2");
+								insert(__nsh_hv16, [component(PillButton, {
+									get colors() {
+										return props.colors;
+									},
+									label: "Отмена",
+									onPress: () => {
+										addingRule.set(false);
+										newRuleId.set("");
+									}
+								}), component(PillButton, {
+									get colors() {
+										return props.colors;
+									},
+									tone: "accent",
+									label: "Добавить",
+									get disabled() {
+										return !newRuleId().trim();
+									},
+									onPress: addRule
+								})]);
+								append(__nsh_hv5, __nsh_hv6);
+								append(__nsh_hv5, __nsh_hv9);
+								append(__nsh_hv5, __nsh_hv13);
+								append(__nsh_hv5, __nsh_hv16);
+								return __nsh_hv5;
+							})() : component(CardRow, {
+								get colors() {
+									return props.colors;
+								},
+								title: "Добавить правило",
+								subtitle: "Выберите тип данных и режим получения.",
+								last: true,
 								get right() {
 									return component(PillButton, {
 										get colors() {
 											return props.colors;
 										},
-										get label() {
-											return MODE_LABEL[rule.mode] ?? rule.mode;
-										},
-										onPress: () => cycleMode(rule)
+										tone: "accent",
+										label: "Добавить",
+										onPress: () => addingRule.set(true)
 									});
 								}
-							}));
+							})];
 						}
 					})]);
 					return __nsh_hv3;
-				})() : null,
+				})(),
 				(() => {
-					const __nsh_hv4 = element("view");
-					insert(__nsh_hv4, component(Card, {
+					const __nsh_hv17 = element("view");
+					insert(__nsh_hv17, component(Card, {
 						get colors() {
 							return props.colors;
 						},
@@ -5148,7 +5358,7 @@ function DevicesPage(props) {
 							});
 						}
 					}));
-					return __nsh_hv4;
+					return __nsh_hv17;
 				})()
 			];
 		}
@@ -5169,35 +5379,35 @@ function SourcesPage(props) {
 		hint: "Откуда Mundus берёт данные на этом компьютере",
 		get footer() {
 			return (() => {
-				const __nsh_hv5 = element("view");
-				prop(__nsh_hv5, "onPress", () => props.onCommand("route", { route: "connectors" }));
-				prop(__nsh_hv5, "role", "button");
-				prop(__nsh_hv5, "accessibilityLabel", "Перейти в магазин коннекторов");
-				prop(__nsh_hv5, "hoverStyle", { opacity: .9 });
-				prop(__nsh_hv5, "class", "items-center justify-center rounded-[10px]");
-				bindProp(__nsh_hv5, "style", () => ({
+				const __nsh_hv18 = element("view");
+				prop(__nsh_hv18, "onPress", () => props.onCommand("route", { route: "connectors" }));
+				prop(__nsh_hv18, "role", "button");
+				prop(__nsh_hv18, "accessibilityLabel", "Перейти в магазин коннекторов");
+				prop(__nsh_hv18, "hoverStyle", { opacity: .9 });
+				prop(__nsh_hv18, "class", "items-center justify-center rounded-[10px]");
+				bindProp(__nsh_hv18, "style", () => ({
 					paddingTop: 10,
 					paddingBottom: 10,
 					backgroundColor: props.colors.accent,
 					cursor: "pointer"
 				}));
-				const __nsh_hv6 = element("text");
-				bindProp(__nsh_hv6, "style", () => ({
+				const __nsh_hv19 = element("text");
+				bindProp(__nsh_hv19, "style", () => ({
 					fontSize: 14,
 					lineHeight: 16,
 					fontWeight: "500",
 					color: props.colors.accentText
 				}));
-				const __nsh_hv7 = text("Перейти в магазин коннекторов");
-				append(__nsh_hv6, __nsh_hv7);
-				append(__nsh_hv5, __nsh_hv6);
-				return __nsh_hv5;
+				const __nsh_hv20 = text("Перейти в магазин коннекторов");
+				append(__nsh_hv19, __nsh_hv20);
+				append(__nsh_hv18, __nsh_hv19);
+				return __nsh_hv18;
 			})();
 		},
 		get children() {
 			return [(() => {
-				const __nsh_hv8 = element("view");
-				insert(__nsh_hv8, [component(SectionLabel, {
+				const __nsh_hv21 = element("view");
+				insert(__nsh_hv21, [component(SectionLabel, {
 					get colors() {
 						return props.colors;
 					},
@@ -5235,7 +5445,7 @@ function SourcesPage(props) {
 						});
 					}
 				})]);
-				return __nsh_hv8;
+				return __nsh_hv21;
 			})(), () => ConnectorStore(props)];
 		}
 	});

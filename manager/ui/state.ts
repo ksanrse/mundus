@@ -21,9 +21,11 @@ export type DeviceRow = {
 /** The sync modes the kernel's selective-sync profile supports. */
 export type SyncMode = "full" | "metadata" | "none";
 
-/** One rule in the device's sync policy: what this device sends for one
- * resource kind (a type or a dataset). `filter` is the kernel's FilterV1
- * JSON; an empty object matches everything. */
+/** One rule in the device's sync policy: what this device receives for one
+ * resource kind (a type or a dataset). The profile is receiver-owned and
+ * authoritative — each sender caches it as an AcceptedPeerSyncPolicy and
+ * honors it when deciding what to send back. `filter` is the kernel's
+ * FilterV1 JSON; an empty object matches everything. */
 export type SyncPolicyRule = {
   resourceKind: string;
   resourceId: string;
@@ -31,9 +33,16 @@ export type SyncPolicyRule = {
   filter: Record<string, unknown>;
 };
 
-/** The local device's data-selection profile, from `sync.policy.get`. Narrowing
+/** The local device's receive-side data-selection profile, from
+ * `sync.policy.get`. The profile is receiver-owned: this device declares what
+ * it accepts, and each peer honors that declaration when sending. Narrowing
  * a mode never deletes local data; widening uses the kernel's existing
- * backfill — both are the Engine's behaviour, not the Manager's. */
+ * backfill — both are the Engine's behaviour, not the Manager's.
+ *
+ * An active profile with zero rules receives NOTHING: the kernel's
+ * `SelectiveSyncProfile::rule` defaults a missing rule to `SyncMode::None`.
+ * This is stricter than no profile at all, where the policy identity is
+ * inactive and legacy sync exchanges everything. */
 export type SyncPolicy = {
   profileId: string;
   revision: number;

@@ -137,6 +137,10 @@ fn every_operation_the_manager_sends_is_in_the_registry() {
         ("engine.rs .rpc( calls", &poller, "updater.status"),
         ("data.rs route table", &table, "manager.data.storage"),
         ("bridge.rs loader calls", &commands, "engine.settings.set"),
+        ("bridge.rs loader calls", &commands, "sync.policy.set"),
+        ("bridge.rs loader calls", &commands, "devices.disable"),
+        ("data.rs route table", &table, "sync.policy.get"),
+        ("data.rs route table", &table, "devices.snapshot"),
     ] {
         assert!(
             ops.iter().any(|op| op == sentinel),

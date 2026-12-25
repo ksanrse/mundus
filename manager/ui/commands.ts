@@ -44,11 +44,13 @@ export type CommandArgs = {
   /** An external link for `link.open` to hand to the OS. */
   url?: string;
   /** The sync policy fields for `sync.policy.set` — passed through to the
-   * Engine with the kernel's own wire names. */
+   * Engine with the kernel's own wire names. `expectedRevision` is `null`
+   * (or absent) for a first save: the kernel treats `Some(0)` as a stale
+   * expectation when no profile exists yet. */
   profileId?: string;
   name?: string;
   active?: boolean;
-  expectedRevision?: number;
+  expectedRevision?: number | null;
   rules?: SyncPolicyRule[];
 };
 

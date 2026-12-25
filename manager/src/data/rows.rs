@@ -69,11 +69,19 @@ pub(crate) fn device_row(peer: &Value) -> Value {
     })
 }
 
-/// `sync.policy.get`: the local device's data-selection profile. `null` from
-/// the Engine (no active profile) reads as an empty, inactive policy — the
-/// page then offers the modes without pretending a profile exists. Narrowing
-/// a mode never deletes local data and widening uses the kernel's existing
-/// backfill; both are the Engine's behaviour, not the Manager's.
+/// `sync.policy.get`: the local device's receive-side data-selection profile.
+/// The profile is receiver-owned and authoritative — each sender caches it as
+/// an AcceptedPeerSyncPolicy and honors it when deciding what to send back.
+/// `null` from the Engine (no active profile) reads as an empty, inactive
+/// policy — the page then offers the modes without pretending a profile
+/// exists. Narrowing a mode never deletes local data and widening uses the
+/// kernel's existing backfill; both are the Engine's behaviour, not the
+/// Manager's.
+///
+/// An active profile with zero rules receives NOTHING: the kernel's
+/// `SelectiveSyncProfile::rule` defaults a missing rule to `SyncMode::None`.
+/// This is stricter than no profile at all, where the policy identity is
+/// inactive and legacy sync exchanges everything.
 pub(crate) fn sync_policy(data: &Value) -> Value {
     if data.is_null() {
         return json!({ "profileId": "", "revision": 0, "name": "", "active": false, "rules": [] });
