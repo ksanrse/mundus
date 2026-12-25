@@ -21,6 +21,7 @@ test("installer pins the decided per-user layout and refusals", async () => {
   assert.match(script, /--data-dir/); // data dir pinned in the action
   assert.match(script, /IsInRole/); // elevated-run refusal for real installs
   assert.match(script, /\$isolated = \$env:MUNDUS_SERVER_PROGRAMS_DIR -and/); // isolated mode needs all three overrides
+  assert.doesNotMatch(script, /Get-FileHash/); // .NET hashing: some PS builds (CI runners) lack the cmdlet
   assert.doesNotMatch(script, /MUNDUS_SERVER_CONFIG_DIR 'APPDATA' 'mundus'/); // no Desktop collision
 });
 

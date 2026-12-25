@@ -15,25 +15,21 @@
 #
 # Layout (all per-user, no admin):
 #   binary   $env:LOCALAPPDATA\Programs\mundus-server\mundus-server.exe
-#   config   $env:APPDATA\mundus-server          (pairing code files live here;
-#                                                deliberately NOT $env:APPDATA\mundus --
-#                                                case-insensitive collision with the
-#                                                Desktop profile $env:APPDATA\Mundus)
+#   config   $env:APPDATA\mundus-server  (pairing codes; NOT $env:APPDATA\mundus --
+#                                         case-insensitive collision with Desktop %APPDATA%\Mundus)
 #   data     $env:LOCALAPPDATA\mundus-server     (never the Desktop profile)
 #   lock     <data>\mundus-server.lock.json
 #   logs     <data>\logs                         (the binary writes daily JSON here)
 #   task     Task Scheduler "MundusServer", per-user ONLOGON, /RL LIMITED
 #
-# The archive is built by desktop/scripts/build-server-zip-windows.mjs and
-# carries mundus-server.exe and this installer. See docs/windows-server.md.
+# The archive is built by desktop/scripts/build-server-zip-windows.mjs (binary
+# + this installer); the contract is docs/windows-server.md.
 #
-# Test seams (desktop/install-windows-server.test.mjs only; never set them
-# outside tests): MUNDUS_SERVER_PROGRAMS_DIR, MUNDUS_SERVER_CONFIG_DIR and
-# MUNDUS_SERVER_DATA_DIR override the three base dirs, MUNDUS_SERVER_SCHTASKS_BIN
-# overrides schtasks.exe, MUNDUS_SERVER_CLI_BIN overrides the binary used for
-# the status/stop CLI calls. With all three dir overrides set the installer
-# runs in isolated mode: every path is explicit and the elevated-run refusal
-# is skipped (CI runners execute elevated).
+# Test seams (fixture tests only; never set outside tests): the three
+# MUNDUS_SERVER_*_DIR overrides redirect every path, MUNDUS_SERVER_SCHTASKS_BIN
+# overrides schtasks.exe, MUNDUS_SERVER_CLI_BIN overrides the CLI binary.
+# With all three dir overrides set the installer runs in isolated mode and
+# skips the elevated-run refusal (CI runners execute elevated).
 
 param(
     [Parameter(Position = 0)][string]$Command = '',
@@ -99,11 +95,9 @@ function Assert-SafeDataDir {
 # The task action. A console-subsystem binary started directly by an ONLOGON
 # task shows a console window at every logon, so the action runs the binary
 # through an inbox hidden PowerShell (-WindowStyle Hidden; a console child
-# inherits the hidden console). The command travels as -EncodedCommand so no
-# path quoting can break schtasks /TR parsing, and --data-dir pins the server
-# to its own data dir -- the Windows analog of the systemd unit's
-# Environment=MUNDUS_DATA_DIR pin. No shell wrapper file, no stored
-# credentials, no admin.
+# inherits the hidden console). -EncodedCommand keeps path quoting out of
+# schtasks /TR parsing, and --data-dir pins the server to its own data dir
+# (the Windows analog of the systemd unit's Environment=MUNDUS_DATA_DIR pin).
 function Get-TaskAction {
     $bin = $BinPath.Replace("'", "''")
     $data = $DataDir.Replace("'", "''")
@@ -145,8 +139,16 @@ function Install-OrUpdate([string]$ArchivePath, [bool]$IsUpdate) {
     Assert-SafeDataDir
     $sidecar = "$ArchivePath.sha512"
     if (Test-Path -LiteralPath $sidecar) {
-        $expected = (Get-Content -LiteralPath $sidecar -Raw).Trim().Split(' ')[0].ToLower()
-        $actual = (Get-FileHash -Algorithm SHA512 -LiteralPath $ArchivePath).Hash.ToLower()
+        # .NET cryptography and file reads, not cmdlets: some PowerShell builds
+        # (CI runners) lack the file-hash cmdlet, and type calls need no module
+        # autoload.
+        $expected = ([IO.File]::ReadAllText($sidecar)).Trim().Split(' ')[0].ToLower()
+        $sha = [Security.Cryptography.SHA512]::Create()
+        try {
+            $actual = ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($ArchivePath)))).Replace('-', '').ToLower()
+        } finally {
+            $sha.Dispose()
+        }
         if ($actual -ne $expected) { Die "sha512 mismatch for $ArchivePath (sidecar $sidecar)" }
     }
 
@@ -270,12 +272,10 @@ function Uninstall-Server([bool]$WipeData) {
     }
 }
 
-# Refuse elevation for real installs: everything here is per-user, and an
-# elevated install can land in another account's profile. When all three
-# documented test seams (the MUNDUS_SERVER_*_DIR overrides) are set the
-# installer is in isolated mode — every path is explicit and overridden —
-# so the check is skipped there; the fixture tests need this because CI
-# runners execute elevated.
+# Refuse elevation for real installs: an elevated install can land in another
+# account's profile. With all three MUNDUS_SERVER_*_DIR test overrides set the
+# installer is in isolated mode (every path explicit), so the check is skipped
+# there; fixture tests need this because CI runners execute elevated.
 $isolated = $env:MUNDUS_SERVER_PROGRAMS_DIR -and $env:MUNDUS_SERVER_CONFIG_DIR -and $env:MUNDUS_SERVER_DATA_DIR
 if (-not $isolated) {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
