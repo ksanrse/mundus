@@ -379,6 +379,28 @@ try {
   const getCli = mgmtCli(a, ["policy", "get", "--node", "device-b"]);
   assert.equal(getCli.code, 0, getCli.stdout + getCli.stderr);
   assert.match(getCli.stdout, /Headless Ops CLI/, getCli.stdout);
+  // Deactivate the profile again: an active empty-rules profile filters
+  // all sync, and the later scenarios need data flow. The kernel enforces
+  // optimistic concurrency, so read the current revision first.
+  const current = await a.ok("/v1/node/policy/get", { body: { node: "device-b" } });
+  await a.ok("/v1/node/policy/set", {
+    body: {
+      node: "device-b",
+      policy: {
+        profile_id: current.profileId,
+        name: current.name,
+        active: false,
+        expected_revision: current.revision,
+        rules: [],
+      },
+    },
+  });
+  await a.put("obj-ops-policy-restore", "policy restore");
+  await waitFor(
+    () => object(b.dir, "obj-ops-policy-restore"),
+    "data flow restored after the policy deactivate",
+    45000,
+  );
   console.log("PASS policy: get/set round-trip on the target's local profile (HTTP + CLI)");
 
   // ── Remote sync start (restart while running): ack accepted:true, then ──
