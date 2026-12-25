@@ -1,12 +1,12 @@
-# Ark API and wire baseline
+# DataCore API and wire baseline
 
-This baseline pins the current public request, host response, LAN wire, and signed canonical-byte behavior. Fixtures are literal JSON or hex; tests exercise the production `Request` deserializer, `ArkHost::request`, LAN serializer/deserializer, and `SignedSyncEnvelope::canonical_signing_bytes`.
+This baseline pins the current public request, host response, LAN wire, and signed canonical-byte behavior. Fixtures are literal JSON or hex; tests exercise the production `Request` deserializer, `DataCoreHost::request`, LAN serializer/deserializer, and `SignedSyncEnvelope::canonical_signing_bytes`.
 
 The gate was run against base `ba8a9dfa977e8b0af80046bb4124bc8decb3070a` and the current tree by copying only the test modules and fixtures into a temporary detached base worktree. All five filters passed on both trees:
 
 | Surface | Command | Result on base and current |
 |---|---|---|
-| Ark Core request JSON | `cargo nextest run -p kernel ark_api_v1_requests_remain_deserializable` | 1/1 passed |
+| DataCore request JSON | `cargo nextest run -p kernel data_core_api_v1_requests_remain_deserializable` | 1/1 passed |
 | LAN exact bytes, including signed frame and ack | `cargo nextest run -p kernel --test it lan_wire_v1_fixtures_decode_and_preserve_exact_current_bytes` | 1/1 passed |
 | Signed canonical bytes | `cargo nextest run -p kernel --test it signed_sync_v1_canonical_signing_bytes_match_fixture` | 1/1 passed |
 | Six-device import/edit interaction | `cargo nextest run -p kernel --test it six_devices_converge_during_initial_import_and_local_edit` | 1/1 passed |

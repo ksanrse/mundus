@@ -1,7 +1,7 @@
 # Linux development: Engine + first-party packages
 
 Verified on Ubuntu 24.04 x86_64. The supported gate builds the Engine (which
-hosts ARK in-process) and exercises the Engine HTTP contract in an
+hosts DataCore in-process) and exercises the Engine HTTP contract in an
 isolated `/tmp` root. The whole stack — Engine and the Store catalog gate — is
 on `main`; no feature branch is required.
 
@@ -37,7 +37,7 @@ No package manager: the `.mjs` scripts run on `node` and formatting is
 `pkg-config` + `libssl-dev` are required by `openssl-sys` in the Engine.
 `MUNDUS_HEADLESS=1` keeps Engine stubs quiet in tests.
 
-## Engine + ARK
+## Engine + DataCore
 
 `kernel` is owned by Cortex and lives under `core/`, without a separate
 Git repository or upstream synchronization. Edit and commit Core changes in
@@ -47,7 +47,7 @@ rejects a nested `core/.git`.
 
 ```text
 cargo build -p engine            # writes target/debug/mundus-engine
-# kernel is a library dependency; the Engine serves ARK in-process —
+# kernel is a library dependency; the Engine serves DataCore in-process —
 # no sidecar to build or provision.
 ```
 

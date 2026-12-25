@@ -102,7 +102,7 @@ flowchart LR
         host["Package host<br/>+ supervisor"]
         priv["Privileged ops<br/><sub>focus · activity</sub>"]
         updater["Updater · tray · autostart"]
-        ark[("DataCore<br/><sub>Rust + SQLite</sub>")]
+        data_core[("DataCore<br/><sub>Rust + SQLite</sub>")]
     end
 
     peers(["Other devices"])
@@ -110,8 +110,8 @@ flowchart LR
 
     atlas --> api
     manager --> api
-    api --> host & priv & ark
-    ark <-. "iroh · relay · beacon" .-> peers
+    api --> host & priv & data_core
+    data_core <-. "iroh · relay · beacon" .-> peers
     updater -. polls .-> feed
 ```
 

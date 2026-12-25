@@ -2,7 +2,7 @@
 
 The Mundus Server (`mundus-server`) is the autonomous headless sync node: the
 same Rust kernel/store/domain/sync/net stack as the Desktop Engine, sharing
-`kernel::service::ArkService`, packaged per-user for macOS and kept alive by a
+`kernel::service::DataCoreService`, packaged per-user for macOS and kept alive by a
 launchd user agent. It is a separate product surface from the Desktop app:
 the server and the Desktop Engine must never open the same SQLite data dir
 concurrently.

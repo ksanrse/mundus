@@ -1,8 +1,8 @@
 # DataCore: the data core behind the Atlas client
 
-DataCore (formerly ARK) is the user-data core that ships inside the Mundus Engine. One client talks
+DataCore (formerly DataCore) is the user-data core that ships inside the Mundus Engine. One client talks
 to it — Atlas — and every feature that touches user data goes through the
-Engine's operation surface into `ArkService`. There is no package marketplace,
+Engine's operation surface into `DataCoreService`. There is no package marketplace,
 no `.kspkg` runtime, and no third-party workers: a capability that needs user
 data is part of the client or the Engine, reviewed and released with them.
 
@@ -11,8 +11,8 @@ data is part of the client or the Engine, reviewed and released with them.
 ```
 Atlas (GPUI client)  ──HTTP/WS──▶  Engine (runtime/)
                                      │
-                                     ├─ ArkHost  (runtime/src/ark_host.rs)
-                                     │     └─ ArkService  (core/crates/kernel/src/service.rs)
+                                     ├─ DataCoreHost  (runtime/src/data_core_host.rs)
+                                     │     └─ DataCoreService  (core/crates/kernel/src/service.rs)
                                      │
                                      ├─ kernel    request admission, actor, events
                                      ├─ store   SQLite: schema, writer, transactions
@@ -63,9 +63,9 @@ enforces the whitelist, so a new edge has to be argued for, not discovered.
 
 ## Client boundary
 
-`ArkService::call` is the operation surface: `{"op","params"}` in,
+`DataCoreService::call` is the operation surface: `{"op","params"}` in,
 `{"ok","data","error"}` out. The Engine exposes it to Atlas over HTTP and
-WebSocket; in-process callers (including the activity tracker) use `ArkHost`.
+WebSocket; in-process callers (including the activity tracker) use `DataCoreHost`.
 Adding an operation means adding it there, not opening a second path to the
 database.
 

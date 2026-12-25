@@ -33,7 +33,7 @@ https://github.com/morganlinton/BeautifulRust (skill `rust-review` и graders в
 - Страница Devices ходит в операцию `get_sync_snapshot`, которую Engine отвергает
   как unknown variant. Валидная операция `devices.snapshot`. Дефект известен,
   отдельного PR ещё нет.
-- Таблицы `integration_credential_envelopes` и `authorized_nodes` в схеме ARK
+- Таблицы `integration_credential_envelopes` и `authorized_nodes` в схеме DataCore
   без кода, который их заполняет: задел под сквозное шифрование credentials.
 - Вендорный патч `vendor/gpui-fast-windows` с `[patch.crates-io]` в
   `manager/Cargo.toml`: временная мера до апстрим-релиза с фиксом кадра.

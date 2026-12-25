@@ -1,6 +1,6 @@
 # Hevy connector
 
-Hevy is the first external source connected to ARK: a workout log that exports
+Hevy is the first external source connected to DataCore: a workout log that exports
 one row per set. The connector turns that export into `core.workout` objects
 and writes them through the running Engine. It never opens `ark.db`, never
 keeps a credential, and never touches a Hevy account unless asked.

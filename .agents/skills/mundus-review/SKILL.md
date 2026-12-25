@@ -20,7 +20,7 @@ description: "Загружай, когда ревьюишь изменение �
 3. Локальные гейты: `scripts/check-source-size.mjs`, `scripts/check-test-skips.mjs`,
    `scripts/check-brand.mjs`, `scripts/check-dep-pins.mjs`, `deny.toml`.
 4. `core/crates/kernel/AGENTS.md` и `docs/write-boundary.md` для всего, что
-   касается ARK и записи в синхронизируемые данные.
+   касается DataCore и записи в синхронизируемые данные.
 
 Отдельно проверь, что изменение не плодит известный долг из
 `references/anti-patterns.md`: три файла в `GRANDFATHERED`, баг страницы Devices,

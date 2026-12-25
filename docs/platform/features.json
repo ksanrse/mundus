@@ -24,7 +24,7 @@
         },
         {
           "id": "ark",
-          "name": "ARK data core",
+          "name": "DataCore",
           "status": {
             "windows": "yes",
             "macos": "yes",
