@@ -4,7 +4,13 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { dmgName, MANAGER_MAC_BIN, ENGINE_BINARY_UNIX, PRODUCT_NAME } from "./brand.mjs";
+import {
+  dmgName,
+  MANAGER_MAC_BIN,
+  ENGINE_BINARY_UNIX,
+  PRODUCT_NAME,
+  SERVER_BINARY_UNIX,
+} from "./brand.mjs";
 
 test("dmgName is Mundus-<ver>.dmg", () => {
   assert.equal(dmgName("1.2.3"), "Mundus-1.2.3.dmg");
@@ -17,7 +23,7 @@ async function writeFakeBinary(file, text) {
   else await writeFile(file, text);
 }
 
-test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () => {
+test("stageMacosApp lays out Engine + Manager + CLI + helpers for lookup", async () => {
   const { stageMacosApp } = await import("./package-macos-dmg.mjs");
   const root = await mkdtemp(path.join(os.tmpdir(), "mundus-dmg-"));
   const previous = process.env.CARGO_TARGET_DIR;
@@ -26,10 +32,13 @@ test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () =>
     await mkdir(path.join(cargoTarget, "release"), { recursive: true });
     const engine = path.join(cargoTarget, "release", ENGINE_BINARY_UNIX);
     const manager = path.join(cargoTarget, "release", "manager");
+    const server = path.join(cargoTarget, "release", SERVER_BINARY_UNIX);
     await writeFakeBinary(engine, "engine-bin");
     await writeFakeBinary(manager, "manager-bin");
+    await writeFakeBinary(server, "server-bin");
     await chmod(engine, 0o755);
     await chmod(manager, 0o755);
+    await chmod(server, 0o755);
     process.env.CARGO_TARGET_DIR = cargoTarget;
 
     // Helpers under desktop/.tmp relative to package script — point via real tree.
@@ -51,6 +60,8 @@ test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () =>
       assert.ok(appPath.endsWith(`${PRODUCT_NAME}.app`));
       assert.equal(existsSync(path.join(appPath, "Contents", "MacOS", MANAGER_MAC_BIN)), true);
       assert.equal(existsSync(path.join(appPath, "Contents", "MacOS", ENGINE_BINARY_UNIX)), true);
+      // The product CLI ships inside the .app next to the Engine.
+      assert.equal(existsSync(path.join(appPath, "Contents", "MacOS", SERVER_BINARY_UNIX)), true);
       assert.equal(
         existsSync(
           path.join(appPath, "Contents", "MacOS", "native", "macos", "hotkey-hold-monitor"),
@@ -82,6 +93,33 @@ test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () =>
   }
 });
 
+test("stageMacosApp fails closed when the CLI binary was not built", async () => {
+  const { stageMacosApp } = await import("./package-macos-dmg.mjs");
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-dmg-"));
+  const previous = process.env.CARGO_TARGET_DIR;
+  try {
+    const cargoTarget = path.join(root, "cargo-target");
+    await mkdir(path.join(cargoTarget, "release"), { recursive: true });
+    // Engine + Manager present, the mundus-server CLI binary absent.
+    const engine = path.join(cargoTarget, "release", ENGINE_BINARY_UNIX);
+    const manager = path.join(cargoTarget, "release", "manager");
+    await writeFakeBinary(engine, "engine-bin");
+    await writeFakeBinary(manager, "manager-bin");
+    process.env.CARGO_TARGET_DIR = cargoTarget;
+    assert.throws(
+      () => stageMacosApp({ version: "1.2.3", stageDir: path.join(root, "stage") }),
+      (error) => {
+        assert.match(error.message, new RegExp(`missing ${SERVER_BINARY_UNIX}`));
+        return true;
+      },
+    );
+  } finally {
+    if (previous === undefined) delete process.env.CARGO_TARGET_DIR;
+    else process.env.CARGO_TARGET_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("createUnsignedDmg refuses non-darwin hosts", async () => {
   if (process.platform === "darwin") return;
   const { createUnsignedDmg } = await import("./package-macos-dmg.mjs");
@@ -102,7 +140,10 @@ test("dmgbuild settings carry the drag-to-Applications layout", async () => {
 });
 
 test("gatekeeper check uses the packaged Mundus.app bundle name", async () => {
-  const source = await readFile(path.join(import.meta.dirname, "macos-gatekeeper-check.mjs"), "utf8");
+  const source = await readFile(
+    path.join(import.meta.dirname, "macos-gatekeeper-check.mjs"),
+    "utf8",
+  );
   assert.match(source, /const APP_NAME = `\$\{PRODUCT_NAME\}\.app`;/);
   assert.doesNotMatch(source, /PRODUCT_NAME\} Manager\.app/);
 });
