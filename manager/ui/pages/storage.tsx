@@ -252,7 +252,7 @@ export function StoragePage(props: PageProps) {
             />
             <Text style={{ fontSize: 12, lineHeight: 16, color: props.colors.muted }}>
               {databaseOnly()
-                ? "Содержимое рабочей базы ARK и журнал SQLite"
+                ? "Содержимое рабочей базы DataCore и журнал SQLite"
                 : "Установки, данные и локальные ИИ-модели Mundus"}
             </Text>
           </View>

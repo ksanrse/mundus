@@ -4594,7 +4594,7 @@ function StoragePage(props) {
 										lineHeight: 16,
 										color: props.colors.muted
 									}));
-									insert(__nsh_hv6, () => databaseOnly() ? "Содержимое рабочей базы ARK и журнал SQLite" : "Установки, данные и локальные ИИ-модели Mundus");
+									insert(__nsh_hv6, () => databaseOnly() ? "Содержимое рабочей базы DataCore и журнал SQLite" : "Установки, данные и локальные ИИ-модели Mundus");
 									append(__nsh_hv5, __nsh_hv6);
 									insert(__nsh_hv5, component(DitherDonut, {
 										get parts() {
