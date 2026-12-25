@@ -312,7 +312,13 @@ impl domain::sync_contracts::transport::PeerSessionTransport for IrohTransport {
         let target = parse_transport_key(&target)?;
         if !matches!(
             &msg,
-            LanSyncMessage::TaskMergeBatch { .. } | LanSyncMessage::TaskMergeBatchAck { .. }
+            LanSyncMessage::TaskMergeBatch { .. }
+                | LanSyncMessage::TaskMergeBatchAck { .. }
+                // Management frames ride the same addressed channel; the
+                // kernel only ever sends them to peers that negotiated
+                // mgmt_v1.
+                | LanSyncMessage::MgmtRequest { .. }
+                | LanSyncMessage::MgmtResponse { .. }
         ) {
             return Err("iroh send_to only supports addressed messages".into());
         }

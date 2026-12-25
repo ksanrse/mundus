@@ -179,8 +179,9 @@ impl IrohTransport {
             }
             None => (None, None),
         };
-        let offer =
-            ProtocolOffer::current_with_registry_history(true).with_task_merge_bootstrap_v2();
+        let offer = ProtocolOffer::current_with_registry_history(true)
+            .with_task_merge_bootstrap_v2()
+            .with_mgmt_v1();
         let negotiation_hmac =
             auth_secret
                 .as_deref()

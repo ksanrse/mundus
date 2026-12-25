@@ -54,8 +54,9 @@ fn status_stop_and_pair_parse_with_data_dir() {
         (&["stop", "--data-dir", "/tmp/d"][..], "stop"),
     ] {
         match parse(&args(argv)).expect("client command parses") {
-            Command::Status(target) if expected == "status" => {
+            Command::Status(target, node) if expected == "status" => {
                 assert_eq!(target.data_dir.to_str(), Some("/tmp/d"));
+                assert_eq!(node, None);
             }
             Command::Stop(target) if expected == "stop" => {
                 assert_eq!(target.data_dir.to_str(), Some("/tmp/d"));
@@ -78,6 +79,35 @@ fn status_stop_and_pair_parse_with_data_dir() {
         }
         other => panic!("expected pair, got {other:?}"),
     }
+}
+
+#[test]
+fn status_node_flag_parses_and_is_refused_elsewhere() {
+    match parse(&args(&[
+        "status",
+        "--node",
+        "device-b",
+        "--data-dir",
+        "/tmp/d",
+    ]))
+    .expect("status --node parses")
+    {
+        Command::Status(target, node) => {
+            assert_eq!(target.data_dir.to_str(), Some("/tmp/d"));
+            assert_eq!(node.as_deref(), Some("device-b"));
+        }
+        other => panic!("expected status, got {other:?}"),
+    }
+    assert!(parse(&args(&["stop", "--node", "device-b"])).is_err());
+    assert!(parse(&args(&[
+        "pair",
+        "--code-file",
+        "/tmp/c",
+        "--node",
+        "device-b"
+    ]))
+    .is_err());
+    assert!(parse(&args(&["status", "--node"])).is_err());
 }
 
 #[test]

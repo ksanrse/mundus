@@ -56,6 +56,7 @@ pub(crate) enum Route {
     Health,
     Snapshot,
     Peers,
+    NodeStatus,
     PairShow,
     PairConnect,
     PairAccept,
@@ -175,6 +176,7 @@ fn route_for(method: Method, path: &str) -> Route {
         "/v1/health" => "health",
         "/v1/sync/snapshot" | "/v1/sync.snapshot" => "sync.snapshot",
         "/v1/sync/peers" | "/v1/sync.peers" => "sync.peers",
+        "/v1/node/status" | "/v1/sync.node.status" => "sync.node.status",
         "/v1/sync/pair/show" | "/v1/sync.pair.show" => "sync.pair.show",
         "/v1/sync/pair/connect" | "/v1/sync.pair.connect" => "sync.pair.connect",
         "/v1/sync/pair/accept" | "/v1/sync.pair.accept" => "sync.pair.accept",
@@ -198,6 +200,7 @@ fn method_allowed(route: Route, method: &Method) -> bool {
         | Route::PairAccept
         | Route::PairDecline
         | Route::PairCancel
+        | Route::NodeStatus
         | Route::Shutdown
         | Route::TestOps => method == Method::POST,
         Route::NotFound | Route::MethodNotAllowed => false,
@@ -218,6 +221,7 @@ fn route_for_operation(operation: &str) -> Route {
         "health" => Route::Health,
         "sync.snapshot" => Route::Snapshot,
         "sync.peers" => Route::Peers,
+        "sync.node.status" => Route::NodeStatus,
         "sync.pair.show" => Route::PairShow,
         "sync.pair.connect" => Route::PairConnect,
         "sync.pair.accept" => Route::PairAccept,

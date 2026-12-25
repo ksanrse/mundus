@@ -30,6 +30,8 @@ pub(super) fn message_variant_name(msg: &LanSyncMessage) -> &'static str {
         LanSyncMessage::RegistrySyncStart { .. } => "RegistrySyncStart",
         LanSyncMessage::RegistrySyncReady { .. } => "RegistrySyncReady",
         LanSyncMessage::RegistryEventUpdate { .. } => "RegistryEventUpdate",
+        LanSyncMessage::MgmtRequest { .. } => "MgmtRequest",
+        LanSyncMessage::MgmtResponse { .. } => "MgmtResponse",
     }
 }
 

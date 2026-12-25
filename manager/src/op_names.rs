@@ -44,7 +44,7 @@ const ENGINE_LOCAL: &[&str] = &[
 ];
 
 const KERNEL_REQUEST_RS: &str =
-    include_str!("../../core/crates/kernel/src/service/definitions/request.rs");
+    include_str!("../../core/crates/kernel/src/service/definitions/request/names.rs");
 
 /// Every `"..."` literal in `source` as (start, end, content); escapes are
 /// skipped so a quote inside a string does not end it early.

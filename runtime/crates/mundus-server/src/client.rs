@@ -37,12 +37,47 @@ impl ControlClient {
         self.request("POST", path, Some(body)).await
     }
 
+    /// POST returning the raw status line and body for any HTTP status — the
+    /// remote `status --node` flow maps management error statuses to its own
+    /// exit code instead of collapsing them into a string error.
+    pub(crate) async fn post_raw(&self, path: &str, body: &Value) -> Result<(u16, Value), String> {
+        self.request_raw("POST", path, Some(body)).await
+    }
+
     async fn request(
         &self,
         method: &str,
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, String> {
+        let (status, value) = self.request_raw(method, path, body).await?;
+        if status == 401 {
+            return Err("control API rejected the bearer token (stale lock file?)".to_string());
+        }
+        if status / 100 != 2 {
+            let message = value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown control error");
+            return Err(format!("control API returned HTTP {status}: {message}"));
+        }
+        if value.get("ok").and_then(Value::as_bool) == Some(true) {
+            Ok(value.get("data").cloned().unwrap_or(Value::Null))
+        } else {
+            Err(value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("control operation failed")
+                .to_string())
+        }
+    }
+
+    async fn request_raw(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, Value), String> {
         let body = body.map(|value| value.to_string());
         let mut stream = tokio::time::timeout(
             CONNECT_TIMEOUT,
@@ -80,25 +115,7 @@ impl ControlClient {
             .map_err(|_| format!("control API did not answer within {READ_TIMEOUT:?}"))?
             .map_err(|error| format!("failed to read control response: {error}"))?;
         let (status, value) = parse_response(&raw)?;
-        if status == 401 {
-            return Err("control API rejected the bearer token (stale lock file?)".to_string());
-        }
-        if status / 100 != 2 {
-            let message = value
-                .get("error")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown control error");
-            return Err(format!("control API returned HTTP {status}: {message}"));
-        }
-        if value.get("ok").and_then(Value::as_bool) == Some(true) {
-            Ok(value.get("data").cloned().unwrap_or(Value::Null))
-        } else {
-            Err(value
-                .get("error")
-                .and_then(Value::as_str)
-                .unwrap_or("control operation failed")
-                .to_string())
-        }
+        Ok((status, value))
     }
 }
 

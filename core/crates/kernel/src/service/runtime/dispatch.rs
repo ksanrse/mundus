@@ -162,6 +162,7 @@ pub(crate) async fn handle_request(
         Request::BroadcastChange { entity } => system::broadcast_change(state, entity).await,
         Request::GetConnectedPeers => system::get_connected_peers(state).await,
         Request::GetSyncSnapshot => system::get_sync_snapshot(state).await,
+        Request::NodeStatus { node, op } => handle_node_status(state, node, op).await,
         Request::SyncPolicyGet => system::sync_policy_get(state).await,
         Request::SyncPolicySet {
             profile_id,

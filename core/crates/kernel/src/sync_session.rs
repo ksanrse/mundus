@@ -16,6 +16,7 @@ use ::net::relay::{RelayConfig, RelayTransport};
 pub(super) use std::time::Duration;
 
 mod lifecycle;
+pub(crate) mod mgmt;
 mod registry_exchange;
 mod registry_fanout;
 mod task_merge;

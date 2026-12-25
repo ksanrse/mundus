@@ -80,7 +80,9 @@ impl SyncSession {
             None => (None, None),
         };
         let offer = if self.transport.session().is_some() {
-            ProtocolOffer::current_with_registry_history(true).with_task_merge_bootstrap_v2()
+            ProtocolOffer::current_with_registry_history(true)
+                .with_task_merge_bootstrap_v2()
+                .with_mgmt_v1()
         } else {
             ProtocolOffer::current(self.auth_secret.is_some())
         };

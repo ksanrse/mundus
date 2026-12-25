@@ -15,7 +15,9 @@ pub struct SyncPolicyRuleWire {
 }
 
 /// Whether a frame carries replicated or peer-visible data and must wait for
-/// authenticated registry admission.
+/// authenticated registry admission. Management frames are peer-visible
+/// requests too: a sender that has not completed registry admission must
+/// never reach the management handler.
 pub fn requires_registry_admission(message: &LanSyncMessage) -> bool {
     matches!(
         message,
@@ -29,5 +31,7 @@ pub fn requires_registry_admission(message: &LanSyncMessage) -> bool {
             | LanSyncMessage::TaskMergeBatch { .. }
             | LanSyncMessage::TaskMergeBatchAck { .. }
             | LanSyncMessage::PeerList { .. }
+            | LanSyncMessage::MgmtRequest { .. }
+            | LanSyncMessage::MgmtResponse { .. }
     )
 }

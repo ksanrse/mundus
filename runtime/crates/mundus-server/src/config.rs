@@ -28,7 +28,7 @@ pub(crate) struct Target {
 #[derive(Clone, Debug)]
 pub(crate) enum Command {
     Run(NodeConfig),
-    Status(Target),
+    Status(Target, Option<String>),
     Stop(Target),
     Pair(Target, PathBuf),
     Help,
@@ -39,7 +39,7 @@ pub(crate) fn usage() -> &'static str {
      \x20 mundus-server [run] [--data-dir DIR] [--bind auto|loopback|lan] \\\n\
      \x20   [--device-id ID] [--device-name NAME] [--control-addr 127.0.0.1:0] \\\n\
      \x20   [--test-ops] [--log-level FILTER]\n\
-     \x20 mundus-server status [--data-dir DIR]\n\
+     \x20 mundus-server status [--data-dir DIR] [--node DEVICE-ID]\n\
      \x20 mundus-server stop [--data-dir DIR]\n\
      \x20 mundus-server pair --code-file PATH [--data-dir DIR]\n\
      \n\
@@ -49,6 +49,8 @@ pub(crate) fn usage() -> &'static str {
      mundus-server.lock.json in that dir and talk to the running loopback\n\
      control API; pair takes the Manager's pairing code from an owner-only\n\
      file so the code stays out of argv, shell history and logs.\n\
+     status --node DEVICE-ID asks that paired peer for its status over the\n\
+     P2P management channel (exit 0 on success, 4 on a remote error).\n\
      A custom iroh relay URL is read from MUNDUS_IROH_RELAY_URL (never argv)."
 }
 
@@ -84,6 +86,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                 | "--control-addr"
                 | "--log-level"
                 | "--code-file"
+                | "--node"
         );
         if name == "--test-ops" {
             if inline.is_some() {
@@ -121,18 +124,19 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
     match subcommand {
         "run" => parse_run(values, flags, data_dir_flag),
         "status" | "stop" => {
-            reject_extra_flags(&values, &flags, false)?;
+            reject_extra_flags(&values, &flags, false, subcommand == "status")?;
+            let node = values.remove("--node");
             let target = Target {
                 data_dir: dirs::resolve_data_dir(data_dir_flag.as_deref())?,
             };
             Ok(if subcommand == "status" {
-                Command::Status(target)
+                Command::Status(target, node)
             } else {
                 Command::Stop(target)
             })
         }
         "pair" => {
-            reject_extra_flags(&values, &flags, true)?;
+            reject_extra_flags(&values, &flags, true, false)?;
             let code_file = values
                 .remove("--code-file")
                 .ok_or_else(|| "pair requires --code-file PATH".to_string())?;
@@ -152,14 +156,19 @@ fn reject_extra_flags(
     values: &HashMap<&str, String>,
     flags: &HashMap<&str, bool>,
     allow_code_file: bool,
+    allow_node: bool,
 ) -> Result<(), String> {
     let mut allowed = vec!["--data-dir"];
     if allow_code_file {
         allowed.push("--code-file");
     }
+    if allow_node {
+        allowed.push("--node");
+    }
     if !flags.is_empty() || values.keys().any(|name| !allowed.contains(name)) {
         return Err(
-            "this subcommand only accepts --data-dir (and --code-file for pair)".to_string(),
+            "this subcommand only accepts --data-dir (and --code-file for pair, --node for status)"
+                .to_string(),
         );
     }
     Ok(())

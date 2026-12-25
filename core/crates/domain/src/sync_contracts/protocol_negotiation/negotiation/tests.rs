@@ -87,6 +87,33 @@ fn policy_bound_delivery_requires_selective_policy_support() {
 }
 
 #[test]
+fn mgmt_v1_requires_authenticated_intersection_and_the_opt_in() {
+    let default = ProtocolOffer::current_with_registry_history(true);
+    assert!(!default.supported_capabilities.contains(MGMT_V1));
+
+    let local = default.with_mgmt_v1();
+    assert!(local.supported_capabilities.contains(MGMT_V1));
+    let remote = offer(Some(&[1]), &[MGMT_V1]);
+    // Unauthenticated negotiation never selects mgmt_v1, so management
+    // frames are never sent to a peer whose offer was not HMAC-proven.
+    assert!(!negotiate_protocol(&local, &remote, false)
+        .unwrap()
+        .capabilities
+        .contains(&ProtocolCapability::MgmtV1));
+    assert!(negotiate_protocol(&local, &remote, true)
+        .unwrap()
+        .capabilities
+        .contains(&ProtocolCapability::MgmtV1));
+
+    // A peer that did not opt in (old build) is excluded by the intersection.
+    let legacy = offer(Some(&[1]), &[TASK_MERGE_BOOTSTRAP_V2]);
+    assert!(!negotiate_protocol(&local, &legacy, true)
+        .unwrap()
+        .capabilities
+        .contains(&ProtocolCapability::MgmtV1));
+}
+
+#[test]
 fn task_merge_bootstrap_v2_requires_authenticated_capability_negotiation() {
     let default = ProtocolOffer::current_with_registry_history(true);
     assert!(!default

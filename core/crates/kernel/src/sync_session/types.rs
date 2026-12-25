@@ -10,6 +10,8 @@ use crate::sync_transport::SyncTransportHandle;
 use crate::types::VersionVector;
 use ::domain::sync_contracts::wire::LanSyncMessage;
 
+use super::mgmt::{MgmtPendingMap, MgmtResponseCache};
+
 pub(super) const TAG: &str = "[SyncSession]";
 pub(super) const SYNC_LOAD_PAGE_SIZE: usize = 100;
 
@@ -93,6 +95,10 @@ pub struct SyncSession {
     /// Our outbound attempt after «Подключить» — consents the ticketed
     /// endpoint's Hello and reports the outcome to the snapshot.
     pub(super) outgoing_pairing: Mutex<Option<OutgoingPairing>>,
+    /// Origin-side correlation map for outgoing management requests and the
+    /// target-side idempotency cache for answered ones (see `mgmt.rs`).
+    pub(super) mgmt_pending: Mutex<MgmtPendingMap>,
+    pub(super) mgmt_cache: Mutex<MgmtResponseCache>,
     pub(super) incoming_sync: Arc<Mutex<Option<IncomingSyncState>>>,
     pub(super) on_change: Arc<Mutex<Option<OnChangeCallback>>>,
     pub(super) on_peer_connect: Arc<Mutex<Option<OnPeerConnectCallback>>>,

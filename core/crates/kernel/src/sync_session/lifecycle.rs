@@ -1,3 +1,4 @@
+use super::mgmt::{MgmtPendingMap, MgmtResponseCache};
 use super::*;
 
 impl SyncSession {
@@ -78,6 +79,8 @@ impl SyncSession {
             pending_responder_hellos: Mutex::new(HashMap::new()),
             declined_pairing: Mutex::new(HashMap::new()),
             outgoing_pairing: Mutex::new(None),
+            mgmt_pending: Mutex::new(MgmtPendingMap::default()),
+            mgmt_cache: Mutex::new(MgmtResponseCache::default()),
             incoming_sync: Arc::new(Mutex::new(None)),
             on_change: Arc::new(Mutex::new(None)),
             on_peer_connect: Arc::new(Mutex::new(None)),

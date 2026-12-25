@@ -4,7 +4,8 @@
 //! mode-0600 file. No secret ever appears in argv, env or printed output.
 //!
 //! Exit codes: 0 success, 3 the server is not running (no lock, or a
-//! confirmed-stale lock — which is then safely removed), 1 any other error.
+//! confirmed-stale lock — which is then safely removed), 4 the remote peer
+//! refused or failed the management request, 1 any other error.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -21,7 +22,7 @@ use crate::presence::{self, Presence};
 
 pub(crate) async fn execute(command: Command) -> Result<ExitCode, String> {
     match command {
-        Command::Status(target) => status(&target).await,
+        Command::Status(target, node) => status(&target, node.as_deref()).await,
         Command::Stop(target) => stop(&target).await,
         Command::Pair(target, code_file) => pair(&target, &code_file).await,
         Command::Run(_) | Command::Help => {
@@ -73,11 +74,14 @@ fn discover(target: &Target) -> Result<Result<ControlClient, ExitCode>, String> 
     }
 }
 
-async fn status(target: &Target) -> Result<ExitCode, String> {
+async fn status(target: &Target, node: Option<&str>) -> Result<ExitCode, String> {
     let client = match discover(target)? {
         Ok(client) => client,
         Err(code) => return Ok(code),
     };
+    if let Some(node) = node {
+        return remote_status(&client, node).await;
+    }
     let health = client.get("/v1/health").await?;
     let snapshot = client.get("/v1/sync/snapshot").await?;
     let peers = snapshot
@@ -137,6 +141,28 @@ async fn status(target: &Target) -> Result<ExitCode, String> {
     let printed = serde_json::to_string_pretty(&summary).unwrap_or_else(|_| summary.to_string());
     println!("{}", engine_base::observability::redact_text(&printed));
     Ok(ExitCode::SUCCESS)
+}
+
+/// Ask a paired peer for its status over the P2P management channel. The
+/// result envelope is printed either way (redacted); the exit code carries
+/// the outcome: 0 on success, 4 when the remote side refused or failed the
+/// request (unauthorized, unknown_operation, bad_request, target_error,
+/// capability_missing, peer_offline, timeout).
+async fn remote_status(client: &ControlClient, node: &str) -> Result<ExitCode, String> {
+    let (status, value) = client
+        .post_raw("/v1/node/status", &json!({ "node": node }))
+        .await?;
+    let printed = serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string());
+    println!("{}", engine_base::observability::redact_text(&printed));
+    match status {
+        200 if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) => {
+            Ok(ExitCode::SUCCESS)
+        }
+        400 | 403 | 502 | 504 => Ok(ExitCode::from(4)),
+        other => Err(format!(
+            "control API returned HTTP {other} for a node status request"
+        )),
+    }
 }
 
 async fn stop(target: &Target) -> Result<ExitCode, String> {

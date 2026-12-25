@@ -45,6 +45,7 @@ pub(crate) async fn execute(
         Route::Peers => call(&state.mundus_core, "sync.peers", json!({}))
             .await
             .map_err(internal),
+        Route::NodeStatus => node_status(state, body).await,
         Route::PairShow => pair_show(state).await,
         Route::PairConnect => pair_connect(state, body).await,
         Route::PairAccept => pair_decision(state, body, "sync.pair.accept").await,
@@ -168,6 +169,52 @@ async fn pair_decision(
     )
     .await
     .map_err(internal)
+}
+
+/// Ask a paired peer for its status over the management wire protocol. The
+/// kernel always answers with a value envelope; the error code inside maps to
+/// the HTTP status here so the CLI can turn remote failures into exit code 4.
+/// `op` is a test-only operation override (the v1 allowlist is `status`).
+async fn node_status(state: &ControlState, body: &Value) -> Result<Value, RouteError> {
+    let node = string_field(body, &["node", "device_id", "deviceId"]).ok_or_else(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            "node device id is required".to_string(),
+        )
+    })?;
+    let op = string_field(body, &["op", "operation"]);
+    let result = call(
+        &state.mundus_core,
+        "sync.node.status",
+        json!({ "node": node, "op": op }),
+    )
+    .await
+    .map_err(internal)?;
+    if result.get("ok").and_then(Value::as_bool) == Some(true) {
+        return Ok(result);
+    }
+    let code = result
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or("target_error");
+    let message = result
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or(code);
+    Err((mgmt_http_status(code), format!("{code}: {message}")))
+}
+
+/// HTTP mapping for management error codes: authorization and bad requests
+/// are client errors, an incapable or failing target is a bad gateway, and
+/// unreachable targets time out at the gateway.
+fn mgmt_http_status(code: &str) -> StatusCode {
+    match code {
+        "unauthorized" => StatusCode::FORBIDDEN,
+        "unknown_operation" | "bad_request" => StatusCode::BAD_REQUEST,
+        "target_error" | "capability_missing" => StatusCode::BAD_GATEWAY,
+        "peer_offline" | "timeout" => StatusCode::GATEWAY_TIMEOUT,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    }
 }
 
 async fn pair_cancel(state: &ControlState) -> Result<Value, RouteError> {

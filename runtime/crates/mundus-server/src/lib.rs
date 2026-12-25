@@ -47,7 +47,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             }
         }
         Ok(
-            command @ (config::Command::Status(_)
+            command @ (config::Command::Status(..)
             | config::Command::Stop(_)
             | config::Command::Pair(..)),
         ) => match commands::execute(command).await {

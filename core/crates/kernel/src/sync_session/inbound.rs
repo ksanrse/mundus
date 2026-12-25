@@ -1,4 +1,4 @@
-use super::{load_version_vector, task_merge, SyncPeerState, SyncSession, TAG};
+use super::{load_version_vector, mgmt, task_merge, SyncPeerState, SyncSession, TAG};
 use crate::types::PeerRecord;
 use ::domain::sync_contracts::protocol_negotiation::{
     negotiate_protocol, verify_hello_auth_hmac, verify_negotiation_offer_hmac, ProtocolCapability,
@@ -84,6 +84,7 @@ impl SyncSession {
                 let local_offer = if self.transport.session().is_some() {
                     ProtocolOffer::current_with_registry_history(true)
                         .with_task_merge_bootstrap_v2()
+                        .with_mgmt_v1()
                 } else {
                     ProtocolOffer::current(self.auth_secret.is_some())
                 };
@@ -372,6 +373,10 @@ impl SyncSession {
                     message,
                 )
                 .await;
+            }
+            message
+            @ (LanSyncMessage::MgmtRequest { .. } | LanSyncMessage::MgmtResponse { .. }) => {
+                mgmt::handle_message(self, &from_device_id, message).await;
             }
             LanSyncMessage::LiveChange { entity, .. } => {
                 if !self.is_authenticated_peer(&from_device_id).await {
