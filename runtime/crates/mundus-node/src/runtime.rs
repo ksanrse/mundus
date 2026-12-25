@@ -135,11 +135,10 @@ pub async fn run_config(config: NodeConfig, profile: &NodeProfile) -> Result<(),
         }
     }
     let shutdown_result = match Arc::try_unwrap(mundus_core) {
-        Ok(mundus_core) => {
-            mundus_core
-                .shutdown(Instant::now() + MUNDUS_CORE_SHUTDOWN_TIMEOUT)
-                .await
-        }
+        Ok(mundus_core) => mundus_core
+            .shutdown(Instant::now() + MUNDUS_CORE_SHUTDOWN_TIMEOUT)
+            .await
+            .map_err(|error| format!("Mundus Core shutdown failed: {error}")),
         Err(_) => Err("control server did not release MundusCoreHost".to_string()),
     };
     let remove_result = lock_guard.remove();

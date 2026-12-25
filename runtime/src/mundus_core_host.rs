@@ -1,8 +1,17 @@
-// In-process Mundus Core host — wraps `kernel::service::MundusCoreService` directly.
-// (Was: supervisor for the kernel-rpc child process over newline-delimited
-// JSON-RPC. The sidecar is gone; the Engine hosts Mundus Core as a library now.)
+// In-process Mundus Core host — thin adapter over the shared
+// `mundus_node::host::MundusCoreHost` (the unified node host; was: a
+// supervisor for the kernel-rpc child process over newline-delimited
+// JSON-RPC, then a private wrapper over the in-process service). The sidecar
+// is gone; the Engine hosts Mundus Core as a library now, through the same
+// shared host the `mundus-server` binary links.
+//
+// This adapter keeps the engine-facing contract so the ~36 runtime callers
+// stay unchanged: the `{"ok","data","error"}` response envelope
+// (`MundusCoreResponse`), the error enum, and the event broadcast semantics
+// (kernel events forwarded into one bus together with engine-side
+// `emit_event`s).
 
-use kernel::service::MundusCoreService;
+use kernel::service::{MundusCoreHostConfig, MundusCoreServiceError};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::broadcast;
@@ -19,11 +28,11 @@ pub enum MundusCoreHostError {
 
 pub type MundusCoreResult<T> = Result<T, MundusCoreHostError>;
 
-impl From<kernel::service::MundusCoreServiceError> for MundusCoreHostError {
-    fn from(error: kernel::service::MundusCoreServiceError) -> Self {
+impl From<MundusCoreServiceError> for MundusCoreHostError {
+    fn from(error: MundusCoreServiceError) -> Self {
         match error {
-            kernel::service::MundusCoreServiceError::Request(message) => Self::RpcError(message),
-            kernel::service::MundusCoreServiceError::Busy(message) => {
+            MundusCoreServiceError::Request(message) => Self::RpcError(message),
+            MundusCoreServiceError::Busy(message) => {
                 Self::RpcError(format!("Mundus Core service busy: {message}"))
             }
             other => Self::Unavailable(other.to_string()),
@@ -42,40 +51,35 @@ pub struct MundusCoreResponse {
     pub error: Option<String>,
 }
 
-/// In-process Mundus Core service handle. Requests are dispatched to the service's
-/// dedicated worker thread (sequential, FIFO — same ordering the sidecar's
-/// serial stdin loop provided, so single-writer/transaction semantics are
-/// unchanged). Events arrive from the service's broadcast bus and are
-/// re-published on `events_tx` together with engine-side `emit_event`s.
+/// In-process Mundus Core service handle. Requests are dispatched to the
+/// service's dedicated worker thread (sequential, FIFO — same ordering the
+/// sidecar's serial stdin loop provided, so single-writer/transaction
+/// semantics are unchanged). Events arrive from the service's broadcast bus
+/// and are re-published on the shared host's bus together with engine-side
+/// `emit_event`s.
 pub struct MundusCoreHost {
-    service: Option<MundusCoreService>,
-    events_tx: broadcast::Sender<(String, serde_json::Value)>,
-    events_task: Option<tokio::task::JoinHandle<()>>,
-}
-
-impl Drop for MundusCoreHost {
-    fn drop(&mut self) {
-        if let Some(events_task) = self.events_task.take() {
-            events_task.abort();
-        }
-    }
+    inner: mundus_node::host::MundusCoreHost,
 }
 
 impl MundusCoreHost {
-    /// Trusted package-install seam. The Mundus Core side owns the SQLite transaction;
-    /// callers never receive a database handle or issue arbitrary SQL.
-    /// Open (create if needed) the Mundus Core database at `db_path` and start the
-    /// service worker. Same semantics as the old `MundusCoreHost::spawn` + `init`.
+    /// Trusted package-install seam. The Mundus Core side owns the SQLite
+    /// transaction; callers never receive a database handle or issue
+    /// arbitrary SQL. Open (create if needed) the Mundus Core database at
+    /// `db_path` and start the service worker. Same semantics as the old
+    /// `MundusCoreHost::spawn` + `init`.
     pub async fn open(db_path: &str) -> MundusCoreResult<Self> {
         // Host config: the real %SystemRoot%, resolved once here via
         // GetSystemWindowsDirectoryW. kernel marks exes under it as system
         // apps; a request param would let clients lie about that, so it lives
         // in construction-time config. On failure we warn and pass None —
         // nothing gets misclassified.
-        let service = MundusCoreService::open_with_host_config(
+        let inner = mundus_node::host::MundusCoreHost::open_with_options(
             db_path,
-            kernel::service::MundusCoreHostConfig {
-                windows_dir: system_windows_dir().map(str::to_string),
+            mundus_node::host::HostOptions {
+                host_config: Some(MundusCoreHostConfig {
+                    windows_dir: system_windows_dir().map(str::to_string),
+                }),
+                forward_events: true,
             },
         )
         .await
@@ -85,27 +89,7 @@ impl MundusCoreHost {
                  or another Engine?): {error}"
             ))
         })?;
-        let (events_tx, _) = broadcast::channel(128);
-        let mut service_events = service.subscribe();
-        let forwarder_tx = events_tx.clone();
-        let events_task = tokio::spawn(async move {
-            loop {
-                match service_events.recv().await {
-                    Ok(value) => {
-                        if let Some(name) = value.get("event").and_then(serde_json::Value::as_str) {
-                            let _ = forwarder_tx.send((name.to_owned(), value));
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        });
-        Ok(Self {
-            service: Some(service),
-            events_tx,
-            events_task: Some(events_task),
-        })
+        Ok(Self { inner })
     }
 
     /// Execute one Mundus Core request — same `{"operation": "...", ...params}`
@@ -117,24 +101,18 @@ impl MundusCoreHost {
         operation: &str,
         params: serde_json::Value,
     ) -> MundusCoreResult<MundusCoreResponse> {
-        let service = self
-            .service
-            .as_ref()
-            .expect("MundusCoreHost service is present until shutdown");
-        match service.call(operation, params).await {
+        match self.inner.call_raw(operation, params).await {
             Ok(data) => Ok(MundusCoreResponse {
                 ok: true,
                 data,
                 error: None,
             }),
-            Err(kernel::service::MundusCoreServiceError::Request(error)) => {
-                Ok(MundusCoreResponse {
-                    ok: false,
-                    data: serde_json::Value::Null,
-                    error: Some(error),
-                })
-            }
-            Err(kernel::service::MundusCoreServiceError::Busy(error)) => Ok(MundusCoreResponse {
+            Err(MundusCoreServiceError::Request(error)) => Ok(MundusCoreResponse {
+                ok: false,
+                data: serde_json::Value::Null,
+                error: Some(error),
+            }),
+            Err(MundusCoreServiceError::Busy(error)) => Ok(MundusCoreResponse {
                 ok: false,
                 data: serde_json::Value::Null,
                 error: Some(format!("Mundus Core service busy: {error}")),
@@ -144,39 +122,31 @@ impl MundusCoreHost {
     }
 
     pub fn subscribe_events(&self) -> broadcast::Receiver<(String, serde_json::Value)> {
-        self.events_tx.subscribe()
-    }
-    /// Публикует engine-side событие в общий broadcast — все подключённые WS
-    /// клиенты получат его как обычный Mundus Core event. Для событий, которые
-    /// порождает сам runtime (например `db_restored` после `db_backup_restore`:
-    /// Core завершает restore синхронным ответом и сам события не шлёт).
-    pub fn emit_event(&self, payload: serde_json::Value) {
-        if let Some(name) = payload.get("event").and_then(serde_json::Value::as_str) {
-            let _ = self.events_tx.send((name.to_owned(), payload));
-        }
-    }
-    /// Diagnostics: number of Mundus Core handler panics the service worker caught
-    /// (each followed by a DB reopen).
-    pub fn panic_count(&self) -> u64 {
-        self.service
-            .as_ref()
-            .expect("MundusCoreHost service is present until shutdown")
-            .panic_count()
+        self.inner
+            .subscribe_events()
+            .expect("the Engine host opens with event forwarding")
     }
 
-    /// Stop accepting work and wait for the Mundus Core worker to close its database
-    /// owner before returning. Call this during orderly Engine shutdown and
-    /// before removing a database directory in tests.
-    pub async fn shutdown(mut self, deadline: std::time::Instant) -> MundusCoreResult<()> {
-        if let Some(events_task) = self.events_task.take() {
-            events_task.abort();
-            let _ = events_task.await;
-        }
-        let service = self
-            .service
-            .take()
-            .expect("MundusCoreHost service is present until shutdown");
-        service.shutdown(deadline).await.map_err(Into::into)
+    /// Publishes an engine-side event into the shared broadcast — all
+    /// connected WS clients receive it as an ordinary Mundus Core event. For
+    /// events the runtime itself produces (e.g. `db_restored` after
+    /// `db_backup_restore`: the Core answers the restore synchronously and
+    /// sends no event of its own).
+    pub fn emit_event(&self, payload: serde_json::Value) {
+        self.inner.emit_event(payload);
+    }
+
+    /// Diagnostics: number of Mundus Core handler panics the service worker
+    /// caught (each followed by a DB reopen).
+    pub fn panic_count(&self) -> u64 {
+        self.inner.panic_count()
+    }
+
+    /// Stop accepting work and wait for the Mundus Core worker to close its
+    /// database owner before returning. Call this during orderly Engine
+    /// shutdown and before removing a database directory in tests.
+    pub async fn shutdown(self, deadline: std::time::Instant) -> MundusCoreResult<()> {
+        self.inner.shutdown(deadline).await.map_err(Into::into)
     }
 }
 

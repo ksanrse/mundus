@@ -28,6 +28,9 @@ kernel = { path = "../core/crates/kernel", package = "kernel" }
 domain = { path = "../core/crates/domain" }
 engine-base = { path = "crates/engine-base" }
 engine-indexes = { path = "crates/engine-indexes" }
+# The shared node implementation; the Engine's Mundus Core host
+# (src/mundus_core_host.rs) is a thin adapter over mundus_node::host.
+mundus-node = { path = "crates/mundus-node" }
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "macros",

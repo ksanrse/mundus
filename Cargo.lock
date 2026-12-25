@@ -1009,6 +1009,7 @@ dependencies = [
  "kernel",
  "libc",
  "lnk",
+ "mundus-node",
  "pe-version-info",
  "reqwest",
  "semver",
