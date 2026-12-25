@@ -26,6 +26,7 @@ use tokio::task::JoinSet;
 use crate::config::NodeConfig;
 use crate::host::MundusCoreHost;
 use crate::lock::ServerLockFile;
+use crate::node_ops::{self, NodeOp};
 use crate::profile::SyncPolicy;
 
 use super::routes;
@@ -63,6 +64,8 @@ pub(crate) enum Route {
     Snapshot,
     Peers,
     NodeStatus,
+    /// One of the remote node-management routes ([`crate::node_ops`]).
+    NodeOp(NodeOp),
     PairShow,
     PairConnect,
     PairAccept,
@@ -178,6 +181,9 @@ fn authenticated(headers: &hyper::HeaderMap, expected: &str) -> bool {
 }
 
 fn route_for(method: Method, path: &str) -> Route {
+    if let Some(op) = node_ops::route_for_path(path) {
+        return route_checked(&method, Route::NodeOp(op));
+    }
     let operation = match path {
         "/v1/health" => "health",
         "/v1/sync/snapshot" | "/v1/sync.snapshot" => "sync.snapshot",
@@ -207,6 +213,7 @@ fn method_allowed(route: Route, method: &Method) -> bool {
         | Route::PairDecline
         | Route::PairCancel
         | Route::NodeStatus
+        | Route::NodeOp(_)
         | Route::Shutdown
         | Route::TestOps => method == Method::POST,
         Route::NotFound | Route::MethodNotAllowed => false,

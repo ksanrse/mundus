@@ -3,7 +3,9 @@
 //! path (lock file + bearer token) the `status` / `stop` / `pair`
 //! subcommands use. The output carries each node's device_id and device
 //! name so an operator can copy the id into `status --node <id>`; anything
-//! user-controlled is redacted before printing.
+//! user-controlled is redacted before printing. `peers --node <id>` (the
+//! addressed peer's own list) lives in [`crate::node_ops`] and reuses
+//! [`peers_summary`] for the same printed contract.
 //!
 //! Exit codes: 0 success (including an empty list when sync is stopped —
 //! the kernel answers `[]` then), 3 the server is not running, 1 any other
@@ -33,8 +35,9 @@ pub(crate) async fn peers(target: &Target) -> Result<ExitCode, String> {
 /// Project the `sync.peers` response onto the operator-facing fields. The
 /// control API answers a JSON array of peer entries
 /// (device_id/device_name/platform/app_version); unrecognized fields are
-/// dropped so the printed contract stays stable.
-fn peers_summary(data: &Value) -> Value {
+/// dropped so the printed contract stays stable. Shared with the remote
+/// `peers --node` listing ([`crate::node_ops`]).
+pub(crate) fn peers_summary(data: &Value) -> Value {
     let peers = data
         .as_array()
         .map(|entries| {

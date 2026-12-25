@@ -6,8 +6,10 @@
 //! data dir (exactly one SQLite writer per dir — it refuses a dir that holds
 //! a Desktop `engine.lock.json`), serves a loopback-only HTTP control API
 //! behind a generated bearer token, and is driven by the `status` / `peers`
-//! / `stop` / `pair --code-file` subcommands, which discover the running
-//! server through `<data-dir>/mundus-server.lock.json` (mode 0600).
+//! / `stop` / `pair --code-file` subcommands plus the remote management
+//! commands (`sync`, `policy`, `revoke`, `device disable`, `diag`), which
+//! discover the running server through `<data-dir>/mundus-server.lock.json`
+//! (mode 0600).
 //!
 //! The run path (node lifecycle, control plane, sync, state files) lives in
 //! the shared `mundus-node` crate; this crate keeps only the CLI surface —
@@ -23,6 +25,7 @@
 mod client;
 mod commands;
 mod config;
+mod node_ops;
 mod peers;
 mod presence;
 
@@ -47,12 +50,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
                 }
             }
         }
-        Ok(
-            command @ (config::Command::Status(..)
-            | config::Command::Peers(_)
-            | config::Command::Stop(_)
-            | config::Command::Pair(..)),
-        ) => match commands::execute(command).await {
+        Ok(command) => match commands::execute(command).await {
             Ok(code) => code,
             Err(error) => {
                 observability::stderr(format!("[mundus-server] {error}"));

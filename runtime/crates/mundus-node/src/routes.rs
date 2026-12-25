@@ -46,6 +46,7 @@ pub(crate) async fn execute(
             .await
             .map_err(internal),
         Route::NodeStatus => node_status(state, body).await,
+        Route::NodeOp(op) => crate::node_ops::execute(op, state, body).await,
         Route::PairShow => pair_show(state).await,
         Route::PairConnect => pair_connect(state, body).await,
         Route::PairAccept => pair_decision(state, body, "sync.pair.accept").await,
@@ -206,8 +207,9 @@ async fn node_status(state: &ControlState, body: &Value) -> Result<Value, RouteE
 
 /// HTTP mapping for management error codes: authorization and bad requests
 /// are client errors, an incapable or failing target is a bad gateway, and
-/// unreachable targets time out at the gateway.
-fn mgmt_http_status(code: &str) -> StatusCode {
+/// unreachable targets time out at the gateway. Shared with the node
+/// management routes ([`crate::node_ops`]).
+pub(crate) fn mgmt_http_status(code: &str) -> StatusCode {
     match code {
         "unauthorized" => StatusCode::FORBIDDEN,
         "unknown_operation" | "bad_request" => StatusCode::BAD_REQUEST,
@@ -266,7 +268,7 @@ pub(crate) async fn update_lock_ticket(
         .map_err(|error| error.to_string())
 }
 
-async fn call(
+pub(crate) async fn call(
     mundus_core: &MundusCoreHost,
     operation: &str,
     params: Value,
@@ -274,7 +276,7 @@ async fn call(
     mundus_core.call(operation, params).await
 }
 
-fn string_field(body: &Value, names: &[&str]) -> Option<String> {
+pub(crate) fn string_field(body: &Value, names: &[&str]) -> Option<String> {
     names.iter().find_map(|name| {
         body.get(*name)
             .and_then(Value::as_str)
@@ -283,6 +285,6 @@ fn string_field(body: &Value, names: &[&str]) -> Option<String> {
     })
 }
 
-fn internal(message: impl Into<String>) -> RouteError {
+pub(crate) fn internal(message: impl Into<String>) -> RouteError {
     (StatusCode::INTERNAL_SERVER_ERROR, message.into())
 }

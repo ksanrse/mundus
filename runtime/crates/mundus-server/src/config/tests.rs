@@ -113,16 +113,122 @@ fn status_node_flag_parses_and_is_refused_elsewhere() {
 #[test]
 fn peers_parses_with_data_dir_and_refuses_other_flags() {
     match parse(&args(&["peers", "--data-dir", "/tmp/d"])).expect("peers parses") {
-        Command::Peers(target) => {
+        Command::Peers(target, node) => {
             assert_eq!(target.data_dir.to_str(), Some("/tmp/d"));
+            assert_eq!(node, None);
         }
         other => panic!("expected peers, got {other:?}"),
     }
-    assert!(parse(&args(&["peers", "--node", "device-b"])).is_err());
+    // --node switches peers to the addressed peer's own list.
+    match parse(&args(&[
+        "peers",
+        "--node",
+        "device-b",
+        "--data-dir",
+        "/tmp/d",
+    ]))
+    .expect("peers --node parses")
+    {
+        Command::Peers(target, node) => {
+            assert_eq!(target.data_dir.to_str(), Some("/tmp/d"));
+            assert_eq!(node.as_deref(), Some("device-b"));
+        }
+        other => panic!("expected peers --node, got {other:?}"),
+    }
     assert!(parse(&args(&["peers", "--code-file", "/tmp/c"])).is_err());
     assert!(parse(&args(&["peers", "--test-ops"])).is_err());
     assert!(parse(&args(&["peers", "--bind", "lan"])).is_err());
     assert!(parse(&args(&["peers", "extra"])).is_err());
+}
+
+#[test]
+fn management_subcommands_parse_with_node() {
+    match parse(&args(&[
+        "sync",
+        "start",
+        "--node",
+        "device-b",
+        "--data-dir",
+        "/tmp/d",
+    ]))
+    .expect("sync start parses")
+    {
+        Command::SyncStart(target, node) => {
+            assert_eq!(target.data_dir.to_str(), Some("/tmp/d"));
+            assert_eq!(node, "device-b");
+        }
+        other => panic!("expected sync start, got {other:?}"),
+    }
+    assert!(matches!(
+        parse(&args(&["sync", "stop", "--node", "device-b"])).expect("sync stop parses"),
+        Command::SyncStop(_, node) if node == "device-b"
+    ));
+    assert!(matches!(
+        parse(&args(&["policy", "get", "--node", "device-b"])).expect("policy get parses"),
+        Command::PolicyGet(_, node) if node == "device-b"
+    ));
+    match parse(&args(&[
+        "policy",
+        "set",
+        "--node",
+        "device-b",
+        "--policy-file",
+        "/tmp/policy.json",
+    ]))
+    .expect("policy set parses")
+    {
+        Command::PolicySet(_, node, file) => {
+            assert_eq!(node, "device-b");
+            assert_eq!(file.to_str(), Some("/tmp/policy.json"));
+        }
+        other => panic!("expected policy set, got {other:?}"),
+    }
+    assert!(matches!(
+        parse(&args(&["revoke", "device-x", "--node", "device-b"])).expect("revoke parses"),
+        Command::Revoke(_, node, device) if node == "device-b" && device == "device-x"
+    ));
+    assert!(matches!(
+        parse(&args(&["device", "disable", "device-x", "--node", "device-b"]))
+            .expect("device disable parses"),
+        Command::DeviceDisable(_, node, device) if node == "device-b" && device == "device-x"
+    ));
+    match parse(&args(&[
+        "diag",
+        "--node",
+        "device-b",
+        "--object-id",
+        "obj-1",
+        "--unit",
+        "title",
+    ]))
+    .expect("diag parses")
+    {
+        Command::Diag(_, node, object_id, unit) => {
+            assert_eq!(node, "device-b");
+            assert_eq!(object_id, "obj-1");
+            assert_eq!(unit.as_deref(), Some("title"));
+        }
+        other => panic!("expected diag, got {other:?}"),
+    }
+}
+
+#[test]
+fn management_subcommands_refuse_missing_and_extra_arguments() {
+    for argv in [
+        &["sync", "start"][..],
+        &["sync", "bogus", "--node", "b"][..],
+        &["policy", "set", "--node", "b"][..],
+        &["policy", "bogus", "--node", "b"][..],
+        &["revoke", "--node", "b"][..],
+        &["device", "disable", "--node", "b"][..],
+        &["device", "bogus", "x", "--node", "b"][..],
+        &["diag", "--node", "b"][..],
+        &["diag", "--node", "b", "--object-id", "o", "--bind", "lan"][..],
+        &["sync", "start", "--node", "b", "--test-ops"][..],
+        &["sync", "start", "--node", "b", "extra"][..],
+    ] {
+        assert!(parse(&args(argv)).is_err(), "accepted {argv:?}");
+    }
 }
 
 #[test]
