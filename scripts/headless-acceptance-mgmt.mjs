@@ -9,10 +9,18 @@
 // limit; both scripts share the same conventions: isolated temp dirs,
 // loopback binds, pairing driven through the shipped CLI, no real profile.
 //
-// Every endpoint runs with MUNDUS_AUTH_SECRET set: the mgmt_v1 capability is
-// only selected when the capability negotiation is HMAC-authenticated, so an
-// unauthenticated pair would correctly never negotiate management. The
-// secret is a public test value, not a credential.
+// Every endpoint runs with NO MUNDUS_AUTH_SECRET: since pairing-derived
+// negotiation authentication, the trust confirmed at pairing (the iroh
+// connection key matched against the device-id binding persisted at pairing)
+// authenticates the capability negotiation, so mgmt_v1 is negotiated and
+// `status --node` works immediately after pairing with no manual secret.
+// Dedicated scenarios below still cover the legacy secret (added after
+// pairing, and mismatched between the sides) and a revoked peer.
+//
+// Set MUNDUS_SERVER_BASE_BIN to a pre-change mundus-server binary to also run
+// the existing-pair compatibility scenario (base pair upgraded in place) — it
+// lives in scripts/headless-acceptance-pairing-compat.mjs because this file is
+// near the repo's 500-line source-size limit.
 //
 // Run: MUNDUS_SERVER_BIN=.../mundus-server.exe MUNDUS_LOCK_PERMISSIONS_DISABLED=1 \
 //      node scripts/headless-acceptance-mgmt.mjs
@@ -64,14 +72,33 @@ function db(dir, sql, params = []) {
 
 const object = (dir, id) => db(dir, "SELECT id FROM objects WHERE id=?", [id])[0];
 
-function cli(args) {
-  return spawnSync(binary, args, { encoding: "utf8", timeout: 40000 });
+// Read-write counterpart of db() for the revocation scenario: the endpoint is
+// stopped first, so no live connection holds the database.
+function dbExec(dir, sql, params = []) {
+  const python = [
+    "import sqlite3,json,sys",
+    "c=sqlite3.connect(sys.argv[1])",
+    "c.execute(sys.argv[2],json.loads(sys.argv[3]))",
+    "c.commit()",
+    "c.close()",
+  ].join(";");
+  const result = spawnSync(
+    "python3",
+    ["-c", python, join(dir, "ark.db"), sql, JSON.stringify(params)],
+    { encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+}
+
+function cli(args, bin = binary) {
+  return spawnSync(bin, args, { encoding: "utf8", timeout: 40000 });
 }
 
 class Endpoint {
-  constructor(name, deviceId) {
+  constructor(name, deviceId, bin = binary) {
     this.name = name;
     this.deviceId = deviceId;
+    this.bin = bin;
     this.dir = join(root, name);
     this.child = null;
     this.lock = null;
@@ -84,8 +111,18 @@ class Endpoint {
   async start() {
     this.exited = false;
     this.stderrLog = "";
+    // No MUNDUS_AUTH_SECRET anywhere unless a scenario explicitly sets it
+    // through extraEnv: the main scenarios prove pairing-derived auth.
+    const env = {
+      ...process.env,
+      MUNDUS_SPACE_ID: "headless-mgmt-acceptance",
+      // Test hatch that admits the mgmt_hold fault-injection op.
+      MUNDUS_MGMT_TEST_OPS: "1",
+      ...this.extraEnv,
+    };
+    if (!this.extraEnv.MUNDUS_AUTH_SECRET) delete env.MUNDUS_AUTH_SECRET;
     this.child = spawn(
-      binary,
+      this.bin,
       [
         "--data-dir",
         this.dir,
@@ -100,16 +137,7 @@ class Endpoint {
         "info",
       ],
       {
-        env: {
-          ...process.env,
-          MUNDUS_SPACE_ID: "headless-mgmt-acceptance",
-          // Public test value: mgmt_v1 is only selected under HMAC-
-          // authenticated capability negotiation.
-          MUNDUS_AUTH_SECRET: "headless-mgmt-acceptance-secret",
-          // Test hatch that admits the mgmt_hold fault-injection op.
-          MUNDUS_MGMT_TEST_OPS: "1",
-          ...this.extraEnv,
-        },
+        env,
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
@@ -184,7 +212,7 @@ class Endpoint {
     return this.testOp({ op: "put", id, title });
   }
   async pairViaCli(codeFile) {
-    const result = cli(["pair", "--code-file", codeFile, "--data-dir", this.dir]);
+    const result = cli(["pair", "--code-file", codeFile, "--data-dir", this.dir], this.bin);
     assert.equal(result.status, 0, `pair CLI failed: ${result.stderr}`);
   }
   async stop() {
@@ -204,7 +232,7 @@ class Endpoint {
     assert.equal(result.code, 0, `${this.name} exit ${JSON.stringify(result)}`);
   }
   async stopViaCli() {
-    const result = cli(["stop", "--data-dir", this.dir]);
+    const result = cli(["stop", "--data-dir", this.dir], this.bin);
     assert.equal(result.status, 0, `stop CLI failed: ${result.stderr}`);
     await waitFor(() => this.exited, `${this.name} exit after CLI stop`, 15000);
   }
@@ -214,7 +242,7 @@ const peerTicketFile = (dir) => join(dir, "mundus-server-peer-ticket.json");
 
 // `status --node` through the shipped CLI: exit code + parsed stdout envelope.
 function nodeStatusCli(endpoint, node) {
-  const result = cli(["status", "--node", node, "--data-dir", endpoint.dir]);
+  const result = cli(["status", "--node", node, "--data-dir", endpoint.dir], endpoint.bin);
   let body = null;
   try {
     body = JSON.parse(result.stdout);
@@ -247,7 +275,9 @@ try {
   await waitFor(() => existsSync(peerTicketFile(b.dir)), "pump-persisted peer ticket on B", 45000);
   await a.put("obj-mgmt-seed", "seed");
   await waitFor(() => object(b.dir, "obj-mgmt-seed"), "seed catch-up on B", 45000);
-  console.log("PASS setup: A<->B paired over iroh with authenticated negotiation");
+  console.log(
+    "PASS setup: A<->B paired over iroh with NO auth secret (pairing-derived negotiation auth)",
+  );
 
   // Device C pairs and is declined by A (scenario 16's unpaired peer).
   await c.start();
@@ -380,6 +410,65 @@ try {
   const restored = nodeStatusCli(a, "device-b");
   assert.equal(restored.code, 0, `A->B(restored) exit ${restored.code}: ${restored.stdout}`);
   console.log("PASS 18 restore: mgmt works again without the gate");
+
+  // ── Scenario 22: the legacy secret added AFTER pairing — even mismatched ──
+  // ── between the sides — must not break re-admission or mgmt. ────────────
+  await a.stopViaCli();
+  await b.stopViaCli();
+  a.extraEnv = { MUNDUS_AUTH_SECRET: "late-secret-a" };
+  b.extraEnv = { MUNDUS_AUTH_SECRET: "late-secret-b" };
+  await a.start();
+  await b.start();
+  await a.put("obj-mgmt-late-secret", "late secret");
+  await waitFor(
+    () => object(b.dir, "obj-mgmt-late-secret"),
+    "re-admission with late mismatched secrets",
+    60000,
+  );
+  const lateAb = nodeStatusCli(a, "device-b");
+  assert.equal(lateAb.code, 0, `A->B(late secret) exit ${lateAb.code}: ${lateAb.stdout}`);
+  const lateBa = nodeStatusCli(b, "device-a");
+  assert.equal(lateBa.code, 0, `B->A(late secret) exit ${lateBa.code}: ${lateBa.stdout}`);
+  console.log(
+    "PASS 22 secret added after pairing (mismatched) keeps re-admission and mgmt working",
+  );
+  await a.stopViaCli();
+  await b.stopViaCli();
+  a.extraEnv = {};
+  b.extraEnv = {};
+  await a.start();
+  await b.start();
+
+  // ── Scenario 23: a revoked peer is refused in both directions. ──────────
+  // Reproduces the «Отключить» persistence (blacklist + pairing-key binding
+  // + known-peer record removed) on A's database while A is stopped, since
+  // no admin API exists headless. A must NOT silently re-admit B: the Hello
+  // is parked as a new pairing request and every mgmt path fails closed.
+  await a.stopViaCli();
+  dbExec(
+    a.dir,
+    "INSERT INTO sync_kv (key, value) VALUES ('sync.removed_peers', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    [JSON.stringify(["device-b"])],
+  );
+  dbExec(
+    a.dir,
+    "INSERT INTO sync_kv (key, value) VALUES ('sync.peer_transport_keys', '{}') ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+  );
+  dbExec(
+    a.dir,
+    "INSERT INTO sync_kv (key, value) VALUES ('sync.peers', '[]') ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+  );
+  await a.start();
+  await waitFor(
+    () => a.stderrLog.includes("pairing request from device-b"),
+    "A parks the revoked B hello instead of re-admitting it",
+    60000,
+  );
+  const revAb = nodeStatusCli(a, "device-b");
+  assert.equal(revAb.code, 4, `A->B(revoked) exit ${revAb.code}: ${revAb.stdout}`);
+  const revBa = nodeStatusCli(b, "device-a");
+  assert.equal(revBa.code, 4, `B->A(revoked) exit ${revBa.code}: ${revBa.stdout}`);
+  console.log("PASS 23 revoked peer refused in both directions (exit 4)");
 
   await a.stopViaCli();
   await b.stopViaCli();
