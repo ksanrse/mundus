@@ -28,7 +28,7 @@ const TARGETS = {
 // One product, one version (KOS-233): the server carries the Desktop product
 // version, so its BOM reads the win pin — the version pin file grows no
 // linux key and no version or tag changes.
-const VERSION_CHANNEL = { win: "win", mac: "mac", linux: "win", "win-server": "win" };
+export const VERSION_CHANNEL = { win: "win", mac: "mac", linux: "win", "win-server": "win" };
 // The BOM id names the deliverable: desktop installer vs headless server.
 const PRODUCT = {
   win: "mundus-desktop",

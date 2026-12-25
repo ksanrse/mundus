@@ -10,6 +10,8 @@
 //   desktop/release/mundus-server-<version>-linux-x86_64.tar.gz
 //   desktop/release/mundus-server-<version>-linux-x86_64.tar.gz.sha512
 //   desktop/release/mundus-server-bom-<version>-linux.json
+//   desktop/release/manifest.json          (KOS-350 release manifest)
+//   desktop/release/release-receipt.v2.json (local build→publish handoff)
 //
 // Reproducibility: entries sorted by name, uid/gid 0, mtimes pinned to
 // SOURCE_DATE_EPOCH (default: the HEAD commit time), and the gzip stream
@@ -17,8 +19,8 @@
 // bytes, on any machine. The version is the product version (the win pin,
 // KOS-233 one-product-one-version; MUNDUS_BUILD_VERSION overrides it for a
 // nightly) and the BOM is derived from the checkout like every other
-// platform's. Nothing here publishes: the tarball is a local/CI artifact
-// until the server has a publish channel of its own.
+// platform's. Nothing here publishes: the tarball, manifest and receipt are
+// local/CI artifacts handed to publish-release.mjs --platform linux.
 //
 // The optional --skip-if-no-bin-target remains for isolated fixtures; release
 // jobs build the real target and fail closed when it is absent.
@@ -30,6 +32,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { deriveReleaseBom } from "./release-bom.mjs";
+import { emitReleaseFeeds } from "./release-feeds.mjs";
+import { createReceipt, RELEASE_RECEIPT_FILE, writeReceipt } from "./release-receipt.mjs";
 import { readReleaseVersion } from "./release-version.mjs";
 import { fail } from "./release-utils.mjs";
 
@@ -168,7 +172,32 @@ export async function buildServerTarball({
   writeFileSync(`${file}.sha512`, `${sha512}  ${stem}.tar.gz\n`);
   writeFileSync(path.join(outDir, `mundus-server-bom-${version}-linux.json`), bom.bytes);
   rmSync(stageParent, { recursive: true, force: true });
-  return { skipped: false, file, sha512, size: packed.length, version, stem };
+
+  // KOS-350: the publish handoff needs manifest.json + a local receipt, the
+  // same pair build-desktop.mjs emits for win/mac. The receipt and manifest
+  // stay local — publish-release.mjs --platform linux uploads tarball +
+  // manifest and merges platforms.linux into the release.
+  const { files } = await emitReleaseFeeds({
+    outputDir: outDir,
+    platform: SERVER_PLATFORM,
+    version,
+    bom,
+    installerFile: file,
+    log,
+  });
+  const receipt = await createReceipt({
+    outputDir: outDir,
+    platform: SERVER_PLATFORM,
+    version,
+    currentCommit: commit,
+    bom,
+    files,
+  });
+  const receiptPath = path.join(outDir, RELEASE_RECEIPT_FILE);
+  await writeReceipt(receiptPath, receipt);
+  log(`Release manifest + receipt emitted for the publish handoff: ${receiptPath}`);
+
+  return { skipped: false, file, sha512, size: packed.length, version, stem, receiptPath };
 }
 
 /** HEAD commit time, the default SOURCE_DATE_EPOCH for reproducible packs. */

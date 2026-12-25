@@ -193,8 +193,17 @@ test("publish set is the installer + manifest.json, nothing else", async () => {
   assert.equal(macFiles[1], merged);
   await rm(path.join(mac, "Mundus-1.2.3.dmg"));
   assert.throws(() => publishAssetPaths(macArgs), /missing publish artifact/);
+  const linux = await publishDir("linux", [
+    "mundus-server-1.2.3-linux-x86_64.tar.gz",
+    "manifest.json",
+  ]);
+  assert.deepEqual(
+    names(publishAssetPaths({ platform: "linux", version: "1.2.3", outputDir: linux })),
+    ["mundus-server-1.2.3-linux-x86_64.tar.gz", "manifest.json"],
+  );
   await rm(win, { recursive: true, force: true });
   await rm(mac, { recursive: true, force: true });
+  await rm(linux, { recursive: true, force: true });
 });
 
 test("fetchReleaseManifest returns null without the asset and fails closed on gh errors", async () => {
@@ -230,7 +239,9 @@ test("RELEASE_REPOS.mac points at cortex, not desktop-mac (KOS-349)", async () =
   const { RELEASE_REPOS, releaseTarget } = await import("./release-repos.mjs");
   assert.equal(RELEASE_REPOS.win, "makekosmos/cortex");
   assert.equal(RELEASE_REPOS.mac, "makekosmos/cortex");
+  assert.equal(RELEASE_REPOS.linux, "makekosmos/cortex");
   assert.equal(releaseTarget("mac").manifestFile, "manifest.json");
+  assert.equal(releaseTarget("linux").manifestFile, "manifest.json");
   assert.notEqual(RELEASE_REPOS.mac, "makekosmos/desktop-mac");
 });
 
@@ -280,6 +291,28 @@ test("nightly mac publish runs on Linux after the Windows release (KOS-350)", as
   assert.match(publishBlock, /runs-on: ubuntu-latest/);
   assert.match(publishBlock, /name: release-mac/);
   assert.match(publishBlock, /publish-release\.mjs --platform mac/);
+});
+
+// The Linux server publish mirrors the mac publish pattern: a cheap Linux
+// runner starts after `release` (Windows created the release + manifest.json)
+// and after `release-linux-server` (the tarball + manifest + receipt handoff),
+// then merges platforms.linux into the release manifest.
+test("nightly Linux server publish runs after the Windows release (KOS-350)", async () => {
+  const workflow = await readFile(
+    path.join(scripts, "..", "..", ".github", "workflows", "nightly-release.yml"),
+    "utf8",
+  );
+  const publishBlock = workflow.split("publish-linux-server:")[1];
+  assert.ok(publishBlock, "publish-linux-server job exists");
+  assert.match(publishBlock, /needs: \[plan, release, release-linux-server\]/);
+  assert.match(publishBlock, /runs-on: ubuntu-latest/);
+  assert.match(publishBlock, /name: release-linux-server/);
+  assert.match(publishBlock, /publish-release\.mjs --platform linux/);
+  assert.match(publishBlock, /just verify-channel-linux/);
+  // The build job uploads the tarball + manifest + receipt for the handoff.
+  const buildBlock = workflow.split("release-linux-server:")[1].split("publish-linux-server:")[0];
+  assert.match(buildBlock, /desktop\/release\/manifest\.json/);
+  assert.match(buildBlock, /desktop\/release\/release-receipt\.v2\.json/);
 });
 
 // A runner image carries no `just`, so a job that invokes a recipe must install
