@@ -95,6 +95,34 @@ pub(crate) async fn available_sync_port(bind: SyncBind) -> Result<u16, String> {
     Ok(port)
 }
 
+/// Resolve the sync port for this boot: reuse the persisted port when one
+/// is stored and still bindable, otherwise allocate a fresh ephemeral port
+/// and persist it. A stable port keeps the iroh endpoint address — and
+/// therefore every peer's stored ticket — valid across restarts; without it
+/// a restarted loopback node (relays disabled, no discovery) is unreachable
+/// at its old ticket forever.
+pub(crate) async fn resolve_sync_port(
+    data_dir: &std::path::Path,
+    bind: SyncBind,
+) -> Result<u16, String> {
+    if let Some(persisted) = crate::lock::read_sync_port(data_dir) {
+        // Confirm the persisted port is still free before committing to it.
+        if TcpListener::bind(bind.ws_bind_addr(persisted))
+            .await
+            .is_ok()
+        {
+            return Ok(persisted);
+        }
+        tracing::warn!(
+            port = persisted,
+            "persisted sync port is no longer available; allocating a fresh one"
+        );
+    }
+    let port = available_sync_port(bind).await?;
+    crate::lock::write_sync_port(data_dir, port);
+    Ok(port)
+}
+
 pub(crate) async fn start_sync(
     ark: &Arc<ArkHost>,
     device_id: &str,

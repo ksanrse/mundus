@@ -47,6 +47,7 @@ fn iroh_config(
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     }
 }
 

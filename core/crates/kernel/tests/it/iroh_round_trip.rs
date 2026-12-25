@@ -86,6 +86,7 @@ async fn iroh_round_trip() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
 
     transport_b
@@ -110,6 +111,7 @@ async fn iroh_round_trip() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
 
     transport_a

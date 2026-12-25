@@ -205,6 +205,10 @@ pub(crate) async fn handle_start_sync(
             relay_mode: iroh_relay_mode,
             auth_secret: auth_secret.clone(),
             bind,
+            // The same stable port the WS server binds (TCP vs UDP — no
+            // conflict). A fixed port keeps the iroh endpoint address, and
+            // therefore every peer's stored ticket, valid across restarts.
+            bind_port: Some(ws_port),
         }));
         // SyncSessionConfig.relay_url is unused by `with_transport` (only
         // `SyncSession::new` reads it to build a `RelayTransport`) — pass an

@@ -44,6 +44,12 @@ pub struct IrohConfig {
     /// (LAN/NAT traversal); `Loopback` — тесты: сокеты слушают только
     /// 127.0.0.1 / ::1 и не провоцируют firewall-промпт.
     pub bind: SyncBind,
+    /// UDP port the endpoint binds. `None` => ephemeral (port 0). A stable
+    /// port keeps the endpoint address — and therefore every peer's stored
+    /// ticket — valid across process restarts; without it a restarted
+    /// loopback node (relays disabled, no discovery) is unreachable at its
+    /// old ticket forever.
+    pub bind_port: Option<u16>,
 }
 
 // ---------------------------------------------------------------------------

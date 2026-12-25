@@ -125,6 +125,7 @@ async fn iroh_bidirectional_burst_no_desync() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
 
     transport_b
@@ -150,6 +151,7 @@ async fn iroh_bidirectional_burst_no_desync() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
 
     transport_a
