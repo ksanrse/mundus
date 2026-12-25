@@ -57,6 +57,8 @@ fn node_management_routes_are_post_only_and_path_addressed() {
     for (path, op) in [
         ("/v1/node/sync/start", NodeOp::SyncStart),
         ("/v1/node/sync/stop", NodeOp::SyncStop),
+        ("/v1/node/sync/pause", NodeOp::SyncPause),
+        ("/v1/node/sync/resume", NodeOp::SyncResume),
         ("/v1/node/policy/get", NodeOp::PolicyGet),
         ("/v1/node/policy/set", NodeOp::PolicySet),
         ("/v1/node/peers", NodeOp::Peers),

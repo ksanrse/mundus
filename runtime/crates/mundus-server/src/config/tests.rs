@@ -164,6 +164,14 @@ fn management_subcommands_parse_with_node() {
         Command::SyncStop(_, node) if node == "device-b"
     ));
     assert!(matches!(
+        parse(&args(&["sync", "pause", "--node", "device-b"])).expect("sync pause parses"),
+        Command::SyncPause(_, node) if node == "device-b"
+    ));
+    assert!(matches!(
+        parse(&args(&["sync", "resume", "--node", "device-b"])).expect("sync resume parses"),
+        Command::SyncResume(_, node) if node == "device-b"
+    ));
+    assert!(matches!(
         parse(&args(&["policy", "get", "--node", "device-b"])).expect("policy get parses"),
         Command::PolicyGet(_, node) if node == "device-b"
     ));

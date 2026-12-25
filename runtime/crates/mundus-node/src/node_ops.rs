@@ -7,6 +7,9 @@
 //! Route→wire-op mapping (the Manager's fixed contract, PR #370):
 //! - POST `/v1/node/sync/start`      → `sync.start`      (ack `{"accepted":true}`)
 //! - POST `/v1/node/sync/stop`       → `sync.stop`       (ack `{"accepted":true}`)
+//! - POST `/v1/node/sync/pause`      → `sync.pause`      (data plane pauses, the
+//!   iroh session and this management channel stay alive)
+//! - POST `/v1/node/sync/resume`     → `sync.resume`     (data plane restarts)
 //! - POST `/v1/node/policy/get`      → `sync.policy.get`
 //! - POST `/v1/node/policy/set`      → `sync.policy.set`  (body carries `policy`)
 //! - POST `/v1/node/peers`           → `sync.peers`
@@ -44,6 +47,8 @@ use crate::routes::{call, internal, mgmt_http_status, string_field, RouteError};
 pub(crate) enum NodeOp {
     SyncStart,
     SyncStop,
+    SyncPause,
+    SyncResume,
     PolicyGet,
     PolicySet,
     Peers,
@@ -59,6 +64,8 @@ pub(crate) enum NodeOp {
 pub(crate) const ROUTES: &[(&str, NodeOp)] = &[
     ("/v1/node/sync/start", NodeOp::SyncStart),
     ("/v1/node/sync/stop", NodeOp::SyncStop),
+    ("/v1/node/sync/pause", NodeOp::SyncPause),
+    ("/v1/node/sync/resume", NodeOp::SyncResume),
     ("/v1/node/policy/get", NodeOp::PolicyGet),
     ("/v1/node/policy/set", NodeOp::PolicySet),
     ("/v1/node/peers", NodeOp::Peers),
@@ -101,6 +108,8 @@ impl NodeOp {
         match self {
             NodeOp::SyncStart => "sync.start",
             NodeOp::SyncStop => "sync.stop",
+            NodeOp::SyncPause => "sync.pause",
+            NodeOp::SyncResume => "sync.resume",
             NodeOp::PolicyGet => "sync.policy.get",
             NodeOp::PolicySet => "sync.policy.set",
             NodeOp::Peers => "sync.peers",

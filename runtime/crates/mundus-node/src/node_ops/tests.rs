@@ -9,6 +9,8 @@ fn every_route_maps_to_its_wire_op() {
     let expected = [
         ("/v1/node/sync/start", NodeOp::SyncStart, "sync.start"),
         ("/v1/node/sync/stop", NodeOp::SyncStop, "sync.stop"),
+        ("/v1/node/sync/pause", NodeOp::SyncPause, "sync.pause"),
+        ("/v1/node/sync/resume", NodeOp::SyncResume, "sync.resume"),
         ("/v1/node/policy/get", NodeOp::PolicyGet, "sync.policy.get"),
         ("/v1/node/policy/set", NodeOp::PolicySet, "sync.policy.set"),
         ("/v1/node/peers", NodeOp::Peers, "sync.peers"),

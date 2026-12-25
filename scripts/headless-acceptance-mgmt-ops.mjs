@@ -1,23 +1,21 @@
 #!/usr/bin/env node
 // Headless acceptance harness for the remote node-management operations
 // (mgmt-ops contract v2): the loopback routes under /v1/node/* and the
-// mundus-server management subcommands (sync start|stop, policy get|set,
-// peers --node, revoke, device disable, diag), each relayed through the
-// local node to a paired peer over the iroh management channel.
+// mundus-server management subcommands (sync start|stop|pause|resume,
+// policy get|set, peers --node, revoke, device disable, diag), each relayed
+// through the local node to a paired peer over the iroh management channel.
+// Same conventions as the sibling harnesses: isolated temp dirs, loopback
+// binds, pairing driven through the shipped CLI, no real profile. Every
+// endpoint runs with MUNDUS_AUTH_SECRET set (a public test value, not a
+// credential): mgmt_v1 is only selected under HMAC-authenticated negotiation.
 //
-// Kept in a separate script from scripts/headless-acceptance-mgmt.mjs (the
-// status slice) and scripts/headless-acceptance.mjs (scenarios 1-13); both
-// share the same conventions: isolated temp dirs, loopback binds, pairing
-// driven through the shipped CLI, no real profile.
-//
-// Every endpoint runs with MUNDUS_AUTH_SECRET set: the mgmt_v1 capability is
-// only selected when the capability negotiation is HMAC-authenticated, so an
-// unauthenticated pair would correctly never negotiate management. The
-// secret is a public test value, not a credential.
-//
-// Requires the Ops-Core kernel operation sync.node.op (PR #371): against a
-// build without it every management route answers 500 and these scenarios
-// fail — run against an integration build that includes PRs #370/#371.
+// Requires the Ops-Core kernel operation sync.node.op (PR #371) plus its
+// pause/resume amend adding the wire ops sync.pause/sync.resume (in flight
+// at the time of writing): against a build without them the affected
+// scenarios fail — run against an integration build that includes both.
+// The pause scenario asserts the documented amend semantics: pause keeps
+// the iroh session and the management channel alive while the data plane
+// stops; resume restarts the data plane.
 //
 // Run: MUNDUS_SERVER_BIN=.../mundus-server.exe MUNDUS_LOCK_PERMISSIONS_DISABLED=1 \
 //      node scripts/headless-acceptance-mgmt-ops.mjs
@@ -53,8 +51,7 @@ async function waitFor(predicate, description, timeoutMs = 30000) {
 function db(dir, sql, params = []) {
   const python = [
     "import sqlite3,json,sys",
-    "c=sqlite3.connect(sys.argv[1],uri=True)",
-    "c.row_factory=sqlite3.Row",
+    "c=sqlite3.connect(sys.argv[1],uri=True);c.row_factory=sqlite3.Row",
     "rows=c.execute(sys.argv[2],json.loads(sys.argv[3])).fetchall()",
     "print(json.dumps([dict(r) for r in rows]))",
   ].join(";");
@@ -91,17 +88,12 @@ class Endpoint {
     this.child = spawn(
       binary,
       [
-        "--data-dir",
-        this.dir,
-        "--bind",
-        "loopback",
-        "--device-id",
-        this.deviceId,
-        "--device-name",
-        this.name,
+        `--data-dir=${this.dir}`,
+        "--bind=loopback",
+        `--device-id=${this.deviceId}`,
+        `--device-name=${this.name}`,
         "--test-ops",
-        "--log-level",
-        "info",
+        "--log-level=info",
       ],
       {
         env: {
@@ -178,31 +170,18 @@ class Endpoint {
   pairDecline(deviceId) {
     return this.ok("/v1/sync/pair/decline", { body: { device_id: deviceId } });
   }
-  testOp(body) {
-    return this.ok("/v1/test/ops", { body });
-  }
   put(id, title) {
-    return this.testOp({ op: "put", id, title });
+    return this.ok("/v1/test/ops", { body: { op: "put", id, title } });
   }
   async pairViaCli(codeFile) {
     const result = cli(["pair", "--code-file", codeFile, "--data-dir", this.dir]);
     assert.equal(result.status, 0, `pair CLI failed: ${result.stderr}`);
   }
+  // The shipped CLI stop is the cross-platform graceful path (the same one
+  // the win32 branch of the sibling harnesses uses).
   async stop() {
     if (!this.child || this.exited) return;
-    if (process.platform === "win32") {
-      await this.stopViaCli();
-      return;
-    }
-    const exited = this.exitPromise;
-    this.child.kill("SIGTERM");
-    const result = await Promise.race([exited, sleep(15000).then(() => null)]);
-    if (!result) {
-      this.child.kill("SIGKILL");
-      await exited;
-      throw new Error(`${this.name} did not exit after SIGTERM`);
-    }
-    assert.equal(result.code, 0, `${this.name} exit ${JSON.stringify(result)}`);
+    await this.stopViaCli();
   }
   async stopViaCli() {
     const result = cli(["stop", "--data-dir", this.dir]);
@@ -213,8 +192,14 @@ class Endpoint {
 
 const peerTicketFile = (dir) => join(dir, "mundus-server-peer-ticket.json");
 
-// A management CLI run: exit code + parsed stdout (the management commands
-// print one redacted JSON document).
+// Wait until `endpoint` shows `deviceId` as an incoming pairing request.
+async function pendingOn(endpoint, deviceId) {
+  const isPending = async () =>
+    (await endpoint.snapshot()).incoming_pairing_requests.some((p) => p.device_id === deviceId);
+  await waitFor(isPending, `${deviceId} pending on ${endpoint.name}`);
+}
+
+// A management CLI run: exit code + parsed stdout (one redacted JSON document).
 function mgmtCli(endpoint, args) {
   const result = cli([...args, "--data-dir", endpoint.dir]);
   let body = null;
@@ -228,25 +213,22 @@ function mgmtCli(endpoint, args) {
 
 const a = new Endpoint("a", "device-a"),
   b = new Endpoint("b", "device-b"),
-  c = new Endpoint("c", "device-c");
+  c = new Endpoint("c", "device-c"),
+  d = new Endpoint("d", "device-d");
 let succeeded = false;
 try {
   await a.start();
   await b.start();
 
-  // ── Setup: pair A<->B through the shipped CLI, exactly like the mgmt ──
-  // ── harness; the ops scenarios build on a real admitted iroh session. ──
+  // ── Setup: pair A<->B through the shipped CLI, as in the mgmt harness. ──
   const shown = await a.pairShow();
   const codeFile = join(root, "manager-code.txt");
   await writeFile(codeFile, shown.pairing_ticket, { mode: 0o600 });
   await chmod(codeFile, 0o600);
   await b.pairViaCli(codeFile);
-  await waitFor(async () => {
-    const snapshot = await a.snapshot();
-    return snapshot.incoming_pairing_requests.some((peer) => peer.device_id === "device-b");
-  }, "B pending on A");
+  await pendingOn(a, "device-b");
   await a.pairAccept("device-b");
-  await waitFor(() => existsSync(peerTicketFile(b.dir)), "pump-persisted peer ticket on B", 45000);
+  await waitFor(() => existsSync(peerTicketFile(b.dir)), "peer ticket on B", 45000);
   await a.put("obj-ops-seed", "seed");
   await waitFor(() => object(b.dir, "obj-ops-seed"), "seed catch-up on B", 45000);
   console.log("PASS setup: A<->B paired over iroh with authenticated negotiation");
@@ -254,27 +236,36 @@ try {
   // Device C pairs and is declined by A (the unpaired stranger below).
   await c.start();
   await c.pairViaCli(codeFile);
-  await waitFor(async () => {
-    const snapshot = await a.snapshot();
-    return snapshot.incoming_pairing_requests.some((peer) => peer.device_id === "device-c");
-  }, "C pending on A");
+  await pendingOn(a, "device-c");
   await a.pairDecline("device-c");
   await waitFor(
     async () => {
       const health = await c.request("/v1/health");
       return String(health.body.data.last_error ?? "").includes("declined");
     },
-    "C pump observes the decline",
+    "C decline observed",
     45000,
   );
   await c.stop();
   console.log("PASS setup: device C declined by A");
+
+  // Device D pairs with A (the disable victim: a peer that HAS access).
+  await d.start();
+  await d.pairViaCli(codeFile);
+  await pendingOn(a, "device-d");
+  await a.pairAccept("device-d");
+  await waitFor(() => existsSync(peerTicketFile(d.dir)), "peer ticket on D", 45000);
+  await d.put("obj-ops-d-seed", "d seed");
+  await waitFor(() => object(a.dir, "obj-ops-d-seed"), "D seed catch-up on A", 45000);
+  console.log("PASS setup: device D paired with A and replicating");
 
   // ── Permission refusals: the unpaired target is refused for EVERY op. ──
   const policyDoc = { profile_id: "headless-ops", name: "Headless Ops", active: true, rules: [] };
   const refusals = [
     ["/v1/node/sync/start", { node: "device-c" }],
     ["/v1/node/sync/stop", { node: "device-c" }],
+    ["/v1/node/sync/pause", { node: "device-c" }],
+    ["/v1/node/sync/resume", { node: "device-c" }],
     ["/v1/node/policy/get", { node: "device-c" }],
     ["/v1/node/policy/set", { node: "device-c", policy: policyDoc }],
     ["/v1/node/peers", { node: "device-c" }],
@@ -284,19 +275,28 @@ try {
     ["/v1/node/diag/storage", { node: "device-c" }],
     ["/v1/node/diag/conflicts", { node: "device-c", object_id: "obj-ops-seed" }],
   ];
+  let pauseResumeAvailable = true;
   for (const [path, body] of refusals) {
     const r = await a.request(path, { body });
+    if (path.endsWith("/sync/pause") || path.endsWith("/sync/resume")) {
+      // Probe: without the ops-core amend the kernel answers unknown_operation.
+      if (r.status === 400 && /unknown_operation/.test(String(r.body.error ?? ""))) {
+        pauseResumeAvailable = false;
+        continue;
+      }
+    }
     assert.equal(r.status, 403, `${path}: ${JSON.stringify(r.body)}`);
     assert.match(String(r.body.error ?? ""), /unauthorized/, `${path}: ${JSON.stringify(r.body)}`);
+  }
+  if (!pauseResumeAvailable) {
+    console.log("SKIP pause/resume: ops-core amend (sync.pause/sync.resume) not in this build");
   }
   const unknown = await a.request("/v1/node/peers", { body: { node: "device-zzz" } });
   assert.equal(unknown.status, 504, JSON.stringify(unknown.body));
   assert.match(String(unknown.body.error ?? ""), /peer_offline/);
-  console.log(
-    "PASS refusals: unpaired target refused for every op (403), unknown node peer_offline (504)",
-  );
+  console.log("PASS refusals: unpaired target refused for every op (403), unknown -> 504");
 
-  // ── Closed contract: foreign, smuggled and missing fields -> 400. ──
+  // ── Closed contract: foreign, smuggled, missing fields -> 400. ──
   const smuggled = await a.request("/v1/node/diag/summary", {
     body: { node: "device-b", object_id: "obj-ops-seed" },
   });
@@ -315,7 +315,7 @@ try {
   assert.match(String(missingField.body.error ?? ""), /device_id is required/);
   console.log("PASS closed contract: foreign/smuggled/missing fields refused with 400");
 
-  // ── Remote peers list: the target's own connected peers (HTTP + CLI). ──
+  // ── Remote peers list: the target's own peers (HTTP + CLI). ──
   const peers = await a.ok("/v1/node/peers", { body: { node: "device-b" } });
   assert.ok(Array.isArray(peers), JSON.stringify(peers));
   assert.ok(
@@ -327,7 +327,7 @@ try {
   assert.match(peersCli.stdout, /device-a/, peersCli.stdout);
   console.log("PASS peers: remote list returns the target's own peers (HTTP + CLI)");
 
-  // ── Diagnostics: summary, storage, conflicts (HTTP + CLI composite). ──
+  // ── Diagnostics: summary, storage, conflicts (HTTP + CLI). ──
   const summary = await a.ok("/v1/node/diag/summary", {
     body: { node: "device-b", range_start: "2020-01-01", range_end: "2099-01-01" },
   });
@@ -342,10 +342,7 @@ try {
   assert.ok(conflicts.conflicts && typeof conflicts.conflicts === "object");
   const diagCli = mgmtCli(a, ["diag", "--node", "device-b", "--object-id", "obj-ops-seed"]);
   assert.equal(diagCli.code, 0, diagCli.stdout + diagCli.stderr);
-  assert.ok(
-    diagCli.body?.summary && diagCli.body?.storage && diagCli.body?.conflicts,
-    diagCli.stdout,
-  );
+  assert.ok(diagCli.body?.summary && diagCli.body?.storage && diagCli.body?.conflicts);
   console.log("PASS diag: summary/storage/conflicts return data (HTTP + CLI composite)");
 
   // ── Policy get/set round-trip on the target's local profile (HTTP+CLI). ──
@@ -357,16 +354,14 @@ try {
   // The kernel enforces optimistic concurrency on the device revision: the
   // second write must name the revision the first write created (1).
   const cliPolicyFile = join(root, "policy.json");
-  await writeFile(
-    cliPolicyFile,
-    JSON.stringify({
-      profile_id: "headless-ops",
-      name: "Headless Ops CLI",
-      active: true,
-      expected_revision: 1,
-      rules: [],
-    }),
-  );
+  const cliDoc = {
+    profile_id: "headless-ops",
+    name: "Headless Ops CLI",
+    active: true,
+    expected_revision: 1,
+    rules: [],
+  };
+  await writeFile(cliPolicyFile, JSON.stringify(cliDoc));
   const setCli = mgmtCli(a, [
     "policy",
     "set",
@@ -379,67 +374,83 @@ try {
   const getCli = mgmtCli(a, ["policy", "get", "--node", "device-b"]);
   assert.equal(getCli.code, 0, getCli.stdout + getCli.stderr);
   assert.match(getCli.stdout, /Headless Ops CLI/, getCli.stdout);
-  // Deactivate the profile again: an active empty-rules profile filters
-  // all sync, and the later scenarios need data flow. The kernel enforces
-  // optimistic concurrency, so read the current revision first.
+  // Deactivate the profile again: an active empty-rules profile filters all
+  // sync, and later scenarios need data flow (revision read for concurrency).
   const current = await a.ok("/v1/node/policy/get", { body: { node: "device-b" } });
-  await a.ok("/v1/node/policy/set", {
-    body: {
-      node: "device-b",
-      policy: {
-        profile_id: current.profileId,
-        name: current.name,
-        active: false,
-        expected_revision: current.revision,
-        rules: [],
-      },
-    },
-  });
+  const offDoc = {
+    profile_id: current.profileId,
+    name: current.name,
+    active: false,
+    expected_revision: current.revision,
+    rules: [],
+  };
+  await a.ok("/v1/node/policy/set", { body: { node: "device-b", policy: offDoc } });
   await a.put("obj-ops-policy-restore", "policy restore");
-  await waitFor(
-    () => object(b.dir, "obj-ops-policy-restore"),
-    "data flow restored after the policy deactivate",
-    45000,
-  );
+  await waitFor(() => object(b.dir, "obj-ops-policy-restore"), "flow restored", 45000);
   console.log("PASS policy: get/set round-trip on the target's local profile (HTTP + CLI)");
 
-  // ── Remote sync start (restart while running): ack accepted:true, then ──
-  // ── the target re-admits and data flows again. ────────────────────────
+  // ── Remote sync start: ack accepted:true, then the target re-admits. ──
   const startCli = mgmtCli(a, ["sync", "start", "--node", "device-b"]);
   assert.equal(startCli.code, 0, startCli.stdout + startCli.stderr);
   assert.equal(startCli.body?.accepted, true, startCli.stdout);
   await a.put("obj-ops-after-start", "after start");
-  await waitFor(
-    () => object(b.dir, "obj-ops-after-start"),
-    "B re-admitted after remote sync start",
-    60000,
-  );
+  await waitFor(() => object(b.dir, "obj-ops-after-start"), "B re-admitted after start", 60000);
   console.log("PASS sync start: ack accepted:true, target restarted and re-admitted (CLI)");
 
-  // ── Remote sync stop: ack accepted:true and the target's sync stops; ──
-  // ── a further remote op against the stopped target fails closed. ──────
+  // ── Remote sync stop: ack accepted:true, target stops, ops fail closed. ──
   const stop = await a.ok("/v1/node/sync/stop", { body: { node: "device-b" } });
   assert.equal(stop.accepted, true, JSON.stringify(stop));
   await waitFor(async () => (await b.snapshot()).running === false, "B sync stopped", 30000);
   const startStopped = mgmtCli(a, ["sync", "start", "--node", "device-b"]);
   assert.equal(startStopped.code, 4, startStopped.stdout + startStopped.stderr);
-  console.log(
-    "PASS sync stop: ack accepted:true, target stopped, further ops fail closed (exit 4)",
-  );
+  console.log("PASS sync stop: ack accepted:true, target stopped, further ops fail closed");
 
-  // ── Reconnect after restart: restart B's process; the persisted ticket ──
-  // ── re-admits it and management (sync control + diag) works again. ────
+  // ── Reconnect after restart: B's persisted ticket re-admits it. ──
   await b.stopViaCli();
   await b.start();
   await a.put("obj-ops-after-restart", "after restart");
-  await waitFor(
-    () => object(b.dir, "obj-ops-after-restart"),
-    "B re-admitted after process restart",
-    60000,
-  );
+  await waitFor(() => object(b.dir, "obj-ops-after-restart"), "B re-admitted after restart", 60000);
   const diagAfter = await a.ok("/v1/node/diag/summary", { body: { node: "device-b" } });
   assert.ok(diagAfter.usage_summary !== undefined, JSON.stringify(diagAfter));
   console.log("PASS reconnect-after-restart: sync control and diag work again after B's restart");
+
+  // ── Remote pause/resume (ops-core amend: sync.pause/sync.resume). Pause ──
+  // ── keeps the channel alive and stops the data plane; resume restarts it. ──
+  if (pauseResumeAvailable) {
+    const pause = await a.request("/v1/node/sync/pause", { body: { node: "device-b" } });
+    assert.equal(pause.status, 200, JSON.stringify(pause.body));
+    assert.equal(pause.body.ok, true, JSON.stringify(pause.body));
+    // The control channel is preserved: status and diag still answer.
+    const pausedStatus = mgmtCli(a, ["status", "--node", "device-b"]);
+    assert.equal(pausedStatus.code, 0, pausedStatus.stdout + pausedStatus.stderr);
+    const pausedDiag = await a.ok("/v1/node/diag/summary", { body: { node: "device-b" } });
+    assert.ok(pausedDiag.usage_summary !== undefined, JSON.stringify(pausedDiag));
+    // The data plane is paused: a put during the pause must not replicate.
+    await a.put("obj-ops-during-pause", "during pause");
+    await sleep(10000);
+    assert.equal(
+      object(b.dir, "obj-ops-during-pause"),
+      undefined,
+      "paused target must not replicate",
+    );
+    // Resume restarts the data plane: the paused put catches up.
+    const resumeCli = mgmtCli(a, ["sync", "resume", "--node", "device-b"]);
+    assert.equal(resumeCli.code, 0, resumeCli.stdout + resumeCli.stderr);
+    await waitFor(
+      () => object(b.dir, "obj-ops-during-pause"),
+      "paused put caught up after resume",
+      60000,
+    );
+    await a.put("obj-ops-after-resume", "after resume");
+    await waitFor(
+      () => object(b.dir, "obj-ops-after-resume"),
+      "replication restored after resume",
+      60000,
+    );
+    console.log(
+      "PASS pause/resume: channel preserved while paused, replication restored on resume",
+    );
+  }
 
   // ── Revoke (decline): a stranger subject on a paired target is refused. ──
   const revoke = await a.request("/v1/node/revoke", {
@@ -452,33 +463,27 @@ try {
   console.log("PASS revoke: declining a stranger's pending pairing refused (502, CLI exit 4)");
 
   // ── Devices disable: the disabled peer loses access on reconnect. ──
-  await a.put("obj-ops-pre-disable", "pre disable");
-  await waitFor(() => object(b.dir, "obj-ops-pre-disable"), "pre-disable catch-up on B", 45000);
-  const disableCli = mgmtCli(a, ["device", "disable", "device-a", "--node", "device-b"]);
+  // B (not the victim) asks A to disable D, keeping the ack channel alive.
+  await d.put("obj-ops-pre-disable", "pre disable");
+  await waitFor(() => object(a.dir, "obj-ops-pre-disable"), "pre-disable catch-up on A", 45000);
+  const disableCli = mgmtCli(b, ["device", "disable", "device-d", "--node", "device-a"]);
   assert.equal(disableCli.code, 0, disableCli.stdout + disableCli.stderr);
-  // Both endpoints reconnect (B is the dialer and re-dials from its
-  // persisted ticket); the registry Disable refuses the session.
-  await a.stopViaCli();
-  await b.stopViaCli();
-  await a.start();
-  await b.start();
-  await waitFor(
-    async () => mgmtCli(a, ["status", "--node", "device-b"]).code === 4,
-    "A refused by B after reconnect",
-    60000,
-  );
-  const refused = mgmtCli(a, ["status", "--node", "device-b"]);
-  assert.match(refused.stdout, /unauthorized|peer_offline/, refused.stdout);
-  await a.put("obj-ops-post-disable", "post disable");
-  assert.ok(object(a.dir, "obj-ops-post-disable"), "the put landed locally on A");
+  // D re-dials from its persisted ticket; the registry Disable refuses it.
+  await d.stopViaCli();
+  await d.start();
+  await sleep(20000); // give D's reconnect attempt time to be refused
+  const refusedD = mgmtCli(d, ["status", "--node", "device-a"]);
+  assert.equal(refusedD.code, 4, refusedD.stdout + refusedD.stderr);
+  assert.match(refusedD.stdout, /unauthorized|peer_offline/, refusedD.stdout);
+  await d.put("obj-ops-post-disable", "post disable");
+  assert.ok(object(d.dir, "obj-ops-post-disable"), "the put landed locally on D");
   await sleep(15000);
-  assert.equal(object(b.dir, "obj-ops-post-disable"), undefined, "disabled A must not sync to B");
-  console.log(
-    "PASS devices disable: disabled peer loses access on reconnect (mgmt refused, no data flow)",
-  );
+  assert.equal(object(a.dir, "obj-ops-post-disable"), undefined, "disabled D must not sync to A");
+  console.log("PASS devices disable: disabled peer loses access on reconnect (no data flow)");
 
   await a.stopViaCli();
   await b.stopViaCli();
+  await d.stopViaCli();
   succeeded = true;
   console.log(`PASS mundus-server mgmt-ops headless acceptance: ${root}`);
 } finally {
@@ -489,9 +494,6 @@ try {
       console.error(`cleanup ${endpoint.name}: ${error.message}`);
     }
   }
-  if (succeeded) {
-    await rm(root, { recursive: true, force: true });
-  } else {
-    console.error(`acceptance artifacts: ${root}`);
-  }
+  if (succeeded) await rm(root, { recursive: true, force: true });
+  else console.error(`acceptance artifacts: ${root}`);
 }

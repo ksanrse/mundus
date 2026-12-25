@@ -33,14 +33,17 @@ fn non_management_positionals_fall_through() {
 }
 
 #[test]
-fn sync_start_and_stop_parse_with_node() {
-    match parse_args(&["sync", "start", "--node", "device-b"]).expect("parses") {
-        Some(Command::SyncStart(_, node)) => assert_eq!(node, "device-b"),
-        other => panic!("expected sync start, got {other:?}"),
-    }
-    match parse_args(&["sync", "stop", "--node", "device-b"]).expect("parses") {
-        Some(Command::SyncStop(_, node)) => assert_eq!(node, "device-b"),
-        other => panic!("expected sync stop, got {other:?}"),
+fn sync_start_stop_pause_and_resume_parse_with_node() {
+    for word in ["start", "stop", "pause", "resume"] {
+        let parsed = parse_args(&["sync", word, "--node", "device-b"]).expect("parses");
+        let node = match (word, parsed) {
+            ("start", Some(Command::SyncStart(_, node))) => node,
+            ("stop", Some(Command::SyncStop(_, node))) => node,
+            ("pause", Some(Command::SyncPause(_, node))) => node,
+            ("resume", Some(Command::SyncResume(_, node))) => node,
+            (word, other) => panic!("expected sync {word}, got {other:?}"),
+        };
+        assert_eq!(node, "device-b", "sync {word}");
     }
 }
 

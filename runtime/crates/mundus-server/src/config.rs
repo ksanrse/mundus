@@ -36,6 +36,10 @@ pub(crate) enum Command {
     SyncStart(Target, String),
     /// `sync stop --node <id>` — remote sync control.
     SyncStop(Target, String),
+    /// `sync pause --node <id>` — pause the data plane, keep the channel.
+    SyncPause(Target, String),
+    /// `sync resume --node <id>` — restart the paused data plane.
+    SyncResume(Target, String),
     /// `policy get --node <id>` — the target's local sync policy.
     PolicyGet(Target, String),
     /// `policy set --node <id> --policy-file <path>`.
@@ -59,7 +63,7 @@ pub(crate) fn usage() -> &'static str {
      \x20 mundus-server peers [--data-dir DIR] [--node DEVICE-ID]\n\
      \x20 mundus-server stop [--data-dir DIR]\n\
      \x20 mundus-server pair --code-file PATH [--data-dir DIR]\n\
-     \x20 mundus-server sync start|stop --node DEVICE-ID [--data-dir DIR]\n\
+     \x20 mundus-server sync start|stop|pause|resume --node DEVICE-ID [--data-dir DIR]\n\
      \x20 mundus-server policy get --node DEVICE-ID [--data-dir DIR]\n\
      \x20 mundus-server policy set --node DEVICE-ID --policy-file PATH [--data-dir DIR]\n\
      \x20 mundus-server revoke DEVICE-ID --node DEVICE-ID [--data-dir DIR]\n\
@@ -80,10 +84,12 @@ pub(crate) fn usage() -> &'static str {
      peer for its own connected-peer list instead.\n\
      The sync/policy/revoke/device/diag commands are the remote management\n\
      operations: each relays through the local node to the paired peer named\n\
-     by --node (sync start/stop restart or stop its sync, policy get/set read\n\
-     or write its local sync policy, revoke declines a pending pairing,\n\
-     device disable removes a device's access, diag prints the composite of\n\
-     the summary, storage and conflicts diagnostics for --object-id).\n\
+     by --node (sync start/stop restart or stop its sync, sync pause/resume\n\
+     pause and restart its data plane while the management channel stays\n\
+     alive, policy get/set read or write its local sync policy, revoke\n\
+     declines a pending pairing, device disable removes a device's access,\n\
+     diag prints the composite of the summary, storage and conflicts\n\
+     diagnostics for --object-id).\n\
      Exit codes: 0 success, 3 the server is not running, 4 a remote peer\n\
      refused or failed the request (status --node and the management\n\
      commands), 1 any other error.\n\

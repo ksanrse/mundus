@@ -47,13 +47,21 @@ pub(crate) fn parse(
         })
     };
     let command = match (first.as_str(), rest) {
-        ("sync", [sub]) if sub == "start" || sub == "stop" => {
+        ("sync", [sub]) => {
             let node = take_node(values)?;
             no_extra(values, flags)?;
-            if sub == "start" {
-                Command::SyncStart(target()?, node)
-            } else {
-                Command::SyncStop(target()?, node)
+            let target = target()?;
+            match sub.as_str() {
+                "start" => Command::SyncStart(target, node),
+                "stop" => Command::SyncStop(target, node),
+                "pause" => Command::SyncPause(target, node),
+                "resume" => Command::SyncResume(target, node),
+                _ => {
+                    return Err(
+                        "usage: mundus-server sync start|stop|pause|resume --node DEVICE-ID"
+                            .to_string(),
+                    )
+                }
             }
         }
         ("policy", [sub]) if sub == "get" => {
@@ -91,7 +99,7 @@ pub(crate) fn parse(
         // Any other shape of a recognized management word is a usage error.
         _ => {
             let usage = match first.as_str() {
-                "sync" => "sync start|stop --node DEVICE-ID",
+                "sync" => "sync start|stop|pause|resume --node DEVICE-ID",
                 "policy" => {
                     "policy get --node DEVICE-ID | policy set --node DEVICE-ID --policy-file PATH"
                 }
@@ -136,6 +144,12 @@ pub(crate) async fn execute(command: Command) -> Result<ExitCode, String> {
             sync_control(&target, &node, "/v1/node/sync/start").await
         }
         Command::SyncStop(target, node) => sync_control(&target, &node, "/v1/node/sync/stop").await,
+        Command::SyncPause(target, node) => {
+            sync_control(&target, &node, "/v1/node/sync/pause").await
+        }
+        Command::SyncResume(target, node) => {
+            sync_control(&target, &node, "/v1/node/sync/resume").await
+        }
         Command::PolicyGet(target, node) => {
             let client = match discover(&target)? {
                 Ok(client) => client,
