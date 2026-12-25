@@ -294,11 +294,14 @@ jobs:
           path: target/mundus-core-dependency-graph/mobile-aarch64-linux-android.json
           if-no-files-found: error
 
-  # Headless Linux server packaging (docs/linux-server.md). The mundus-server
-  # bin target is not in the workspace yet, so this job gates what exists
-  # today: the installer's shell syntax and the static + fixture-driven
-  # packaging tests (which pack a real tarball from a fixture binary).
-  # nightly-release.yml wires the real artifact job for when the target lands.
+  # Headless Linux server packaging (docs/linux-server.md). Gates the
+  # installer's shell syntax, the static packaging contract tests and the
+  # fixture-driven installer tests (desktop/install-linux.fixture.test.mjs):
+  # those execute install-linux.sh on this Linux runner against a temporary
+  # HOME, a stub CLI and a PATH without systemctl, so the direct-run fallback
+  # (docs/linux-server.md) is exercised for real. No real profile, service
+  # manager or sudo is ever touched. nightly-release.yml wires the real
+  # artifact job (release-linux-server).
   server-packaging:
     name: Server packaging (Linux)
     runs-on: ubuntu-24.04
@@ -322,7 +325,7 @@ jobs:
         run: bash -n desktop/install-linux.sh
 
       - name: Server packaging contract tests
-        run: node --test desktop/install-linux.test.mjs desktop/scripts/build-server-tarball.test.mjs
+        run: node --test desktop/install-linux.test.mjs desktop/install-linux.fixture.test.mjs desktop/scripts/build-server-tarball.test.mjs
 
   # Headless Windows server packaging (docs/windows-server.md). Gates the
   # installer's PowerShell syntax (parse only, never executed) and the static
