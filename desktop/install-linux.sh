@@ -149,7 +149,10 @@ direct_stop() {
   rm -f "$PID_FILE"
 }
 
-install() {
+# Named do_install, not install: a function named `install` would shadow the
+# coreutils `install` binary used below for the atomic swap (bash resolves
+# functions before PATH), recursing into itself on every real run.
+do_install() {
   preflight
   [ -f "$SCRIPT_DIR/mundus-server" ] \
     || die "no mundus-server binary next to this script — run it from the extracted tarball directory"
@@ -341,5 +344,5 @@ case "$MODE" in
   start) start_server ;;
   stop) stop_server ;;
   status) status_server ;;
-  *) install ;;
+  *) do_install ;;
 esac

@@ -214,10 +214,44 @@ test("the update path manages a direct-run server through the pid file", () => {
   // A running direct-run server is stopped for the swap and restarted after
   // it, exactly like an active systemd service.
   assert.match(script, /elif direct_running; then/);
-  const installFn = script.slice(script.indexOf("install() {"), script.indexOf("uninstall() {"));
+  const installFn = script.slice(script.indexOf("do_install() {"), script.indexOf("uninstall() {"));
   assert.match(installFn, /direct_stop/);
   assert.match(installFn, /direct_start/);
   assert.match(installFn, /updated and restarted/);
+});
+
+test("no function shadows a command the script invokes (recursion bug)", () => {
+  // bash resolves functions before PATH: the installer once had a function
+  // named `install` that also called the coreutils `install` binary for the
+  // atomic swap — every real run recursed into itself infinitely (caught by
+  // the fixture test executing the installer). Guard the whole function
+  // list against the commands the script invokes.
+  const functions = [...script.matchAll(/^([a-z_]+)\(\) \{/gm)].map((m) => m[1]);
+  for (const shadowed of [
+    "install",
+    "uname",
+    "mkdir",
+    "chmod",
+    "mv",
+    "rm",
+    "cat",
+    "kill",
+    "sleep",
+    "nohup",
+    "tr",
+    "grep",
+    "awk",
+    "dirname",
+    "systemctl",
+    "journalctl",
+  ])
+    assert.ok(
+      !functions.includes(shadowed),
+      `function ${shadowed}() shadows the ${shadowed} command`,
+    );
+  assert.ok(functions.includes("do_install"), "the install flow function is named do_install");
+  // The atomic swap still goes through the coreutils binary.
+  assert.match(script, /^  install -m 0755 "\$SCRIPT_DIR\/mundus-server" "\$tmp_bin"$/m);
 });
 
 test("the printed direct-run commands work from any directory", () => {
