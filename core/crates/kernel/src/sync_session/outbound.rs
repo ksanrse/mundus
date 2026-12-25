@@ -83,6 +83,7 @@ impl SyncSession {
             ProtocolOffer::current_with_registry_history(true)
                 .with_task_merge_bootstrap_v2()
                 .with_mgmt_v1()
+                .with_pairing_negotiation_auth()
         } else {
             ProtocolOffer::current(self.auth_secret.is_some())
         };

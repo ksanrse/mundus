@@ -34,6 +34,7 @@ mod transport_events_tests;
 mod disconnect;
 mod helpers;
 mod inbound;
+mod negotiation_auth;
 mod outbound;
 mod pairing;
 mod types;

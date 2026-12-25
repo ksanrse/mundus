@@ -68,16 +68,31 @@ impl SyncSession {
                     return;
                 }
 
-                if let Some(secret) = self.auth_secret.as_ref() {
-                    let valid = match (auth_nonce.as_deref(), auth_hmac.as_deref()) {
-                        (Some(nonce), Some(hmac)) => {
-                            verify_hello_auth_hmac(secret, &space_id, &device_id, nonce, hmac)
+                // Pairing-derived trust authenticates the Hello on addressed
+                // peer sessions: the iroh connection key matched the binding
+                // persisted for this device id at pairing, and the peer
+                // advertises the pairing-auth signal so both sides compute the
+                // same selection. Everywhere else (relay transport, peers
+                // without the signal) the shared secret stays authoritative.
+                let pairing_authenticated = self
+                    .pairing_negotiation_authenticated(
+                        &device_id,
+                        transport_public_key.as_deref(),
+                        supported_capabilities.as_deref(),
+                    )
+                    .await;
+                if !pairing_authenticated {
+                    if let Some(secret) = self.auth_secret.as_ref() {
+                        let valid = match (auth_nonce.as_deref(), auth_hmac.as_deref()) {
+                            (Some(nonce), Some(hmac)) => {
+                                verify_hello_auth_hmac(secret, &space_id, &device_id, nonce, hmac)
+                            }
+                            _ => false,
+                        };
+                        if !valid {
+                            eprintln!("{TAG} rejecting relay hello with invalid HMAC");
+                            return;
                         }
-                        _ => false,
-                    };
-                    if !valid {
-                        eprintln!("{TAG} rejecting relay hello with invalid HMAC");
-                        return;
                     }
                 }
 
@@ -85,6 +100,7 @@ impl SyncSession {
                     ProtocolOffer::current_with_registry_history(true)
                         .with_task_merge_bootstrap_v2()
                         .with_mgmt_v1()
+                        .with_pairing_negotiation_auth()
                 } else {
                     ProtocolOffer::current(self.auth_secret.is_some())
                 };
@@ -99,22 +115,23 @@ impl SyncSession {
                         return;
                     }
                 };
-                let offer_authenticated = match (
-                    self.auth_secret.as_deref(),
-                    auth_nonce.as_deref(),
-                    negotiation_hmac.as_deref(),
-                ) {
-                    (Some(secret), Some(nonce), Some(proof)) => verify_negotiation_offer_hmac(
-                        secret,
-                        &space_id,
-                        &device_id,
-                        nonce,
-                        &remote_offer,
-                        proof,
-                    ),
-                    (_, _, Some(_)) => false,
-                    _ => false,
-                };
+                let offer_authenticated = pairing_authenticated
+                    || match (
+                        self.auth_secret.as_deref(),
+                        auth_nonce.as_deref(),
+                        negotiation_hmac.as_deref(),
+                    ) {
+                        (Some(secret), Some(nonce), Some(proof)) => verify_negotiation_offer_hmac(
+                            secret,
+                            &space_id,
+                            &device_id,
+                            nonce,
+                            &remote_offer,
+                            proof,
+                        ),
+                        (_, _, Some(_)) => false,
+                        _ => false,
+                    };
                 if negotiation_hmac.is_some() && !offer_authenticated {
                     self.reject_protocol_offer(
                         &device_id,

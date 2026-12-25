@@ -277,3 +277,44 @@ fn legacy_selection_has_no_semantic_capabilities() {
     assert_eq!(selected.version, 1);
     assert!(selected.capabilities.is_empty());
 }
+
+#[test]
+fn pairing_auth_signal_is_advertised_but_never_selected() {
+    let signaled =
+        ProtocolOffer::current_with_registry_history(true).with_pairing_negotiation_auth();
+    assert!(signaled
+        .supported_capabilities
+        .contains(PAIRING_NEGOTIATION_AUTH_V1));
+    // Not a ProtocolCapability: parse rejects it, so it can never enter a
+    // negotiated selection no matter how the negotiation is authenticated.
+    assert!(ProtocolCapability::parse(PAIRING_NEGOTIATION_AUTH_V1).is_none());
+
+    let plain = ProtocolOffer::current_with_registry_history(true);
+    for authenticated in [false, true] {
+        let with_signal = negotiate_protocol(&signaled, &plain, authenticated)
+            .unwrap()
+            .capabilities;
+        let without_signal = negotiate_protocol(&plain, &plain, authenticated)
+            .unwrap()
+            .capabilities;
+        assert_eq!(
+            with_signal, without_signal,
+            "the signal must not change the negotiated set (authenticated={authenticated})"
+        );
+        assert!(!with_signal
+            .iter()
+            .any(|capability| capability.wire_id() == PAIRING_NEGOTIATION_AUTH_V1));
+    }
+}
+
+#[test]
+fn pairing_auth_signal_survives_offer_validation_and_round_trips() {
+    let signaled =
+        ProtocolOffer::current_with_registry_history(true).with_pairing_negotiation_auth();
+    let ids = signaled.capability_ids();
+    let reparsed = ProtocolOffer::new(1, Some(&[1]), Some(&ids)).unwrap();
+    assert_eq!(reparsed.capability_ids(), ids);
+    assert!(reparsed
+        .supported_capabilities
+        .contains(PAIRING_NEGOTIATION_AUTH_V1));
+}

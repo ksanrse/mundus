@@ -8,5 +8,5 @@ pub use negotiation::{
     validate_protocol_selection, verify_negotiation_offer_hmac, verify_negotiation_selection_hmac,
     NegotiatedProtocol, ProtocolCapability, ProtocolNegotiationError, ProtocolOffer,
     ProtocolSelectionTranscript, MAX_PROTOCOL_CAPABILITIES, MAX_PROTOCOL_OFFER_VERSIONS,
-    SUPPORTED_PROTOCOL_VERSIONS,
+    PAIRING_NEGOTIATION_AUTH_V1, SUPPORTED_PROTOCOL_VERSIONS,
 };
