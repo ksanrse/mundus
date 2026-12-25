@@ -1,8 +1,12 @@
+//! Test-only fixture operations behind `/v1/test/ops` (gated by `--test-ops`).
+//! The headless acceptance harness uses them to seed and mutate data without
+//! a Manager; they write through the kernel's own operations, never SQL.
+
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::ark_host::ArkHost;
+use crate::ark::ArkHost;
 
 pub(crate) async fn handle(
     ark: &Arc<ArkHost>,
@@ -25,9 +29,9 @@ pub(crate) async fn handle(
         }
         "get" => {
             let id = required_id(body)?;
-            call(ark, "objects.get", json!({ "id": id })).await
+            ark.call("objects.get", json!({ "id": id })).await
         }
-        "list" => call(ark, "objects.list", json!({})).await,
+        "list" => ark.call("objects.list", json!({})).await,
         _ => Err(format!("unsupported test op: {operation}")),
     }
 }
@@ -45,17 +49,16 @@ async fn seed(
     let event_id = format!("{id}-event");
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     upsert_object(ark, device_id, &id, &title).await?;
-    call(
-        ark,
+    ark.call(
         "usage.apps.upsert",
         json!({
             "tracked_app": {
                 "id": app_id,
-                "platform": "macos",
+                "platform": "linux",
                 "exePath": "/usr/bin/true",
                 "normalizedExePath": "/usr/bin/true",
-                "processName": "mundus-syncd-fixture",
-                "displayName": "Mundus syncd fixture",
+                "processName": "mundus-server-fixture",
+                "displayName": "Mundus server fixture",
                 "publisher": null,
                 "iconRef": null,
                 "firstSeenAt": now,
@@ -65,8 +68,7 @@ async fn seed(
         }),
     )
     .await?;
-    call(
-        ark,
+    ark.call(
         "usage.sessions.upsert",
         json!({
             "usage_session": {
@@ -74,14 +76,14 @@ async fn seed(
                 "trackedAppId": app_id,
                 "deviceId": device_id,
                 "deviceName": device_name,
-                "platform": "macos",
+                "platform": "linux",
                 "startedAt": now,
                 "endedAt": null,
                 "runtimeMs": 1000,
                 "foregroundMs": 1000,
                 "idleMs": 0,
                 "windowTitle": title,
-                "processName": "mundus-syncd-fixture",
+                "processName": "mundus-server-fixture",
                 "exePath": "/usr/bin/true",
                 "pidStart": null,
                 "pidEnd": null,
@@ -91,8 +93,7 @@ async fn seed(
         }),
     )
     .await?;
-    call(
-        ark,
+    ark.call(
         "usage.events.upsert",
         json!({
             "usage_event": {
@@ -101,11 +102,11 @@ async fn seed(
                 "usageSessionId": session_id,
                 "deviceId": device_id,
                 "deviceName": device_name,
-                "platform": "macos",
+                "platform": "linux",
                 "occurredAt": now,
                 "kind": "foreground",
                 "windowTitle": title,
-                "processName": "mundus-syncd-fixture",
+                "processName": "mundus-server-fixture",
                 "exePath": "/usr/bin/true",
                 "pid": null,
                 "isForeground": true,
@@ -131,8 +132,7 @@ async fn upsert_object(
     title: &str,
 ) -> Result<(), String> {
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    call(
-        ark,
+    ark.call(
         "objects.upsert",
         json!({
             "object": {
@@ -157,23 +157,6 @@ async fn upsert_object(
     )
     .await?;
     Ok(())
-}
-
-async fn call(ark: &Arc<ArkHost>, operation: &str, params: Value) -> Result<Value, String> {
-    let response = ark
-        .request(operation, params)
-        .await
-        .map_err(|error| format!("{operation} failed: {error}"))?;
-    if response.ok {
-        Ok(response.data)
-    } else {
-        Err(format!(
-            "{operation} rejected: {}",
-            response
-                .error
-                .unwrap_or_else(|| "unknown kernel error".to_string())
-        ))
-    }
 }
 
 fn required_id(body: &Value) -> Result<String, String> {

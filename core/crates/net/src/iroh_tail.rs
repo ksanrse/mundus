@@ -55,8 +55,8 @@ mod ticket_tests {
     }
 
     #[test]
-    fn iroh_connector_rejects_tailcat_envelope() {
-        let envelope = r#"{"v":1,"transport":"tailcat","key":"key","endpoints":[]}"#;
+    fn iroh_connector_rejects_foreign_transport_envelope() {
+        let envelope = r#"{"v":1,"transport":"other","ticket":"key"}"#;
         assert!(from_pairing_ticket(envelope).is_err());
     }
 }

@@ -2,21 +2,12 @@ use serde::{Deserialize, Serialize};
 
 pub const PAIRING_TICKET_VERSION: u8 = 1;
 
-/// Transport-neutral pairing data. The concrete transport validates its own
-/// key and address formats after this envelope has been dispatched.
+/// Transport-neutral pairing data. This build ships iroh only; the envelope
+/// exists so a future transport can be added additively without changing
+/// what legacy raw iroh tickets mean.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PairingTicket {
     Iroh(String),
-    Tailcat { key: String, endpoints: Vec<String> },
-}
-
-impl PairingTicket {
-    pub fn transport(&self) -> &'static str {
-        match self {
-            Self::Iroh(_) => "iroh",
-            Self::Tailcat { .. } => "tailcat",
-        }
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -26,14 +17,11 @@ struct Envelope {
     transport: Option<String>,
     #[serde(default)]
     ticket: Option<String>,
-    #[serde(default)]
-    key: Option<String>,
-    #[serde(default)]
-    endpoints: Option<Vec<String>>,
 }
 
 /// Parse either a legacy raw iroh ticket or a versioned JSON envelope.
-/// An omitted transport in an envelope retains the legacy iroh meaning.
+/// An omitted transport in an envelope retains the legacy iroh meaning;
+/// any other transport name is rejected — this build is iroh only.
 pub fn parse_pairing_ticket(input: &str) -> Result<PairingTicket, String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -49,27 +37,14 @@ pub fn parse_pairing_ticket(input: &str) -> Result<PairingTicket, String> {
         return Err(format!("unsupported pairing ticket version {}", envelope.v));
     }
     let transport = envelope.transport.as_deref().unwrap_or("iroh");
-    match transport {
-        "iroh" => envelope
-            .ticket
-            .filter(|ticket| !ticket.trim().is_empty())
-            .map(|ticket| PairingTicket::Iroh(ticket.trim().to_string()))
-            .ok_or_else(|| "iroh pairing ticket is missing ticket".to_string()),
-        "tailcat" => {
-            let key = envelope
-                .key
-                .filter(|key| !key.trim().is_empty())
-                .ok_or_else(|| "tailcat pairing ticket is missing key".to_string())?;
-            let endpoints = envelope
-                .endpoints
-                .ok_or_else(|| "tailcat pairing ticket is missing endpoints".to_string())?;
-            Ok(PairingTicket::Tailcat {
-                key: key.trim().to_string(),
-                endpoints,
-            })
-        }
-        other => Err(format!("unsupported pairing ticket transport: {other}")),
+    if transport != "iroh" {
+        return Err(format!("unsupported pairing ticket transport: {transport}"));
     }
+    envelope
+        .ticket
+        .filter(|ticket| !ticket.trim().is_empty())
+        .map(|ticket| PairingTicket::Iroh(ticket.trim().to_string()))
+        .ok_or_else(|| "iroh pairing ticket is missing ticket".to_string())
 }
 
 /// Encode the additive envelope used by new callers. Legacy raw iroh tickets
@@ -81,27 +56,13 @@ pub fn encode_pairing_ticket(ticket: &PairingTicket) -> Result<String, String> {
         transport: &'static str,
         ticket: &'a str,
     }
-    #[derive(Serialize)]
-    struct TailcatEnvelope<'a> {
-        v: u8,
-        transport: &'static str,
-        key: &'a str,
-        endpoints: &'a [String],
-    }
 
-    match ticket {
-        PairingTicket::Iroh(ticket) => serde_json::to_string(&IrohEnvelope {
-            v: PAIRING_TICKET_VERSION,
-            transport: "iroh",
-            ticket,
-        }),
-        PairingTicket::Tailcat { key, endpoints } => serde_json::to_string(&TailcatEnvelope {
-            v: PAIRING_TICKET_VERSION,
-            transport: "tailcat",
-            key,
-            endpoints,
-        }),
-    }
+    let PairingTicket::Iroh(ticket) = ticket;
+    serde_json::to_string(&IrohEnvelope {
+        v: PAIRING_TICKET_VERSION,
+        transport: "iroh",
+        ticket,
+    })
     .map_err(|error| format!("failed to encode pairing ticket: {error}"))
 }
 
@@ -131,43 +92,23 @@ mod tests {
     }
 
     #[test]
-    fn envelope_dispatches_tailcat_without_iroh_validation() {
-        let input =
-            r#"{"v":1,"transport":"tailcat","key":"peer-key","endpoints":["127.0.0.1:4242"]}"#;
+    fn envelope_round_trip_preserves_the_ticket() {
+        let ticket = PairingTicket::Iroh("endpoint-one".to_string());
+        let encoded = encode_pairing_ticket(&ticket).expect("encode envelope");
         assert_eq!(
-            parse_pairing_ticket(input).expect("tailcat envelope"),
-            PairingTicket::Tailcat {
-                key: "peer-key".to_string(),
-                endpoints: vec!["127.0.0.1:4242".to_string()],
-            }
+            parse_pairing_ticket(&encoded).expect("decode envelope"),
+            ticket
         );
-    }
-
-    #[test]
-    fn envelope_round_trip_preserves_transport_data() {
-        for ticket in [
-            PairingTicket::Iroh("endpoint-one".to_string()),
-            PairingTicket::Tailcat {
-                key: "peer-key".to_string(),
-                endpoints: vec!["127.0.0.1:4242".to_string()],
-            },
-        ] {
-            let encoded = encode_pairing_ticket(&ticket).expect("encode envelope");
-            assert_eq!(
-                parse_pairing_ticket(&encoded).expect("decode envelope"),
-                ticket
-            );
-        }
     }
 
     #[test]
     fn malformed_or_unsupported_envelopes_fail_closed() {
         for input in [
             r#"{"v":2,"transport":"iroh","ticket":"endpoint-one"}"#,
-            r#"{"v":1,"transport":"unknown","ticket":"endpoint-one"}"#,
+            r#"{"v":1,"transport":"other","ticket":"endpoint-one"}"#,
             r#"{"v":1,"transport":"iroh"}"#,
-            r#"{"v":1,"transport":"tailcat","key":"peer-key"}"#,
             "{not-json",
+            "",
         ] {
             assert!(parse_pairing_ticket(input).is_err(), "accepted {input}");
         }

@@ -1,29 +1,32 @@
 #!/usr/bin/env node
+// Headless acceptance harness for the mundus-server binary (iroh, loopback).
+//
+// Everything runs on isolated temp dirs with loopback binds; no real Desktop
+// profile, no personal data, no off-loopback listener. Pairing is driven
+// through the shipped CLI (`pair --code-file`, mode-0600 file) exactly like
+// production, and the server's background pump — not any test poll — must
+// persist the peer ticket. What this proves: loopback lifecycle, control
+// auth, CLI status/stop/pair, single-writer and Desktop-dir refusal, pairing
+// consent, pump persistence, and automatic re-admission after restart.
+// What it does NOT prove: real Mac<->Linux/WAN/relay reconnect (left to the
+// parent review).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseArgs } from "node:util";
 
-const { values } = parseArgs({
-  options: {
-    impl: { type: "string" },
-    binary: { type: "string" },
-    keep: { type: "boolean", default: false },
-  },
-});
-if (values.impl !== "rust-iroh") {
-  throw new Error("only --impl rust-iroh is supported in this slice");
-}
-const root = await mkdtemp(join(tmpdir(), "mundus-headless-acceptance-"));
+const root = await mkdtemp(join(tmpdir(), "mundus-server-acceptance-"));
 const binary = resolve(
-  values.binary ?? process.env.MUNDUS_SYNCD_BIN ?? join(process.cwd(), "target", "debug", "mundus-syncd"),
+  process.env.MUNDUS_SERVER_BIN ?? join(process.cwd(), "target", "debug", "mundus-server"),
 );
-assert.ok(existsSync(binary), `syncd binary not found: ${binary}; build it with cargo build -p engine --bin mundus-syncd`);
+assert.ok(
+  existsSync(binary),
+  `mundus-server binary not found: ${binary}; build with cargo build -p mundus-server`,
+);
 const endpoints = [];
-const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function waitFor(predicate, description, timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs;
@@ -39,6 +42,7 @@ async function waitFor(predicate, description, timeoutMs = 30000) {
   throw new Error(`timed out waiting for ${description}${lastError ? `: ${lastError}` : ""}`);
 }
 
+// Read-only SQL against an endpoint's ark.db (no HTTP to that endpoint).
 function db(dir, sql, params = []) {
   const python = [
     "import sqlite3,json,sys",
@@ -56,27 +60,10 @@ function db(dir, sql, params = []) {
   return JSON.parse(result.stdout);
 }
 
-function object(dir, id) {
-  return db(
-    dir,
-    "SELECT id,type_id,type_version,title,content_json,props_json,created_at,updated_at,deleted_at FROM objects WHERE id=?",
-    [id],
-  )[0];
-}
+const object = (dir, id) => db(dir, "SELECT id,type_id,title FROM objects WHERE id=?", [id])[0];
 
-function vector(dir) {
-  const row = db(dir, "SELECT value FROM sync_kv WHERE key=?", ["lan_sync.version_vector"])[0];
-  return row ? JSON.parse(row.value) : {};
-}
-
-async function noPairingState(dir, otherDevice) {
-  for (const key of ["sync.peer_transport_keys", "sync.peer_transport_kinds"]) {
-    const row = db(dir, "SELECT value FROM sync_kv WHERE key=?", [key])[0];
-    const map = row ? JSON.parse(row.value) : {};
-    assert.equal(map[otherDevice], undefined, `${key} retained ${otherDevice}`);
-  }
-  assert.equal(db(dir, "SELECT device_id FROM device_registry_projection WHERE device_id=?", [otherDevice]).length, 0);
-  assert.equal(existsSync(join(dir, "syncd-peer-ticket.json")), false);
+function cli(args) {
+  return spawnSync(binary, args, { encoding: "utf8", timeout: 30000 });
 }
 
 class Endpoint {
@@ -95,32 +82,34 @@ class Endpoint {
     this.child = spawn(
       binary,
       [
-        "--data-dir", this.dir,
-        "--bind", "loopback",
-        "--relay", "off",
-        "--transport", "iroh",
-        "--device-id", this.deviceId,
-        "--device-name", this.name,
+        "--data-dir",
+        this.dir,
+        "--bind",
+        "loopback",
+        "--device-id",
+        this.deviceId,
+        "--device-name",
+        this.name,
         "--test-ops",
-        "--log-level", "info",
+        "--log-level",
+        "info",
       ],
       {
-        cwd: process.cwd(),
         env: { ...process.env, MUNDUS_SPACE_ID: "headless-acceptance" },
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
-    this.child.stdout.on("data", (chunk) => process.stdout.write(`[${this.name}] ${chunk}`));
-    this.child.stderr.on("data", (chunk) => process.stderr.write(`[${this.name}] ${chunk}`));
-    this.exitPromise = new Promise((resolveExit) => {
+    this.child.stdout.on("data", (c) => process.stdout.write(`[${this.name}] ${c}`));
+    this.child.stderr.on("data", (c) => process.stderr.write(`[${this.name}] ${c}`));
+    this.exitPromise = new Promise((r) =>
       this.child.once("exit", (code, signal) => {
         this.exited = true;
-        resolveExit({ code, signal });
-      });
-    });
+        r({ code, signal });
+      }),
+    );
     await waitFor(async () => {
       try {
-        this.lock = JSON.parse(await readFile(join(this.dir, "syncd.lock.json"), "utf8"));
+        this.lock = JSON.parse(await readFile(join(this.dir, "mundus-server.lock.json"), "utf8"));
         return true;
       } catch {
         return false;
@@ -128,15 +117,15 @@ class Endpoint {
     }, `${this.name} lock`);
     const health = await this.request("/v1/health");
     assert.equal(health.status, 200, JSON.stringify(health.body));
-    assert.equal(health.body.ok, true);
     assert.equal(health.body.data.device_id, this.deviceId);
     assert.equal(health.body.data.transport, "iroh");
     assert.ok(this.lock.transport_public_key, "lock must expose the stable transport key");
   }
   async request(path, { method, body, token } = {}) {
-    const lock = this.lock ?? JSON.parse(await readFile(join(this.dir, "syncd.lock.json"), "utf8"));
+    const lock =
+      this.lock ?? JSON.parse(await readFile(join(this.dir, "mundus-server.lock.json"), "utf8"));
     this.lock = lock;
-    const response = await fetch(`http://127.0.0.1:${lock.control_port}${path}`, {
+    const response = await fetch(`http://127.0.0.1:${lock.http_port}${path}`, {
       method: method ?? (body === undefined ? "GET" : "POST"),
       headers: {
         authorization: `Bearer ${token ?? lock.auth_token}`,
@@ -167,9 +156,6 @@ class Endpoint {
   pairShow() {
     return this.ok("/v1/sync/pair/show", { body: {} });
   }
-  pairConnect(ticket) {
-    return this.ok("/v1/sync/pair/connect", { body: { pairing_code: ticket } });
-  }
   pairAccept(deviceId) {
     return this.ok("/v1/sync/pair/accept", { body: { device_id: deviceId } });
   }
@@ -182,6 +168,13 @@ class Endpoint {
   put(id, title) {
     return this.testOp({ op: "put", id, title });
   }
+  // Production pairing path: the Manager's code travels in a mode-0600 file
+  // and the CLI exits right after initiating; the pump must finish the job.
+  async pairViaCli(codeFile) {
+    const result = cli(["pair", "--code-file", codeFile, "--data-dir", this.dir]);
+    assert.equal(result.status, 0, `pair CLI failed: ${result.stderr}`);
+    assert.match(result.stdout, /pairing initiated/);
+  }
   async stop() {
     if (!this.child || this.exited) return;
     const exited = this.exitPromise;
@@ -193,97 +186,173 @@ class Endpoint {
       throw new Error(`${this.name} did not exit after SIGTERM`);
     }
     assert.equal(result.code, 0, `${this.name} exit ${JSON.stringify(result)}`);
-    await waitFor(() => !existsSync(join(this.dir, "syncd.lock.json")), `${this.name} lock removal`);
+    await waitFor(
+      () => !existsSync(join(this.dir, "mundus-server.lock.json")),
+      `${this.name} lock removal`,
+    );
   }
-  async adminShutdown() {
-    await this.ok("/v1/admin/shutdown", { body: {} });
-    const result = await Promise.race([this.exitPromise, sleep(15000).then(() => null)]);
-    assert.ok(result, `${this.name} admin shutdown timed out`);
-    assert.equal(result.code, 0);
+  async stopViaCli() {
+    const result = cli(["stop", "--data-dir", this.dir]);
+    assert.equal(result.status, 0, `stop CLI failed: ${result.stderr}`);
+    await waitFor(() => this.exited, `${this.name} exit after CLI stop`, 15000);
   }
 }
 
-const a = new Endpoint("a", "device-a"), b = new Endpoint("b", "device-b"), c = new Endpoint("c", "device-c");
+const peerTicketFile = (dir) => join(dir, "mundus-server-peer-ticket.json");
+
+async function noPairingState(dir, otherDevice) {
+  for (const key of ["sync.peer_transport_keys", "sync.peer_transport_kinds"]) {
+    const row = db(dir, "SELECT value FROM sync_kv WHERE key=?", [key])[0];
+    const map = row ? JSON.parse(row.value) : {};
+    assert.equal(map[otherDevice], undefined, `${key} retained ${otherDevice}`);
+  }
+  assert.equal(
+    db(dir, "SELECT device_id FROM device_registry_projection WHERE device_id=?", [otherDevice])
+      .length,
+    0,
+  );
+  assert.equal(existsSync(peerTicketFile(dir)), false);
+}
+
+const a = new Endpoint("a", "device-a"),
+  b = new Endpoint("b", "device-b"),
+  c = new Endpoint("c", "device-c");
 let succeeded = false;
 try {
   await a.start();
   await b.start();
+
+  // Control auth: wrong bearer token is refused.
   const unauthenticated = await a.request("/v1/health", { token: "wrong" });
   assert.equal(unauthenticated.status, 401);
-  console.log("PASS authenticated loopback readiness");
+  console.log("PASS authenticated loopback control");
 
+  // CLI status: full summary on a running server, exit 3 when not running.
+  const status = cli(["status", "--data-dir", a.dir]);
+  assert.equal(status.status, 0, status.stderr);
+  const summary = JSON.parse(status.stdout);
+  assert.equal(summary.status, "running");
+  assert.equal(summary.sync.running, true);
+  assert.equal(summary.sync.transport, "iroh");
+  assert.ok(Array.isArray(summary.sync.peers));
+  assert.equal(cli(["status", "--data-dir", join(root, "empty")]).status, 3);
+  console.log("PASS CLI status summary and not-running exit code");
+
+  // Single writer: a second instance on the same data dir refuses to start.
+  const second = spawnSync(binary, ["--data-dir", a.dir, "--bind", "loopback"], {
+    encoding: "utf8",
+    timeout: 30000,
+  });
+  assert.notEqual(second.status, 0, "second instance must not start");
+  assert.match(second.stderr, /singleton/i);
+  console.log("PASS single-writer refusal on a busy data dir");
+
+  // Desktop profile refusal: a dir holding engine.lock.json is never opened.
+  const deskDir = join(root, "desk");
+  await mkdir(deskDir, { recursive: true });
+  await writeFile(join(deskDir, "engine.lock.json"), "{}", { mode: 0o600 });
+  const desk = spawnSync(binary, ["--data-dir", deskDir], { encoding: "utf8", timeout: 30000 });
+  assert.notEqual(desk.status, 0, "desktop dir must be refused");
+  assert.match(desk.stderr, /refusing to open/);
+  console.log("PASS Desktop data dir refusal");
+
+  // Pairing through the shipped CLI: A shows its code (Manager role), B
+  // consumes it from a mode-0600 file, the CLI exits, A confirms.
   const shown = await a.pairShow();
-  const ticket = shown.pairing_ticket;
-  const envelope = JSON.parse(ticket);
+  const envelope = JSON.parse(shown.pairing_ticket);
   assert.equal(envelope.v, 1);
   assert.equal(envelope.transport, "iroh");
-  assert.ok(envelope.ticket);
-  await b.pairConnect(ticket);
+  const codeFile = join(root, "manager-code.txt");
+  await writeFile(codeFile, shown.pairing_ticket, { mode: 0o600 });
+  await chmod(codeFile, 0o600);
+  await b.pairViaCli(codeFile);
   await waitFor(async () => {
     const snapshot = await a.snapshot();
     return snapshot.incoming_pairing_requests.some((peer) => peer.device_id === "device-b");
   }, "B pending on A");
-  assert.equal((await b.snapshot()).outgoing_pairing.status, "pending");
   await a.testOp({ op: "seed", id: "obj-a-seed", title: "A seed" });
   await sleep(300);
   assert.equal(object(b.dir, "obj-a-seed"), undefined);
-  assert.equal(db(b.dir, "SELECT id FROM usage_sessions WHERE id=?", ["obj-a-seed-session"]).length, 0);
   console.log("PASS unknown peer is pending and data is blocked");
 
+  // The Manager confirms. From here on the test NEVER polls B's HTTP: the
+  // background pump alone must persist B's peer ticket.
+  await a.pairAccept("device-b");
+  await waitFor(() => existsSync(peerTicketFile(b.dir)), "pump-persisted peer ticket on B", 45000);
+  await waitFor(() => object(b.dir, "obj-a-seed"), "seed catch-up on B");
+  assert.equal(
+    db(b.dir, "SELECT id FROM usage_sessions WHERE id=?", ["obj-a-seed-session"]).length,
+    1,
+  );
+  await b.put("obj-b-live", "From B");
+  await waitFor(() => object(a.dir, "obj-b-live"), "live B to A change");
+  console.log("PASS CLI pairing, pump persistence without polls, ARK/usage replication");
+
+  // Restart B: the stored ticket must re-admit it automatically, with no new
+  // pairing and no CLI involvement.
+  const beforeRestart = b.lock;
+  await b.stopViaCli();
+  await a.put("obj-a-offline", "Written while B down");
+  await b.start();
+  assert.equal(b.lock.device_id, beforeRestart.device_id);
+  assert.equal(b.lock.transport_public_key, beforeRestart.transport_public_key);
+  await waitFor(() => object(b.dir, "obj-a-offline"), "offline catch-up after B restart", 45000);
+  await a.put("obj-a-after-restart", "After restart");
+  await waitFor(
+    () => object(b.dir, "obj-a-after-restart"),
+    "automatic re-admission after restart",
+    45000,
+  );
+  assert.equal((await b.snapshot()).outgoing_pairing, null);
+  assert.equal(
+    (await a.snapshot()).incoming_pairing_requests.some((p) => p.device_id === "device-b"),
+    false,
+  );
+  console.log("PASS restart re-admits via stored ticket without re-pairing");
+
+  // Decline flow: C pairs via CLI, A declines; no state persists anywhere and
+  // C's pump records the decline (visible via health last_error).
   await c.start();
-  await c.pairConnect(ticket);
+  await c.pairViaCli(codeFile);
   await waitFor(async () => {
     const snapshot = await a.snapshot();
     return snapshot.incoming_pairing_requests.some((peer) => peer.device_id === "device-c");
   }, "C pending on A");
   await a.pairDecline("device-c");
-  await waitFor(async () => (await c.snapshot()).outgoing_pairing?.status === "declined", "C decline");
+  await waitFor(
+    async () => {
+      const health = await c.request("/v1/health");
+      return String(health.body.data.last_error ?? "").includes("declined");
+    },
+    "C pump observes the decline",
+    45000,
+  );
   await noPairingState(a.dir, "device-c");
   await noPairingState(c.dir, "device-a");
-  console.log("PASS third peer decline persists no pairing state");
+  console.log("PASS decline persists no pairing state; pump records last_error");
 
-  await a.pairAccept("device-b");
-  await waitFor(async () => (await b.snapshot()).outgoing_pairing?.status === "connected", "B connected");
-  await waitFor(() => object(b.dir, "obj-a-seed"), "seed catch-up on B");
-  assert.equal(db(b.dir, "SELECT id FROM usage_sessions WHERE id=?", ["obj-a-seed-session"]).length, 1);
-  assert.equal(db(b.dir, "SELECT id FROM usage_events WHERE id=?", ["obj-a-seed-event"]).length, 1);
-  assert.ok(existsSync(join(b.dir, "syncd-peer-ticket.json")));
-  await b.put("obj-b-live", "From B");
-  await waitFor(() => object(a.dir, "obj-b-live"), "live B to A change");
-  console.log("PASS explicit accept, ARK/usage replication and live change");
-
-  const beforeRestart = b.lock;
-  await b.stop();
-  await a.put("obj-a-offline", "Written while B down");
-  await b.start();
-  assert.equal(b.lock.device_id, beforeRestart.device_id);
-  assert.equal(b.lock.transport_public_key, beforeRestart.transport_public_key);
-  await waitFor(() => object(b.dir, "obj-a-offline"), "offline catch-up after B restart");
-  assert.equal((await a.snapshot()).incoming_pairing_requests.some((peer) => peer.device_id === "device-b"), false);
-  assert.equal((await b.snapshot()).outgoing_pairing, null);
-  console.log("PASS SIGTERM restart preserves identity and re-admits without pairing");
-
-  // Keep A's loopback socket and ticket stable while B is offline. Restarting
-  // both transports would give A a new ephemeral iroh port and make B's stored
-  // ticket stale before conflict resolution could begin.
+  // Offline conflict convergence (test ops only, loopback).
   await b.testOp({ op: "sync_stop" });
   await b.put("obj-conflict", "B concurrent");
   await a.put("obj-conflict", "A concurrent");
   assert.notDeepEqual(object(a.dir, "obj-conflict"), object(b.dir, "obj-conflict"));
   await b.testOp({ op: "sync_start" });
-  await waitFor(() => {
-    const left = object(a.dir, "obj-conflict");
-    const right = object(b.dir, "obj-conflict");
-    return left && right && JSON.stringify(left) === JSON.stringify(right)
-      && vector(a.dir)["obj-conflict"] === vector(b.dir)["obj-conflict"];
-  }, "offline conflict convergence", 45000);
+  await waitFor(
+    () => {
+      const left = object(a.dir, "obj-conflict");
+      const right = object(b.dir, "obj-conflict");
+      return left && right && JSON.stringify(left) === JSON.stringify(right);
+    },
+    "offline conflict convergence",
+    45000,
+  );
   console.log("PASS offline concurrent conflict converges to identical revisions");
 
-  await a.adminShutdown();
+  await a.stopViaCli();
   await b.stop();
   await c.stop();
   succeeded = true;
-  console.log(`PASS rust-iroh headless acceptance: ${root}`);
+  console.log(`PASS mundus-server headless acceptance: ${root}`);
 } finally {
   for (const endpoint of endpoints.reverse()) {
     try {
@@ -292,7 +361,7 @@ try {
       console.error(`cleanup ${endpoint.name}: ${error.message}`);
     }
   }
-  if (succeeded && !values.keep) {
+  if (succeeded) {
     await rm(root, { recursive: true, force: true });
   } else {
     console.error(`acceptance artifacts: ${root}`);

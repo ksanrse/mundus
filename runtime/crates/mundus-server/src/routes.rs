@@ -1,15 +1,22 @@
+//! Control-API route handlers. Every sync operation forwards to the kernel
+//! with its own wire name (`sync.snapshot`, `sync.pair.connect`, ...) — the
+//! server adds no operations of its own.
+
 use hyper::StatusCode;
 use serde_json::{json, Value};
 
 use domain::sync_contracts::pairing_ticket::{
     encode_pairing_ticket, parse_pairing_ticket, PairingTicket,
 };
+use engine_base::lock_file::write_owner_only_json;
 
-use crate::lock_file::write_owner_only_json;
+use crate::ark::ArkHost;
+use crate::config::TRANSPORT;
+use crate::control::{ControlState, Route};
+use crate::lock::{read_peer_ticket, LOCK_FILE_NAME};
 
-use super::control::{ControlState, Route};
-use super::lock::{read_peer_ticket, remove_peer_ticket, write_peer_ticket, LOCK_FILE_NAME};
-use super::{runtime, test_ops};
+use super::test_ops;
+use crate::sync as sync_ops;
 
 pub(crate) type RouteError = (StatusCode, String);
 
@@ -24,17 +31,16 @@ pub(crate) async fn execute(
             "ready": true,
             "pid": std::process::id(),
             "device_id": state.device_id,
-            "transport": state.config.transport.as_str(),
-            "control_port": state.control_port,
+            "transport": TRANSPORT,
+            "http_port": state.http_port,
+            "last_error": state.last_error().await,
         })),
         Route::Snapshot => {
-            let snapshot = call(&state.ark, "sync.snapshot", json!({}))
+            // Pairing-outcome persistence lives in the background pump, not
+            // here: no client poll is required for it to happen.
+            call(&state.ark, "sync.snapshot", json!({}))
                 .await
-                .map_err(internal)?;
-            persist_connected(state, &snapshot)
-                .await
-                .map_err(internal)?;
-            Ok(snapshot)
+                .map_err(internal)
         }
         Route::Peers => call(&state.ark, "sync.peers", json!({}))
             .await
@@ -54,9 +60,9 @@ pub(crate) async fn execute(
         }
         Route::Metrics => Ok(json!({
             "pid": std::process::id(),
-            "control_port": state.control_port,
+            "http_port": state.http_port,
             "device_id": state.device_id,
-            "transport": state.config.transport.as_str(),
+            "transport": TRANSPORT,
             "uptime_ms": state.started.elapsed().as_millis() as u64,
             "requests": state.requests.load(std::sync::atomic::Ordering::Relaxed),
             "ark_panics": state.ark.panic_count(),
@@ -84,11 +90,15 @@ pub(crate) async fn execute(
     }
 }
 
+/// Show this server's pairing code. Like the Manager's «Показать» action,
+/// the request carries the escalated bind so the kernel hands out a
+/// LAN-reachable ticket; with an explicit `--bind loopback` the ticket stays
+/// loopback (single-machine use and tests).
 async fn pair_show(state: &ControlState) -> Result<Value, RouteError> {
     let result = call(
         &state.ark,
         "sync.pair.show",
-        json!({"bind": state.config.bind}),
+        json!({"bind": state.pair_bind}),
     )
     .await
     .map_err(internal)?;
@@ -102,40 +112,40 @@ async fn pair_show(state: &ControlState) -> Result<Value, RouteError> {
         .await
         .map_err(internal)?;
     Ok(json!({
-        "transport": "iroh",
+        "transport": TRANSPORT,
         "pairing_ticket": envelope,
     }))
 }
 
+/// Consume a pairing code (the Manager's code, arriving via `pair
+/// --code-file`): validate it, then hand it to the kernel's own consent
+/// flow. The kernel dial is asynchronous — the outcome appears in
+/// `sync.snapshot` as `outgoing_pairing` until the Manager accepts.
 async fn pair_connect(state: &ControlState, body: &Value) -> Result<Value, RouteError> {
-    let ticket = body
+    let code = body
         .as_str()
         .map(str::to_string)
         .or_else(|| string_field(body, &["pairing_code", "pairingTicket", "ticket", "code"]))
         .ok_or_else(|| {
             (
                 StatusCode::BAD_REQUEST,
-                "pairing ticket is required".to_string(),
+                "pairing code is required".to_string(),
             )
         })?;
-    match parse_pairing_ticket(&ticket).map_err(|error| (StatusCode::BAD_REQUEST, error))? {
-        PairingTicket::Iroh(_) => {}
-        PairingTicket::Tailcat { .. } => {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                "tailcat is not supported by this syncd build".to_string(),
-            ));
-        }
-    }
+    // Validate before touching the running sync. The parser accepts legacy
+    // raw iroh tickets and iroh envelopes only; anything else is rejected
+    // here, not inside the kernel.
+    parse_pairing_ticket(&code).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
     let result = call(
         &state.ark,
         "sync.pair.connect",
-        json!({"pairing_code": ticket, "bind": state.config.bind}),
+        json!({"pairing_code": code, "bind": state.pair_bind}),
     )
     .await
     .map_err(internal)?;
-    remove_peer_ticket(&state.config.data_dir).map_err(internal)?;
-    *state.pending_peer_ticket.lock().await = Some(ticket);
+    // Keep any previously stored peer ticket in place: it is replaced only
+    // when the background pump observes the new pairing reach "connected".
+    *state.pending_peer_ticket.lock().await = Some(code);
     Ok(result)
 }
 
@@ -155,44 +165,25 @@ async fn pair_cancel(state: &ControlState) -> Result<Value, RouteError> {
     let result = call(&state.ark, "sync.pair.cancel", json!({}))
         .await
         .map_err(internal)?;
+    // Drop the in-memory attempt only; a previously stored peer ticket is
+    // kept — cancelling a replacement attempt must not unpair a working peer.
     *state.pending_peer_ticket.lock().await = None;
-    remove_peer_ticket(&state.config.data_dir).map_err(internal)?;
     Ok(result)
 }
 
 async fn start_stopped_sync(state: &ControlState) -> Result<Value, String> {
-    let port = runtime::available_sync_port(state.config.bind).await?;
+    let port = sync_ops::available_sync_port(state.boot_bind).await?;
     let peer_ticket = read_peer_ticket(&state.config.data_dir)?;
-    runtime::start_sync(
+    sync_ops::start_sync(
         &state.ark,
-        &state.config,
         &state.device_id,
         &state.device_name,
         port,
         peer_ticket,
+        state.boot_bind,
     )
     .await?;
     Ok(json!({"status": "running", "port": port}))
-}
-
-async fn persist_connected(state: &ControlState, snapshot: &Value) -> Result<(), String> {
-    let status = snapshot
-        .get("outgoing_pairing")
-        .and_then(|outgoing| outgoing.get("status"))
-        .and_then(Value::as_str);
-    let pending = state.pending_peer_ticket.lock().await.clone();
-    match (status, pending) {
-        (Some("connected"), Some(ticket)) => {
-            write_peer_ticket(&state.config.data_dir, &ticket)?;
-            *state.pending_peer_ticket.lock().await = None;
-        }
-        (Some("declined"), _) => {
-            *state.pending_peer_ticket.lock().await = None;
-            remove_peer_ticket(&state.config.data_dir)?;
-        }
-        _ => {}
-    }
-    Ok(())
 }
 
 async fn update_lock_ticket(state: &ControlState, ticket: Option<String>) -> Result<(), String> {
@@ -210,25 +201,8 @@ async fn update_lock_ticket(state: &ControlState, ticket: Option<String>) -> Res
         .map_err(|error| error.to_string())
 }
 
-async fn call(
-    ark: &std::sync::Arc<crate::ark_host::ArkHost>,
-    operation: &str,
-    params: Value,
-) -> Result<Value, String> {
-    let response = ark
-        .request(operation, params)
-        .await
-        .map_err(|error| format!("{operation} failed: {error}"))?;
-    if response.ok {
-        Ok(response.data)
-    } else {
-        Err(format!(
-            "{operation} rejected: {}",
-            response
-                .error
-                .unwrap_or_else(|| "unknown kernel error".to_string())
-        ))
-    }
+async fn call(ark: &ArkHost, operation: &str, params: Value) -> Result<Value, String> {
+    ark.call(operation, params).await
 }
 
 fn string_field(body: &Value, names: &[&str]) -> Option<String> {

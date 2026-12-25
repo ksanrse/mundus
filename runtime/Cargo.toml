@@ -23,10 +23,6 @@ doctest = false
 name = "mundus-engine"
 path = "src/main.rs"
 
-[[bin]]
-name = "mundus-syncd"
-path = "src/bin/mundus-syncd.rs"
-
 [dependencies]
 kernel = { path = "../core/crates/kernel", package = "kernel" }
 domain = { path = "../core/crates/domain" }

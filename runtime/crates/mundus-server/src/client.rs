@@ -1,0 +1,142 @@
+//! Minimal HTTP/1.1 client for the loopback control API, used by the
+//! `status` / `stop` / `pair` subcommands. The bearer token is read from the
+//! mode-0600 `mundus-server.lock.json` — it never appears in argv, env or
+//! logs, and responses are printed without it.
+
+use std::path::Path;
+
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use crate::lock;
+
+pub(crate) struct ControlClient {
+    http_port: u16,
+    auth_token: String,
+}
+
+impl ControlClient {
+    /// Discover the running server through its lock file in `data_dir`.
+    pub(crate) fn discover(data_dir: &Path) -> Result<Self, String> {
+        let lock = lock::read_lock(data_dir)?;
+        Ok(Self {
+            http_port: lock.http_port,
+            auth_token: lock.auth_token,
+        })
+    }
+
+    pub(crate) async fn get(&self, path: &str) -> Result<Value, String> {
+        self.request("GET", path, None).await
+    }
+
+    pub(crate) async fn post(&self, path: &str, body: &Value) -> Result<Value, String> {
+        self.request("POST", path, Some(body)).await
+    }
+
+    async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, String> {
+        let body = body.map(|value| value.to_string());
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", self.http_port))
+            .await
+            .map_err(|error| {
+                format!(
+                    "control API on 127.0.0.1:{} is unreachable: {error}",
+                    self.http_port
+                )
+            })?;
+        let payload = body.unwrap_or_default();
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            self.auth_token,
+            payload.len()
+        );
+        stream
+            .write_all(request.as_bytes())
+            .await
+            .map_err(|error| format!("failed to write control request: {error}"))?;
+        let mut raw = Vec::new();
+        stream
+            .read_to_end(&mut raw)
+            .await
+            .map_err(|error| format!("failed to read control response: {error}"))?;
+        let (status, value) = parse_response(&raw)?;
+        if status == 401 {
+            return Err("control API rejected the bearer token (stale lock file?)".to_string());
+        }
+        if status / 100 != 2 {
+            let message = value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown control error");
+            return Err(format!("control API returned HTTP {status}: {message}"));
+        }
+        if value.get("ok").and_then(Value::as_bool) == Some(true) {
+            Ok(value.get("data").cloned().unwrap_or(Value::Null))
+        } else {
+            Err(value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("control operation failed")
+                .to_string())
+        }
+    }
+}
+
+/// Split a raw HTTP/1.1 response into status code and JSON body. The server
+/// answers with a content-length body and `Connection: close`, so the body
+/// runs to the end of the stream.
+fn parse_response(raw: &[u8]) -> Result<(u16, Value), String> {
+    let header_end = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .ok_or_else(|| "malformed HTTP response (no header terminator)".to_string())?;
+    let head = String::from_utf8_lossy(&raw[..header_end]);
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .ok_or_else(|| format!("malformed HTTP status line: {head:?}"))?;
+    let body = &raw[header_end + 4..];
+    let value = if body.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(body).map_err(|error| format!("malformed JSON body: {error}"))?
+    };
+    Ok((status, value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_response;
+    use serde_json::json;
+
+    #[test]
+    fn parses_status_and_json_body() {
+        let body = json!({"ok": true, "data": {"status": "ok"}}).to_string();
+        let raw = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let (status, value) = parse_response(raw.as_bytes()).expect("response parses");
+        assert_eq!(status, 200);
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["data"]["status"], "ok");
+    }
+
+    #[test]
+    fn parses_error_envelopes_and_rejects_malformed_input() {
+        let raw = b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 30\r\n\r\n{\"ok\":false,\"error\":\"no\"}";
+        let (status, value) = parse_response(raw).expect("response parses");
+        assert_eq!(status, 401);
+        assert_eq!(value["ok"], false);
+
+        assert!(parse_response(b"garbage").is_err());
+        assert!(parse_response(b"HTTP/1.1 200 OK\r\n\r\n{not json").is_err());
+    }
+}

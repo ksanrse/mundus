@@ -6,6 +6,7 @@ members = [
   "runtime/crates/engine-base",
   "runtime/crates/engine-indexes",
   "runtime/crates/engine-mobile",
+  "runtime/crates/mundus-server",
   "core/crates/domain",
   "core/crates/sync",
   "core/crates/net",

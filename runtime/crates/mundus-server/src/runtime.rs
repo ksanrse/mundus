@@ -1,37 +1,34 @@
+//! Server lifecycle: data-dir gates, singleton, ARK open, identity, sync
+//! start, control listener, lock file, and orderly shutdown.
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use engine_base::auth;
+use engine_base::singleton::SingletonGuard;
+use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::sync::{watch, Mutex};
 use tokio::task::JoinHandle;
 
-use domain::sync_contracts::pairing_ticket::{
-    encode_pairing_ticket, parse_pairing_ticket, PairingTicket,
-};
-use kernel::SyncBind;
+use domain::sync_contracts::pairing_ticket::parse_pairing_ticket;
 
-use crate::ark_host::ArkHost;
-use crate::auth;
-use crate::singleton::SingletonGuard;
+use crate::ark::ArkHost;
+use crate::config::{Config, TRANSPORT};
+use crate::control::{self, ControlState};
+use crate::device;
+use crate::guard;
+use crate::lock::{self, LockGuard, ServerLockFile, SINGLETON_FILE_NAME};
+use crate::logging;
+use crate::pump;
 use crate::sync;
 
-use super::config::{Config, RelayChoice, TransportKind};
-use super::control::{self, ControlState};
-use super::lock::{self, LockGuard, SyncdLockFile};
-use super::logging;
-
 pub(super) async fn run_config(config: Config) -> Result<(), String> {
-    if config.transport == TransportKind::Tailcat {
-        return Err(
-            "transport tailcat is unsupported in this Rust slice; use --transport iroh".to_string(),
-        );
-    }
-    std::fs::create_dir_all(&config.data_dir)
-        .map_err(|error| format!("failed to create data dir: {error}"))?;
-    let singleton_path = config.data_dir.join("syncd-singleton.lock.db");
+    guard::prepare_data_dir(&config.data_dir)?;
+    guard::refuse_desktop_data_dir(&config.data_dir)?;
+    let singleton_path = config.data_dir.join(SINGLETON_FILE_NAME);
     let _singleton = SingletonGuard::acquire(&singleton_path)
-        .map_err(|error| format!("failed to acquire syncd singleton: {error}"))?;
+        .map_err(|error| format!("failed to acquire server singleton: {error}"))?;
     let mut lock_guard = LockGuard::new(&config.data_dir);
     lock_guard.clear_stale()?;
     let _log_guard = logging::init(&config.data_dir, &config.log_level);
@@ -39,36 +36,32 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
     let db_path = db_path
         .to_str()
         .ok_or_else(|| "data dir is not valid UTF-8".to_string())?;
-    let ark = Arc::new(
-        ArkHost::open(db_path)
-            .await
-            .map_err(|error| format!("failed to open ARK: {error}"))?,
-    );
+    let ark = Arc::new(ArkHost::open(db_path).await?);
     let device_id = resolve_device_id(&config)?;
     let device_name = config
         .device_name
         .clone()
-        .unwrap_or_else(sync::resolve_device_name);
-    let sync_port = available_sync_port(config.bind).await?;
+        .unwrap_or_else(device::resolve_device_name);
     let peer_ticket = lock::read_peer_ticket(&config.data_dir)?;
     if let Some(ticket) = peer_ticket.as_deref() {
-        match parse_pairing_ticket(ticket)? {
-            PairingTicket::Iroh(_) => {}
-            PairingTicket::Tailcat { .. } => {
-                return Err("stored tailcat ticket is unsupported in this Rust slice".to_string());
-            }
-        }
+        // Validate the stored ticket before it reaches sync.start; the
+        // parser accepts legacy raw iroh tickets and iroh envelopes only.
+        parse_pairing_ticket(ticket)?;
     }
-    start_sync(
+    let boot_bind =
+        sync::resolve_boot_bind(&ark, config.bind, &device_id, peer_ticket.is_some()).await?;
+    let pair_bind = sync::pair_escalation_bind(config.bind);
+    let sync_port = sync::available_sync_port(boot_bind).await?;
+    sync::start_sync(
         &ark,
-        &config,
         &device_id,
         &device_name,
         sync_port,
         peer_ticket,
+        boot_bind,
     )
     .await?;
-    let (pairing_ticket, transport_public_key) = match own_pairing_ticket(&ark).await? {
+    let (pairing_ticket, transport_public_key) = match sync::own_pairing_ticket(&ark).await? {
         Some(ticket) => (Some(ticket.envelope), Some(ticket.public_key)),
         None => (None, None),
     };
@@ -76,18 +69,18 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
     let listener = TcpListener::bind(config.control_addr)
         .await
         .map_err(|error| format!("failed to bind control listener: {error}"))?;
-    let control_port = listener
+    let http_port = listener
         .local_addr()
         .map_err(|error| format!("failed to resolve control address: {error}"))?
         .port();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let mut main_shutdown = shutdown_rx.clone();
-    let lock_value = SyncdLockFile {
+    let lock_value = ServerLockFile {
         pid: std::process::id(),
-        control_port,
+        http_port,
         auth_token: auth_token.clone(),
         device_id: device_id.clone(),
-        transport: config.transport.as_str().to_string(),
+        transport: TRANSPORT.to_string(),
         transport_public_key,
         pairing_ticket,
         started_at: chrono::Utc::now().to_rfc3339(),
@@ -98,40 +91,46 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
         device_id,
         device_name,
         auth_token,
-        control_port,
+        http_port,
+        boot_bind,
+        pair_bind,
         shutdown_tx: shutdown_tx.clone(),
         lock: Mutex::new(lock_value.clone()),
         pending_peer_ticket: Mutex::new(None),
+        last_error: Mutex::new(None),
         started: Instant::now(),
         requests: std::sync::atomic::AtomicU64::new(0),
     });
     let server_state = state.clone();
     let mut server =
         tokio::spawn(async move { control::serve(listener, server_state, shutdown_rx).await });
-    drop(state);
+    // Persists pairing outcomes without any client poll; joined before the
+    // ARK host is unwrapped so no task outlives the service.
+    let pairing_pump = pump::spawn(state.clone(), main_shutdown.clone());
     // This is deliberately the last startup write. Readers use the lock as
     // the discovery record only after the listener and sync runtime exist.
     lock_guard.write(&lock_value)?;
-    tracing::info!(control_port, "mundus-syncd ready");
+    tracing::info!(http_port, "mundus-server ready");
 
     wait_for_shutdown(&mut main_shutdown, &mut server).await?;
     let _ = shutdown_tx.send(true);
     stop_control(&mut server).await?;
-    if let Err(error) = call(&ark, "sync.stop", json!({})).await {
+    pump::stop(pairing_pump).await?;
+    drop(state);
+    if let Err(error) = ark.call("sync.stop", json!({})).await {
         tracing::warn!(%error, "failed to stop sync cleanly");
     }
     let ark =
         Arc::try_unwrap(ark).map_err(|_| "control server did not release ArkHost".to_string())?;
-    let shutdown_result = ark
-        .shutdown(Instant::now() + Duration::from_secs(30))
-        .await
-        .map_err(|error| format!("ARK shutdown failed: {error}"));
+    let shutdown_result = ark.shutdown(Instant::now() + Duration::from_secs(30)).await;
     let remove_result = lock_guard.remove();
     shutdown_result?;
     remove_result?;
     Ok(())
 }
 
+/// `--device-id` must agree with the persisted identity: adopt it on first
+/// run, refuse a conflict, then fall through to the shared resolution.
 fn resolve_device_id(config: &Config) -> Result<String, String> {
     if let Some(requested) = config.device_id.as_deref() {
         let requested = requested.trim();
@@ -150,92 +149,7 @@ fn resolve_device_id(config: &Config) -> Result<String, String> {
                 .map_err(|error| format!("failed to persist device id: {error}"))?;
         }
     }
-    sync::resolve_device_id(&config.data_dir).map_err(|error| error.to_string())
-}
-
-pub(super) async fn available_sync_port(bind: SyncBind) -> Result<u16, String> {
-    let listener = TcpListener::bind(bind.ws_bind_addr(0))
-        .await
-        .map_err(|error| format!("failed to allocate sync port: {error}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|error| format!("failed to resolve sync port: {error}"))?
-        .port();
-    drop(listener);
-    Ok(port)
-}
-
-pub(super) async fn start_sync(
-    ark: &Arc<ArkHost>,
-    config: &Config,
-    device_id: &str,
-    device_name: &str,
-    sync_port: u16,
-    peer_ticket: Option<String>,
-) -> Result<(), String> {
-    let relay_url = match &config.relay {
-        RelayChoice::Url(url) => Some(url.clone()),
-        RelayChoice::Off | RelayChoice::Auto => None,
-    };
-    call(
-        ark,
-        "sync.start",
-        json!({
-            "space_id": sync::resolve_space_id(),
-            "device_id": device_id,
-            "device_name": device_name,
-            "app_version": crate::build_info::display_version(),
-            "port": sync_port,
-            "seed_addresses": null,
-            "use_iroh": true,
-            "bind": config.bind,
-            "discovery_enabled": false,
-            "pairing_connect": false,
-            "auth_secret": config.auth_secret,
-            "iroh_peer_ticket": peer_ticket,
-            "iroh_relay_url": relay_url,
-        }),
-    )
-    .await?;
-    Ok(())
-}
-
-struct OwnPairingTicket {
-    envelope: String,
-    public_key: String,
-}
-
-async fn own_pairing_ticket(ark: &Arc<ArkHost>) -> Result<Option<OwnPairingTicket>, String> {
-    for _ in 0..100 {
-        let value = call(ark, "sync.ticket", json!({})).await?;
-        if let Some(ticket) = value.as_str().filter(|ticket| !ticket.is_empty()) {
-            let address = kernel::iroh_transport::from_pairing_ticket(ticket)?;
-            let envelope = encode_pairing_ticket(&PairingTicket::Iroh(ticket.to_string()))?;
-            return Ok(Some(OwnPairingTicket {
-                envelope,
-                public_key: address.id.to_string(),
-            }));
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    Ok(None)
-}
-
-async fn call(ark: &Arc<ArkHost>, operation: &str, params: Value) -> Result<Value, String> {
-    let response = ark
-        .request(operation, params)
-        .await
-        .map_err(|error| format!("{operation} failed: {error}"))?;
-    if response.ok {
-        Ok(response.data)
-    } else {
-        Err(format!(
-            "{operation} rejected: {}",
-            response
-                .error
-                .unwrap_or_else(|| "unknown kernel error".to_string())
-        ))
-    }
+    device::resolve_device_id(&config.data_dir)
 }
 
 async fn wait_for_shutdown(

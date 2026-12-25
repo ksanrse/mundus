@@ -2501,6 +2501,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "mundus-server"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "chrono",
+ "domain",
+ "engine-base",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "kernel",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "n0-dns-resolver"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -13,13 +13,16 @@ pub enum TransportKindPinError {
 
 /// Additively pin the transport family beside the existing opaque key map.
 /// The key map remains authoritative for iroh compatibility; this companion
-/// lets a future dispatcher reject a cross-transport identity change.
+/// lets a future dispatcher reject a cross-transport identity change. This
+/// build ships iroh only: any other kind is unsupported, and a kind already
+/// pinned to a different family (e.g. by an older experimental build)
+/// conflicts instead of being silently overwritten.
 pub fn persist_transport_kind_pin(
     transaction: &Transaction<'_>,
     device_id: &str,
     transport_kind: &str,
 ) -> Result<(), TransportKindPinError> {
-    if !matches!(transport_kind, "iroh" | "tailcat") {
+    if transport_kind != "iroh" {
         return Err(TransportKindPinError::Unsupported(
             transport_kind.to_owned(),
         ));
@@ -86,8 +89,17 @@ mod tests {
         let transaction = connection.transaction().expect("transaction opens");
         persist_transport_kind_pin(&transaction, "peer-a", "iroh").expect("first kind");
 
+        // A different family for the same device conflicts rather than being
+        // overwritten — including a family pinned by an older build, seeded
+        // here directly the way such a database would look on disk.
+        crate::sync_kv::set_sync_kv(
+            &transaction,
+            PEER_TRANSPORT_KINDS_KEY,
+            r#"{"peer-a":"other-transport"}"#,
+        )
+        .expect("seed legacy kind map");
         assert_eq!(
-            persist_transport_kind_pin(&transaction, "peer-a", "tailcat"),
+            persist_transport_kind_pin(&transaction, "peer-a", "iroh"),
             Err(TransportKindPinError::Conflict)
         );
         assert!(persist_transport_kind_pin(&transaction, "peer-b", "other").is_err());

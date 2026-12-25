@@ -6,7 +6,9 @@ application. It now contains only:
 
 - `crates/kernel/` — the shared Rust + SQLite runtime ("ARK"), hosted
   in-process by the Engine via `kernel::service::ArkService`
-  (`../runtime/src/ark_host.rs`). Local rules and invariants:
+  (`../runtime/src/ark_host.rs`) and by the autonomous `mundus-server`
+  (`../runtime/crates/mundus-server/`) on its own data dir — never both on
+  the same dir. Local rules and invariants:
   [`crates/kernel/AGENTS.md`](crates/kernel/AGENTS.md).
 - `integrations/fatsecret/` — ARK type registration data
   (`type-registration.json`).

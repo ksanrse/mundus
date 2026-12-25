@@ -47,8 +47,9 @@ enforces the whitelist, so a new edge has to be argued for, not discovered.
 
 ## Invariants that stay expensive to change
 
-- **One database per device, owned by one process.** Only the Engine opens it;
-  see `docs/write-boundary.md`.
+- **One database per data dir, owned by one process.** The Desktop Engine or
+  the autonomous `mundus-server` opens it — never both on the same dir; see
+  `docs/write-boundary.md`.
 - **One transaction per mutation.** Admission, validation and the SQL work for a
   write happen in one transaction on the writer connection, and no network await
   runs inside it.
