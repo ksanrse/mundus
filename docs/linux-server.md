@@ -18,7 +18,7 @@ reports NOT_BUILT (see [Build](#build)).
 | Config | `~/.config/mundus/` | mode 0700; pairing code files live here |
 | Unit | `~/.config/systemd/user/mundus-server.service` | `systemd --user`, no root |
 | Data | `~/.local/share/mundus-server/` | mode 0700; **distinct from the Desktop profile** |
-| Lock | `<data>/mundus-server.lock.json` | `{ pid, http_port, auth_token }` once running |
+| Lock | `<data>/mundus-server.lock.json` | `{ pid, http_port, auth_token }` once running; the auth token must never be shared |
 
 The data dir is deliberately not the Desktop Engine's (`~/.config/Mundus` /
 `%APPDATA%\Mundus`). Exactly one SQLite writer per data dir: the server must
@@ -87,14 +87,21 @@ It creates the config and data dirs (0700), installs the binary to
 
 ```text
 systemctl --user enable --now mundus-server.service   # start now + at every login
-systemctl --user status mundus-server.service         # status
+systemctl --user status mundus-server.service         # service status
+~/.local/bin/mundus-server status                     # CLI status (prints no tokens)
 journalctl --user -u mundus-server.service -f         # logs (follow)
-systemctl --user stop mundus-server.service           # stop
+systemctl --user stop mundus-server.service           # stop the service
 ```
 
 Once running, `<data>/mundus-server.lock.json` holds `{ pid, http_port,
 auth_token }` — the same shape as the Desktop `engine.lock.json`, under the
-server's own name and dir.
+server's own name and dir. The lock file carries the loopback auth token:
+never paste or share it, and never share pairing codes. Prefer
+`mundus-server status` over reading the lock file directly — it discovers
+the lock in the default server data dir itself and prints status without
+tokens. Stop the service through the service manager
+(`systemctl --user stop mundus-server.service`), not by killing the process:
+the single SQLite writer and the lock file need a clean shutdown.
 
 ## Update (preserves data)
 
@@ -118,8 +125,13 @@ only those two exact per-user directories — never a Desktop Engine profile.
 ## First-connection pairing
 
 The server is headless, so the pairing code is shown by the Manager on your
-desktop and consumed by the server from a file (never from the command line,
-so the code stays out of shell history):
+desktop and consumed from a file (never from the command line, so the code
+stays out of shell history). `pair` is a **control client of the
+already-running service**: it discovers `mundus-server.lock.json` in the
+default server data dir and authenticates to the loopback control API. It
+needs no `MUNDUS_DATA_DIR` override and no stop/start around it — and it
+must stay that way: a second manual server process on the same data dir
+would violate the one-SQLite-writer rule.
 
 1. In the Manager: **Server** page → «Код этого компьютера» → **Показать**
    (`pairing.code`). The Manager shows this computer's pairing code.
@@ -130,19 +142,18 @@ so the code stays out of shell history):
    # paste the code, then Ctrl-D
    ```
 
-3. Pair with the service stopped, then start it again:
+3. With `mundus-server.service` running, pair:
 
    ```text
-   systemctl --user stop mundus-server.service
-   MUNDUS_DATA_DIR="$HOME/.local/share/mundus-server" \
-     ~/.local/bin/mundus-server pair --code-file ~/.config/mundus/pairing-code.txt
-   systemctl --user start mundus-server.service
-   shred -u ~/.config/mundus/pairing-code.txt 2>/dev/null || rm -f ~/.config/mundus/pairing-code.txt
+   ~/.local/bin/mundus-server pair --code-file ~/.config/mundus/pairing-code.txt
    ```
 
-`MUNDUS_DATA_DIR` must point at the server data dir for the manual `pair`
-run — the same dir the unit pins — so the pairing state lands in the
-server's own profile. Delete the code file after pairing.
+4. The Manager lists the incoming request — **Accept** it there, then delete
+   the code file:
+
+   ```text
+   shred -u ~/.config/mundus/pairing-code.txt 2>/dev/null || rm -f ~/.config/mundus/pairing-code.txt
+   ```
 
 ## CI and nightly plumbing
 

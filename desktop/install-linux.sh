@@ -118,22 +118,25 @@ Installed layout:
   binary  $BIN_DEST
   config  $CONFIG_DIR
   unit    $UNIT_DEST
-  data    $DATA_DIR  (lock: $LOCK_NAME once running)
+  data    $DATA_DIR  (lock: $LOCK_NAME once running; holds the auth token — do not share)
 
 Exact commands:
   systemctl --user enable --now $UNIT_NAME     # start now and at every login
-  systemctl --user status $UNIT_NAME           # status
+  systemctl --user status $UNIT_NAME           # service status
+  $BIN_DEST status                             # CLI status (prints no tokens)
   journalctl --user -u $UNIT_NAME -f           # logs (follow)
-  systemctl --user stop $UNIT_NAME             # stop
+  systemctl --user stop $UNIT_NAME             # stop the service
 
-First-connection pairing (Manager shows the code, the server consumes it):
+First-connection pairing (control client of the running service):
   1. In the Manager on your desktop: Server page -> "Код этого компьютера" -> Показать.
-  2. Write that code to a file on this machine, e.g.:
+  2. Write that code to an owner-only file on this machine:
        install -m 600 /dev/stdin $CONFIG_DIR/pairing-code.txt
-  3. Pair the server (service stopped), then start it again:
-       systemctl --user stop $UNIT_NAME
-       MUNDUS_DATA_DIR="$DATA_DIR" $BIN_DEST pair --code-file $CONFIG_DIR/pairing-code.txt
-       systemctl --user start $UNIT_NAME
+  3. With the service running, pair — a control client of the running
+     service: it discovers $LOCK_NAME in the default server data dir and
+     authenticates to the loopback control API (no data-dir override,
+     no stop/start around pair):
+       $BIN_DEST pair --code-file $CONFIG_DIR/pairing-code.txt
+  4. Accept the incoming request in the Manager, then delete the code file:
        shred -u $CONFIG_DIR/pairing-code.txt 2>/dev/null || rm -f $CONFIG_DIR/pairing-code.txt
 
 Docs: docs/linux-server.md in the cortex repository.

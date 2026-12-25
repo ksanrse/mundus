@@ -88,16 +88,43 @@ test("uninstall preserves data unless --purge is passed explicitly", () => {
 test("the installer prints the exact enable/start/status/logs commands", () => {
   assert.match(script, /systemctl --user enable --now \$UNIT_NAME/);
   assert.match(script, /systemctl --user status \$UNIT_NAME/);
+  assert.match(script, /\$BIN_DEST status/);
   assert.match(script, /journalctl --user -u \$UNIT_NAME -f/);
+  assert.match(script, /systemctl --user stop \$UNIT_NAME/);
   assert.match(script, /systemctl --user daemon-reload/);
 });
 
+test("the printed commands never expose auth tokens or pairing codes", () => {
+  // The lock file carries the loopback auth token: the installer must warn
+  // about it and never read it out (no cat of the lock, no token echo).
+  assert.match(script, /holds the auth token — do not share/);
+  assert.doesNotMatch(script, /cat\s+[^\n]*lock/i);
+  assert.doesNotMatch(script, /auth_token/);
+});
+
 test("the installer prints the Manager-code pairing flow with --code-file", () => {
-  assert.match(script, /pair --code-file \$CONFIG_DIR\/pairing-code\.txt/);
-  assert.match(script, /MUNDUS_DATA_DIR="\$DATA_DIR" \$BIN_DEST pair/);
+  // The pairing block is the printed heredoc tail: from its marker line to
+  // the heredoc terminator (not into the uninstall function below it).
+  const start = script.indexOf("First-connection pairing");
+  const end = script.indexOf("\nEOF\n", start);
+  assert.ok(start >= 0 && end > start);
+  const pairing = script.slice(start, end);
+  assert.match(pairing, /\$BIN_DEST pair --code-file \$CONFIG_DIR\/pairing-code\.txt/);
   // The code file is owner-only and removed after pairing.
-  assert.match(script, /install -m 600 \/dev\/stdin \$CONFIG_DIR\/pairing-code\.txt/);
-  assert.match(script, /rm -f \$CONFIG_DIR\/pairing-code\.txt/);
+  assert.match(pairing, /install -m 600 \/dev\/stdin \$CONFIG_DIR\/pairing-code\.txt/);
+  assert.match(pairing, /rm -f \$CONFIG_DIR\/pairing-code\.txt/);
+  // pair is a control client of the RUNNING service: it discovers the lock
+  // in the default server data dir itself, so the flow needs no data-dir
+  // override and no stop/start around pair — a second manual server process
+  // on the same data dir would violate the one-writer rule.
+  assert.doesNotMatch(pairing, /MUNDUS_DATA_DIR/);
+  assert.doesNotMatch(pairing, /systemctl/);
+  assert.match(pairing, /With the service running, pair/);
+  assert.match(pairing, /discovers \$LOCK_NAME in the default server data dir/);
+  // The Manager accepts the incoming request before the code file is deleted.
+  assert.match(pairing, /Accept the incoming request in the Manager/);
+  // The whole installer never needs a data-dir override for pairing.
+  assert.doesNotMatch(script, /MUNDUS_DATA_DIR/);
 });
 
 test("the unit runs the server binary on the distinct server data dir", () => {
