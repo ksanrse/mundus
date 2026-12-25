@@ -69,6 +69,44 @@ pub(crate) fn device_row(peer: &Value) -> Value {
     })
 }
 
+/// `sync.policy.get`: the local device's data-selection profile. `null` from
+/// the Engine (no active profile) reads as an empty, inactive policy — the
+/// page then offers the modes without pretending a profile exists. Narrowing
+/// a mode never deletes local data and widening uses the kernel's existing
+/// backfill; both are the Engine's behaviour, not the Manager's.
+pub(crate) fn sync_policy(data: &Value) -> Value {
+    if data.is_null() {
+        return json!({ "profileId": "", "revision": 0, "name": "", "active": false, "rules": [] });
+    }
+    json!({
+        "profileId": text(data, &["/profileId"]).unwrap_or_default(),
+        "revision": data.get("revision").and_then(Value::as_i64).unwrap_or(0),
+        "name": text(data, &["/name"]).unwrap_or_default(),
+        "active": data.get("active").and_then(Value::as_bool).unwrap_or(false),
+        "rules": array(data, &["/rules"]).iter().map(|rule| json!({
+            "resourceKind": text(rule, &["/resourceKind"]).unwrap_or_default(),
+            "resourceId": text(rule, &["/resourceId"]).unwrap_or_default(),
+            "mode": text(rule, &["/mode"]).unwrap_or_else(|| "none".into()),
+            "filter": rule.get("filter").cloned().unwrap_or(json!({})),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// `devices.snapshot`: the trust registry. Each device's `enabled` flag is
+/// the trust anchor's status — `false` means the device has been revoked
+/// (`devices.disable`), which is separate from `sync.disconnect` dropping a
+/// live connection.
+pub(crate) fn registry(data: &Value) -> Value {
+    json!({
+        "localDeviceId": text(data, &["/localDeviceId"]).unwrap_or_default(),
+        "devices": array(data, &["/devices"]).iter().map(|device| json!({
+            "deviceId": text(device, &["/deviceId"]).unwrap_or_default(),
+            "displayName": device.get("displayName").cloned().unwrap_or(Value::Null),
+            "enabled": device.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+        })).collect::<Vec<_>>(),
+    })
+}
+
 pub(crate) fn backup_row(backup: &Value) -> Value {
     let bytes = first(backup, &["/size_bytes", "/bytes"]).and_then(|value| value.as_u64());
     json!({

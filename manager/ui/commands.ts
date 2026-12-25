@@ -1,4 +1,4 @@
-import type { ActivityPeriod, ManagerState } from "./state";
+import type { ActivityPeriod, ManagerState, SyncPolicyRule } from "./state";
 
 /**
  * A press, as the pages hand it to the app: the operation's name and the few
@@ -43,6 +43,13 @@ export type CommandArgs = {
   nonce?: number;
   /** An external link for `link.open` to hand to the OS. */
   url?: string;
+  /** The sync policy fields for `sync.policy.set` — passed through to the
+   * Engine with the kernel's own wire names. */
+  profileId?: string;
+  name?: string;
+  active?: boolean;
+  expectedRevision?: number;
+  rules?: SyncPolicyRule[];
 };
 
 export type Command = (name: string, args?: CommandArgs) => void;

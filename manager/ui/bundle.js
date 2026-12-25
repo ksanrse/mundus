@@ -733,6 +733,9 @@ function reservesCaptions() {
 * of its own. macOS has one in the system's bar (`manager/src/menu.rs`), and the
 * button there is a second door to commands the person already has — drawn over
 * the traffic lights. Atlas's burger follows the same rule.
+*
+* The host is a parameter so the rule holds for a platform the suite cannot
+* open; callers pass nothing and it reads the one it runs on.
 */
 function drawsWindowMenu(host = platform()) {
 	return !(host === "darwin" || host === "macos");
@@ -1520,6 +1523,46 @@ const demoState = {
 			platform: "android",
 			current: false
 		}]
+	},
+	syncPolicy: {
+		profileId: "demo-profile",
+		revision: 1,
+		name: "Это устройство",
+		active: true,
+		rules: [{
+			resourceKind: "type",
+			resourceId: "core.task",
+			mode: "full",
+			filter: {
+				version: 1,
+				where: { and: [] }
+			}
+		}, {
+			resourceKind: "dataset",
+			resourceId: "usage",
+			mode: "metadata",
+			filter: {}
+		}]
+	},
+	registry: {
+		localDeviceId: "this-device",
+		devices: [
+			{
+				deviceId: "this-device",
+				displayName: null,
+				enabled: true
+			},
+			{
+				deviceId: "desktop",
+				displayName: "Мастерская",
+				enabled: true
+			},
+			{
+				deviceId: "phone",
+				displayName: "Pixel 9",
+				enabled: false
+			}
+		]
 	},
 	activity: {
 		period: "week",
@@ -4835,9 +4878,49 @@ function StoragePage(props) {
 
 //#endregion
 //#region pages/network.tsx
+/** The next mode in the cycle: full → metadata → none → full. Narrowing never
+* deletes local data; widening uses the kernel's existing backfill. */
+const NEXT_MODE = {
+	full: "metadata",
+	metadata: "none",
+	none: "full"
+};
+/** The mode as the page reads it. */
+const MODE_LABEL = {
+	full: "Полно",
+	metadata: "Метаданные",
+	none: "Нет"
+};
+/** The device whose trust revocation awaits confirmation. Registry
+* revocation (`devices.disable`) is destructive and separate from
+* `sync.disconnect`: the device loses its trust anchor, not just the live
+* connection. The confirmation lives on the page, not in App.tsx, which is
+* already at its file-size limit. */
+const confirmDisable = signal("");
 function DevicesPage(props) {
 	const state = () => props.state();
 	const peers = () => state().sync.peers;
+	const registry = () => state().registry;
+	const policy = () => state().syncPolicy;
+	/** The trust status of one device, from the registry. A peer the registry
+	* does not know reads as trusted: an older Engine may not answer the
+	* registry call at all. */
+	const trustOf = (id) => registry().devices.find((device) => device.deviceId === id)?.enabled ?? true;
+	/** Sends the policy with one rule's mode cycled. The Engine owns the
+	* revision check; the page sends what it last read. */
+	const cycleMode = (rule) => {
+		const rules = policy().rules.map((existing) => existing.resourceKind === rule.resourceKind && existing.resourceId === rule.resourceId ? {
+			...existing,
+			mode: NEXT_MODE[existing.mode]
+		} : existing);
+		props.onCommand("sync.policy.set", {
+			profileId: policy().profileId,
+			name: policy().name,
+			active: policy().active,
+			expectedRevision: policy().revision,
+			rules
+		});
+	};
 	return component(Page, {
 		get colors() {
 			return props.colors;
@@ -4907,49 +4990,76 @@ function DevicesPage(props) {
 							return props.colors;
 						},
 						get children() {
-							return peers().length ? peers().map((device, index, list) => component(CardRow, {
-								get key() {
-									return device.id;
-								},
-								get colors() {
-									return props.colors;
-								},
-								icon: "monitor",
-								get iconFill() {
-									return props.colors.raised;
-								},
-								get title() {
-									return device.name;
-								},
-								get subtitle() {
-									return device.status === "online" ? "Онлайн" : "Не в сети";
-								},
-								get last() {
-									return index === list.length - 1;
-								},
-								get right() {
-									return (() => {
-										const __nsh_hv2 = element("view");
-										prop(__nsh_hv2, "class", "flex-row items-center gap-2");
-										insert(__nsh_hv2, [component(StatusDot, {
-											get colors() {
-												return props.colors;
-											},
-											get tone() {
-												return device.status === "online" ? "success" : "muted";
-											}
-										}), component(PillButton, {
-											get colors() {
-												return props.colors;
-											},
-											tone: "danger",
-											label: "Отключить",
-											onPress: () => props.onCommand("device.unlink", { id: device.id })
-										})]);
-										return __nsh_hv2;
-									})();
-								}
-							})) : component(CardRow, {
+							return peers().length ? peers().map((device, index, list) => {
+								const trusted = trustOf(device.id);
+								const confirming = confirmDisable() === device.id;
+								return component(CardRow, {
+									get key() {
+										return device.id;
+									},
+									get colors() {
+										return props.colors;
+									},
+									icon: "monitor",
+									get iconFill() {
+										return props.colors.raised;
+									},
+									get title() {
+										return device.name;
+									},
+									get subtitle() {
+										return confirming ? "Отозвать доверие? Устройство не сможет синхронизироваться." : trusted ? device.status === "online" ? "Онлайн · доверено" : "Не в сети · доверено" : "Доверие отозвано";
+									},
+									get last() {
+										return index === list.length - 1;
+									},
+									get right() {
+										return (() => {
+											const __nsh_hv2 = element("view");
+											prop(__nsh_hv2, "class", "flex-row items-center gap-2");
+											insert(__nsh_hv2, [component(StatusDot, {
+												get colors() {
+													return props.colors;
+												},
+												get tone() {
+													return !trusted ? "danger" : device.status === "online" ? "success" : "muted";
+												}
+											}), () => confirming ? [component(PillButton, {
+												get colors() {
+													return props.colors;
+												},
+												label: "Отмена",
+												onPress: () => confirmDisable.set("")
+											}), component(PillButton, {
+												get colors() {
+													return props.colors;
+												},
+												tone: "danger",
+												label: "Да, отозвать",
+												onPress: () => {
+													confirmDisable.set("");
+													props.onCommand("device.disable", { id: device.id });
+												}
+											})] : trusted ? [component(PillButton, {
+												get colors() {
+													return props.colors;
+												},
+												tone: "danger",
+												label: "Отозвать",
+												onPress: () => confirmDisable.set(device.id)
+											}), component(PillButton, {
+												get colors() {
+													return props.colors;
+												},
+												tone: "danger",
+												label: "Отключить",
+												onPress: () => props.onCommand("device.unlink", { id: device.id })
+											})] : null]);
+											return __nsh_hv2;
+										})();
+									}
+								});
+							}) : component(CardRow, {
 								get colors() {
 									return props.colors;
 								},
@@ -4961,9 +5071,55 @@ function DevicesPage(props) {
 					})]);
 					return __nsh_hv1;
 				})(),
-				(() => {
+				() => policy().rules.length ? (() => {
 					const __nsh_hv3 = element("view");
-					insert(__nsh_hv3, component(Card, {
+					insert(__nsh_hv3, [component(SectionLabel, {
+						get colors() {
+							return props.colors;
+						},
+						get children() {
+							return "Что этот компьютер отправляет";
+						}
+					}), component(Card, {
+						get colors() {
+							return props.colors;
+						},
+						get children() {
+							return policy().rules.map((rule, index, list) => component(CardRow, {
+								get key() {
+									return `${rule.resourceKind}:${rule.resourceId}`;
+								},
+								get colors() {
+									return props.colors;
+								},
+								get title() {
+									return rule.resourceId;
+								},
+								get subtitle() {
+									return `${rule.resourceKind} · ${MODE_LABEL[rule.mode] ?? rule.mode}`;
+								},
+								get last() {
+									return index === list.length - 1;
+								},
+								get right() {
+									return component(PillButton, {
+										get colors() {
+											return props.colors;
+										},
+										get label() {
+											return MODE_LABEL[rule.mode] ?? rule.mode;
+										},
+										onPress: () => cycleMode(rule)
+									});
+								}
+							}));
+						}
+					})]);
+					return __nsh_hv3;
+				})() : null,
+				(() => {
+					const __nsh_hv4 = element("view");
+					insert(__nsh_hv4, component(Card, {
 						get colors() {
 							return props.colors;
 						},
@@ -4992,7 +5148,7 @@ function DevicesPage(props) {
 							});
 						}
 					}));
-					return __nsh_hv3;
+					return __nsh_hv4;
 				})()
 			];
 		}
@@ -5013,35 +5169,35 @@ function SourcesPage(props) {
 		hint: "Откуда Mundus берёт данные на этом компьютере",
 		get footer() {
 			return (() => {
-				const __nsh_hv4 = element("view");
-				prop(__nsh_hv4, "onPress", () => props.onCommand("route", { route: "connectors" }));
-				prop(__nsh_hv4, "role", "button");
-				prop(__nsh_hv4, "accessibilityLabel", "Перейти в магазин коннекторов");
-				prop(__nsh_hv4, "hoverStyle", { opacity: .9 });
-				prop(__nsh_hv4, "class", "items-center justify-center rounded-[10px]");
-				bindProp(__nsh_hv4, "style", () => ({
+				const __nsh_hv5 = element("view");
+				prop(__nsh_hv5, "onPress", () => props.onCommand("route", { route: "connectors" }));
+				prop(__nsh_hv5, "role", "button");
+				prop(__nsh_hv5, "accessibilityLabel", "Перейти в магазин коннекторов");
+				prop(__nsh_hv5, "hoverStyle", { opacity: .9 });
+				prop(__nsh_hv5, "class", "items-center justify-center rounded-[10px]");
+				bindProp(__nsh_hv5, "style", () => ({
 					paddingTop: 10,
 					paddingBottom: 10,
 					backgroundColor: props.colors.accent,
 					cursor: "pointer"
 				}));
-				const __nsh_hv5 = element("text");
-				bindProp(__nsh_hv5, "style", () => ({
+				const __nsh_hv6 = element("text");
+				bindProp(__nsh_hv6, "style", () => ({
 					fontSize: 14,
 					lineHeight: 16,
 					fontWeight: "500",
 					color: props.colors.accentText
 				}));
-				const __nsh_hv6 = text("Перейти в магазин коннекторов");
+				const __nsh_hv7 = text("Перейти в магазин коннекторов");
+				append(__nsh_hv6, __nsh_hv7);
 				append(__nsh_hv5, __nsh_hv6);
-				append(__nsh_hv4, __nsh_hv5);
-				return __nsh_hv4;
+				return __nsh_hv5;
 			})();
 		},
 		get children() {
 			return [(() => {
-				const __nsh_hv7 = element("view");
-				insert(__nsh_hv7, [component(SectionLabel, {
+				const __nsh_hv8 = element("view");
+				insert(__nsh_hv8, [component(SectionLabel, {
 					get colors() {
 						return props.colors;
 					},
@@ -5079,7 +5235,7 @@ function SourcesPage(props) {
 						});
 					}
 				})]);
-				return __nsh_hv7;
+				return __nsh_hv8;
 			})(), () => ConnectorStore(props)];
 		}
 	});
@@ -5365,7 +5521,7 @@ function App() {
 			gap: 6,
 			zIndex: 20
 		}));
-		insert(__nsh_hv6, [drawsWindowMenu() ? component(BurgerButton, { get colors() {
+		insert(__nsh_hv6, [() => drawsWindowMenu() ? component(BurgerButton, { get colors() {
 			return colors();
 		} }) : null, () => currentRoute() === "connectors" ? component(BackButton, {
 			get colors() {

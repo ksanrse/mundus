@@ -20,6 +20,8 @@ pub(super) fn snapshot() -> Value {
         // never stands in for it.
         "product": { "bundleId": crate::identity::BUNDLE_ID },
         "sync": { "running": false, "incoming": [], "peers": [] },
+        "syncPolicy": { "profileId": "", "revision": 0, "name": "", "active": false, "rules": [] },
+        "registry": { "localDeviceId": "", "devices": [] },
         // The Activity page asks for its period itself, so this is a shape and
         // not a number: the page draws its skeleton until `read.activity`
         // arrives, and the bounds are the ones the read replaced.

@@ -1,13 +1,59 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { CardRow, PillButton, StatusDot } from "../nsh-ui";
 import { Card, SectionLabel } from "../page";
 import type { PageProps } from "../commands";
 import { Page } from "../page";
 import { ConnectorStore } from "./connectors";
+import type { SyncMode, SyncPolicyRule } from "../state";
+
+/** The next mode in the cycle: full → metadata → none → full. Narrowing never
+ * deletes local data; widening uses the kernel's existing backfill. */
+const NEXT_MODE: Record<SyncMode, SyncMode> = {
+  full: "metadata",
+  metadata: "none",
+  none: "full",
+};
+
+/** The mode as the page reads it. */
+const MODE_LABEL: Record<SyncMode, string> = {
+  full: "Полно",
+  metadata: "Метаданные",
+  none: "Нет",
+};
+
+/** The device whose trust revocation awaits confirmation. Registry
+ * revocation (`devices.disable`) is destructive and separate from
+ * `sync.disconnect`: the device loses its trust anchor, not just the live
+ * connection. The confirmation lives on the page, not in App.tsx, which is
+ * already at its file-size limit. */
+const confirmDisable = signal("");
 
 export function DevicesPage(props: PageProps) {
   const state = () => props.state();
   const peers = () => state().sync.peers;
+  const registry = () => state().registry;
+  const policy = () => state().syncPolicy;
+  /** The trust status of one device, from the registry. A peer the registry
+   * does not know reads as trusted: an older Engine may not answer the
+   * registry call at all. */
+  const trustOf = (id: string) =>
+    registry().devices.find((device) => device.deviceId === id)?.enabled ?? true;
+  /** Sends the policy with one rule's mode cycled. The Engine owns the
+   * revision check; the page sends what it last read. */
+  const cycleMode = (rule: SyncPolicyRule) => {
+    const rules = policy().rules.map((existing) =>
+      existing.resourceKind === rule.resourceKind && existing.resourceId === rule.resourceId
+        ? { ...existing, mode: NEXT_MODE[existing.mode] }
+        : existing,
+    );
+    props.onCommand("sync.policy.set", {
+      profileId: policy().profileId,
+      name: policy().name,
+      active: policy().active,
+      expectedRevision: policy().revision,
+      rules,
+    });
+  };
   return (
     <Page
       colors={props.colors}
@@ -39,31 +85,72 @@ export function DevicesPage(props: PageProps) {
         <SectionLabel colors={props.colors}>Связанные</SectionLabel>
         <Card colors={props.colors}>
           {peers().length ? (
-            peers().map((device, index, list) => (
-              <CardRow
-                key={device.id}
-                colors={props.colors}
-                icon="monitor"
-                iconFill={props.colors.raised}
-                title={device.name}
-                subtitle={device.status === "online" ? "Онлайн" : "Не в сети"}
-                last={index === list.length - 1}
-                right={
-                  <View class="flex-row items-center gap-2">
-                    <StatusDot
-                      colors={props.colors}
-                      tone={device.status === "online" ? "success" : "muted"}
-                    />
-                    <PillButton
-                      colors={props.colors}
-                      tone="danger"
-                      label="Отключить"
-                      onPress={() => props.onCommand("device.unlink", { id: device.id })}
-                    />
-                  </View>
-                }
-              />
-            ))
+            peers().map((device, index, list) => {
+              const trusted = trustOf(device.id);
+              const confirming = confirmDisable() === device.id;
+              return (
+                <CardRow
+                  key={device.id}
+                  colors={props.colors}
+                  icon="monitor"
+                  iconFill={props.colors.raised}
+                  title={device.name}
+                  subtitle={
+                    confirming
+                      ? "Отозвать доверие? Устройство не сможет синхронизироваться."
+                      : trusted
+                        ? device.status === "online"
+                          ? "Онлайн · доверено"
+                          : "Не в сети · доверено"
+                        : "Доверие отозвано"
+                  }
+                  last={index === list.length - 1}
+                  right={
+                    <View class="flex-row items-center gap-2">
+                      <StatusDot
+                        colors={props.colors}
+                        tone={
+                          !trusted ? "danger" : device.status === "online" ? "success" : "muted"
+                        }
+                      />
+                      {confirming ? (
+                        <>
+                          <PillButton
+                            colors={props.colors}
+                            label="Отмена"
+                            onPress={() => confirmDisable.set("")}
+                          />
+                          <PillButton
+                            colors={props.colors}
+                            tone="danger"
+                            label="Да, отозвать"
+                            onPress={() => {
+                              confirmDisable.set("");
+                              props.onCommand("device.disable", { id: device.id });
+                            }}
+                          />
+                        </>
+                      ) : trusted ? (
+                        <>
+                          <PillButton
+                            colors={props.colors}
+                            tone="danger"
+                            label="Отозвать"
+                            onPress={() => confirmDisable.set(device.id)}
+                          />
+                          <PillButton
+                            colors={props.colors}
+                            tone="danger"
+                            label="Отключить"
+                            onPress={() => props.onCommand("device.unlink", { id: device.id })}
+                          />
+                        </>
+                      ) : null}
+                    </View>
+                  }
+                />
+              );
+            })
           ) : (
             <CardRow
               colors={props.colors}
@@ -74,6 +161,29 @@ export function DevicesPage(props: PageProps) {
           )}
         </Card>
       </View>
+      {policy().rules.length ? (
+        <View>
+          <SectionLabel colors={props.colors}>Что этот компьютер отправляет</SectionLabel>
+          <Card colors={props.colors}>
+            {policy().rules.map((rule, index, list) => (
+              <CardRow
+                key={`${rule.resourceKind}:${rule.resourceId}`}
+                colors={props.colors}
+                title={rule.resourceId}
+                subtitle={`${rule.resourceKind} · ${MODE_LABEL[rule.mode] ?? rule.mode}`}
+                last={index === list.length - 1}
+                right={
+                  <PillButton
+                    colors={props.colors}
+                    label={MODE_LABEL[rule.mode] ?? rule.mode}
+                    onPress={() => cycleMode(rule)}
+                  />
+                }
+              />
+            ))}
+          </Card>
+        </View>
+      ) : null}
       <View>
         <Card colors={props.colors}>
           <CardRow

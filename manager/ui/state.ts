@@ -18,6 +18,46 @@ export type DeviceRow = {
   current: boolean;
 };
 
+/** The sync modes the kernel's selective-sync profile supports. */
+export type SyncMode = "full" | "metadata" | "none";
+
+/** One rule in the device's sync policy: what this device sends for one
+ * resource kind (a type or a dataset). `filter` is the kernel's FilterV1
+ * JSON; an empty object matches everything. */
+export type SyncPolicyRule = {
+  resourceKind: string;
+  resourceId: string;
+  mode: SyncMode;
+  filter: Record<string, unknown>;
+};
+
+/** The local device's data-selection profile, from `sync.policy.get`. Narrowing
+ * a mode never deletes local data; widening uses the kernel's existing
+ * backfill — both are the Engine's behaviour, not the Manager's. */
+export type SyncPolicy = {
+  profileId: string;
+  revision: number;
+  name: string;
+  active: boolean;
+  rules: SyncPolicyRule[];
+};
+
+/** One device in the trust registry, from `devices.snapshot`. `enabled` is
+ * the trust anchor's status: `false` means the device has been revoked
+ * (`devices.disable`), which is separate from `sync.disconnect` dropping a
+ * live connection. */
+export type RegistryDevice = {
+  deviceId: string;
+  displayName: string | null;
+  enabled: boolean;
+};
+
+/** The trust registry, from `devices.snapshot`. */
+export type DeviceRegistry = {
+  localDeviceId: string;
+  devices: RegistryDevice[];
+};
+
 /** A device that Hello'd us and waits for «Принять / Отклонить» (KOS-369). */
 export type PairingRequest = { id: string; name: string; platform: string; appVersion: string };
 
@@ -106,6 +146,10 @@ export type ManagerState = {
     incoming: PairingRequest[];
     peers: DeviceRow[];
   };
+  /** The local device's data-selection profile, from `sync.policy.get`. */
+  syncPolicy: SyncPolicy;
+  /** The trust registry, from `devices.snapshot`: which devices are trusted. */
+  registry: DeviceRegistry;
   /** What the Activity page last read, for the period it last asked for. */
   activity: ActivityState;
   /** Which connectors hold a local credential (never the credential itself):
@@ -194,6 +238,34 @@ export const demoState: ManagerState = {
     peers: [
       { id: "desktop", name: "Мастерская", status: "online", platform: "windows", current: false },
       { id: "phone", name: "Pixel 9", status: "offline", platform: "android", current: false },
+    ],
+  },
+  syncPolicy: {
+    profileId: "demo-profile",
+    revision: 1,
+    name: "Это устройство",
+    active: true,
+    rules: [
+      {
+        resourceKind: "type",
+        resourceId: "core.task",
+        mode: "full",
+        filter: { version: 1, where: { and: [] } },
+      },
+      {
+        resourceKind: "dataset",
+        resourceId: "usage",
+        mode: "metadata",
+        filter: {},
+      },
+    ],
+  },
+  registry: {
+    localDeviceId: "this-device",
+    devices: [
+      { deviceId: "this-device", displayName: null, enabled: true },
+      { deviceId: "desktop", displayName: "Мастерская", enabled: true },
+      { deviceId: "phone", displayName: "Pixel 9", enabled: false },
     ],
   },
   // Demo only, so `nsh dev` has a period to draw: the numbers are milliseconds,

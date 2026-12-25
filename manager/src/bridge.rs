@@ -314,6 +314,15 @@ impl NativeComponent for ManagerBridge {
                 json!({ "device_id": Self::id(args) }),
                 "devices",
             ),
+            "sync.policy.set" => {
+                loader.then_reload("syncPolicy", "sync.policy.set", args.clone(), "devices")
+            }
+            "device.disable" => loader.then_reload(
+                "registry",
+                "devices.disable",
+                json!({ "target_device_id": Self::id(args) }),
+                "devices",
+            ),
 
             // Backups: create, then restore the one the user picked.
             "backups.create" => {
