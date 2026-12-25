@@ -3,8 +3,8 @@
 //! and talk to its loopback control API with the bearer token from that
 //! mode-0600 file. No secret ever appears in argv, env or printed output.
 //!
-//! Exit codes: 0 success (for `stop`, also "already stopped"), 3 the server
-//! is not running, 1 any other error.
+//! Exit codes: 0 success, 3 the server is not running (no lock, or a
+//! confirmed-stale lock — which is then safely removed), 1 any other error.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -15,6 +15,8 @@ use serde_json::json;
 use crate::client::ControlClient;
 use crate::config::{Command, Target};
 use crate::lock::LOCK_FILE_NAME;
+use crate::presence::{self, Presence};
+use crate::shutdown::{CLI_STOP_TIMEOUT, GRACEFUL_SHUTDOWN_BUDGET};
 
 pub(crate) async fn execute(command: Command) -> Result<ExitCode, String> {
     match command {
@@ -31,19 +33,50 @@ fn lock_path(target: &Target) -> PathBuf {
     target.data_dir.join(LOCK_FILE_NAME)
 }
 
-fn not_running(target: &Target) -> ExitCode {
-    println!(
-        "mundus-server is not running (no {LOCK_FILE_NAME} in {})",
-        target.data_dir.display()
-    );
-    ExitCode::from(3)
+/// Resolve what the client should do about the lock file. A confirmed-stale
+/// lock (recorded pid dead) is removed — but only while the file still holds
+/// exactly the validated record, so a freshly started server's lock is never
+/// deleted by a racing client.
+fn not_running(
+    target: &Target,
+    stale: Option<&crate::lock::ServerLockFile>,
+) -> Result<ExitCode, String> {
+    match stale {
+        Some(lock) => {
+            let removed = presence::remove_if_unchanged(&target.data_dir, lock)?;
+            println!(
+                "mundus-server is not running (stale {LOCK_FILE_NAME} from pid {}{} in {})",
+                lock.pid,
+                if removed {
+                    " — removed"
+                } else {
+                    " — left in place (file changed)"
+                },
+                target.data_dir.display()
+            );
+        }
+        None => println!(
+            "mundus-server is not running (no {LOCK_FILE_NAME} in {})",
+            target.data_dir.display()
+        ),
+    }
+    Ok(ExitCode::from(3))
+}
+
+/// Discover the running server, or report not-running (exit 3).
+fn discover(target: &Target) -> Result<Result<ControlClient, ExitCode>, String> {
+    match presence::check(&target.data_dir)? {
+        Presence::NotRunning => Ok(Err(not_running(target, None)?)),
+        Presence::Stale(lock) => Ok(Err(not_running(target, Some(&lock))?)),
+        Presence::Running(lock) => Ok(Ok(ControlClient::from_lock(lock))),
+    }
 }
 
 async fn status(target: &Target) -> Result<ExitCode, String> {
-    if !lock_path(target).exists() {
-        return Ok(not_running(target));
-    }
-    let client = ControlClient::discover(&target.data_dir)?;
+    let client = match discover(target)? {
+        Ok(client) => client,
+        Err(code) => return Ok(code),
+    };
     let health = client.get("/v1/health").await?;
     let snapshot = client.get("/v1/sync/snapshot").await?;
     let peers = snapshot
@@ -106,32 +139,34 @@ async fn status(target: &Target) -> Result<ExitCode, String> {
 }
 
 async fn stop(target: &Target) -> Result<ExitCode, String> {
-    if !lock_path(target).exists() {
-        println!("mundus-server is not running");
-        return Ok(ExitCode::SUCCESS);
-    }
-    let client = ControlClient::discover(&target.data_dir)?;
+    let client = match discover(target)? {
+        Ok(client) => client,
+        Err(code) => return Ok(code),
+    };
     client.post("/v1/admin/shutdown", &json!({})).await?;
     // Confirm the graceful stop: the server removes its lock file during
-    // shutdown, after the ARK writer has closed.
+    // shutdown, after the ARK writer has closed. The deadline safely exceeds
+    // the server's worst-case bounded graceful path (see shutdown.rs).
     let lock = lock_path(target);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + CLI_STOP_TIMEOUT;
     while lock.exists() && Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
     if lock.exists() {
-        return Err("server did not stop within 10s of the shutdown request".to_string());
+        return Err(format!(
+            "server did not stop within {CLI_STOP_TIMEOUT:?} of the shutdown request              (worst-case graceful path is {GRACEFUL_SHUTDOWN_BUDGET:?})"
+        ));
     }
     println!("mundus-server stopped");
     Ok(ExitCode::SUCCESS)
 }
 
 async fn pair(target: &Target, code_file: &Path) -> Result<ExitCode, String> {
-    if !lock_path(target).exists() {
-        return Ok(not_running(target));
-    }
+    let client = match discover(target)? {
+        Ok(client) => client,
+        Err(code) => return Ok(code),
+    };
     let code = read_code_file(code_file)?;
-    let client = ControlClient::discover(&target.data_dir)?;
     let result = client
         .post("/v1/sync/pair/connect", &json!({ "pairing_code": code }))
         .await?;

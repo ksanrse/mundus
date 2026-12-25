@@ -60,7 +60,17 @@ function db(dir, sql, params = []) {
   return JSON.parse(result.stdout);
 }
 
-const object = (dir, id) => db(dir, "SELECT id,type_id,title FROM objects WHERE id=?", [id])[0];
+const object = (dir, id) =>
+  db(
+    dir,
+    "SELECT id,type_id,type_version,title,content_json,props_json,created_at,updated_at,deleted_at FROM objects WHERE id=?",
+    [id],
+  )[0];
+
+function vector(dir) {
+  const row = db(dir, "SELECT value FROM sync_kv WHERE key=?", ["lan_sync.version_vector"])[0];
+  return row ? JSON.parse(row.value) : {};
+}
 
 function cli(args) {
   return spawnSync(binary, args, { encoding: "utf8", timeout: 30000 });
@@ -331,7 +341,8 @@ try {
   await noPairingState(c.dir, "device-a");
   console.log("PASS decline persists no pairing state; pump records last_error");
 
-  // Offline conflict convergence (test ops only, loopback).
+  // Offline conflict convergence (test ops only, loopback). Full row
+  // equality AND version-vector equality — title alone must not pass.
   await b.testOp({ op: "sync_stop" });
   await b.put("obj-conflict", "B concurrent");
   await a.put("obj-conflict", "A concurrent");
@@ -341,16 +352,63 @@ try {
     () => {
       const left = object(a.dir, "obj-conflict");
       const right = object(b.dir, "obj-conflict");
-      return left && right && JSON.stringify(left) === JSON.stringify(right);
+      const leftVector = vector(a.dir)["obj-conflict"];
+      const rightVector = vector(b.dir)["obj-conflict"];
+      return (
+        left &&
+        right &&
+        JSON.stringify(left) === JSON.stringify(right) &&
+        leftVector !== undefined &&
+        rightVector !== undefined &&
+        JSON.stringify(leftVector) === JSON.stringify(rightVector)
+      );
     },
     "offline conflict convergence",
     45000,
   );
-  console.log("PASS offline concurrent conflict converges to identical revisions");
+  console.log("PASS offline concurrent conflict converges to identical revisions and version vectors");
+
+  // /v1/rpc applies the same method allowlist as path routes.
+  const rpcWrongMethod = await a.request("/v1/rpc", {
+    method: "POST",
+    body: { operation: "health" },
+  });
+  assert.equal(rpcWrongMethod.status, 405, JSON.stringify(rpcWrongMethod.body));
+  console.log("PASS /v1/rpc enforces the method allowlist");
+
+  // Stale lock after SIGKILL: clients report not-running (exit 3) and heal
+  // the confirmed-stale lock without touching a live server's file.
+  await c.start();
+  c.child.kill("SIGKILL");
+  await c.exitPromise;
+  assert.ok(existsSync(join(c.dir, "mundus-server.lock.json")), "SIGKILL leaves the lock");
+  const staleStatus = cli(["status", "--data-dir", c.dir]);
+  assert.equal(staleStatus.status, 3, staleStatus.stderr);
+  assert.match(staleStatus.stdout, /not running/);
+  assert.equal(
+    existsSync(join(c.dir, "mundus-server.lock.json")),
+    false,
+    "status heals the stale lock",
+  );
+  await c.start();
+  c.child.kill("SIGKILL");
+  await c.exitPromise;
+  const staleStop = cli(["stop", "--data-dir", c.dir]);
+  assert.equal(staleStop.status, 3, staleStop.stderr);
+  assert.equal(
+    existsSync(join(c.dir, "mundus-server.lock.json")),
+    false,
+    "stop heals the stale lock",
+  );
+  await c.start();
+  c.child.kill("SIGKILL");
+  await c.exitPromise;
+  const stalePair = cli(["pair", "--code-file", codeFile, "--data-dir", c.dir]);
+  assert.equal(stalePair.status, 3, stalePair.stderr);
+  console.log("PASS stale lock after SIGKILL reports not-running and is healed");
 
   await a.stopViaCli();
   await b.stop();
-  await c.stop();
   succeeded = true;
   console.log(`PASS mundus-server headless acceptance: ${root}`);
 } finally {

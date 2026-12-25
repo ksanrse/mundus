@@ -3,12 +3,18 @@
 //! mode-0600 `mundus-server.lock.json` — it never appears in argv, env or
 //! logs, and responses are printed without it.
 
-use std::path::Path;
+use std::time::Duration;
 
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::lock;
+
+/// Bounded client timeouts: a dead or wedged server must surface as an
+/// error within a known time, not hang the CLI forever.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+const READ_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub(crate) struct ControlClient {
     http_port: u16,
@@ -16,13 +22,11 @@ pub(crate) struct ControlClient {
 }
 
 impl ControlClient {
-    /// Discover the running server through its lock file in `data_dir`.
-    pub(crate) fn discover(data_dir: &Path) -> Result<Self, String> {
-        let lock = lock::read_lock(data_dir)?;
-        Ok(Self {
+    pub(crate) fn from_lock(lock: lock::ServerLockFile) -> Self {
+        Self {
             http_port: lock.http_port,
             auth_token: lock.auth_token,
-        })
+        }
     }
 
     pub(crate) async fn get(&self, path: &str) -> Result<Value, String> {
@@ -40,28 +44,37 @@ impl ControlClient {
         body: Option<&Value>,
     ) -> Result<Value, String> {
         let body = body.map(|value| value.to_string());
-        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", self.http_port))
-            .await
-            .map_err(|error| {
-                format!(
-                    "control API on 127.0.0.1:{} is unreachable: {error}",
-                    self.http_port
-                )
-            })?;
+        let mut stream = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            tokio::net::TcpStream::connect(("127.0.0.1", self.http_port)),
+        )
+        .await
+        .map_err(|_| {
+            format!(
+                "control API on 127.0.0.1:{} did not accept a connection within {CONNECT_TIMEOUT:?}",
+                self.http_port
+            )
+        })?
+        .map_err(|error| {
+            format!(
+                "control API on 127.0.0.1:{} is unreachable: {error}",
+                self.http_port
+            )
+        })?;
         let payload = body.unwrap_or_default();
         let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
             self.auth_token,
             payload.len()
         );
-        stream
-            .write_all(request.as_bytes())
+        tokio::time::timeout(WRITE_TIMEOUT, stream.write_all(request.as_bytes()))
             .await
+            .map_err(|_| format!("failed to write control request within {WRITE_TIMEOUT:?}"))?
             .map_err(|error| format!("failed to write control request: {error}"))?;
         let mut raw = Vec::new();
-        stream
-            .read_to_end(&mut raw)
+        tokio::time::timeout(READ_TIMEOUT, stream.read_to_end(&mut raw))
             .await
+            .map_err(|_| format!("control API did not answer within {READ_TIMEOUT:?}"))?
             .map_err(|error| format!("failed to read control response: {error}"))?;
         let (status, value) = parse_response(&raw)?;
         if status == 401 {

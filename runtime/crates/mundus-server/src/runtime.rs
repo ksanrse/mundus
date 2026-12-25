@@ -2,7 +2,7 @@
 //! start, control listener, lock file, and orderly shutdown.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use engine_base::auth;
 use engine_base::singleton::SingletonGuard;
@@ -21,6 +21,7 @@ use crate::guard;
 use crate::lock::{self, LockGuard, ServerLockFile, SINGLETON_FILE_NAME};
 use crate::logging;
 use crate::pump;
+use crate::shutdown::{ARK_SHUTDOWN_TIMEOUT, CONTROL_STOP_TIMEOUT, SYNC_STOP_TIMEOUT};
 use crate::sync;
 
 pub(super) async fn run_config(config: Config) -> Result<(), String> {
@@ -97,7 +98,7 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
         shutdown_tx: shutdown_tx.clone(),
         lock: Mutex::new(lock_value.clone()),
         pending_peer_ticket: Mutex::new(None),
-        last_error: Mutex::new(None),
+        errors: crate::errors::ErrorLog::default(),
         started: Instant::now(),
         requests: std::sync::atomic::AtomicU64::new(0),
     });
@@ -112,18 +113,30 @@ pub(super) async fn run_config(config: Config) -> Result<(), String> {
     lock_guard.write(&lock_value)?;
     tracing::info!(http_port, "mundus-server ready");
 
-    wait_for_shutdown(&mut main_shutdown, &mut server).await?;
+    let wait_result = wait_for_shutdown(&mut main_shutdown, &mut server).await;
     let _ = shutdown_tx.send(true);
-    stop_control(&mut server).await?;
-    pump::stop(pairing_pump).await?;
+    // Every shutdown step runs even when an earlier one failed, so the lock
+    // file is removed and the database owner closed on every exit path; the
+    // first failure is surfaced at the end.
+    let control_result = stop_control(&mut server).await;
+    let pump_result = pump::stop(pairing_pump).await;
     drop(state);
-    if let Err(error) = ark.call("sync.stop", json!({})).await {
-        tracing::warn!(%error, "failed to stop sync cleanly");
+    // Bounded: a stuck sync must not skip the database close.
+    match tokio::time::timeout(SYNC_STOP_TIMEOUT, ark.call("sync.stop", json!({}))).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => tracing::warn!(%error, "failed to stop sync cleanly"),
+        Err(_) => {
+            tracing::warn!("sync.stop timed out during shutdown; closing the database anyway")
+        }
     }
-    let ark =
-        Arc::try_unwrap(ark).map_err(|_| "control server did not release ArkHost".to_string())?;
-    let shutdown_result = ark.shutdown(Instant::now() + Duration::from_secs(30)).await;
+    let shutdown_result = match Arc::try_unwrap(ark) {
+        Ok(ark) => ark.shutdown(Instant::now() + ARK_SHUTDOWN_TIMEOUT).await,
+        Err(_) => Err("control server did not release ArkHost".to_string()),
+    };
     let remove_result = lock_guard.remove();
+    wait_result?;
+    control_result?;
+    pump_result?;
     shutdown_result?;
     remove_result?;
     Ok(())
@@ -204,7 +217,7 @@ async fn wait_for_control(shutdown: &mut watch::Receiver<bool>) {
 }
 
 async fn stop_control(server: &mut JoinHandle<Result<(), String>>) -> Result<(), String> {
-    match tokio::time::timeout(Duration::from_secs(5), server).await {
+    match tokio::time::timeout(CONTROL_STOP_TIMEOUT, server).await {
         Ok(Ok(Ok(()))) => Ok(()),
         Ok(Ok(Err(error))) => Err(format!("control server failed: {error}")),
         Ok(Err(error)) => Err(format!("control server task failed: {error}")),

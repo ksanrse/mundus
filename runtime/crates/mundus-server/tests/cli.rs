@@ -165,6 +165,9 @@ fn status_and_pair_without_a_running_server() {
     let status = run_cli(&["status", "--data-dir", data]);
     assert_eq!(status.status.code(), Some(3));
 
+    let stop = run_cli(&["stop", "--data-dir", data]);
+    assert_eq!(stop.status.code(), Some(3));
+
     let code_file = dir.path().join("code.txt");
     std::fs::write(&code_file, "some-code").expect("write code file");
     let pair = run_cli(&[
@@ -175,6 +178,36 @@ fn status_and_pair_without_a_running_server() {
         data,
     ]);
     assert_eq!(pair.status.code(), Some(3));
+}
+
+/// A SIGKILLed server leaves its lock file behind; clients must report
+/// not-running (exit 3) and heal the confirmed-stale lock.
+#[test]
+fn stale_lock_after_sigkill_is_reported_and_healed() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let data_dir = dir.path().join("a");
+    let data = data_dir.to_str().expect("utf-8");
+    let mut server = start_server(&data_dir, "dev-a", &dir.path().join("server.log"));
+    assert!(wait_for_lock(&data_dir), "server did not write its lock");
+
+    server.0.kill().expect("SIGKILL the server");
+    assert!(wait_for_exit(&mut server.0), "server did not die");
+    let lock = data_dir.join("mundus-server.lock.json");
+    assert!(lock.exists(), "SIGKILL leaves the lock file behind");
+
+    let status = run_cli(&["status", "--data-dir", data]);
+    assert_eq!(
+        status.status.code(),
+        Some(3),
+        "stderr: {}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&status.stdout).contains("not running"),
+        "unexpected stdout: {}",
+        String::from_utf8_lossy(&status.stdout)
+    );
+    assert!(!lock.exists(), "status heals the confirmed-stale lock");
 }
 
 #[test]

@@ -22,12 +22,15 @@ mod config;
 mod control;
 mod device;
 mod dirs;
+mod errors;
 mod guard;
 mod lock;
 mod logging;
+mod presence;
 mod pump;
 mod routes;
 mod runtime;
+mod shutdown;
 mod sync;
 mod test_ops;
 

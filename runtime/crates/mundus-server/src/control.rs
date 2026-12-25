@@ -46,21 +46,9 @@ pub(crate) struct ControlState {
     pub(crate) shutdown_tx: watch::Sender<bool>,
     pub(crate) lock: Mutex<ServerLockFile>,
     pub(crate) pending_peer_ticket: Mutex<Option<String>>,
-    pub(crate) last_error: Mutex<Option<String>>,
+    pub(crate) errors: crate::errors::ErrorLog,
     pub(crate) started: Instant,
     pub(crate) requests: AtomicU64,
-}
-
-impl ControlState {
-    /// Record the last background error for `status` reporting. Messages are
-    /// redacted by the caller before printing; never store tokens or codes.
-    pub(crate) async fn set_last_error(&self, message: String) {
-        *self.last_error.lock().await = Some(message);
-    }
-
-    pub(crate) async fn last_error(&self) -> Option<String> {
-        self.last_error.lock().await.clone()
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +153,7 @@ async fn dispatch(request: Request<Incoming>, state: Arc<ControlState>) -> Respo
             .get("operation")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        route = route_for_operation(operation);
+        route = route_checked(&parts.method, route_for_operation(operation));
         payload = payload.get("params").cloned().unwrap_or_else(|| json!({}));
     }
     match routes::execute(route, &state, &payload).await {
@@ -197,8 +185,13 @@ fn route_for(method: Method, path: &str) -> Route {
         "/v1/test/ops" => "test.ops",
         _ => return Route::NotFound,
     };
-    let route = route_for_operation(operation);
-    let allowed = match route {
+    route_checked(&method, route_for_operation(operation))
+}
+
+/// The single method allowlist, shared by path routes and `/v1/rpc`
+/// operation dispatch so no route is reachable with the wrong method.
+fn method_allowed(route: Route, method: &Method) -> bool {
+    match route {
         Route::Health | Route::Snapshot | Route::Peers | Route::Metrics => method == Method::GET,
         Route::PairShow => method == Method::GET || method == Method::POST,
         Route::PairConnect
@@ -208,11 +201,15 @@ fn route_for(method: Method, path: &str) -> Route {
         | Route::Shutdown
         | Route::TestOps => method == Method::POST,
         Route::NotFound | Route::MethodNotAllowed => false,
-    };
-    if allowed {
-        route
-    } else {
-        Route::MethodNotAllowed
+    }
+}
+
+fn route_checked(method: &Method, route: Route) -> Route {
+    match route {
+        Route::NotFound => Route::NotFound,
+        Route::MethodNotAllowed => Route::MethodNotAllowed,
+        route if method_allowed(route, method) => route,
+        _ => Route::MethodNotAllowed,
     }
 }
 
@@ -243,55 +240,4 @@ fn json_response(status: StatusCode, value: Value) -> Response<Full<Bytes>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{authenticated, route_for, route_for_operation, Route};
-    use hyper::{HeaderMap, Method};
-
-    fn headers_with(value: &str) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            hyper::header::AUTHORIZATION,
-            value.parse().expect("valid header value"),
-        );
-        headers
-    }
-
-    #[test]
-    fn bearer_token_is_required_and_compared_constantly() {
-        let token = "a".repeat(64);
-        assert!(authenticated(
-            &headers_with(&format!("Bearer {token}")),
-            &token
-        ));
-        assert!(!authenticated(&headers_with("Bearer wrong"), &token));
-        assert!(
-            !authenticated(&headers_with(&token), &token),
-            "no Bearer prefix"
-        );
-        assert!(!authenticated(&HeaderMap::new(), &token), "no header");
-    }
-
-    #[test]
-    fn routes_enforce_methods_and_known_paths() {
-        assert_eq!(route_for(Method::GET, "/v1/health"), Route::Health);
-        assert_eq!(
-            route_for(Method::POST, "/v1/health"),
-            Route::MethodNotAllowed
-        );
-        assert_eq!(
-            route_for(Method::POST, "/v1/sync/pair/connect"),
-            Route::PairConnect
-        );
-        assert_eq!(
-            route_for(Method::GET, "/v1/sync/pair/connect"),
-            Route::MethodNotAllowed
-        );
-        assert_eq!(
-            route_for(Method::POST, "/v1/admin/shutdown"),
-            Route::Shutdown
-        );
-        assert_eq!(route_for(Method::GET, "/v1/nope"), Route::NotFound);
-        assert_eq!(route_for_operation("sync.pair.accept"), Route::PairAccept);
-        assert_eq!(route_for_operation("objects.get"), Route::NotFound);
-    }
-}
+mod tests;

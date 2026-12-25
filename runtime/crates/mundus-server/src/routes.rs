@@ -33,7 +33,7 @@ pub(crate) async fn execute(
             "device_id": state.device_id,
             "transport": TRANSPORT,
             "http_port": state.http_port,
-            "last_error": state.last_error().await,
+            "last_error": state.errors.message(),
         })),
         Route::Snapshot => {
             // Pairing-outcome persistence lives in the background pump, not

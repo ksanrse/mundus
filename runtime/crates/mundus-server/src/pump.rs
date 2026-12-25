@@ -45,8 +45,8 @@ pub(crate) fn spawn(
                     if let Err(error) = pump_once(&state).await {
                         tracing::warn!(%error, "pairing-state pump step failed");
                         state
-                            .set_last_error(format!("sync state poll failed: {error}"))
-                            .await;
+                            .errors
+                            .set_transient(format!("sync state poll failed: {error}"));
                     }
                 }
             }
@@ -57,7 +57,7 @@ pub(crate) fn spawn(
 /// Wait for the pump to exit after the shutdown signal; abort it if it does
 /// not finish within the deadline.
 pub(crate) async fn stop(pump: JoinHandle<()>) -> Result<(), String> {
-    match tokio::time::timeout(Duration::from_secs(5), pump).await {
+    match tokio::time::timeout(crate::shutdown::PUMP_STOP_TIMEOUT, pump).await {
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => Err(format!("pairing-state pump task failed: {error}")),
         Err(_) => Err("pairing-state pump shutdown deadline elapsed".to_string()),
@@ -65,7 +65,17 @@ pub(crate) async fn stop(pump: JoinHandle<()>) -> Result<(), String> {
 }
 
 async fn pump_once(state: &ControlState) -> Result<(), String> {
+    // Check the in-memory attempt first: with no outgoing pairing pending
+    // there is nothing to persist, so skip the kernel round-trip entirely.
+    let pending = state.pending_peer_ticket.lock().await.clone();
+    let Some(ticket) = pending else {
+        // Idle iteration: a transient poll error can no longer recur, so let
+        // it expire; sticky errors (a decline) stay visible.
+        state.errors.clear_transient();
+        return Ok(());
+    };
     let snapshot = state.ark.call("sync.snapshot", json!({})).await?;
+    state.errors.clear_transient();
     let running = snapshot
         .get("running")
         .and_then(Value::as_bool)
@@ -75,25 +85,20 @@ async fn pump_once(state: &ControlState) -> Result<(), String> {
         .and_then(|outgoing| outgoing.get("status"))
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let pending = state.pending_peer_ticket.lock().await.clone();
-    let Some(ticket) = pending else {
-        return Ok(());
-    };
     match (running, status.as_deref()) {
         (true, Some("connected")) => {
             // Atomic owner-only write; replaces any previous ticket only now
             // that the replacement pairing actually succeeded.
             lock::write_peer_ticket(&state.config.data_dir, &ticket)?;
             *state.pending_peer_ticket.lock().await = None;
+            state.errors.on_pairing_connected();
             tracing::info!("outgoing pairing connected; peer ticket persisted for the next boot");
         }
         (true, Some("declined")) => {
             *state.pending_peer_ticket.lock().await = None;
             state
-                .set_last_error(
-                    "pairing declined by the peer; previous peer state kept".to_string(),
-                )
-                .await;
+                .errors
+                .set_sticky("pairing declined by the peer; previous peer state kept".to_string());
             tracing::info!("outgoing pairing declined; previous peer ticket kept");
         }
         (false, _) => {
