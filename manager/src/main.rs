@@ -16,6 +16,7 @@ mod identity;
 mod lifecycle;
 mod log;
 mod menu;
+mod node;
 #[cfg(test)]
 mod op_names;
 mod report;

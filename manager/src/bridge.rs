@@ -309,6 +309,11 @@ impl NativeComponent for ManagerBridge {
                 "devices",
             ),
 
+            // A paired node's status, asked through the LOCAL node's P2P
+            // relay — not through the Engine, which carries no management
+            // slice. The answer lands in `state.nodeStatus`.
+            "node.status" => crate::node::ask_status(&self.context, &self.state, Self::id(args)),
+
             // Backups: create, then restore the one the user picked.
             "backups.create" => {
                 loader.then_reload("storage", "manager.db_backups.create", json!({}), "storage")

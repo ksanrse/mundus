@@ -158,3 +158,21 @@ fn every_operation_the_manager_sends_is_in_the_registry() {
         "operations the Manager sends that the kernel registry does not know: {drifted:?}"
     );
 }
+
+/// The node management call never goes to the Engine — the bridge dispatches
+/// it to the local node's control API client — so it is not part of the
+/// registry check above. The wiring is checked here instead: a renamed
+/// command or a dropped dispatch fails the build, the same way a drifted
+/// Engine op name does.
+#[test]
+fn the_node_status_command_reaches_the_node_client() {
+    let bridge = include_str!("bridge.rs");
+    assert!(
+        bridge.contains("\"node.status\""),
+        "bridge.rs no longer dispatches the node.status command"
+    );
+    assert!(
+        bridge.contains("node::ask_status"),
+        "bridge.rs no longer routes node.status to the node client"
+    );
+}
