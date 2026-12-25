@@ -32,6 +32,8 @@ test("server packaging files select the desktop-contracts gate that runs them", 
     "desktop/install-linux.sh",
     "desktop/install-linux.test.mjs",
     "desktop/server/mundus-server.service",
+    "desktop/install-windows-server.ps1",
+    "desktop/install-windows-server.test.mjs",
   ])
     assert.deepEqual(plan("--files", file).json.checks, ["desktop-contracts", "format"], file);
 });

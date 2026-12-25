@@ -21,13 +21,21 @@ const TARGETS = {
   // The headless server ships as a tarball (desktop/scripts/build-server-tarball.mjs),
   // not a desktop installer; x86_64 is the only Linux target planned.
   linux: "x86_64-unknown-linux-gnu",
+  // The Windows headless server ships as a zip
+  // (desktop/scripts/build-server-zip-windows.mjs) on the desktop target.
+  "win-server": "x86_64-pc-windows-msvc",
 };
 // One product, one version (KOS-233): the server carries the Desktop product
 // version, so its BOM reads the win pin — the version pin file grows no
 // linux key and no version or tag changes.
-const VERSION_CHANNEL = { win: "win", mac: "mac", linux: "win" };
+const VERSION_CHANNEL = { win: "win", mac: "mac", linux: "win", "win-server": "win" };
 // The BOM id names the deliverable: desktop installer vs headless server.
-const PRODUCT = { win: "mundus-desktop", mac: "mundus-desktop", linux: "mundus-server" };
+const PRODUCT = {
+  win: "mundus-desktop",
+  mac: "mundus-desktop",
+  linux: "mundus-server",
+  "win-server": "mundus-server",
+};
 const COMMIT = /^[0-9a-f]{40}$/;
 
 export async function deriveReleaseBom(root, platform, commit) {
