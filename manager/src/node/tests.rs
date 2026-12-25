@@ -367,6 +367,49 @@ fn a_management_call_posts_its_route_and_body() {
 }
 
 #[test]
+fn sync_pause_and_resume_post_their_routes() {
+    // Owner directive (verified pos 220): pause/resume keep the management
+    // channel up; the routes mirror sync start/stop.
+    let (port, rx) = serve_once(200, "{\"ok\":true,\"data\":{}}");
+    let dir = TempDir::new("ops-pause-wire");
+    write_lock(dir.path(), port, &token());
+    let client = NodeClient::new(Some(dir.path().to_path_buf()));
+
+    client.sync_pause("peer-device").expect("the relay answers");
+    let request = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the request arrived");
+    assert!(
+        request.starts_with("POST /v1/node/sync/pause "),
+        "unexpected: {request}"
+    );
+    assert!(
+        squashed(&request).contains("\"node\":\"peer-device\""),
+        "unexpected: {request}"
+    );
+
+    let (port, rx) = serve_once(200, "{\"ok\":true,\"data\":{}}");
+    let dir = TempDir::new("ops-resume-wire");
+    write_lock(dir.path(), port, &token());
+    let client = NodeClient::new(Some(dir.path().to_path_buf()));
+
+    client
+        .sync_resume("peer-device")
+        .expect("the relay answers");
+    let request = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the request arrived");
+    assert!(
+        request.starts_with("POST /v1/node/sync/resume "),
+        "unexpected: {request}"
+    );
+    assert!(
+        squashed(&request).contains("\"node\":\"peer-device\""),
+        "unexpected: {request}"
+    );
+}
+
+#[test]
 fn a_revocation_posts_the_device_id() {
     let (port, rx) = serve_once(200, "{\"ok\":true,\"data\":{}}");
     let dir = TempDir::new("ops-revoke-wire");

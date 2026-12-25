@@ -207,7 +207,7 @@ fn the_node_management_commands_reach_the_node_client() {
         .collect();
     // Sentinel: an empty or short parse must fail, not pass vacuously.
     assert!(
-        commands.len() >= 10,
+        commands.len() >= 12,
         "the COMMANDS parse missed entries: {commands:?}"
     );
     for command in commands {

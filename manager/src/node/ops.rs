@@ -26,6 +26,8 @@ use super::{data_dir, require_node, NodeClient};
 // The loopback routes, one per operation (see the module doc).
 const SYNC_START: &str = "/v1/node/sync/start";
 const SYNC_STOP: &str = "/v1/node/sync/stop";
+const SYNC_PAUSE: &str = "/v1/node/sync/pause";
+const SYNC_RESUME: &str = "/v1/node/sync/resume";
 const POLICY_GET: &str = "/v1/node/policy/get";
 const POLICY_SET: &str = "/v1/node/policy/set";
 const PEERS: &str = "/v1/node/peers";
@@ -36,13 +38,16 @@ const DIAG_STORAGE: &str = "/v1/node/diag/storage";
 const DIAG_CONFLICTS: &str = "/v1/node/diag/conflicts";
 
 /// The bridge commands this module answers, named after the CLI commands of
-/// the contract (`sync start`, `policy get`, `peers`, `revoke`, `diag`).
+/// the contract (`sync start/stop/pause/resume`, `policy get`, `peers`,
+/// `revoke`, `diag`).
 /// Listed here once so the bridge's dispatch and `run`'s mapping below cannot
 /// drift apart silently — the wiring test in `op_names.rs` checks both
 /// against this list.
 pub const COMMANDS: &[&str] = &[
     "node.sync.start",
     "node.sync.stop",
+    "node.sync.pause",
+    "node.sync.resume",
     "node.policy.get",
     "node.policy.set",
     "node.peers",
@@ -64,6 +69,21 @@ impl NodeClient {
     pub fn sync_stop(&self, node: &str) -> Result<Value, String> {
         require_node(node)?;
         self.call(SYNC_STOP, json!({ "node": node }))
+    }
+
+    /// Family 2, sync control: the target pauses its sync runtime while the
+    /// management channel stays up (owner directive, verified pos 220; wire
+    /// op `sync.pause` is Ops-Core's, PR #371).
+    pub fn sync_pause(&self, node: &str) -> Result<Value, String> {
+        require_node(node)?;
+        self.call(SYNC_PAUSE, json!({ "node": node }))
+    }
+
+    /// Family 2, sync control: the target resumes a paused sync runtime
+    /// (wire op `sync.resume`, PR #371).
+    pub fn sync_resume(&self, node: &str) -> Result<Value, String> {
+        require_node(node)?;
+        self.call(SYNC_RESUME, json!({ "node": node }))
     }
 
     /// Family 3, policies: read the target's sync policy, optionally the one
@@ -187,6 +207,8 @@ pub(super) fn run(command: &str, args: &Value, client: &NodeClient) -> Result<Va
     match command {
         "node.sync.start" => client.sync_start(&node),
         "node.sync.stop" => client.sync_stop(&node),
+        "node.sync.pause" => client.sync_pause(&node),
+        "node.sync.resume" => client.sync_resume(&node),
         "node.policy.get" => client.policy_get(&node, optional_str(args, "peer_device_id")?),
         "node.policy.set" => client.policy_set(&node, policy_fields(args)),
         "node.peers" => client.peers(&node),
