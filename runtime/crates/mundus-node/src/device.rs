@@ -23,8 +23,10 @@ pub(crate) fn resolve_device_name() -> String {
 
 /// The persisted device id: env override, then `mundus-device-id.txt` in the
 /// data dir (created on first run), so identity survives restarts and matches
-/// what the Desktop Engine would write in the same dir.
-pub(crate) fn resolve_device_id(data_dir: &Path) -> Result<String, String> {
+/// what the Desktop Engine would write in the same dir. Public so a host
+/// binary that composes the node runtime (the Desktop Engine) resolves the
+/// same identity the shared sync start would use.
+pub fn resolve_device_id(data_dir: &Path) -> Result<String, String> {
     if let Some(id) = engine_base::brand::env("DEVICE_ID") {
         if !id.is_empty() {
             return Ok(id);

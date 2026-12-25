@@ -38,7 +38,7 @@ use engine::{
     protocol_usage::ProtocolUsageStore,
     protocol_version::{API_VERSION, API_VERSION_CURRENT, PROTOCOL_VERSION},
     singleton::SingletonGuard,
-    storage_maintenance, sync,
+    storage_maintenance,
     usage_tracker::{self, UsageTrackerDiagnosticsState, UsageTrackerOpts},
     ws_server::WsServer,
 };
@@ -47,6 +47,9 @@ type DynError = Box<dyn std::error::Error + Send + Sync>;
 
 struct SetupState {
     mundus_core: Arc<MundusCoreHost>,
+    // The composed shared node runtime (loopback control plane + node lock
+    // file + background sync start); torn down in run_core_worker.
+    node: engine::desktop_node::DesktopNode,
     ws: WsServer,
     api: EngineApiServer,
     usage_diagnostics: Arc<UsageTrackerDiagnosticsState>,
@@ -167,6 +170,7 @@ async fn run_core_worker() -> ExitCode {
 
     let SetupState {
         mundus_core,
+        node,
         ws,
         api,
         usage_diagnostics,
@@ -338,6 +342,15 @@ async fn run_core_worker() -> ExitCode {
     let http_shutdown_result = api_shutdown.shutdown().await;
     let ws_shutdown_result = ws_shutdown.shutdown().await;
 
+    // Tear down the composed node runtime (control plane, pairing pump,
+    // background sync task, node lock file). The Mundus Core host itself is
+    // owned by the Engine and closes with the process, as before.
+    if let Err(error) = node.handle.stop_control_plane().await {
+        observability::stderr(format!(
+            "[mundus-engine] node control plane shutdown failed: {error}"
+        ));
+    }
+
     if matches!(
         requested_control,
         Some(ControlMessage::RestartRequested | ControlMessage::ShutdownRequested)
@@ -502,6 +515,16 @@ async fn setup() -> Result<SetupState, DynError> {
     let mundus_core = Arc::new(MundusCoreHost::open(&db_path).await?);
     tracing::info!("Mundus Core service opened in-process");
 
+    // Compose the shared node runtime on the same in-process Mundus Core
+    // host: its own loopback control plane + mundus-server.lock.json next to
+    // engine.lock.json, and the LAN sync start in a background task that
+    // never gates Engine readiness.
+    let node = engine::desktop_node::begin(&lock_dir, &mundus_core).await?;
+    tracing::info!(
+        http_port = node.handle.http_port(),
+        "node control plane ready"
+    );
+
     let token = auth::generate_token();
     let usage_diagnostics = Arc::new(UsageTrackerDiagnosticsState::default());
     let test_override = (std::env::var("MUNDUS_TEST_MODE").as_deref() == Ok("1"))
@@ -603,57 +626,10 @@ async fn setup() -> Result<SetupState, DynError> {
     engine::data_dir::write_legacy_lock_shim(&engine_lock);
     tracing::info!(path = ?engine_lock_path, "Engine lock-file written");
 
-    // LAN sync must not gate local readiness. If its fixed discovery port is
-    // busy or slow, Eden/launcher still need immediate local Mundus Core access.
-    {
-        let mundus_core_for_sync = mundus_core.clone();
-        let lock_dir_for_sync = lock_dir.clone();
-        tokio::spawn(async move {
-            if std::env::var("MUNDUS_SKIP_SYNC").as_deref() == Ok("1") {
-                tracing::info!("MUNDUS_SKIP_SYNC=1 — start_sync пропущен");
-                return;
-            }
-
-            let space_id = sync::resolve_space_id();
-            let device_id = match sync::resolve_device_id(&lock_dir_for_sync) {
-                Ok(id) => id,
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e,
-                        "device_id resolve failed; fallback 'kepler-fallback'"
-                    );
-                    "kepler-fallback".to_string()
-                }
-            };
-            let device_name = sync::resolve_device_name();
-            // the bind choice decides whether Windows shows a
-            // firewall prompt for this exe path. Resolved before start_sync.
-            let bind = sync::lan_bind_at_boot(&mundus_core_for_sync, &device_id).await;
-            match sync::start_lan_sync(
-                &mundus_core_for_sync,
-                &space_id,
-                &device_id,
-                &device_name,
-                bind,
-            )
-            .await
-            {
-                Ok(()) => {
-                    tracing::info!(
-                        space_id = %space_id,
-                        device_id = %device_id,
-                        device_name = ?device_name,
-                        "LAN sync started"
-                    );
-                    sync::print_iroh_pairing_code_if_enabled(&mundus_core_for_sync).await;
-                }
-                Err(e) => tracing::warn!(
-                    error = %e,
-                    "start_sync failed; Mundus Core ops продолжат работать, sync — нет"
-                ),
-            }
-        });
-    }
+    // LAN sync is started by the composed node runtime (see
+    // engine::desktop_node::begin above): a background task under the desktop
+    // profile, so it never gates local readiness — if the sync port is busy
+    // or slow, Manager/launcher still get immediate local Mundus Core access.
 
     // App discovery is useful but not part of backend readiness. Start it only
     // after WS + lock-file are ready, otherwise extension IPC requests can time
@@ -716,6 +692,7 @@ async fn setup() -> Result<SetupState, DynError> {
 
     Ok(SetupState {
         mundus_core,
+        node,
         ws,
         api,
         usage_diagnostics,
