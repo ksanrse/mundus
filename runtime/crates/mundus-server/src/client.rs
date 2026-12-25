@@ -1,7 +1,7 @@
 //! Minimal HTTP/1.1 client for the loopback control API, used by the
-//! `status` / `stop` / `pair` subcommands. The bearer token is read from the
-//! mode-0600 `mundus-server.lock.json` — it never appears in argv, env or
-//! logs, and responses are printed without it.
+//! `status` / `peers` / `stop` / `pair` subcommands. The bearer token is
+//! read from the mode-0600 `mundus-server.lock.json` — it never appears in
+//! argv, env or logs, and responses are printed without it.
 
 use std::time::Duration;
 
