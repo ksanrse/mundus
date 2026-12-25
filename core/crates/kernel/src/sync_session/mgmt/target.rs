@@ -4,6 +4,9 @@
 //!
 //! Execution model per operation family:
 //! - `status` is answered inline from the session's own peer table.
+//! - `sync.pause` / `sync.resume` flip the session's data-plane pause flag
+//!   inline — the transport, peer session and management channel stay alive,
+//!   so these answer after executing, unlike the lifecycle ops below.
 //! - `sync.start` / `sync.stop` tear down the very transport the request
 //!   arrived on, so they are acknowledged first (`{"accepted": true}`) and
 //!   then executed on a detached task — running them inline would make
@@ -106,6 +109,35 @@ impl SyncSession {
                 self.cache_and_send_mgmt_result(from_device_id, &request_id, result)
                     .await;
             }
+            "sync.pause" => {
+                // Freeze the data plane; the transport, peer session and
+                // management channel stay alive, so this answers after
+                // executing rather than acknowledging first.
+                self.set_data_plane_paused(true);
+                let result = MgmtResultWire {
+                    ok: true,
+                    status: None,
+                    payload: Some(json!({ "paused": true })),
+                    error: None,
+                };
+                self.cache_and_send_mgmt_result(from_device_id, &request_id, result)
+                    .await;
+            }
+            "sync.resume" => {
+                // Unfreeze, then advertise the local version vector so every
+                // peer pushes what this node missed while paused — the
+                // protocol's standard pull catches the data plane up.
+                self.set_data_plane_paused(false);
+                self.send_local_version_vector().await;
+                let result = MgmtResultWire {
+                    ok: true,
+                    status: None,
+                    payload: Some(json!({ "resumed": true })),
+                    error: None,
+                };
+                self.cache_and_send_mgmt_result(from_device_id, &request_id, result)
+                    .await;
+            }
             "sync.start" | "sync.stop" => {
                 // Acknowledge before executing: the operation tears down the
                 // transport this response would travel on, and running it
@@ -197,6 +229,7 @@ impl SyncSession {
             device_name: self.config.device_name.clone(),
             running: true,
             peers,
+            paused: self.data_plane_paused(),
         }
     }
 

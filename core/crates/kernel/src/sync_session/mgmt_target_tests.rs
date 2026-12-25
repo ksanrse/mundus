@@ -332,3 +332,113 @@ async fn target_refuses_execution_when_no_executor_is_wired() {
         .is_none());
     fixture.teardown().await;
 }
+
+/// Pause freezes the data plane while the management channel keeps answering;
+/// resume unfreezes it. The outbound gate is observable here: without a
+/// transport session a live broadcast fails, so a paused session returning
+/// `Ok` proves the gate actually suppressed the send.
+#[tokio::test]
+async fn pause_freezes_the_data_plane_while_management_keeps_answering() {
+    let fixture = TargetFixture::new("device-b").await;
+    fixture.authorize("device-a");
+    let session = &fixture.session;
+
+    let entity = || SyncEntity {
+        entity_type: "object".to_string(),
+        id: "obj-1".to_string(),
+        data: serde_json::Map::new(),
+        hlc: "2026-10-09T00:00:00.000Z:000001:device-b".to_string(),
+        deleted: None,
+        origin_device_id: None,
+        origin_seq: None,
+    };
+
+    // Sanity: with the data plane running and no transport session, a live
+    // broadcast fails — the gate below is what changes this to `Ok`.
+    assert!(session.broadcast_live_change(entity()).await.is_err());
+
+    deliver_request(
+        session,
+        "device-a",
+        "req-pause",
+        "sync.pause",
+        MgmtParamsWire::default(),
+    )
+    .await;
+    assert!(session.data_plane_paused());
+    let cached = session
+        .mgmt_cache
+        .lock()
+        .await
+        .get("device-a", "req-pause", Instant::now());
+    assert_eq!(
+        cached.and_then(|result| result.payload),
+        Some(json!({ "paused": true }))
+    );
+
+    // Outbound data sends are suppressed while paused...
+    assert!(session.broadcast_live_change(entity()).await.is_ok());
+
+    // ...but the management channel keeps answering on the same session, and
+    // status reports the pause.
+    deliver_request(
+        session,
+        "device-a",
+        "req-status",
+        "status",
+        MgmtParamsWire::default(),
+    )
+    .await;
+    let cached = session
+        .mgmt_cache
+        .lock()
+        .await
+        .get("device-a", "req-status", Instant::now());
+    let status = cached
+        .and_then(|result| result.status)
+        .expect("status answer while paused");
+    assert!(status.paused);
+    assert!(status.running);
+
+    deliver_request(
+        session,
+        "device-a",
+        "req-resume",
+        "sync.resume",
+        MgmtParamsWire::default(),
+    )
+    .await;
+    assert!(!session.data_plane_paused());
+    let cached = session
+        .mgmt_cache
+        .lock()
+        .await
+        .get("device-a", "req-resume", Instant::now());
+    assert_eq!(
+        cached.and_then(|result| result.payload),
+        Some(json!({ "resumed": true }))
+    );
+
+    // The gate is open again: the same broadcast fails without a transport.
+    assert!(session.broadcast_live_change(entity()).await.is_err());
+
+    deliver_request(
+        session,
+        "device-a",
+        "req-status-2",
+        "status",
+        MgmtParamsWire::default(),
+    )
+    .await;
+    let cached = session
+        .mgmt_cache
+        .lock()
+        .await
+        .get("device-a", "req-status-2", Instant::now());
+    let status = cached
+        .and_then(|result| result.status)
+        .expect("status answer after resume");
+    assert!(!status.paused);
+
+    fixture.teardown().await;
+}

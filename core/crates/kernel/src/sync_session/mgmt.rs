@@ -9,13 +9,15 @@
 //! `mgmt_v1`; pairing alone grants reachability, not authorization.
 //!
 //! The operation allowlist (`ops.rs`) covers five remote-management families:
-//! node state (`status`), sync control (`sync.start`/`sync.stop`), sync
-//! policy (`sync.policy.get`/`sync.policy.set`), device management and
-//! revocation (`sync.peers`, `sync.pair.decline`, `devices.disable`), and
-//! diagnostics (`diag.summary`, `diag.storage`, `diag.conflicts`). Every
-//! operation except `status` wraps an existing kernel handler through the
-//! executor bridge the service layer wires onto the session; `status` is
-//! answered from the session's own peer table.
+//! node state (`status`), sync control (`sync.start`/`sync.stop` for full
+//! lifecycle, `sync.pause`/`sync.resume` for data-plane pause with the
+//! management channel preserved), sync policy (`sync.policy.get`/
+//! `sync.policy.set`), device management and revocation (`sync.peers`,
+//! `sync.pair.decline`, `devices.disable`), and diagnostics (`diag.summary`,
+//! `diag.storage`, `diag.conflicts`). Every operation except `status` and the
+//! pause flag ops wraps an existing kernel handler through the executor
+//! bridge the service layer wires onto the session; `status` is answered
+//! from the session's own peer table.
 //!
 //! Correlation key is (origin_device_id, request_id). The origin keeps a
 //! pending map of oneshot senders bounded by the end-to-end deadline; the

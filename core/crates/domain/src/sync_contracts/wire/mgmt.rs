@@ -78,6 +78,14 @@ pub struct MgmtStatusWire {
     pub device_name: String,
     pub running: bool,
     pub peers: Vec<String>,
+    /// Data-plane pause state (`sync.pause`/`sync.resume`). Absent on the
+    /// wire while false so pre-pause peers see byte-identical status frames.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub paused: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Closed result bag: either an `ok` payload or an error code string.
@@ -183,6 +191,7 @@ mod tests {
                     device_name: "B".to_string(),
                     running: true,
                     peers: vec!["device-a".to_string()],
+                    paused: false,
                 }),
                 payload: None,
                 error: None,

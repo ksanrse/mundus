@@ -37,3 +37,22 @@ pub fn requires_registry_admission(message: &LanSyncMessage) -> bool {
             | LanSyncMessage::MgmtResponse { .. }
     )
 }
+
+/// Data-plane frames carry replicated state. A node paused through
+/// `sync.pause` drops these while keeping every control frame — handshake,
+/// registry admission and events, policy negotiation, ping/pong and the
+/// management channel — flowing, so the pause never severs management.
+pub fn is_data_plane_frame(message: &LanSyncMessage) -> bool {
+    matches!(
+        message,
+        LanSyncMessage::VersionVector { .. }
+            | LanSyncMessage::SyncChanges { .. }
+            | LanSyncMessage::SyncAck { .. }
+            | LanSyncMessage::LiveChange { .. }
+            | LanSyncMessage::LiveAck { .. }
+            | LanSyncMessage::LiveReceiptAck { .. }
+            | LanSyncMessage::TaskMergeBatch { .. }
+            | LanSyncMessage::TaskMergeBatchAck { .. }
+            | LanSyncMessage::PeerList { .. }
+    )
+}

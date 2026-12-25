@@ -22,6 +22,8 @@ pub(crate) const MGMT_OPERATIONS: &[&str] = &[
     "status",
     "sync.start",
     "sync.stop",
+    "sync.pause",
+    "sync.resume",
     "sync.policy.get",
     "sync.policy.set",
     "sync.peers",

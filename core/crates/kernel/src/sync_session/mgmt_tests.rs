@@ -20,6 +20,7 @@ fn status_result() -> MgmtResultWire {
             device_name: "B".to_string(),
             running: true,
             peers: vec![],
+            paused: false,
         }),
         payload: None,
         error: None,
@@ -93,6 +94,21 @@ fn parameter_matrix_rejects_malformed_device_ids() {
     };
     assert!(validate_mgmt_params("devices.disable", &bad).is_err());
     assert!(validate_mgmt_params("sync.pair.decline", &bad).is_err());
+}
+
+#[test]
+fn pause_and_resume_accept_no_parameters() {
+    for operation in ["sync.pause", "sync.resume"] {
+        assert!(validate_mgmt_params(operation, &MgmtParamsWire::default()).is_ok());
+        assert!(validate_mgmt_params(
+            operation,
+            &MgmtParamsWire {
+                device_id: Some("device-c".to_string()),
+                ..MgmtParamsWire::default()
+            }
+        )
+        .is_err());
+    }
 }
 
 #[test]

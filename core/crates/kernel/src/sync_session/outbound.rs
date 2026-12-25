@@ -122,6 +122,9 @@ impl SyncSession {
         peer_device_id: &str,
         remote_vector: &VersionVector,
     ) {
+        if self.data_plane_paused() {
+            return;
+        }
         let mut load_vector = match load_version_vector(&self.storage).await {
             Ok(vector) => vector,
             Err(error) => {
@@ -214,6 +217,9 @@ impl SyncSession {
     }
 
     pub(super) async fn pump_task_merge_batch(&self, peer_device_id: &str) -> Result<(), String> {
+        if self.data_plane_paused() {
+            return Ok(());
+        }
         let (authenticated, supported) = {
             let peers = self.peers.lock().await;
             let Some(peer) = peers.get(peer_device_id) else {
@@ -356,6 +362,9 @@ impl SyncSession {
         through_position: i64,
         policy_identity: &::domain::sync_policy::PolicyIdentity,
     ) -> Result<(), String> {
+        if self.data_plane_paused() {
+            return Ok(());
+        }
         let authenticated_supported = {
             let peers = self.peers.lock().await;
             let authenticated_supported = peers.get(from_device_id).is_some_and(|peer| {

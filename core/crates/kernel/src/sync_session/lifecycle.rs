@@ -82,6 +82,7 @@ impl SyncSession {
             mgmt_pending: Mutex::new(MgmtPendingMap::default()),
             mgmt_cache: Mutex::new(MgmtResponseCache::default()),
             mgmt_executor: Mutex::new(None),
+            data_plane_paused: std::sync::atomic::AtomicBool::new(false),
             incoming_sync: Arc::new(Mutex::new(None)),
             on_change: Arc::new(Mutex::new(None)),
             on_peer_connect: Arc::new(Mutex::new(None)),
@@ -118,6 +119,19 @@ impl SyncSession {
     /// kernel handler.
     pub async fn set_mgmt_executor(&self, executor: MgmtExecutorCallback) {
         *self.mgmt_executor.lock().await = Some(executor);
+    }
+
+    /// Whether the data plane is paused (`sync.pause`). Control frames —
+    /// handshake, registry, ping/pong and the management channel — keep
+    /// flowing either way.
+    pub(super) fn data_plane_paused(&self) -> bool {
+        self.data_plane_paused
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(super) fn set_data_plane_paused(&self, paused: bool) {
+        self.data_plane_paused
+            .store(paused, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub(super) async fn notify_registry_events(
@@ -187,6 +201,11 @@ impl SyncSession {
     }
 
     pub async fn broadcast_live_change(&self, entity: SyncEntity) -> Result<(), String> {
+        if self.data_plane_paused() {
+            // Paused nodes keep committing local writes but do not push them;
+            // peers catch up from the version vector exchange after resume.
+            return Ok(());
+        }
         self.send_user_data_message(LanSyncMessage::LiveChange {
             policy_identity: None,
             change_id: generate_id(),

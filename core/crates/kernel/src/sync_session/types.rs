@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -103,6 +104,10 @@ pub struct SyncSession {
     /// kernel handlers, wired by the service layer when it starts the
     /// session (see `mgmt::ops::MgmtExecutorCallback`).
     pub(super) mgmt_executor: Mutex<Option<MgmtExecutorCallback>>,
+    /// Data-plane pause flag (`sync.pause`/`sync.resume`): while set, inbound
+    /// data frames are dropped and outbound data sends are suppressed, but
+    /// the transport, peer session and management channel stay alive.
+    pub(super) data_plane_paused: AtomicBool,
     pub(super) incoming_sync: Arc<Mutex<Option<IncomingSyncState>>>,
     pub(super) on_change: Arc<Mutex<Option<OnChangeCallback>>>,
     pub(super) on_peer_connect: Arc<Mutex<Option<OnPeerConnectCallback>>>,
