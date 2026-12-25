@@ -228,7 +228,12 @@ async fn pair_cancel(state: &ControlState) -> Result<Value, RouteError> {
 }
 
 async fn start_stopped_sync(state: &ControlState) -> Result<Value, String> {
-    let port = sync_ops::available_sync_port(state.boot_bind).await?;
+    let boot_bind = state
+        .boot_bind
+        .lock()
+        .await
+        .ok_or_else(|| "boot bind is not resolved yet".to_string())?;
+    let port = sync_ops::available_sync_port(boot_bind).await?;
     let peer_ticket = read_peer_ticket(&state.config.data_dir)?;
     sync_ops::start_sync(
         &state.mundus_core,
@@ -236,13 +241,17 @@ async fn start_stopped_sync(state: &ControlState) -> Result<Value, String> {
         &state.device_name,
         port,
         peer_ticket,
-        state.boot_bind,
+        boot_bind,
+        &state.sync_policy,
     )
     .await?;
     Ok(json!({"status": "running", "port": port}))
 }
 
-async fn update_lock_ticket(state: &ControlState, ticket: Option<String>) -> Result<(), String> {
+pub(crate) async fn update_lock_ticket(
+    state: &ControlState,
+    ticket: Option<String>,
+) -> Result<(), String> {
     let mut lock = state.lock.lock().await;
     lock.transport_public_key = match ticket.as_deref() {
         Some(ticket) => Some(
