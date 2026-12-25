@@ -1,13 +1,13 @@
-# kernel — the DataCore runtime crate
+# kernel — the Mundus Core runtime crate
 
-`core/crates/kernel` is the shared Rust + SQLite runtime for DataCore, vendored
+`core/crates/kernel` is the shared Rust + SQLite runtime for Mundus Core, vendored
 into cortex (subtree merge, KOS-129). The Engine hosts it **in-process** via
-`kernel::service::DataCoreService` — the old `kernel-rpc` sidecar binary no
-longer exists (`runtime/src/data_core_host.rs` is the host wrapper).
+`kernel::service::MundusCoreService` — the old `kernel-rpc` sidecar binary no
+longer exists (`runtime/src/mundus_core_host.rs` is the host wrapper).
 
 ## Request/response contract
 
-- Engine calls `DataCoreService::call(op, params)` and receives the same wire
+- Engine calls `MundusCoreService::call(op, params)` and receives the same wire
   shape the sidecar returned: `{"ok","data","error"}`. The op surface is kept
   stable for the ~36 runtime callers and the package worker protocol —
   evolve it additively.
@@ -21,8 +21,8 @@ longer exists (`runtime/src/data_core_host.rs` is the host wrapper).
   requests. Workspace lints deny `unwrap_used` and warn on `panic`; handlers
   should return errors instead.
 - Events flow through the process-wide `crate::events` broadcast bus
-  (`DataCoreService::subscribe`); the Engine re-publishes them via `events_tx` and
-  its own `emit_event`s. Exactly one `DataCoreService` per process.
+  (`MundusCoreService::subscribe`); the Engine re-publishes them via `events_tx` and
+  its own `emit_event`s. Exactly one `MundusCoreService` per process.
 
 ## Data model and storage
 
@@ -84,7 +84,7 @@ peer behavior; they do not simulate physical power loss.
   validation, retry state, and session progress. Core supplies storage,
   Engine callbacks, peer-map projection, and service lifecycle.
 - `net` owns concrete WebSocket, relay, Iroh, and discovery transports.
-- `kernel` exposes `DataCoreService`, adapts the Engine JSON contract, and
+- `kernel` exposes `MundusCoreService`, adapts the Engine JSON contract, and
   composes these crates. It still owns request handlers and coordinates
   canonical migrations through Store capabilities.
 

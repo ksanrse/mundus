@@ -1,6 +1,6 @@
 # AGENTS.md — cortex
 
-Cortex — это Mundus Engine (`runtime/`), встроенное ядро данных DataCore (`core/`),
+Cortex — это Mundus Engine (`runtime/`), встроенное ядро данных Mundus Core (`core/`),
 Manager (`manager/`) и упаковка/релизы (`desktop/`). Atlas получает данные через API Engine.
 Продуктовые границы описаны в `docs/product.md`. Основная платформа — Windows.
 macOS собирается и проверяется в CI, Linux годится для разработки Engine (docs/linux-dev.md).
@@ -10,7 +10,7 @@ macOS собирается и проверяется в CI, Linux годится
 - `runtime/` — крейт `engine` (бинарь `mundus-engine`): Engine API
   (`/v1/rpc`, WebSocket), учёт активности, апдейтер, трей.
   Подкрейты: `runtime/crates/{engine-base,engine-indexes,
-  pe-version-info}`. DataCore работает внутри процесса: `runtime/src/data_core_host.rs`.
+  pe-version-info}`. Mundus Core работает внутри процесса: `runtime/src/mundus_core_host.rs`.
 - `core/crates/kernel/` — Rust + SQLite, контракт и инварианты в
   `core/crates/kernel/AGENTS.md` и `docs/{kernel,sync,write-boundary}.md`.
 - `manager/` — Manager: крейт `manager` на GPUI-хосте NSH (`nsh-platform-gpui`),
@@ -149,7 +149,7 @@ CI на GitHub запускается на каждый PR и на push в `main
   CI собирает с `--locked`. Версии `gpui`/`gpui-component`/`gpui-base` в
   Manager должны совпадать с Atlas: две версии gpui в
   одной сборке — ошибка типов, поднимай их вместе.
-- Схема данных DataCore меняется добавлением по умолчанию; разовая перезапись
+- Схема данных Mundus Core меняется добавлением по умолчанию; разовая перезапись
   объектов разрешается только по явному согласованию для конкретной задачи, в
   транзакции и с бэкапом `ark.db` (`core/crates/kernel/AGENTS.md`);
   любая запись в синхронизируемые данные обновляет версию синхронизации

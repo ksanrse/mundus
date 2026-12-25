@@ -1,6 +1,6 @@
 # Sync
 
-DataCore replicates user data peer-to-peer; session policy lives in
+Mundus Core replicates user data peer-to-peer; session policy lives in
 `core/crates/sync/src/`, concrete transport and transport identity in
 `core/crates/net/src/`, and persistence rules in
 `core/crates/store/src/{sync_versions.rs,usage_sync_log.rs}`.

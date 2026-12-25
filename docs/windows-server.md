@@ -1,7 +1,7 @@
 # Windows server: standalone headless delivery
 
 `mundus-server` is the headless Windows delivery of the Mundus server: the
-same DataCore stack the Desktop runs, packaged as a single binary plus a
+same Mundus Core stack the Desktop runs, packaged as a single binary plus a
 per-user Task Scheduler task. No admin, no service install, no desktop shell.
 This document is the delivery contract; the packaging lives in `desktop/`.
 

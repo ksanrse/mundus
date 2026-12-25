@@ -2,7 +2,7 @@
 
 A user's SQLite database is owned by exactly one host process per data dir:
 the Desktop Engine, or the autonomous `mundus-server` on its own server data
-dir — never both on the same dir. `DataCoreService` preserves the
+dir — never both on the same dir. `MundusCoreService` preserves the
 request and response contract and composes the application, sync, transport,
 and storage components. `kernel` owns request admission, fairness, and the
 database actor lifecycle. `store` owns SQLite connections, schema and SQL
@@ -10,7 +10,7 @@ adapters, the single writer, transaction boundaries, and snapshot/restore.
 
 ## Allowed write paths
 
-1. **Engine to `DataCoreHost` to `DataCoreService`**: in-process calls through the stable
+1. **Engine to `MundusCoreHost` to `MundusCoreService`**: in-process calls through the stable
    Engine operation surface. The service routes writes through the Core actor
    to Store-owned operations.
 2. **Other processes to the Engine API**: HTTP and WebSocket clients submit

@@ -13,7 +13,7 @@ ACP-совместимые харнессы как project scope, наряду �
 | Скилл | Когда загружать |
 | --- | --- |
 | `mundus-gates` | Прогон проверок, выбор гейта, правила хуков hk |
-| `mundus-rust-conventions` | Написание и ревью Rust: линты, размеры файлов, операции, DataCore, пины |
+| `mundus-rust-conventions` | Написание и ревью Rust: линты, размеры файлов, операции, Mundus Core, пины |
 | `mundus-ui` | Правки `manager/ui`: бандл, hot reload, демо, запрет трогать рабочий стол |
 | `mundus-verification` | Доказательство поведения Engine/Manager без подъёма окон |
 | `mundus-review` | Ревью: две оси, чеклисты, известный долг |

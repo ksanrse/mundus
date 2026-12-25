@@ -1,4 +1,4 @@
-# DataCore sync session ownership
+# Mundus Core sync session ownership
 
 `sync` owns the direct sync protocol and each peer session. `net` owns
 WebSocket setup and the transport worker. `kernel` composes these crates,
@@ -42,7 +42,7 @@ client.stop_and_join().await;
 ```
 
 The `kernel::direct_client::new_direct_client` factory supplies the local
-platform metadata and the DataCoreNet connector for the service and integration
+platform metadata and the MundusCoreNet connector for the service and integration
 tests.
 
 ## Direct server

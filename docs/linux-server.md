@@ -1,7 +1,7 @@
 # Linux server: standalone headless delivery
 
 `mundus-server` is the headless Linux delivery of the Mundus server: the same
-DataCore stack the Desktop runs, packaged as a single binary plus a per-user
+Mundus Core stack the Desktop runs, packaged as a single binary plus a per-user
 systemd service. No root, no sudo, no desktop shell. This document is the
 delivery contract; the packaging lives in `desktop/`.
 
