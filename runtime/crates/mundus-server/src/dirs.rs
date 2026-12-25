@@ -36,7 +36,7 @@ pub(crate) fn default_data_dir() -> Result<PathBuf, String> {
                 return Ok(PathBuf::from(trimmed).join(SERVER_DIR_NAME));
             }
         }
-        return Err("LOCALAPPDATA is not set; pass --data-dir explicitly".to_string());
+        Err("LOCALAPPDATA is not set; pass --data-dir explicitly".to_string())
     }
     #[cfg(not(windows))]
     {
@@ -63,7 +63,9 @@ pub(crate) fn default_data_dir() -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{default_data_dir, resolve_data_dir, SERVER_DIR_NAME};
+    use super::resolve_data_dir;
+    #[cfg(unix)]
+    use super::{default_data_dir, SERVER_DIR_NAME};
     use std::sync::Mutex;
 
     /// Serializes tests that mutate process-wide env vars.

@@ -315,7 +315,7 @@ jobs:
       - name: Read toolchain pins
         run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node)' >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@249970729cb0ef3589644e92b4886f43607fa02 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -324,3 +324,35 @@ jobs:
 
       - name: Server packaging contract tests
         run: node --test desktop/install-linux.test.mjs desktop/scripts/build-server-tarball.test.mjs
+
+  # Headless Windows server packaging (docs/windows-server.md). Gates the
+  # installer's PowerShell syntax (parse only, never executed) and the static
+  # + fixture-driven packaging tests, which run the installer only against
+  # temporary directories with a stub schtasks.exe and a stub CLI — no real
+  # task is registered and no real profile is touched on the runner.
+  server-packaging-windows:
+    name: Server packaging (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Read toolchain pins
+        shell: bash
+        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node)' >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Installer PowerShell syntax (parse only)
+        shell: pwsh
+        run: |
+          $tokens = $null; $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path desktop/install-windows-server.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors -and $errors.Count -gt 0) { $errors | ForEach-Object { Write-Output $_.Message }; exit 1 }
+
+      - name: Server packaging contract tests
+        run: node --test desktop/install-windows-server.test.mjs desktop/install-windows-server.fixture.test.mjs desktop/scripts/build-server-zip-windows.test.mjs

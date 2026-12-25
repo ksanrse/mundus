@@ -90,6 +90,20 @@ test("linux derives a server BOM on the product version (no own pin key)", async
   assert.equal(win.value.id, "mundus-desktop-0.10.0-win");
 });
 
+test("win-server derives a server BOM on the product version (no own pin key)", async () => {
+  const root = await fixture();
+  // Same KOS-233 rule as linux: the Windows server reads the win pin, so
+  // release-versions.json grows no win-server key.
+  const server = await deriveReleaseBom(root, "win-server", COMMIT);
+  assert.equal(server.value.id, "mundus-server-0.10.0-win-server");
+  assert.equal(server.value.release.platform, "win-server");
+  assert.equal(server.value.release.version, "0.10.0");
+  assert.equal(server.value.source.toolchain.target, "x86_64-pc-windows-msvc");
+  // The desktop Windows BOM is untouched.
+  const win = await deriveReleaseBom(root, "win", COMMIT);
+  assert.equal(win.value.id, "mundus-desktop-0.10.0-win");
+});
+
 test("mac derives a BOM with the apple silicon target (KOS-349)", async () => {
   const root = await fixture();
   // fixture only writes win; add the mac pin at the same product version.
