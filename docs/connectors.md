@@ -161,7 +161,7 @@ connector entry points, and wiring into the node's request loop.
 
 Each shipped connector also carries an `entry.js` — the variant that runs
 inside the node's QuickJS VM. This section describes the entry-side contract
-(run input contract v2).
+(run input contract v2, plus the streaming extension v3 below).
 
 - **Local run input.** `main(input)` receives `{fileName, text}` — the raw
   file text (CSV for `hevy`, export JSON for `huawei-health`). There is NO
@@ -214,6 +214,42 @@ Node CLI path keeps the full pipeline):
 The per-entry headers (`connectors/hevy/entry.js`,
 `connectors/huawei-health/entry.js`) and `connectors/README.md` carry the
 same list next to the code.
+
+### Streaming import (contract v3)
+
+Large files import as a stream of windows instead of one whole-file run.
+The wire ops (`connectors.import.begin/chunk/finish/cancel/status`) and the
+Manager side are owned by other slices; this section is the entry-side
+contract both shipped entries implement.
+
+- **One VM per import.** The host loads the entry once (`load_entry`) and
+  calls `main({stream: {seq, text, done, fileName, totalBytes}})` once per
+  window on that same persisted VM. Parse state lives in VM globals; a
+  re-sent `seq` is an idempotent no-op, and calls after `done` replay the
+  cached result without touching the SDK.
+- **Window rules.** The host guarantees UTF-8-safe splits (a window never
+  starts or ends inside a multibyte character) and sends ≤256 KiB windows.
+  Record/element boundaries are the entry's job: `hevy` treats a newline
+  outside quotes as the CSV row boundary (quote flag and resume offset
+  persist, so a quoted cell, an escaped `""` pair or a CRLF split across
+  windows still parses); `huawei-health` extracts one complete top-level
+  array element at a time with nesting- and string-escape-awareness and
+  `JSON.parse`s just that element, refusing malformed separators (trailing,
+  leading or doubled commas, a missing comma) exactly like `JSON.parse`
+  refuses the whole file.
+- **Bounded carry, honest memory.** The raw carry is bounded by the largest
+  single record/entry, never by the file size, and per-window work is
+  O(window + carry). Parsed rows still accumulate in the session until
+  `done` — convergence compares existing content wholesale at finish — so
+  session memory grows with the record count, not with the byte size of the
+  carry. This is stated deliberately: the streaming slice bounds the parse
+  buffer, not the import's total working set.
+- **Result shape.** `done: true` returns the same result as a one-shot run
+  (`{ok, connector, error, problems, counts, items}`), and the one-shot
+  `main({fileName, text})` path and the remote-activation ready answer are
+  unchanged. Chunked equivalence with one-shot is pinned by tests at every
+  split position of the fixture files, including multibyte characters,
+  CRLF, quoted cells and JSON string escapes split across windows.
 
 ## Shipped connectors
 
