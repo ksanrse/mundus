@@ -4,11 +4,8 @@
 // invalid source manifest, entry absent from the payload, syntax error,
 // failing test, manifest lint, secret shape, TypeScript without bun) fails
 // closed. Everything runs in a temp dir; no Engine, no network, no repo writes.
-//
-// The REAL catalog currently fails closed: connectors/<id>/connector.json
-// (the package manifest of record) is owned by the conn-catalog slice and has
-// not landed on this base yet. The real-catalog test below asserts that
-// fail-closed error and must flip to success assertions when it lands.
+// The real-catalog test builds the actual connectors/ tree (source manifests
+// of record included) and verifies the emitted packages end to end.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -89,16 +86,50 @@ function buildableFixture(t, overrides = {}) {
   return { dir, id, out: path.join(dir, "dist") };
 }
 
-test("the real catalog fails closed until conn-catalog lands the source manifests", () => {
-  // connectors/<id>/connector.json is the package manifest of record and is
-  // not on this base yet; the build must refuse with a clear message naming
-  // the missing file, never emit a package the Rust installer would refuse.
-  // Flip this test to the success assertions when conn-catalog lands.
+test("the real catalog builds Rust-shaped packages that verify", (t) => {
+  // connectors/<id>/connector.json (the package manifest of record, owned by
+  // the conn-catalog slice) is on the base, so the real build must succeed
+  // and emit connector.json packages whose entrySha256 pins the built entry
+  // and whose catalog digests verify against the payload bytes.
   const out = mkdtempSync(path.join(tmpdir(), "build-connectors-out-"));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
   const result = runBuild(["--out", out, "--skip-tests"]);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /missing source manifest connectors\/hevy\/connector\.json/);
-  rmSync(out, { recursive: true, force: true });
+  assert.equal(result.status, 0, result.stderr);
+
+  const catalog = JSON.parse(readFileSync(path.join(out, "catalog.json"), "utf8"));
+  const registry = JSON.parse(readFileSync(path.join(root, "connectors", "registry.json"), "utf8"));
+  assert.deepEqual(
+    catalog.connectors.map((connector) => connector.id).sort(),
+    registry.connectors.map((entry) => entry.id).sort(),
+  );
+  for (const connector of catalog.connectors) {
+    const payloadDir = path.join(out, connector.id);
+    const manifest = JSON.parse(readFileSync(path.join(payloadDir, "connector.json"), "utf8"));
+    assert.deepEqual(Object.keys(manifest), [
+      "id",
+      "name",
+      "version",
+      "entry",
+      "entrySha256",
+      "permissions",
+    ]);
+    assert.equal(manifest.id, connector.id);
+    assert.match(manifest.entrySha256, /^[0-9a-f]{64}$/);
+    assert.equal(manifest.entrySha256, sha256File(path.join(payloadDir, manifest.entry)));
+    assert.equal(connector.entrySha256, manifest.entrySha256);
+    assert.equal(connector.payload, `dist/${connector.id}`);
+    const integrity = JSON.parse(readFileSync(path.join(payloadDir, "integrity.json"), "utf8"));
+    assert.equal(integrity.algorithm, "sha256");
+    assert.equal(integrity.digest, digestOf(integrity.files));
+    for (const [name, hash] of Object.entries(integrity.files)) {
+      assert.equal(sha256File(path.join(payloadDir, name)), hash, name);
+    }
+    assert.deepEqual(connector.integrity, {
+      algorithm: "sha256",
+      digest: integrity.digest,
+      files: integrity.files,
+    });
+  }
 });
 
 test("a valid source manifest builds a Rust-shaped package that verifies", (t) => {

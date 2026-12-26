@@ -4,11 +4,14 @@ import { spawnSync } from "node:child_process";
 // expands the glob (there is no shell anywhere), so a new connector's
 // *.test.mjs is picked up without editing this list.
 // scripts/hevy-import.test.mjs exercises the connectors from the Engine side
-// and lives outside connectors/, so it is listed explicitly.
+// and lives outside connectors/, so it is listed explicitly; so is
+// scripts/build-connectors.test.mjs, the independent build script's own
+// suite, which also lives outside connectors/.
 export const CONNECTOR_TEST_ARGS = [
   "--test",
   "connectors/**/*.test.mjs",
   "scripts/hevy-import.test.mjs",
+  "scripts/build-connectors.test.mjs",
 ];
 
 // Every check the planner may select, and the command that runs it. Multi-step

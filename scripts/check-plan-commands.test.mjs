@@ -183,6 +183,7 @@ test("scope: a connectors-only change takes the js-connectors fast path, never c
     "--test",
     "connectors/**/*.test.mjs",
     "scripts/hevy-import.test.mjs",
+    "scripts/build-connectors.test.mjs",
   ]);
   // A dependency manifest under connectors/ still fails closed.
   assert.equal(
