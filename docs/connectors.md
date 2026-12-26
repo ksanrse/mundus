@@ -107,6 +107,55 @@ Deliberately not in this slice: network/catalog fetching, write operations in
 the SDK, asynchronous connector entry points, and wiring into the node's
 request loop.
 
+## In-node entries (`connectors/<id>/entry.js`)
+
+Each shipped connector also carries an `entry.js` — the variant that runs
+inside the node's QuickJS VM. This section describes the entry-side contract;
+the SDK table above describes the read-only slice at this base, and the write
+operation the entries call lands with the conn-runtime write slice.
+
+- **Local run input.** `main(input)` receives `{fileName, text, id?}` — the
+  raw file text (CSV for `hevy`, export JSON for `huawei-health`) plus an
+  optional id seed. Entries parse minimally in-entry (a quote-aware CSV
+  split / `JSON.parse`); the full canonicalization pipeline stays in the
+  Node CLI path.
+- **Remote activation.** A remote run carries no input: `main(undefined)` —
+  or any input without a string `text` — answers
+  `{status: "ready", connector, version}` without importing and without
+  calling the SDK. Activation is a health check, not an import; real imports
+  run locally where the data file is.
+- **Writes.** `mundus.objects.upsert({id, typeId, title?, props, content?})`
+  with `props` satisfying the closed `core.workout` schema
+  (`core/crates/domain/src/type/definitions/workout.json`); the host owns
+  the write envelope (type version, timestamps) and validates before
+  dispatch — a validating host with limited rights, not a raw passthrough.
+- **Convergence.** Repeat import of the same file writes nothing (skip),
+  changed data updates in place under the same ids, foreign objects are
+  conflicts and are never taken over. `input.id` (a stable seed) namespaces
+  object ids as `<seed>-<digest>`.
+
+**Known divergences of the in-node slice** (accepted for this slice; the
+Node CLI path keeps the full pipeline):
+
+- **Id derivation.** In-node object ids derive from a compact built-in
+  53-bit hash of the workout identity, not from the sha256 the Node CLI
+  path uses — the single-file size gate cannot fit a sha256 mirror
+  alongside the in-entry parser. Ids therefore differ between the two
+  paths: do not mix them for the same file. Convergence within the in-node
+  path is preserved, which is what no-duplicates requires; a future slice
+  can unify id derivation host-side.
+- **Parsing.** Hevy: metric columns only (an imperial file is refused with
+  a clear problem, not converted) and the named-month date form is not
+  parsed. Huawei Health: the `partTimeMap` quoting repair and the summary
+  inside the `attribute` simplify marker are Node-path only and are refused
+  honestly in-node.
+- **Content.** In-node writes carry the raw export rows/entries in
+  `content`, not the canonical content shape the Node path builds.
+
+The per-entry headers (`connectors/hevy/entry.js`,
+`connectors/huawei-health/entry.js`) and `connectors/README.md` carry the
+same list next to the code.
+
 ## Shipped connectors
 
 | Connector | Import path | Notes |
