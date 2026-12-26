@@ -38,7 +38,20 @@ impl ObjectTypeAdapter {
         let (envelope, mut excluded) =
             parse_sync_policy(&canonical_type_id, &reg.sync_policy_json)?;
         let parsed = parse_prop_fields(&reg.schema_json)?;
-        let references = parse_references(&reg.relations_json)?;
+        let mut references = parse_references(&reg.relations_json)?;
+        if canonical_type_id == "core.time-entry"
+            && !references
+                .iter()
+                .any(|r| r.props_path.as_deref() == Some("props.taskId"))
+        {
+            references.push(ReferenceDecl {
+                rel_type: "for-task".to_string(),
+                target_type_id: "core.task".to_string(),
+                min: Some(0),
+                max: Some(1),
+                props_path: Some("props.taskId".to_string()),
+            });
+        }
         let content_mode = detect_content_mode(&canonical_type_id, &reg.content_contract_json);
 
         let mut field_exclusions = Vec::new();
@@ -147,11 +160,10 @@ impl CrdtTypeAdapter for ObjectTypeAdapter {
         doc.set_actor(actor_id_from_str(actor));
         seed_doc(
             &mut doc,
-            &self.registration.type_id,
-            &self.registration.type_version,
-            &self.registration.schema_hash,
+            &self.registration,
             &self.schema,
             &self.field_exclusions,
+            self.additional_properties,
             canonical,
         )?;
         doc.commit();
@@ -180,6 +192,7 @@ impl CrdtTypeAdapter for ObjectTypeAdapter {
             &root,
             &self.schema,
             &self.field_exclusions,
+            self.additional_properties,
             mutation,
         )?;
         doc.commit();

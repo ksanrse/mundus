@@ -1,5 +1,8 @@
 use super::{family_as_str, CrdtStoreError};
-use crdt::{CrdtTypeAdapter, ObjectTypeAdapter};
+use crdt::{
+    builtin_object_adapters, AdapterRegistration, CrdtTypeAdapter, ObjectTypeAdapter,
+    TaskCrdtAdapter,
+};
 use domain::r#type::{canonical_value, TypeRegistration};
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
@@ -75,13 +78,30 @@ pub fn register_type_adapter_in_tx(
     Ok(())
 }
 
+/// Registers all Phase 2 built-in object adapters (`M3`–`M7`) and `core.task`
+/// (`M2`) idempotently into `crdt_type_adapters`.
+pub fn register_builtin_adapters_in_tx(
+    conn: &Connection,
+    status: &str,
+) -> Result<Vec<AdapterRegistration>, CrdtStoreError> {
+    let mut registered = Vec::new();
+    for adapter in builtin_object_adapters()? {
+        register_type_adapter_in_tx(conn, &adapter, status)?;
+        registered.push(adapter.registration().clone());
+    }
+    let task_adapter = TaskCrdtAdapter::from_builtin()?;
+    register_type_adapter_in_tx(conn, &task_adapter, status)?;
+    registered.push(task_adapter.registration().clone());
+    Ok(registered)
+}
+
 /// Resolves a runtime `TypeRegistration` from `object_types` (and
-/// `object_type_versions` / `object_type_aliases` when present) and builds an
-/// `ObjectTypeAdapter`, enforcing the `syncPolicy` security gate.
+/// `object_type_versions` / `object_type_aliases` when present) and builds a
+/// `CrdtTypeAdapter`, enforcing the `syncPolicy` security gate.
 pub fn resolve_runtime_adapter(
     conn: &Connection,
     type_id: &str,
-) -> Result<ObjectTypeAdapter, CrdtStoreError> {
+) -> Result<Box<dyn CrdtTypeAdapter>, CrdtStoreError> {
     let mut alias_map = BTreeMap::new();
     let has_aliases: bool = conn.query_row(
         concat!(
@@ -108,7 +128,18 @@ pub fn resolve_runtime_adapter(
         .unwrap_or_else(|| type_id.to_string());
 
     let reg = load_runtime_type_registration(conn, &resolved_id)?;
-    ObjectTypeAdapter::from_type_registration(&reg, &alias_map, Vec::new()).map_err(Into::into)
+    if reg.type_id == "core.task" {
+        return Ok(Box::new(TaskCrdtAdapter::from_type_registration(
+            &reg,
+            &alias_map,
+            Vec::new(),
+        )?));
+    }
+    Ok(Box::new(ObjectTypeAdapter::from_type_registration(
+        &reg,
+        &alias_map,
+        Vec::new(),
+    )?))
 }
 
 fn load_runtime_type_registration(
@@ -193,15 +224,19 @@ fn load_runtime_type_registration(
             )
         };
 
+    let owner_kind = if system_locked != 0 {
+        "core".to_string()
+    } else if version.contains("legacy") || !id.contains('.') {
+        "legacy".to_string()
+    } else {
+        "app".to_string()
+    };
+
     Ok(TypeRegistration {
         type_id: id,
         name,
         version,
-        owner_kind: if system_locked != 0 {
-            "core".to_string()
-        } else {
-            "legacy".to_string()
-        },
+        owner_kind,
         owner_id: None,
         base_type_id: None,
         schema_json,

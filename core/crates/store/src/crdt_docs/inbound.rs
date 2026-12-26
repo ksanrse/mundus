@@ -5,7 +5,7 @@ use super::{family_as_str, CrdtStoreError};
 use automerge::{ActorId, AutoCommit, Change};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use crdt::{CrdtTypeAdapter, DocKey};
+use crdt::{CrdtTypeAdapter, DocKey, SyncFamily};
 use domain::sync_contracts::wire::{
     compute_am_batch_digest, compute_am_change_digest, AmChangeChunk,
 };
@@ -33,6 +33,13 @@ pub fn apply_inbound_am_changes_in_tx(
     chunk: Option<&AmChangeChunk>,
     updated_at: &str,
 ) -> Result<InboundApplyOutcome, CrdtStoreError> {
+    if (key.family == SyncFamily::TaskMerge || key.entity_type == "core.task")
+        && crate::task_merge::has_bootstrap(conn, &key.entity_id)
+            .map_err(|e| CrdtStoreError::Sql(e.to_string()))?
+    {
+        return Err(CrdtStoreError::TaskMergeActive(key.entity_id.clone()));
+    }
+
     let expected_digest = compute_am_batch_digest(base_heads, through_heads, changes_b64);
     if expected_digest != digest {
         return Ok(InboundApplyOutcome::RejectedBadDigest);

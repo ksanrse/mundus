@@ -3,7 +3,7 @@ use crate::crdt_docs::{
     doc_key_to_wire, list_docs, load_doc, prepare_outbound_batches, resolve_runtime_adapter,
     CrdtStoreError,
 };
-use crdt::{ConflictSet, CrdtTypeAdapter, DocKey, SyncFamily};
+use crdt::{ConflictSet, DocKey};
 use domain::sync_contracts::wire::AmDocHeads;
 use domain::sync_storage::AmChangesFrame;
 
@@ -68,7 +68,7 @@ impl CrdtReadCapabilities<'_> {
         let adapter = resolve_runtime_adapter(self.connection, &resolved_type)?;
         let reg = adapter.registration();
         let key = DocKey {
-            family: SyncFamily::Object,
+            family: reg.family,
             entity_type: reg.type_id.clone(),
             entity_id: object_id.to_string(),
         };

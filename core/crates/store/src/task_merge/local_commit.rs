@@ -79,6 +79,10 @@ fn commit_local_task_upsert_with_existence(
         return Err("object_write_slice_unsupported_type".into());
     }
 
+    if super::bootstrap::has_crdt_doc(connection, &object.id).map_err(|error| error.to_string())? {
+        return Err("task_merge_crdt_active".into());
+    }
+
     let state = super::load_local_mutation_state(connection, &object.id)
         .map_err(|error| error.to_string())?;
     let previous = state.object.clone();

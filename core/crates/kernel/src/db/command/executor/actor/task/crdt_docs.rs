@@ -4,7 +4,7 @@ use crate::db::command::commands::{
     CrdtMutateCommand, ReconcileAmHelloCommand,
 };
 use crate::db::DbError;
-use ::crdt::{CrdtTypeAdapter, DocKey, SyncFamily};
+use ::crdt::DocKey;
 use ::domain::sync_storage::AmInboundOutcome;
 use ::store::crdt_docs::{
     advance_confirmed_heads_in_tx, apply_crdt_mutation_in_tx, apply_inbound_am_changes_in_tx,
@@ -26,7 +26,9 @@ fn map_crdt_failure(failure: TransactionFailure<CrdtStoreError>) -> DbError {
             DbError::Storage(err.to_string())
         }
         TransactionFailure::Operation(err) => match err {
-            CrdtStoreError::StaleConflictDigest { .. } => DbError::Conflict(err.to_string()),
+            CrdtStoreError::StaleConflictDigest { .. } | CrdtStoreError::TaskMergeActive(_) => {
+                DbError::Conflict(err.to_string())
+            }
             CrdtStoreError::DocNotFound(_)
             | CrdtStoreError::ObjectNotFound(_)
             | CrdtStoreError::Contract(_)
@@ -128,7 +130,7 @@ impl WriterTask for ApplyAmInboundChangesTask {
                 let adapter = resolve_runtime_adapter(tx, &key.entity_type)?;
                 let outcome = apply_inbound_am_changes_in_tx(
                     tx,
-                    &adapter,
+                    adapter.as_ref(),
                     &command.peer_device_id,
                     &key,
                     &command.local_device_id,
@@ -228,12 +230,17 @@ impl WriterTask for CrdtEnrollTask {
                 let adapter = resolve_runtime_adapter(tx, &resolved_type)?;
                 let reg = adapter.registration();
                 let key = DocKey {
-                    family: SyncFamily::Object,
+                    family: reg.family,
                     entity_type: reg.type_id.clone(),
                     entity_id: command.object_id.clone(),
                 };
-                let enrolled =
-                    enroll_object_in_tx(tx, &adapter, &key, &command.local_device_id, &now)?;
+                let enrolled = enroll_object_in_tx(
+                    tx,
+                    adapter.as_ref(),
+                    &key,
+                    &command.local_device_id,
+                    &now,
+                )?;
                 Ok::<(String, bool), CrdtStoreError>((reg.type_id.clone(), enrolled))
             })
             .map_err(map_crdt_failure);
@@ -274,13 +281,13 @@ impl WriterTask for CrdtMutateTask {
                 let adapter = resolve_runtime_adapter(tx, &resolved_type)?;
                 let reg = adapter.registration();
                 let key = DocKey {
-                    family: SyncFamily::Object,
+                    family: reg.family,
                     entity_type: reg.type_id.clone(),
                     entity_id: command.object_id.clone(),
                 };
                 let _bytes = apply_crdt_mutation_in_tx(
                     tx,
-                    &adapter,
+                    adapter.as_ref(),
                     &key,
                     &command.local_device_id,
                     &command.mutation,

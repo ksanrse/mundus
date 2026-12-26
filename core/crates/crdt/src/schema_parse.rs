@@ -122,8 +122,12 @@ pub fn kind_of(prop: &Value) -> Result<FieldKind, ContractError> {
                 .collect();
             let has_null = types.iter().any(|t| t.as_str() == Some("null"));
             if has_null && non_null.len() == 1 {
-                let inner = json!({ "type": non_null[0] });
-                Ok(FieldKind::Null(Box::new(kind_of(&inner)?)))
+                let mut inner = serde_json::Map::new();
+                inner.insert("type".to_string(), non_null[0].clone());
+                if let Some(items) = prop.get("items") {
+                    inner.insert("items".to_string(), items.clone());
+                }
+                Ok(FieldKind::Null(Box::new(kind_of(&Value::Object(inner))?)))
             } else {
                 Err(ContractError::InvalidSchema(
                     "unsupported type union".to_string(),
@@ -154,12 +158,13 @@ pub struct ParsedSchema {
 pub fn parse_prop_fields(schema_raw: &str) -> Result<ParsedSchema, ContractError> {
     let schema: Value = serde_json::from_str(schema_raw)
         .map_err(|e| ContractError::InvalidSchema(format!("invalid schema_json: {e}")))?;
-    let props_obj = schema
-        .get("properties")
-        .and_then(Value::as_object)
-        .ok_or_else(|| {
+    let empty_props = serde_json::Map::new();
+    let props_obj = match schema.get("properties") {
+        None => &empty_props,
+        Some(v) => v.as_object().ok_or_else(|| {
             ContractError::InvalidSchema("schema.properties must be an object".into())
-        })?;
+        })?,
+    };
     let mut props = Vec::with_capacity(props_obj.len());
     for (name, p) in props_obj {
         props.push(PropField {

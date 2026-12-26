@@ -11,15 +11,15 @@ use serde_json::json;
 use std::time::Duration;
 use tokio::net::TcpListener;
 
-struct PeerNode {
-    db: DbHandle,
+pub(super) struct PeerNode {
+    pub(super) db: DbHandle,
     _owner: DbOwner,
-    storage: Arc<SqliteStorageBackend>,
-    secret: ::net::iroh::SecretKey,
-    device_id: String,
+    pub(super) storage: Arc<SqliteStorageBackend>,
+    pub(super) secret: ::net::iroh::SecretKey,
+    pub(super) device_id: String,
 }
 
-async fn open_node(path: &std::path::Path, device_id: &str) -> PeerNode {
+pub(super) async fn open_node(path: &std::path::Path, device_id: &str) -> PeerNode {
     let (db, owner) = DbHandle::open(path.to_string_lossy().into_owned())
         .await
         .unwrap();
@@ -37,7 +37,7 @@ async fn open_node(path: &std::path::Path, device_id: &str) -> PeerNode {
     }
 }
 
-async fn pair_nodes(a: &PeerNode, b: &PeerNode) {
+pub(super) async fn pair_nodes(a: &PeerNode, b: &PeerNode) {
     a.db.enroll_paired_device(
         CommandContext::engine(),
         EnrollPairedDeviceCommand::new(
@@ -89,7 +89,10 @@ async fn register_custom_widget(node: &PeerNode) {
                 relations_json: "[]".into(),
                 sync_policy_json: json!({
                     "scope": "shared",
-                    "include": ["title", "content", "props", "links", "createdAt", "updatedAt", "deletedAt"],
+                    "include": [
+                        "title", "content", "props", "links",
+                        "createdAt", "updatedAt", "deletedAt"
+                    ],
                     "exclude": ["objectLocalState", "secrets"]
                 })
                 .to_string(),
@@ -103,7 +106,7 @@ async fn register_custom_widget(node: &PeerNode) {
         .unwrap();
 }
 
-async fn create_and_enroll(
+pub(super) async fn create_and_enroll(
     node: &PeerNode,
     id: &str,
     type_id: &str,
@@ -145,7 +148,7 @@ async fn create_and_enroll(
         .unwrap();
 }
 
-async fn start_pair_sync(
+pub(super) async fn start_pair_sync(
     server_node: &PeerNode,
     client_node: &PeerNode,
     enable_am: bool,

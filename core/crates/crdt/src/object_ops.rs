@@ -1,5 +1,9 @@
-use crate::am_codec::{am_err, maybe_submap, read_str, read_value, submap, write_field};
-use crate::contract::{CanonicalPayload, ContractError, CrdtMutation, DocSchema};
+use crate::am_codec::{
+    am_err, maybe_submap, read_str, read_value, submap, write_field, write_open_value,
+};
+use crate::contract::{
+    AdapterRegistration, CanonicalPayload, ContractError, CrdtMutation, DocSchema,
+};
 use crate::service_layout::{
     check_service_version, init_service_area, write_deletion_intent, write_field_intent,
     write_resolution, write_restore_deletion, ResolutionEntry,
@@ -24,20 +28,21 @@ pub fn is_prop_excluded(field_exclusions: &[String], prop_name: &str) -> bool {
 
 pub fn seed_doc(
     doc: &mut AutoCommit,
-    type_id: &str,
-    type_version: &str,
-    schema_hash: &str,
+    reg: &AdapterRegistration,
     schema: &DocSchema,
     field_exclusions: &[String],
+    additional_properties: bool,
     canonical: &CanonicalPayload,
 ) -> Result<(), ContractError> {
     let root = doc
         .put_object(&ROOT, PAYLOAD_KEY, ObjType::Map)
         .map_err(am_err)?;
-    doc.put(&root, "typeId", type_id).map_err(am_err)?;
-    doc.put(&root, "typeVersion", type_version)
+    doc.put(&root, "typeId", reg.type_id.as_str())
         .map_err(am_err)?;
-    doc.put(&root, "schemaHash", schema_hash).map_err(am_err)?;
+    doc.put(&root, "typeVersion", reg.type_version.as_str())
+        .map_err(am_err)?;
+    doc.put(&root, "schemaHash", reg.schema_hash.as_str())
+        .map_err(am_err)?;
 
     if includes(schema, "title") {
         doc.put(&root, "title", canonical.title.as_str())
@@ -60,6 +65,15 @@ pub fn seed_doc(
             }
             if let Some(v) = src.get(&f.name).or(f.default.as_ref()) {
                 write_field(doc, &props, &f.name, &f.kind, v)?;
+            }
+        }
+        if additional_properties {
+            for (k, v) in src {
+                if !is_prop_excluded(field_exclusions, k)
+                    && !schema.props.iter().any(|f| f.name == *k)
+                {
+                    write_open_value(doc, &props, k, v)?;
+                }
             }
         }
     }
@@ -99,6 +113,7 @@ pub fn apply_doc_mutation(
     root: &ObjId,
     schema: &DocSchema,
     field_exclusions: &[String],
+    additional_properties: bool,
     mutation: &CrdtMutation,
 ) -> Result<(), ContractError> {
     check_service_version(doc)?;
@@ -110,14 +125,17 @@ pub fn apply_doc_mutation(
             }
         }
         CrdtMutation::SetProp { name, value } => {
-            let field = schema
-                .props
-                .iter()
-                .find(|f| f.name == *name)
-                .ok_or_else(|| ContractError::InvalidMutation(format!("unknown prop {name}")))?;
             if includes(schema, "props") && !is_prop_excluded(field_exclusions, name) {
                 let props = submap(doc, root, "props")?;
-                write_field(doc, &props, name, &field.kind, value)?;
+                if let Some(field) = schema.props.iter().find(|f| f.name == *name) {
+                    write_field(doc, &props, name, &field.kind, value)?;
+                } else if additional_properties {
+                    write_open_value(doc, &props, name, value)?;
+                } else {
+                    return Err(ContractError::InvalidMutation(format!(
+                        "unknown prop {name}"
+                    )));
+                }
             }
         }
         CrdtMutation::SetContent(v) => {

@@ -9,6 +9,8 @@ pub mod sweep;
 #[cfg(all(test, feature = "test-support"))]
 mod tests;
 #[cfg(all(test, feature = "test-support"))]
+mod tests_phase2;
+#[cfg(all(test, feature = "test-support"))]
 mod tests_td11_15;
 #[cfg(all(test, feature = "test-support"))]
 mod tests_td16_19;
@@ -27,7 +29,10 @@ pub use progress::{
     advance_confirmed_heads_in_tx, confirmed_heads, reconcile_peer_heads_in_tx,
     record_inbound_in_tx,
 };
-pub use quarantine::{quarantine_in_tx, register_type_adapter_in_tx, resolve_runtime_adapter};
+pub use quarantine::{
+    quarantine_in_tx, register_builtin_adapters_in_tx, register_type_adapter_in_tx,
+    resolve_runtime_adapter,
+};
 pub use sweep::{
     sweep_references_in_tx, AbsenceRepresentation, LocalAbsenceMark, LocalAbsentStatus,
 };
@@ -54,6 +59,8 @@ pub enum CrdtStoreError {
     DocNotFound(String),
     #[error("object not found: {0}")]
     ObjectNotFound(String),
+    #[error("object {0} is already managed by task_merge")]
+    TaskMergeActive(String),
     #[error("invalid base64url or automerge payload: {0}")]
     Codec(String),
 }

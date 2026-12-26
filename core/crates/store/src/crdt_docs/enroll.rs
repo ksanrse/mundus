@@ -2,7 +2,7 @@ use super::doc_io::{load_doc, save_doc_in_tx};
 use super::quarantine::quarantine_in_tx;
 use super::{family_as_str, CrdtStoreError};
 use automerge::ActorId;
-use crdt::{CanonicalPayload, CrdtMutation, CrdtTypeAdapter, DocKey};
+use crdt::{CanonicalPayload, CrdtMutation, CrdtTypeAdapter, DocKey, SyncFamily};
 use domain::types::{MundusCoreObject, ObjectLink};
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
@@ -23,6 +23,13 @@ pub fn enroll_object_in_tx(
     let obj = crate::objects::get_object(conn, &key.entity_id)
         .map_err(CrdtStoreError::Sql)?
         .ok_or_else(|| CrdtStoreError::ObjectNotFound(key.entity_id.clone()))?;
+
+    if (obj.type_id == "core.task" || adapter.registration().family == SyncFamily::TaskMerge)
+        && crate::task_merge::has_bootstrap(conn, &key.entity_id)
+            .map_err(|e| CrdtStoreError::Sql(e.to_string()))?
+    {
+        return Err(CrdtStoreError::TaskMergeActive(key.entity_id.clone()));
+    }
 
     let links_vec = crate::objects::list_object_links_for_source(conn, &key.entity_id)
         .map_err(CrdtStoreError::Sql)?;
@@ -172,7 +179,24 @@ pub(crate) fn project_to_tables_in_tx(
     doc_bytes: &[u8],
     updated_at: &str,
 ) -> Result<(), CrdtStoreError> {
-    let payload = adapter.project(doc_bytes, &key.entity_id)?;
+    let mut payload = adapter.project(doc_bytes, &key.entity_id)?;
+    if !adapter.field_exclusions().is_empty() {
+        if let Some(existing) =
+            crate::objects::get_object(conn, &key.entity_id).map_err(CrdtStoreError::Sql)?
+        {
+            if let (Some(dst), Some(src)) = (
+                payload.props_json.as_object_mut(),
+                existing.props_json.as_object(),
+            ) {
+                for excl in adapter.field_exclusions() {
+                    let prop_name = excl.strip_prefix("props.").unwrap_or(excl);
+                    if let Some(val) = src.get(prop_name) {
+                        dst.insert(prop_name.to_string(), val.clone());
+                    }
+                }
+            }
+        }
+    }
     let obj = MundusCoreObject {
         id: payload.id.clone(),
         type_id: payload.type_id.clone(),
