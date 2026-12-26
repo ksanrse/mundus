@@ -3,8 +3,8 @@
 //! One server implementation linked by every Mundus Core host binary: the
 //! in-process [`host`] over `kernel::service::MundusCoreService`, device
 //! identity ([`device`]), sync startup ([`sync`]), the on-disk state files
-//! ([`lock`]), the loopback HTTP control plane ([`control`], [`routes`]),
-//! the pairing-state pump ([`pump`]) and the node lifecycle
+//! ([`lock`]), the loopback HTTP control plane ([`control`], [`routes`],
+//! [`node_ops`]), the pairing-state pump ([`pump`]) and the node lifecycle
 //! ([`runtime::run_config`]).
 //!
 //! Binary roots compose a [`profile::NodeProfile`] and delegate the run path
@@ -22,6 +22,7 @@ pub mod guard;
 pub mod host;
 pub mod lock;
 pub mod logging;
+pub mod node_ops;
 pub mod profile;
 pub mod pump;
 pub mod routes;

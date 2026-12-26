@@ -1,4 +1,5 @@
 use super::{authenticated, route_checked, route_for, route_for_operation, Route};
+use crate::node_ops::NodeOp;
 use hyper::{HeaderMap, Method};
 
 fn headers_with(value: &str) -> HeaderMap {
@@ -47,6 +48,36 @@ fn routes_enforce_methods_and_known_paths() {
     assert_eq!(route_for(Method::GET, "/v1/nope"), Route::NotFound);
     assert_eq!(route_for_operation("sync.pair.accept"), Route::PairAccept);
     assert_eq!(route_for_operation("objects.get"), Route::NotFound);
+}
+
+/// The remote node-management routes: POST-only, one path per operation, and
+/// not reachable through the /v1/rpc operation dispatch.
+#[test]
+fn node_management_routes_are_post_only_and_path_addressed() {
+    for (path, op) in [
+        ("/v1/node/sync/start", NodeOp::SyncStart),
+        ("/v1/node/sync/stop", NodeOp::SyncStop),
+        ("/v1/node/sync/pause", NodeOp::SyncPause),
+        ("/v1/node/sync/resume", NodeOp::SyncResume),
+        ("/v1/node/policy/get", NodeOp::PolicyGet),
+        ("/v1/node/policy/set", NodeOp::PolicySet),
+        ("/v1/node/peers", NodeOp::Peers),
+        ("/v1/node/revoke", NodeOp::Revoke),
+        ("/v1/node/devices/disable", NodeOp::DeviceDisable),
+        ("/v1/node/diag/summary", NodeOp::DiagSummary),
+        ("/v1/node/diag/storage", NodeOp::DiagStorage),
+        ("/v1/node/diag/conflicts", NodeOp::DiagConflicts),
+    ] {
+        assert_eq!(route_for(Method::POST, path), Route::NodeOp(op), "{path}");
+        assert_eq!(
+            route_for(Method::GET, path),
+            Route::MethodNotAllowed,
+            "{path} refuses GET"
+        );
+    }
+    // No /v1/rpc aliases: the operations stay path-addressed only.
+    assert_eq!(route_for_operation("sync.node.op"), Route::NotFound);
+    assert_eq!(route_for_operation("diag.summary"), Route::NotFound);
 }
 
 /// Regression: `/v1/rpc` dispatch must apply the same method allowlist as
