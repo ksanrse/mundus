@@ -1,8 +1,10 @@
 //! Zero-dependency interactive terminal menu (`mundus menu` / `mundus ui`).
 //!
 //! Connects to whichever local target is active (`mundus-server` or desktop
-//! `mundus-engine`), lists paired peers with numbered choices, and lets the
-//! operator run common status, pairing, sync, and policy actions interactively.
+//! `mundus-engine`), presents an arrow-key selectable list of actions and
+//! paired peers on TTYs, and falls back to numbered/lettered input otherwise.
+
+mod tty;
 
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
@@ -33,106 +35,123 @@ pub(crate) enum MenuAction {
     Quit,
 }
 
+const MENU_ITEMS: &[(MenuAction, &str)] = &[
+    (MenuAction::Status, "Status (local)"),
+    (MenuAction::Peers, "Peers"),
+    (MenuAction::ShowPairingCode, "Show pairing code"),
+    (MenuAction::EnterPairingCode, "Enter pairing code"),
+    (MenuAction::RemoteStatus, "Remote node status"),
+    (MenuAction::PauseSync, "Pause remote sync"),
+    (MenuAction::ResumeSync, "Resume remote sync"),
+    (MenuAction::ViewPolicy, "View remote policy"),
+    (MenuAction::Quit, "Quit"),
+];
+const NAV_FOOTER: &str = "↑/↓ or j/k to move • Enter to select • q/Esc to quit";
+const PEER_FOOTER: &str = "↑/↓ or j/k to move • Enter to select • Esc/q to cancel";
+
 pub(crate) async fn run(target: &Target) -> Result<ExitCode, String> {
     let client = match discover(target)? {
         Ok(client) => client,
         Err(code) => return Ok(code),
     };
-    let stdin = io::stdin();
-    let mut reader = stdin.lock();
-    let mut stdout = io::stdout();
+    let interactive = tty::is_interactive();
+    let labels: Vec<String> = MENU_ITEMS.iter().map(|(_, s)| (*s).to_string()).collect();
 
     loop {
-        let peers = fetch_peers(&client).await;
-        let _ = write!(stdout, "{}", format_menu(client.target(), &peers));
-        let _ = stdout.flush();
-
-        let Some(input) = prompt_line(&mut reader, &mut stdout, "Select action: ")? else {
+        let peers = extract_peers(&client.get("/v1/sync/peers").await.unwrap_or(Value::Null));
+        let Some(action) = select_action(client.target(), &peers, &labels, interactive)? else {
             break;
-        };
-        let Some(action) = parse_action(&input) else {
-            println!("Unknown choice: {input:?}");
-            continue;
         };
         if matches!(action, MenuAction::Quit) {
             break;
         }
-        handle_action(&client, action, &peers, &mut reader, &mut stdout).await?;
+        if handle_action(&client, action, &peers, interactive).await? && interactive {
+            let _ = tty::wait_for_continue();
+        }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn select_action(
+    target: &LocalTarget,
+    peers: &[PeerEntry],
+    labels: &[String],
+    interactive: bool,
+) -> Result<Option<MenuAction>, String> {
+    if interactive {
+        let (kind, pid, port) = (target.kind_label(), target.pid(), target.http_port());
+        let header = format!(
+            "Mundus CLI — connected to {kind} (pid {pid}, port {port})\nPaired peers: {}",
+            peers.len()
+        );
+        let idx = tty::select_item(&header, labels, NAV_FOOTER)
+            .map_err(|err| format!("menu input failed: {err}"))?;
+        return Ok(Some(idx.map_or(MenuAction::Quit, |i| MENU_ITEMS[i].0)));
+    }
+    let _ = write!(io::stdout(), "{}", format_menu(target, peers));
+    let _ = io::stdout().flush();
+    loop {
+        let Some(input) = prompt_line("Select action: ")? else {
+            return Ok(None);
+        };
+        if let Some(action) = parse_action(&input) {
+            return Ok(Some(action));
+        }
+        println!("Unknown choice: {input:?}");
+    }
 }
 
 async fn handle_action(
     client: &ControlClient,
     action: MenuAction,
     peers: &[PeerEntry],
-    reader: &mut impl BufRead,
-    stdout: &mut impl Write,
-) -> Result<(), String> {
+    interactive: bool,
+) -> Result<bool, String> {
     match action {
         MenuAction::Status => {
-            let health = client.get("/v1/health").await;
-            let snapshot = client.get("/v1/sync/snapshot").await;
-            print_result(health.and_then(|h| snapshot.map(|s| json!({ "health": h, "sync": s }))));
+            let h = client.get("/v1/health").await;
+            let s = client.get("/v1/sync/snapshot").await;
+            print_result(h.and_then(|h| s.map(|s| json!({ "health": h, "sync": s }))));
         }
         MenuAction::Peers => {
-            print_result(
-                client
-                    .get("/v1/sync/peers")
-                    .await
-                    .map(|v| crate::peers::peers_summary(&v)),
-            );
+            let r = client.get("/v1/sync/peers").await;
+            print_result(r.map(|v| crate::peers::peers_summary(&v)));
         }
         MenuAction::ShowPairingCode => {
             print_result(client.post("/v1/sync/pair/show", &json!({})).await);
         }
         MenuAction::EnterPairingCode => {
-            if let Some(code) = prompt_line(reader, stdout, "Pairing code: ")? {
-                if !code.is_empty() {
-                    print_result(
-                        client
-                            .post("/v1/sync/pair/connect", &json!({ "pairing_code": code }))
-                            .await,
-                    );
-                }
-            }
+            let Some(code) = prompt_line("\nPairing code: ")?.filter(|c| !c.is_empty()) else {
+                return Ok(false);
+            };
+            let body = json!({ "pairing_code": code });
+            print_result(client.post("/v1/sync/pair/connect", &body).await);
         }
-        MenuAction::RemoteStatus => {
-            run_node_action(client, "/v1/node/status", peers, reader, stdout).await?;
-        }
-        MenuAction::PauseSync => {
-            run_node_action(client, "/v1/node/sync/pause", peers, reader, stdout).await?;
-        }
-        MenuAction::ResumeSync => {
-            run_node_action(client, "/v1/node/sync/resume", peers, reader, stdout).await?;
-        }
-        MenuAction::ViewPolicy => {
-            if let Some(node) = pick_peer(reader, stdout, peers)? {
-                let res = client
-                    .post_raw("/v1/node/policy/get", &json!({ "node": node }))
-                    .await;
+        MenuAction::RemoteStatus
+        | MenuAction::PauseSync
+        | MenuAction::ResumeSync
+        | MenuAction::ViewPolicy => {
+            let (path, title) = match action {
+                MenuAction::RemoteStatus => ("/v1/node/status", "Remote node status"),
+                MenuAction::PauseSync => ("/v1/node/sync/pause", "Pause remote sync"),
+                MenuAction::ResumeSync => ("/v1/node/sync/resume", "Resume remote sync"),
+                _ => ("/v1/node/policy/get", "View remote policy"),
+            };
+            if let Some(node) = pick_peer(peers, title, interactive)? {
+                let res = client.post_raw(path, &json!({ "node": node })).await;
                 print_result(res.map(|(_, v)| v));
-            } else if client.target().is_engine() {
+            } else if matches!(action, MenuAction::ViewPolicy)
+                && peers.is_empty()
+                && client.target().is_engine()
+            {
                 print_result(client.get("/v1/sync/policy/get").await);
+            } else {
+                return Ok(false);
             }
         }
-        MenuAction::Quit => {}
+        MenuAction::Quit => return Ok(false),
     }
-    Ok(())
-}
-
-async fn run_node_action(
-    client: &ControlClient,
-    path: &str,
-    peers: &[PeerEntry],
-    reader: &mut impl BufRead,
-    stdout: &mut impl Write,
-) -> Result<(), String> {
-    if let Some(node) = pick_peer(reader, stdout, peers)? {
-        let res = client.post_raw(path, &json!({ "node": node })).await;
-        print_result(res.map(|(_, v)| v));
-    }
-    Ok(())
+    Ok(true)
 }
 
 pub(crate) fn parse_action(input: &str) -> Option<MenuAction> {
@@ -164,22 +183,15 @@ pub(crate) fn resolve_peer_choice(input: &str, peers: &[PeerEntry]) -> Option<St
 }
 
 pub(crate) fn format_menu(target: &LocalTarget, peers: &[PeerEntry]) -> String {
-    let mut out = format!(
-        "\nMundus CLI — connected to {} (pid {}, port {})\nPaired peers:\n",
-        target.kind_label(),
-        target.pid(),
-        target.http_port()
-    );
+    let (k, pid, port) = (target.kind_label(), target.pid(), target.http_port());
+    let mut out =
+        format!("\nMundus CLI — connected to {k} (pid {pid}, port {port})\nPaired peers:\n");
     if peers.is_empty() {
         out.push_str("  (none)\n");
     } else {
-        for (idx, peer) in peers.iter().enumerate() {
-            out.push_str(&format!(
-                "  [{}] {} ({})\n",
-                idx + 1,
-                peer.device_name,
-                peer.device_id
-            ));
+        for (i, p) in peers.iter().enumerate() {
+            let (n, id) = (&p.device_name, &p.device_id);
+            out.push_str(&format!("  [{}] {n} ({id})\n", i + 1));
         }
     }
     out.push_str(
@@ -190,70 +202,54 @@ pub(crate) fn format_menu(target: &LocalTarget, peers: &[PeerEntry]) -> String {
 }
 
 pub(crate) fn extract_peers(data: &Value) -> Vec<PeerEntry> {
-    data.as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|p| {
-                    let id = p.get("device_id").and_then(Value::as_str)?.to_string();
-                    let name = p
-                        .get("device_name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unnamed")
-                        .to_string();
-                    Some(PeerEntry {
-                        device_id: id,
-                        device_name: name,
-                    })
-                })
-                .collect()
+    let parse = |p: &Value| {
+        let device_id = p.get("device_id")?.as_str()?.into();
+        let name = p.get("device_name").and_then(Value::as_str);
+        Some(PeerEntry {
+            device_id,
+            device_name: name.unwrap_or("unnamed").into(),
         })
-        .unwrap_or_default()
-}
-
-async fn fetch_peers(client: &ControlClient) -> Vec<PeerEntry> {
-    client
-        .get("/v1/sync/peers")
-        .await
-        .map(|v| extract_peers(&v))
-        .unwrap_or_default()
-}
-
-fn pick_peer(
-    reader: &mut impl BufRead,
-    stdout: &mut impl Write,
-    peers: &[PeerEntry],
-) -> Result<Option<String>, String> {
-    let prompt = if peers.is_empty() {
-        "Peer device_id (blank to cancel/local): "
-    } else {
-        "Peer number or device_id (blank to cancel/local): "
     };
-    Ok(prompt_line(reader, stdout, prompt)?.and_then(|raw| resolve_peer_choice(&raw, peers)))
+    let items = data.as_array().map(Vec::as_slice).unwrap_or_default();
+    items.iter().filter_map(parse).collect()
 }
 
-fn prompt_line(
-    reader: &mut impl BufRead,
-    stdout: &mut impl Write,
-    prompt: &str,
-) -> Result<Option<String>, String> {
-    let _ = write!(stdout, "{prompt}");
-    let _ = stdout.flush();
+fn pick_peer(peers: &[PeerEntry], title: &str, tty_on: bool) -> Result<Option<String>, String> {
+    if tty_on && !peers.is_empty() {
+        let labels: Vec<String> = peers
+            .iter()
+            .map(|p| format!("{} ({})", p.device_name, p.device_id))
+            .collect();
+        let hdr = format!("{title} — select peer");
+        let idx = tty::select_item(&hdr, &labels, PEER_FOOTER)
+            .map_err(|e| format!("peer picker failed: {e}"))?;
+        return Ok(idx.map(|i| peers[i].device_id.clone()));
+    }
+    let prompt = match peers.is_empty() {
+        true => "\nPeer device_id (blank to cancel/local): ",
+        false => "\nPeer number or device_id (blank to cancel/local): ",
+    };
+    Ok(prompt_line(prompt)?.and_then(|raw| resolve_peer_choice(&raw, peers)))
+}
+
+fn prompt_line(prompt: &str) -> Result<Option<String>, String> {
+    let _ = write!(io::stdout(), "{prompt}").and_then(|()| io::stdout().flush());
     let mut line = String::new();
-    let n = reader
+    let n = io::stdin()
+        .lock()
         .read_line(&mut line)
-        .map_err(|err| format!("failed to read stdin: {err}"))?;
+        .map_err(|e| format!("stdin: {e}"))?;
     Ok((n > 0).then(|| line.trim().to_string()))
 }
 
 fn print_result(result: Result<Value, String>) {
+    println!();
     match result {
-        Ok(value) => {
-            let printed =
-                serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string());
-            println!("{}", engine_base::observability::redact_text(&printed));
+        Ok(v) => {
+            let text = serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string());
+            println!("{}", engine_base::observability::redact_text(&text));
         }
-        Err(err) => println!("Error: {}", engine_base::observability::redact_text(&err)),
+        Err(e) => println!("Error: {}", engine_base::observability::redact_text(&e)),
     }
 }
 
