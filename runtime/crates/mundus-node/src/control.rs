@@ -24,6 +24,7 @@ use tokio::sync::{watch, Mutex};
 use tokio::task::JoinSet;
 
 use crate::config::NodeConfig;
+use crate::connectors::{self, ConnectorsOp};
 use crate::host::MundusCoreHost;
 use crate::lock::ServerLockFile;
 use crate::node_ops::{self, NodeOp};
@@ -66,6 +67,8 @@ pub(crate) enum Route {
     NodeStatus,
     /// One of the remote node-management routes ([`crate::node_ops`]).
     NodeOp(NodeOp),
+    /// One of the connector runtime routes ([`crate::connectors`]).
+    Connectors(ConnectorsOp),
     PairShow,
     PairConnect,
     PairAccept,
@@ -184,6 +187,9 @@ fn route_for(method: Method, path: &str) -> Route {
     if let Some(op) = node_ops::route_for_path(path) {
         return route_checked(&method, Route::NodeOp(op));
     }
+    if let Some(op) = connectors::route_for_path(path) {
+        return route_checked(&method, Route::Connectors(op));
+    }
     let operation = match path {
         "/v1/health" => "health",
         "/v1/sync/snapshot" | "/v1/sync.snapshot" => "sync.snapshot",
@@ -207,6 +213,7 @@ fn route_for(method: Method, path: &str) -> Route {
 fn method_allowed(route: Route, method: &Method) -> bool {
     match route {
         Route::Health | Route::Snapshot | Route::Peers | Route::Metrics => method == Method::GET,
+        Route::Connectors(ConnectorsOp::List) => method == Method::GET,
         Route::PairShow => method == Method::GET || method == Method::POST,
         Route::PairConnect
         | Route::PairAccept
@@ -214,6 +221,7 @@ fn method_allowed(route: Route, method: &Method) -> bool {
         | Route::PairCancel
         | Route::NodeStatus
         | Route::NodeOp(_)
+        | Route::Connectors(_)
         | Route::Shutdown
         | Route::TestOps => method == Method::POST,
         Route::NotFound | Route::MethodNotAllowed => false,

@@ -29,11 +29,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-# The integration test runs a connector against the real in-process node
-# host. A dev-dependency cannot cycle back into this crate, so the node can
-# later depend on mundus-connectors without a cycle.
-mundus-node = { path = "../mundus-node" }
-tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 
 [lints]
 workspace = true

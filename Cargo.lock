@@ -2513,7 +2513,6 @@ dependencies = [
 name = "mundus-connectors"
 version = "0.1.0"
 dependencies = [
- "mundus-node",
  "quickjs-jit",
  "semver",
  "serde",
@@ -2521,7 +2520,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
- "tokio",
 ]
 
 [[package]]
@@ -2536,6 +2534,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "kernel",
+ "mundus-connectors",
  "serde",
  "serde_json",
  "tempfile",

@@ -47,6 +47,9 @@ pub(crate) async fn execute(
             .map_err(internal),
         Route::NodeStatus => node_status(state, body).await,
         Route::NodeOp(op) => crate::node_ops::execute(op, state, body).await,
+        Route::Connectors(op) => {
+            crate::connectors::execute(op, &state.mundus_core, &state.config.data_dir, body).await
+        }
         Route::PairShow => pair_show(state).await,
         Route::PairConnect => pair_connect(state, body).await,
         Route::PairAccept => pair_decision(state, body, "sync.pair.accept").await,

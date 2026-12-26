@@ -128,24 +128,46 @@ impl ConnectorVm {
         result
     }
 
-    /// Evaluate a connector entry script and call its `main()`, returning
-    /// the JSON-serialized result.
+    /// Evaluate a connector entry script and call its `main(input)`,
+    /// returning the JSON-serialized result. `input` is passed to `main` as
+    /// a parsed JSON value (`undefined` when `None`).
     ///
     /// The entry script must define a global `main` function; a throw, a
     /// timeout interrupt or a memory-limit abort all surface as
     /// [`ConnectorError::Js`].
-    pub fn run_connector(&self, entry_source: &str) -> Result<serde_json::Value, ConnectorError> {
+    pub fn run_connector(
+        &self,
+        entry_source: &str,
+        input: Option<&serde_json::Value>,
+    ) -> Result<serde_json::Value, ConnectorError> {
         self.arm_deadline();
         let result = self.context.with(|ctx| {
             ctx.eval::<(), _>(entry_source)
                 .catch(&ctx)
                 .map_err(|error| ConnectorError::Js(error.to_string()))?;
+            let input_value = match input {
+                Some(value) => {
+                    let json = serde_json::to_string(value).map_err(|error| {
+                        ConnectorError::Js(format!("input is not JSON: {error}"))
+                    })?;
+                    ctx.json_parse(json)
+                        .catch(&ctx)
+                        .map_err(|error| ConnectorError::Js(error.to_string()))?
+                }
+                None => rquickjs::Value::new_undefined(ctx.clone()),
+            };
+            ctx.globals()
+                .set("__mundusInput", input_value)
+                .map_err(|error| ConnectorError::Js(error.to_string()))?;
             let json = ctx
-                .eval::<rquickjs::String, _>("JSON.stringify(globalThis.main())")
+                .eval::<rquickjs::String, _>(CALL_MAIN_SCRIPT)
                 .catch(&ctx)
                 .map_err(|error| ConnectorError::Js(error.to_string()))?;
-            json.to_string()
-                .map_err(|error| ConnectorError::Js(error.to_string()))
+            let text = json
+                .to_string()
+                .map_err(|error| ConnectorError::Js(error.to_string()));
+            let _ = ctx.globals().remove("__mundusInput");
+            text
         });
         self.disarm_deadline();
         let json = result?;
@@ -170,3 +192,7 @@ fn now_ms() -> u64 {
         .map(|since_epoch| since_epoch.as_millis() as u64)
         .unwrap_or(0)
 }
+
+/// The script that invokes the entry's `main` with the input global and
+/// JSON-serializes the result.
+const CALL_MAIN_SCRIPT: &str = "JSON.stringify(globalThis.main(globalThis.__mundusInput))";

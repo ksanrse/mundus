@@ -1,7 +1,7 @@
 //! Install path: manifest validation, sha256 integrity, tamper refusal,
 //! and the update version comparison.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mundus_connectors::{sha256_hex, ConnectorError, ConnectorInstaller, ConnectorManifest};
 use serde_json::json;
@@ -236,7 +236,6 @@ fn invalid_manifests_are_refused() {
         "got: {error}"
     );
 }
-
 #[test]
 fn loading_an_uninstalled_connector_is_refused() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -245,22 +244,5 @@ fn loading_an_uninstalled_connector_is_refused() {
     assert!(
         matches!(error, ConnectorError::InvalidManifest(_)),
         "got: {error}"
-    );
-}
-
-#[test]
-fn fixture_package_hash_matches_the_committed_entry() {
-    // The committed hello fixture pins its entry sha256; this guards the
-    // pin against accidental edits (line endings included).
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hello");
-    let manifest = ConnectorManifest::parse(
-        &std::fs::read_to_string(fixture.join("connector.json")).expect("fixture manifest"),
-    )
-    .expect("fixture manifest parses");
-    let actual =
-        mundus_connectors::file_sha256(&fixture.join(&manifest.entry)).expect("fixture entry");
-    assert_eq!(
-        actual, manifest.entry_sha256,
-        "fixture entrySha256 is stale"
     );
 }

@@ -13,11 +13,15 @@
 //! Connectors are installed from a local directory through
 //! [`ConnectorInstaller`]: a `connector.json` manifest plus a sha256
 //! integrity check of the entry file before first run; tampered packages
-//! are refused.
+//! are refused. Repeat imports of the same version are no-ops and newer
+//! versions update in place ([`ConnectorInstaller::install_or_existing`]).
 //!
-//! Deliberately NOT in this slice: network/catalog fetching, write
-//! operations in the SDK, asynchronous connector entry points, and wiring
-//! into the node's request loop.
+//! The node wiring — the loopback control routes and the [`HostOps`]
+//! implementation over the in-process Mundus Core host — lives in
+//! `mundus-node` (`src/connectors.rs`), which depends on this crate.
+//!
+//! Deliberately NOT in this crate: network/catalog fetching, write
+//! operations in the SDK, and asynchronous connector entry points.
 
 mod error;
 mod host;

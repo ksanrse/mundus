@@ -93,6 +93,58 @@ impl ConnectorInstaller {
         })
     }
 
+    /// Install the package, or return the existing install when the same
+    /// version is already installed (a repeat import). A strictly older
+    /// candidate is refused ([`ConnectorError::NotNewer`]); a newer one
+    /// replaces the install. The source entry hash is verified before any
+    /// decision, so a tampered source is refused even on a version match.
+    pub fn install_or_existing(
+        &self,
+        source_dir: &Path,
+    ) -> Result<InstalledConnector, ConnectorError> {
+        let manifest = read_manifest(source_dir)?;
+        let entry_path = source_dir.join(&manifest.entry);
+        verify_entry(&manifest, &entry_path)?;
+        let target_dir = self.root.join(&manifest.id);
+        if let Some(installed) = read_installed_manifest(&target_dir)? {
+            let installed_version = installed.version()?;
+            let candidate_version = manifest.version()?;
+            if candidate_version < installed_version {
+                return Err(ConnectorError::NotNewer {
+                    id: manifest.id.clone(),
+                    installed: installed_version.to_string(),
+                    candidate: candidate_version.to_string(),
+                });
+            }
+            if candidate_version == installed_version {
+                // Repeat import: keep the installed copy; `load` re-verifies
+                // its entry hash before every run.
+                return Ok(InstalledConnector {
+                    manifest: installed,
+                    dir: target_dir,
+                });
+            }
+        }
+        // Not installed yet, or strictly newer: the strict install path
+        // (which re-verifies everything) applies.
+        self.install(source_dir)
+    }
+
+    /// The installed connectors' manifests, sorted by id. Entries that do
+    /// not parse are skipped — one corrupt package must not break listing.
+    pub fn list_installed(&self) -> Vec<ConnectorManifest> {
+        let mut manifests: Vec<ConnectorManifest> = std::fs::read_dir(&self.root)
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.path().is_dir())
+            .filter_map(|entry| read_installed_manifest(&entry.path()).ok().flatten())
+            .collect();
+        manifests.sort_by(|a, b| a.id.cmp(&b.id));
+        manifests
+    }
+
     /// Load an installed connector, re-verifying the entry sha256 before
     /// returning its source. A tampered installed package is refused with
     /// [`ConnectorError::IntegrityMismatch`].

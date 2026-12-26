@@ -20,6 +20,9 @@ domain = { path = "../../../core/crates/domain" }
 # Brand, auth tokens, singleton guard, owner-only lock files, redacting log
 # writer, build metadata — shared with the Desktop Engine via engine-base.
 engine-base = { path = "../engine-base" }
+# The connector runtime (isolated QuickJS VMs, SDK allowlist, manifest+sha256
+# install path) hosted on the loopback control plane — src/connectors.rs.
+mundus-connectors = { path = "../mundus-connectors" }
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "macros",
