@@ -1,27 +1,30 @@
-//! Tests for the REMOTE connector run (the PR #387 relay route): the exact
-//! relay route/method/body against a loopback HTTP mock, client-side
-//! validation before discovery, the honest refusals for the unsupported
-//! remote list/install, and the relay error mapping that keeps the target's
-//! own words. Temp dirs and ephemeral ports only — no real profile is ever
-//! touched. The mock helpers are the node tests' own (`crate::node::tests`).
+//! Tests for the REMOTE connector run (the PR #387 relay route, contract v2
+//! input): the exact relay route/method/body against a loopback HTTP mock —
+//! with and without the `{fileName, text}` input — the honest refusals for
+//! the unsupported remote list/install, and the relay error mapping that
+//! keeps the target's own words (permission and size refusals included).
+//! Temp dirs and ephemeral ports only — no real profile is ever touched.
+//! The mock helpers are the node tests' own (`crate::node::tests`).
 
 use serde_json::json;
 
+use super::remote::interpret_relay;
 use super::*;
 use crate::node::tests::{serve_once, squashed, token, wire_call, write_lock, TempDir};
 
 #[test]
-fn a_remote_run_posts_the_relay_route_with_node_id_and_version() {
+fn a_remote_run_without_input_posts_the_relay_route() {
     // Through run(), so the routing (node set -> relay) is tested together
-    // with the wire shape.
-    let (request, data) = wire_call("{\"ok\":true,\"data\":{\"ran\":\"hevy\"}}", |client| {
+    // with the wire shape. No input: the availability check — the target's
+    // `main` receives `undefined` and answers ready/status, never an import.
+    let (request, data) = wire_call("{\"ok\":true,\"data\":{\"status\":\"ready\"}}", |client| {
         run(
             "connectors.run",
             &json!({ "node": "device-b", "id": "hevy", "version": "0.1.0" }),
             client,
         )
     });
-    assert_eq!(data["ran"], json!("hevy"));
+    assert_eq!(data["status"], json!("ready"));
     assert!(
         request.starts_with("POST /v1/node/connectors/run "),
         "{request}"
@@ -30,12 +33,41 @@ fn a_remote_run_posts_the_relay_route_with_node_id_and_version() {
     assert!(flat.contains("\"node\":\"device-b\""), "{request}");
     assert!(flat.contains("\"id\":\"hevy\""), "{request}");
     assert!(flat.contains("\"version\":\"0.1.0\""), "{request}");
-    // No code, no paths, no input cross P2P: the closed relay contract
-    // takes only node, id, version.
+    // No code, no paths, no input cross P2P on an availability check.
     assert!(!flat.contains("\"input\""), "{request}");
     assert!(!flat.contains("\"path\""), "{request}");
     let lowered = request.to_ascii_lowercase();
     assert!(lowered.contains("authorization: bearer "), "{request}");
+}
+
+#[test]
+fn a_remote_run_relays_the_input_verbatim() {
+    // Contract v2: with input, a REAL import on the target — the {fileName,
+    // text} object crosses P2P as data text only, unchanged.
+    let input = json!({ "fileName": "workouts.csv", "text": "date,km\n2026-01-01,5.2" });
+    let args = json!({
+        "node": "device-b",
+        "id": "hevy",
+        "version": "0.1.0",
+        "input": input.clone()
+    });
+    let (request, _) = wire_call("{\"ok\":true,\"data\":{\"imported\":1}}", |client| {
+        run("connectors.run", &args, client)
+    });
+    assert!(
+        request.starts_with("POST /v1/node/connectors/run "),
+        "{request}"
+    );
+    // The body parses back to exactly what the page sent: verbatim relay.
+    let body = &request[request.find("\r\n\r\n").expect("header end") + 4..];
+    let parsed: Value = serde_json::from_str(body).expect("the request body is json");
+    assert_eq!(parsed["input"], input);
+    assert_eq!(parsed["node"], json!("device-b"));
+    assert_eq!(parsed["id"], json!("hevy"));
+    assert_eq!(parsed["version"], json!("0.1.0"));
+    // Data text only: no code, no paths.
+    let flat = squashed(&request);
+    assert!(!flat.contains("\"path\""), "{request}");
 }
 
 #[test]
@@ -99,26 +131,6 @@ fn a_remote_run_validates_before_discovery() {
     )
     .expect_err("no lock, not running");
     assert!(error.contains("not running"), "unexpected: {error}");
-}
-
-#[test]
-fn a_remote_run_with_input_is_refused_client_side() {
-    // The relay route's closed body contract takes no input; silently
-    // dropping the page's input would be dishonest.
-    let dir = TempDir::new("connectors-remote-input");
-    let client = NodeClient::new(Some(dir.path().to_path_buf()));
-    let error = run(
-        "connectors.run",
-        &json!({
-            "node": "device-b",
-            "id": "hevy",
-            "version": "0.1.0",
-            "input": { "sample": true }
-        }),
-        &client,
-    )
-    .expect_err("remote run with an input");
-    assert!(error.contains("carries no input"), "unexpected: {error}");
 }
 
 #[test]
@@ -188,6 +200,52 @@ fn relay_errors_keep_the_targets_own_words() {
     let unauthorized = json!({ "ok": false, "error": "unauthorized: pairing refused" });
     let error = interpret_relay(403, &unauthorized).expect_err("403");
     assert!(error.contains("pairing refused"), "unexpected: {error}");
+
+    // Contract v2 refusals from the target pre-host, verbatim: the permission
+    // check (exactly like a local run) and the input size limit.
+    let permission = json!({
+        "ok": false,
+        "error": "target_error: entry has not declared permission objects.upsert"
+    });
+    let error = interpret_relay(502, &permission).expect_err("permission refusal");
+    assert!(
+        error.contains("has not declared permission objects.upsert"),
+        "unexpected: {error}"
+    );
+
+    let size = json!({
+        "ok": false,
+        "error": "bad_request: input text exceeds the 1 MiB limit"
+    });
+    let error = interpret_relay(400, &size).expect_err("size refusal");
+    assert_eq!(error, "bad_request: input text exceeds the 1 MiB limit");
+}
+
+#[test]
+fn a_target_permission_refusal_propagates_verbatim_on_the_wire() {
+    // End to end through the mock, with an input-carrying import ask: the
+    // target pre-host's permission refusal reaches the caller word for word.
+    let reply = concat!(
+        "{\"ok\":false,",
+        "\"error\":\"target_error: entry has not declared permission objects.upsert\"}"
+    );
+    let (port, _rx) = serve_once(403, reply);
+    let dir = TempDir::new("connectors-relay-403");
+    write_lock(dir.path(), port, &token());
+    let client = NodeClient::new(Some(dir.path().to_path_buf()));
+
+    let error = client
+        .connectors_run_remote(
+            "device-b",
+            "hevy",
+            "0.1.0",
+            json!({ "fileName": "workouts.csv", "text": "date,km\n1,5.2" }),
+        )
+        .expect_err("the target refuses the permission");
+    assert!(
+        error.contains("has not declared permission objects.upsert"),
+        "unexpected: {error}"
+    );
 }
 
 #[test]
@@ -203,7 +261,7 @@ fn a_remote_run_failure_propagates_the_target_message_on_the_wire() {
     let client = NodeClient::new(Some(dir.path().to_path_buf()));
 
     let error = client
-        .connectors_run_remote("device-b", "hevy", "0.1.0")
+        .connectors_run_remote("device-b", "hevy", "0.1.0", Value::Null)
         .expect_err("the relay answers peer_offline");
     assert!(error.contains("device-b is offline"), "unexpected: {error}");
 }

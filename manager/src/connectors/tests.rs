@@ -6,6 +6,7 @@
 
 use serde_json::json;
 
+use super::remote::MAX_INPUT_TEXT_BYTES;
 use super::*;
 use crate::node::tests::{serve_once, squashed, token, wire_call, write_lock, TempDir};
 
@@ -198,5 +199,73 @@ fn the_answer_id_echoes_the_run_target_and_names_the_installed_id() {
     assert_eq!(
         answer_id("connectors.install", "", &Err("boom".to_owned())),
         ""
+    );
+}
+
+#[test]
+fn a_remote_run_input_text_over_one_mib_is_refused_client_side() {
+    // No lock anywhere: the refusal must name the limit, not the lock.
+    let dir = TempDir::new("connectors-remote-size");
+    let client = NodeClient::new(Some(dir.path().to_path_buf()));
+    let ask = |text: String| {
+        json!({
+            "node": "device-b",
+            "id": "hevy",
+            "version": "0.1.0",
+            "input": { "fileName": "data.csv", "text": text }
+        })
+    };
+
+    let error = run(
+        "connectors.run",
+        &ask("x".repeat(MAX_INPUT_TEXT_BYTES + 1)),
+        &client,
+    )
+    .expect_err("over the 1 MiB limit");
+    assert!(error.contains("1 MiB"), "unexpected: {error}");
+
+    // Exactly 1 MiB passes validation and fails only at discovery.
+    let error = run(
+        "connectors.run",
+        &ask("x".repeat(MAX_INPUT_TEXT_BYTES)),
+        &client,
+    )
+    .expect_err("at the limit, no lock");
+    assert!(error.contains("not running"), "unexpected: {error}");
+}
+
+#[test]
+fn a_remote_run_input_shape_is_validated_client_side() {
+    let dir = TempDir::new("connectors-remote-shape");
+    let client = NodeClient::new(Some(dir.path().to_path_buf()));
+    let ask = |input: Value| {
+        let mut args = json!({ "node": "device-b", "id": "hevy", "version": "0.1.0" });
+        args["input"] = input;
+        args
+    };
+
+    let error = run("connectors.run", &ask(json!(42)), &client).expect_err("non-object input");
+    assert!(error.contains("must be an object"), "unexpected: {error}");
+
+    let error = run(
+        "connectors.run",
+        &ask(json!({ "fileName": 7, "text": "x" })),
+        &client,
+    )
+    .expect_err("non-string fileName");
+    assert!(
+        error.contains("fileName must be a string"),
+        "unexpected: {error}"
+    );
+
+    let error = run(
+        "connectors.run",
+        &ask(json!({ "fileName": "a.csv", "text": 7 })),
+        &client,
+    )
+    .expect_err("non-string text");
+    assert!(
+        error.contains("text must be a string"),
+        "unexpected: {error}"
     );
 }
