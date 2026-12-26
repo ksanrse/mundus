@@ -20,8 +20,9 @@
  * Progress = receivedBytes/totalBytes from the chunk acks. Cancel stops the
  * loop between chunks. After a disconnect the controller asks `import.status`
  * and re-sends from the target's `nextSeq` (idempotent acks make re-sends
- * safe), showing «возобновлено» — with a BOUNDED number of attempts
- * (MAX_RESUME_ATTEMPTS): a transient offline retries with a delay, a dead loop
+ * safe), showing «возобновлено» — with a BOUNDED retry window
+ * (`RESUME_DELAYS_MS`, ~110 s of polls that covers a real channel
+ * recovery): a transient offline retries with a delay, a dead loop
  * fails with an error and sends `connectors.import.cancel`, and a terminal
  * target state (finished/cancelled) is never resumed.
  *
@@ -83,11 +84,14 @@ export function progressPercent(received: number, total: number): number {
  * instead of being stripped. */
 const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-/** The bounded-resume tuning: how many failed-chunk attempts before the
- * import fails, and the base delay between them (attempt N waits
- * RESUME_BASE_DELAY_MS * (N - 1); the first status ask is immediate). */
-const MAX_RESUME_ATTEMPTS = 5;
-const RESUME_BASE_DELAY_MS = 1000;
+/** The bounded-resume schedule: the delay before each status retry after a
+ * failed chunk ask (attempt 1 asks immediately). The window must cover a
+ * REAL channel recovery - an operator restart leaves the peer offline for
+ * ~30 s - so the polls land at ~0, 5, 20, 50 and 110 s after the first
+ * failure (110 s of budget), instead of a 10 s burst that gives up before
+ * the channel is back. Exhausting the schedule fails the import and cancels
+ * the session on the target. */
+const RESUME_DELAYS_MS = [0, 5000, 15000, 30000, 60000];
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -303,7 +307,7 @@ export async function startStreamingImport(opts: {
     // its nextSeq — idempotent acks make the re-send safe. Bounded: a
     // transient offline retries with a delay, a dead loop fails honestly.
     resumeAttempts += 1;
-    if (resumeAttempts > MAX_RESUME_ATTEMPTS) {
+    if (resumeAttempts > RESUME_DELAYS_MS.length) {
       setState(key, {
         phase: "error",
         message: "импорт прерван: узел не подтверждает передачу",
@@ -311,8 +315,9 @@ export async function startStreamingImport(opts: {
       await askAndWait({ command: "connectors.import.cancel", node, importId, forId: id });
       return;
     }
-    if (resumeAttempts > 1) {
-      await sleep(RESUME_BASE_DELAY_MS * (resumeAttempts - 1));
+    const delayMs = RESUME_DELAYS_MS[resumeAttempts - 1];
+    if (delayMs > 0) {
+      await sleep(delayMs);
     }
     const status = await askAndWait({
       command: "connectors.import.status",
