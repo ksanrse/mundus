@@ -151,6 +151,7 @@ test("pathClass sorts every path into exactly one class", async () => {
     "scripts/hevy-import.mjs": "other",
     "manager/ui/App.tsx": "other",
     "desktop/scripts/build.mjs": "other",
+    "desktop/release-versions.json": "release-pin",
     ".github/workflows/ci.yml": "other",
     "tools/notes.txt": "other",
     "runtime/native/CMakeLists.txt": "other",
@@ -234,4 +235,26 @@ test("scope: an empty change takes the fast gate", async () => {
   assert.equal(result.scope, "fast");
   assert.deepEqual(result.classes, []);
   assert.deepEqual(result.checks, []);
+});
+
+test("scope: a release-versions pin-only change takes the release-pin fast path, never cargo", async () => {
+  const { createPlan, executePlan } = await import("./check-plan.mjs");
+  const result = createPlan({ mode: "worktree", files: ["desktop/release-versions.json"] });
+  assert.equal(result.full, false);
+  assert.deepEqual(result.classes, ["release-pin"]);
+  assert.equal(result.scope, "release-pin");
+  assert.deepEqual(result.checks, ["release-bom", "format"]);
+  const seen = [];
+  executePlan(result, (command) => (seen.push(command), 0));
+  assert.ok(seen.length > 0);
+  for (const command of seen) {
+    assert.notEqual(command.command, "cargo", command.name);
+    assert.ok(!command.args.join(" ").includes("cargo"), command.name);
+  }
+  const mixed = createPlan({
+    mode: "worktree",
+    files: ["desktop/release-versions.json", "runtime/src/lib.rs"],
+  });
+  assert.deepEqual(mixed.classes, ["release-pin", "rust"]);
+  assert.equal(mixed.scope, "full");
 });

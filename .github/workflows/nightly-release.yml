@@ -48,7 +48,8 @@ jobs:
   # exactly the version the release will publish — or, when no release is
   # planned, the would-be next bugfix — never the stale release pin.
   plan:
-    runs-on: windows-latest
+    name: Plan release
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       channel: ${{ steps.plan.outputs.channel }}
@@ -74,6 +75,7 @@ jobs:
   # KOS-309: the installer must actually install before a release publishes —
   # 0.10.2 passed every script-text test and aborted on every real install.
   smoke:
+    name: Smoke test (Windows installer)
     needs: plan
     uses: ./.github/workflows/installer-smoke.yml
     with:
@@ -84,6 +86,7 @@ jobs:
       ref: ${{ needs.plan.outputs.sha }}
 
   release:
+    name: Windows desktop (build & publish)
     needs: [plan, smoke]
     runs-on: windows-latest
     timeout-minutes: 300
@@ -116,40 +119,6 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
-
-      # `just` runs the recipes and `bun` is the formatter. Neither needs a
-      # package manager or a dependency tree.
-      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3
-        with:
-          just-version: ${{ env.JUST_VERSION }}
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-
-      - name: Install Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
-          rustup default "$RUST_VERSION"
-
-      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2
-        with:
-          tool: cargo-nextest
-
-      # KOS-363: shared-key with installer-smoke's `build` job so this job
-      # restores the cache the smoke just wrote on the same commit — the
-      # release-profile dep tree is warm and `Build installer` only
-      # rebuilds the env-stamped leaf crates. Cargo fingerprints still
-      # validate every restored artifact.
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          shared-key: win-installer
-          cache-on-failure: true
-          workspaces: |
-            . -> target
-            core -> target
-            manager -> target
 
       # The plan ran in the `plan` job before the smoke. Its sha is HEAD
       # normally, or the already-tagged commit when retrying a run that died
@@ -193,12 +162,13 @@ jobs:
             git tag "$tag"
           fi
 
-      # The release commit normally only moves the version pin, and plan.sha
-      # already passed the ci.yml `check` job — re-running every cargo
-      # compile here (~28 min cold) then re-checks identical code. Detect
-      # that case and downgrade to the cheap checks. Fail-closed: any file
-      # other than desktop/release-versions.json, a dirty tree, or any doubt
-      # keeps the full gate (KOS-364).
+      # The release commit normally only moves the version pin (or is already
+      # at plan.sha for nightlies, retries, and pin-PR stable releases), and
+      # plan.sha already passed ci.yml `check`. Detect that case to downgrade
+      # to the cheap checks, and detect when HEAD == plan.sha so we can reuse
+      # the exact installer `smoke / build` already compiled and verified.
+      # Fail-closed: any unexpected file or dirty tree keeps the full gate and
+      # full build (KOS-364).
       - name: Classify release commit
         id: classify
         if: needs.plan.outputs.release == 'true'
@@ -208,20 +178,70 @@ jobs:
         run: |
           set -euo pipefail
           pins_only=false
+          reuse_smoke=false
           changed="$(git diff --name-only "$RELEASE_SHA" HEAD)"
           dirty="$(git status --porcelain)"
+          head_sha="$(git rev-parse HEAD)"
           if [ -z "$dirty" ]; then
             case "$changed" in
-              # Empty diff: retry on the already-tagged commit — nothing to
-              # re-check. Single file: the only thing `release-plan set` +
-              # the commit step above can ever touch.
+              # Empty diff: nightly, retry, or pin-PR stable release — nothing
+              # to re-check. Single file: only `release-plan set` touched the pin.
               "" | "desktop/release-versions.json")
                 pins_only=true ;;
             esac
+            if [ "$head_sha" = "$RELEASE_SHA" ]; then
+              reuse_smoke=true
+            fi
           fi
           echo "pins_only=$pins_only" >> "$GITHUB_OUTPUT"
-          echo "changed files vs $RELEASE_SHA:"
+          echo "reuse_smoke=$reuse_smoke" >> "$GITHUB_OUTPUT"
+          echo "changed files vs $RELEASE_SHA (reuse_smoke=$reuse_smoke):"
           printf '%s\n' "$changed"
+
+      # `just` runs the recipes and `bun` is the formatter. Neither needs a
+      # package manager or a dependency tree.
+      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3
+        if: needs.plan.outputs.release == 'true'
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: needs.plan.outputs.release == 'true'
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Install Rust toolchain
+        if: needs.plan.outputs.release == 'true'
+        shell: bash
+        env:
+          PINS_ONLY: ${{ steps.classify.outputs.pins_only }}
+          REUSE_SMOKE: ${{ steps.classify.outputs.reuse_smoke }}
+        run: |
+          if [ "$PINS_ONLY" = "true" ] && [ "$REUSE_SMOKE" = "true" ]; then
+            rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt
+          else
+            rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
+          fi
+          rustup default "$RUST_VERSION"
+
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2
+        if: needs.plan.outputs.release == 'true' && steps.classify.outputs.pins_only != 'true'
+        with:
+          tool: cargo-nextest
+
+      # KOS-363: shared-key with installer-smoke's `build` job so this job
+      # restores the cache the smoke just wrote on the same commit when a full
+      # gate or rebuild is needed. Skipped when reusing the smoke installer on
+      # a pins_only commit.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        if: needs.plan.outputs.release == 'true' && (steps.classify.outputs.pins_only != 'true' || steps.classify.outputs.reuse_smoke != 'true')
+        with:
+          shared-key: win-installer
+          cache-on-failure: true
+          workspaces: |
+            . -> target
+            core -> target
+            manager -> target
 
       # Full gate on the release commit before anything is published.
       - name: Full gate
@@ -287,13 +307,33 @@ jobs:
           just test-static
           node --test desktop/scripts/runtime-staging.test.mjs
 
-      # The release recipe: `just build`, without the local preflight.
-      # Engine from this tree + Manager + NSIS installer + receipt.
-      # MUNDUS_BUILD_VERSION is how every script learns the version this run
-      # publishes: on the stable path it equals the pin just committed, and a
-      # nightly has no pin commit at all.
+      # When HEAD == plan.sha (nightlies, retries, and pin-PR stable releases),
+      # `smoke / build` already compiled and verified the exact installer at
+      # this commit and MUNDUS_BUILD_VERSION. Reuse it and run full preflight +
+      # manifest + receipt generation instead of recompiling.
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        if: needs.plan.outputs.release == 'true' && steps.classify.outputs.reuse_smoke == 'true'
+        with:
+          name: mundus-setup
+          path: desktop/release
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        if: needs.plan.outputs.release == 'true' && steps.classify.outputs.reuse_smoke == 'true'
+        with:
+          name: mundus-engine-manifest
+          path: desktop/.tmp/engine.next
+
+      - name: Finalize reused smoke installer (preflight + BOM + receipt)
+        if: needs.plan.outputs.release == 'true' && steps.classify.outputs.reuse_smoke == 'true'
+        env:
+          MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
+        run: node desktop/scripts/release-finalize-reused.mjs
+
+      # Fallback when Prepare release commit created a new pin commit
+      # (HEAD != plan.sha): rebuild so the new commit SHA is stamped into the
+      # binaries, installer, manifest, and receipt.
       - name: Build installer
-        if: needs.plan.outputs.release == 'true'
+        if: needs.plan.outputs.release == 'true' && steps.classify.outputs.reuse_smoke != 'true'
         env:
           MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
         run: just build
@@ -371,6 +411,7 @@ jobs:
   # `publish-mac` (a cheap Linux runner that starts only after `release`
   # lands), so the Mac stops billing while Windows finishes.
   release-mac:
+    name: macOS desktop (build)
     needs: [plan]
     if: needs.plan.outputs.release == 'true'
     runs-on: macos-latest
@@ -389,26 +430,21 @@ jobs:
 
       - name: Read toolchain pins
         shell: bash
-        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust+"\nJUST_VERSION="+t.just+"\nBUN_VERSION="+t.bun)' >> "$GITHUB_ENV"
+        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust+"\nJUST_VERSION="+t.just)' >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      # `just` runs the recipes and `bun` is the formatter. Neither needs a
-      # package manager or a dependency tree.
+      # `just` runs the build-mac recipe.
       - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3
         with:
           just-version: ${{ env.JUST_VERSION }}
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-
       - name: Install Rust toolchain
         shell: bash
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
+          rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup default "$RUST_VERSION"
 
       - name: macOS Metal compiler
@@ -422,6 +458,7 @@ jobs:
       # nightly rebuilds ~15 min from cold.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
+          shared-key: mac-release
           cache-on-failure: true
           workspaces: |
             . -> target
@@ -471,6 +508,7 @@ jobs:
   # platforms.mac into it without racing refs/tags/vX. A red release-mac still never blocks the
   # Windows job — this job only follows it.
   publish-mac:
+    name: macOS desktop (publish)
     needs: [plan, release, release-mac]
     if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
@@ -531,6 +569,7 @@ jobs:
   # until the server has a publish channel of its own. needs: [plan] like
   # release-mac, so a red server job never gates the Windows/mac publish.
   release-linux-server:
+    name: Linux server (build)
     needs: [plan]
     if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
@@ -557,6 +596,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
+          shared-key: linux-server-release
           cache-on-failure: true
           workspaces: |
             . -> target
@@ -586,6 +626,7 @@ jobs:
   # platforms.linux into it without racing refs/tags/vX. needs:
   # release-linux-server provides the tarball + manifest + receipt handoff.
   publish-linux-server:
+    name: Linux server (publish)
     needs: [plan, release, release-linux-server]
     if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
@@ -647,6 +688,7 @@ jobs:
   # own. needs: [plan] like release-linux-server, so a red server job never
   # gates the desktop publish.
   release-windows-server:
+    name: Windows server (build)
     needs: [plan]
     if: needs.plan.outputs.release == 'true'
     runs-on: windows-latest
@@ -673,6 +715,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
+          shared-key: win-server-release
           cache-on-failure: true
           workspaces: |
             . -> target

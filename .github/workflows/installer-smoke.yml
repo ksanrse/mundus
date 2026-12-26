@@ -152,6 +152,15 @@ jobs:
           path: desktop/release/Mundus-Setup-*.exe
           retention-days: 1
 
+      # Hand off the staged engine-manifest.json so nightly-release.yml can
+      # reuse the smoke-tested installer when HEAD == plan.sha and still run
+      # full preflight (BOM + engine-manifest commit/version verification).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mundus-engine-manifest
+          path: desktop/.tmp/engine.next/engine-manifest.json
+          retention-days: 1
+
   fresh:
     needs: build
     runs-on: windows-latest

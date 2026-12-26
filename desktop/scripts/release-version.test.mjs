@@ -127,7 +127,9 @@ test("only release-version.mjs and pe-version-info touch release-versions.json",
       const source = await readFile(path.join(repoRoot, file), "utf8");
       if (
         source.includes("release-versions.json") &&
-        file !== path.join("desktop", "scripts", "release-version.mjs")
+        file !== path.join("desktop", "scripts", "release-version.mjs") &&
+        // check-plan-paths.mjs only classifies the pin path for CI/hook routing; it never reads or writes the file.
+        file !== path.join("scripts", "check-plan-paths.mjs")
       )
         offenders.push(file);
     }
