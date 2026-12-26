@@ -23,6 +23,7 @@
 //   node scripts/verify-release-channel.mjs 0.5.3            # win, explicit version (positional, backward-compat)
 //   node scripts/verify-release-channel.mjs --platform win
 //   node scripts/verify-release-channel.mjs --platform mac   # cortex / platforms.mac
+//   node scripts/verify-release-channel.mjs --platform linux # cortex / platforms.linux
 //   node scripts/verify-release-channel.mjs --version 0.5.3
 //   node scripts/verify-release-channel.mjs --repo owner/name   # bridge-run override
 //
@@ -30,6 +31,8 @@
 //   1. --version flag
 //   2. positional argument (backward-compat)
 //   3. readReleaseVersion (MUNDUS_BUILD_VERSION, else the committed pin)
+//   linux has no committed pin (KOS-233): it resolves from MUNDUS_BUILD_VERSION
+//   (the publish job exports it) or a linux pin key if one ever appears.
 //
 // Repo and manifest come from release-repos.mjs (win → makekosmos/cortex
 // platforms.win, mac → platforms.mac). --repo overrides the repo.
@@ -51,7 +54,11 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseReleaseManifest } from "./release-manifest.mjs";
-import { isNightlyVersion, readReleaseVersion } from "./release-version.mjs";
+import {
+  isNightlyVersion,
+  readReleaseVersion,
+  readUnpinnedChannelVersion,
+} from "./release-version.mjs";
 import { resolveVerifyTarget } from "./verify-release-target.mjs";
 import { fetchManifestUntilReady } from "./verify-manifest-retry.mjs";
 
@@ -163,10 +170,28 @@ export async function readLatestBadge(url, { fetchImpl = fetch } = {}) {
 }
 
 // Version for a verify-release-channel run. The pin and MUNDUS_BUILD_VERSION
-// are owned by readReleaseVersion, the same source the rest of the release
-// pipeline uses.
+// are owned by release-version.mjs, the same source the rest of the release
+// pipeline uses. The linux server channel carries no committed pin (KOS-233:
+// it rides the product version), so it resolves from MUNDUS_BUILD_VERSION —
+// which the publish job exports — or a linux pin key if one ever appears,
+// and fails closed with a clear message when neither exists.
 export function resolveChannelVersion({ version, platform, root } = {}) {
   if (version) return version;
+  if (platform === "linux") {
+    let resolved = null;
+    try {
+      resolved = readUnpinnedChannelVersion({ platform, root });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Cannot determine version — pass --version <v> or fix the build version env (${detail})`,
+      );
+    }
+    if (resolved !== null) return resolved;
+    throw new Error(
+      "Cannot determine version for linux — pass --version <v>, set MUNDUS_BUILD_VERSION, or add a linux entry to the release version pin",
+    );
+  }
   try {
     return readReleaseVersion({ platform, root });
   } catch (error) {
