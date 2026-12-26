@@ -139,6 +139,12 @@ main({stream: {seq, text, done, fileName, totalBytes}})
   manager re-sends from there — safe because of the idempotent acks.
 - **Cancel**: drops the session VM and deletes the temp spool; the record
   stays (state `cancelled`) until the TTL so `status` still answers.
+- **Finish is all-or-nothing**: `finish` refuses unless the session's
+  `receivedBytes` equals the declared `totalBytes` — a truncated transfer
+  is failed closed like a failed window feed (VM dropped, spool deleted,
+  record removed), so a partial file is never published as complete.
+  `chunk` already refuses anything beyond the declared total, so only a
+  shortfall can reach this gate.
 - **Spool**: each accepted window is appended to
   `<data dir>/import-spool/<importId>.part` (the 512 MiB cap bounds the
   spool on disk, not memory); cleaned on finish, cancel, TTL sweep and VM
@@ -151,7 +157,13 @@ main({stream: {seq, text, done, fileName, totalBytes}})
 ### Manager side (owner: conn-bridge2)
 
 The manager reads the file with `File.slice` per chunk — never
-`file.text()` whole-file — and sends one HTTP request per window.
+`file.text()` whole-file — and sends one HTTP request per window. Decoding
+is strict on both manager sides: invalid UTF-8 is an explicit error (never
+a silent U+FFFD) and a BOM is preserved as U+FEFF, matching the target's
+strict string handling. A manager-run session also re-checks its own sent
+byte count against the declared `totalBytes` before `finish` (defense in
+depth behind the target's gate), and the UI bounds its resume attempts
+instead of looping forever on a dead link.
 
 ## Enforcement points
 
