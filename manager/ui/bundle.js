@@ -1,6 +1,6 @@
 import * as rt from "nsh:rt";
 import { append, bindProp, clone, component, element, insert, prop, setup, spread, template, text } from "nsh:rt";
-import { effect, mount, nativeComponent, signal } from "nsh";
+import { cleanup, effect, mount, nativeComponent, signal, untracked } from "nsh";
 import { currentWindow, titleBar } from "nsh/desktop";
 import { platform } from "os";
 
@@ -256,7 +256,7 @@ const darkThemes = [
 
 //#endregion
 //#region nsh-ui/settings.tsx
-const __nsh_ht0$3 = template(["view", { class: "flex-1" }]);
+const __nsh_ht0$4 = template(["view", { class: "flex-1" }]);
 const __nsh_ht1 = template(["view", { style: {
 	position: "absolute",
 	width: 6,
@@ -1260,7 +1260,7 @@ function dragBinding() {
 
 //#endregion
 //#region page.tsx
-const __nsh_ht0$2 = template(["view", { class: "flex-1" }]);
+const __nsh_ht0$3 = template(["view", { class: "flex-1" }]);
 /**
 * A page's body while its data has not arrived: skeleton cards instead of the
 * empty states the page would otherwise show, so a read in flight never reads
@@ -1377,7 +1377,7 @@ function Page(props) {
 			insert(__nsh_hv9, () => props.hint);
 			return __nsh_hv9;
 		})() : null]);
-		const __nsh_hv10 = clone(__nsh_ht0$2);
+		const __nsh_hv10 = clone(__nsh_ht0$3);
 		append(__nsh_hv6, __nsh_hv7);
 		append(__nsh_hv6, __nsh_hv10);
 		insert(__nsh_hv6, () => props.actions ?? null);
@@ -3772,7 +3772,7 @@ var connectors = [{
 
 //#endregion
 //#region pages/connectors.tsx
-const __nsh_ht0$1 = template(["view", { class: "flex-1" }]);
+const __nsh_ht0$2 = template(["view", { class: "flex-1" }]);
 const CONNECTORS = connectors;
 /** The marks the registry names, bundled by a static import apiece — the
 * bundler resolves an asset at build time, not from a path in JSON. */
@@ -4171,7 +4171,7 @@ function ConnectorDialog(props) {
 		colors,
 		onDismiss: close,
 		get footer() {
-			return [clone(__nsh_ht0$1), () => api ? checkSaved() ? dialogButton(colors, "Готово", close) : [() => dialogButton(colors, "Отмена", close), () => verifyAction({
+			return [clone(__nsh_ht0$2), () => api ? checkSaved() ? dialogButton(colors, "Готово", close) : [() => dialogButton(colors, "Отмена", close), () => verifyAction({
 				colors,
 				connector,
 				onVerify: verify,
@@ -4194,7 +4194,7 @@ function ConnectorDialog(props) {
 					}));
 					const __nsh_hv21 = text("••••••••");
 					append(__nsh_hv20, __nsh_hv21);
-					const __nsh_hv22 = clone(__nsh_ht0$1);
+					const __nsh_hv22 = clone(__nsh_ht0$2);
 					const __nsh_hv23 = element("view");
 					prop(__nsh_hv23, "role", "button");
 					prop(__nsh_hv23, "accessibilityLabel", "Изменить ключ");
@@ -4274,7 +4274,7 @@ function ConnectorDialog(props) {
 
 //#endregion
 //#region pages/storageBackups.tsx
-const __nsh_ht0 = template(["view", { style: { flexGrow: 1 } }]);
+const __nsh_ht0$1 = template(["view", { style: { flexGrow: 1 } }]);
 /** When a backup was taken, as its row reads it: `07/11/2026 \ 23:17`. */
 function stamp(milliseconds) {
 	if (!milliseconds) return "";
@@ -4312,7 +4312,7 @@ function BackupRow(props) {
 			color: props.colors.foreground
 		}));
 		insert(__nsh_hv1, () => stamp(props.backup.modified).toUpperCase());
-		const __nsh_hv2 = clone(__nsh_ht0);
+		const __nsh_hv2 = clone(__nsh_ht0$1);
 		const __nsh_hv3 = element("view");
 		prop(__nsh_hv3, "style", {
 			width: 116,
@@ -4877,6 +4877,732 @@ function StoragePage(props) {
 }
 
 //#endregion
+//#region nodesAsk.ts
+/**
+* The Nodes sections' asking machinery: one relayed `node.*` ask in flight at
+* a time, answers matched to asks, honest timeouts.
+*
+* Why one at a time: the bridge lands every answer in a single slot
+* (`state.nodeStatus` for `node.status`, `state.nodeOp` for the management
+* commands of PR #370), so two asks in flight would overwrite each other's
+* answers before the page read them. The slots also carry no request nonce,
+* so an answer is told apart from the slot's previous content by comparing
+* what the slot held when the ask went out (the baseline) with what it holds
+* now — a `node.status` answer always differs (it carries a fresh
+* `request_id`); an identical management answer is indistinguishable from
+* no answer, and the deadline path labels what it shows honestly («stale»)
+* instead of pretending it is fresh.
+*
+* Everything here is driven from the page's effect through `syncNodes`,
+* untracked, so the machinery's own signals never re-subscribe the effect.
+*/
+/** A relayed answer crosses two machines; the kernel bounds its own wait at
+* 10s and the manager's client at 30s, so 20s catches every genuine answer
+* while keeping a command the bridge does not dispatch yet (PR #370 in
+* flight) from hanging the queue forever. */
+const ASK_TIMEOUT_MS = 2e4;
+/** The auto-refresh interval the brief asks for. A tick that finds the queue
+* busy is skipped rather than piled on. */
+const AUTO_REFRESH_MS = 3e4;
+const answers = signal({});
+const queue = signal([]);
+const active = signal(null);
+const diagTarget = signal("");
+let send = null;
+let lastState = null;
+let signature = "";
+let activeBaseline = "";
+let askTimer = null;
+let autoTimer = null;
+const keyOf = (command, node) => `${command} ${node}`;
+/** The answer the page last filed for one ask, if any. */
+function answerFor(command, node) {
+	return answers()[keyOf(command, node)];
+}
+/** Whether a refresh cycle is still running (an auto tick skips then). */
+function nodesBusy() {
+	return active() !== null || queue().length > 0;
+}
+/** The paired remotes the local node knows, from the Engine's sync snapshot —
+* the only in-scope source that enumerates them (see the module doc of
+* `pages/nodes.tsx` for why `node.peers` cannot). */
+function remotesOf(state) {
+	const local = state.registry?.localDeviceId ?? "";
+	return (state.sync?.peers ?? []).filter((peer) => peer.id && peer.id !== local);
+}
+/** The node the diagnostics section reads: the picked one, else the first
+* paired remote. */
+function effectiveDiagTarget(state) {
+	const picked = diagTarget();
+	const remotes = remotesOf(state);
+	if (picked && remotes.some((peer) => peer.id === picked)) return picked;
+	return remotes[0]?.id ?? "";
+}
+/** Wire the dispatch the asks go out through. Idempotent: called on every
+* mount of the sections. */
+function initNodes(sendFn) {
+	send = sendFn;
+	if (autoTimer === null) scheduleAuto();
+}
+/** Drop everything in flight; filed answers stay as the cache. */
+function disposeNodes() {
+	if (askTimer !== null) {
+		clearTimeout(askTimer);
+		askTimer = null;
+	}
+	if (autoTimer !== null) {
+		clearTimeout(autoTimer);
+		autoTimer = null;
+	}
+	active.set(null);
+	queue.set([]);
+}
+/** Pick the node the diagnostics section reads; re-asks around it. */
+function setDiagTarget(node) {
+	if (diagTarget() === node) return;
+	diagTarget.set(node);
+	if (lastState) refreshNodes(lastState);
+}
+/** Re-ask everything: the manual button and the auto tick both land here. */
+function refreshNodes(state) {
+	lastState = state;
+	signature = signatureOf(state);
+	const current = active();
+	const asks = buildAsks(state).filter((ask) => !current || keyOf(ask.command, ask.node) !== keyOf(current.command, current.node));
+	queue.set(asks);
+	const next = { ...answers() };
+	for (const ask of asks) next[keyOf(ask.command, ask.node)] = { state: "loading" };
+	answers.set(next);
+	pump();
+}
+/**
+* The page's effect feeds every state push here (untracked): file whatever
+* answer arrived for the ask in flight, and re-ask when the set of paired
+* remotes or the diagnostics target changed.
+*/
+function syncNodes(state) {
+	lastState = state;
+	fileArrival(state);
+	if (signatureOf(state) !== signature) refreshNodes(state);
+}
+function scheduleAuto() {
+	autoTimer = setTimeout(() => {
+		autoTimer = null;
+		if (lastState && !nodesBusy()) refreshNodes(lastState);
+		scheduleAuto();
+	}, AUTO_REFRESH_MS);
+}
+function signatureOf(state) {
+	return `${remotesOf(state).map((peer) => peer.id).join(",")}|${effectiveDiagTarget(state)}`;
+}
+function buildAsks(state) {
+	const asks = [];
+	for (const peer of remotesOf(state)) {
+		asks.push({
+			command: "node.status",
+			node: peer.id
+		});
+		asks.push({
+			command: "node.peers",
+			node: peer.id
+		});
+	}
+	const target = effectiveDiagTarget(state);
+	if (target) {
+		asks.push({
+			command: "node.diag.summary",
+			node: target
+		});
+		asks.push({
+			command: "node.diag.storage",
+			node: target
+		});
+	}
+	return asks;
+}
+/** The slot one command's answers land in. */
+function slotOf(state, command) {
+	return command === "node.status" ? state.nodeStatus : state.nodeOp;
+}
+function slotMatches(slot, ask) {
+	if (slot.node !== ask.node) return false;
+	return ask.command === "node.status" || slot.command === ask.command;
+}
+/** File the answer the in-flight ask was waiting for, when the slot moved
+* since the ask went out. */
+function fileArrival(state) {
+	const current = active();
+	if (!current) return;
+	const slot = slotOf(state, current.command);
+	if (!slot || !slotMatches(slot, current)) return;
+	if (JSON.stringify(slot) === activeBaseline) return;
+	file(keyOf(current.command, current.node), slot);
+	resolveActive();
+}
+function file(key, slot) {
+	answers.set({
+		...answers(),
+		[key]: slot.ok ? {
+			state: "ok",
+			data: slot.data
+		} : {
+			state: "error",
+			message: slot.error ?? "unknown control error"
+		}
+	});
+}
+function resolveActive() {
+	if (askTimer !== null) {
+		clearTimeout(askTimer);
+		askTimer = null;
+	}
+	active.set(null);
+	pump();
+}
+/** The deadline: a late answer still files; a slot that never moved shows
+* what it holds labeled as not fresh; a slot that never held this ask at all
+* is an honest «no answer». */
+function onAskTimeout() {
+	askTimer = null;
+	const current = active();
+	if (!current) return;
+	const key = keyOf(current.command, current.node);
+	const slot = lastState ? slotOf(lastState, current.command) : void 0;
+	if (slot && slotMatches(slot, current)) {
+		if (JSON.stringify(slot) !== activeBaseline) file(key, slot);
+		else answers.set({
+			...answers(),
+			[key]: slot.ok ? {
+				state: "stale",
+				data: slot.data
+			} : {
+				state: "stale",
+				message: slot.error ?? "unknown control error"
+			}
+		});
+	} else answers.set({
+		...answers(),
+		[key]: { state: "timeout" }
+	});
+	active.set(null);
+	pump();
+}
+/** Issue the next queued ask, capturing the slot's current content as the
+* baseline an arrival is detected against. */
+function pump() {
+	if (active() !== null) return;
+	const pending = queue();
+	if (!pending.length) return;
+	const ask = pending[0];
+	queue.set(pending.slice(1));
+	active.set(ask);
+	const slot = lastState ? slotOf(lastState, ask.command) : void 0;
+	activeBaseline = JSON.stringify(slot ?? null);
+	answers.set({
+		...answers(),
+		[keyOf(ask.command, ask.node)]: { state: "loading" }
+	});
+	send?.(ask.command, ask.node);
+	askTimer = setTimeout(onAskTimeout, ASK_TIMEOUT_MS);
+}
+/**
+* The local node's control-API reachability, read off the `node.status`
+* answers for the paired remotes: the interpret() messages name the local
+* node when discovery or the loopback call failed, and name the peer when
+* the relay itself failed — so the answers double as the local probe.
+* `unknown` when there is nothing to probe with.
+*/
+function localNodeReachability(state) {
+	const remotes = remotesOf(state);
+	if (!remotes.length) return "unknown";
+	let sawAnswer = false;
+	let sawLoading = false;
+	for (const peer of remotes) {
+		const answer = answerFor("node.status", peer.id);
+		if (!answer) continue;
+		if (answer.state === "loading") {
+			sawLoading = true;
+			continue;
+		}
+		if (answer.state === "timeout") continue;
+		sawAnswer = true;
+		const message = answer.state === "ok" ? "" : answer.message ?? "";
+		if (message.includes("the local node is not running") || message.includes("no reply from the local node")) return "down";
+	}
+	if (sawAnswer) return "up";
+	return sawLoading ? "checking" : "unknown";
+}
+
+//#endregion
+//#region nodesFormat.ts
+function reachLine(reach) {
+	switch (reach) {
+		case "up": return "Отвечает на команды управления";
+		case "down": return "Локальный узел не запущен";
+		case "checking": return "Проверяем…";
+		default: return "Нет связанных узлов для проверки";
+	}
+}
+function dotTone(answer) {
+	if (answer?.state === "ok") return "success";
+	if (answer?.state === "error" || answer?.state === "timeout") return "danger";
+	return "muted";
+}
+/** The relayed `node.status` answer as one line: the peer's own words for a
+* failure (the interpret() messages), its status payload for a success. */
+function statusLine(answer, fallbackName) {
+	if (!answer || answer.state === "loading") return "Опрашиваем узел…";
+	if (answer.state === "ok") return okStatusLine(answer.data, fallbackName);
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return `Нет свежего ответа · прошлый опрос: ${answer.message ?? (answer.data !== void 0 ? okStatusLine(answer.data, fallbackName) : "нет данных")}`;
+}
+function okStatusLine(data, fallbackName) {
+	const status = data?.status;
+	if (!status || typeof status !== "object") return "Ответ получен";
+	return `${status.device_name ?? fallbackName} · ${status.running ? "работает" : "остановлен"}${Array.isArray(status.peers) ? ` · видит узлов: ${status.peers.length}` : ""}`;
+}
+/** The remote's own peer list (`node.peers`), as names. */
+function peersLine(answer) {
+	if (!answer || answer.state === "loading") return "Опрашиваем его список узлов…";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Не ответил за 20 с";
+	if (answer.state === "stale") return answer.message ? `Нет свежего ответа · прошлый опрос: ${answer.message}` : "Нет свежего ответа · показаны данные прошлого опроса";
+	const list = Array.isArray(answer.data) ? answer.data : answer.data?.peers ?? null;
+	if (!Array.isArray(list)) return "Ответ получен";
+	if (!list.length) return "Список пуст";
+	return `Видит: ${list.map((entry) => {
+		const peer = entry;
+		return peer?.device_name ?? peer?.device_id ?? "?";
+	}).join(", ")}`;
+}
+function diagStateLine(answer) {
+	if (!answer || answer.state === "loading") return "Опрашиваем…";
+	if (answer.state === "ok") return "Ответ получен";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return "Нет свежего ответа · показаны данные прошлого опроса";
+}
+/** Any JSON answer as label/value rows, defensively: the diag payload shapes
+* are the in-flight contract's, so nothing here may throw on an unexpected
+* shape. */
+function dataRows(data) {
+	try {
+		if (data === null || data === void 0) return [];
+		if (Array.isArray(data)) return [{
+			label: "Элементов",
+			value: String(data.length)
+		}, ...data.slice(0, 5).map((item, index) => ({
+			label: `#${index + 1}`,
+			value: scalar(item)
+		}))];
+		if (typeof data === "object") return Object.entries(data).map(([label, value]) => ({
+			label,
+			value: scalar(value)
+		}));
+		return [{
+			label: "Значение",
+			value: String(data)
+		}];
+	} catch {
+		return [{
+			label: "Ответ",
+			value: "неизвестный формат"
+		}];
+	}
+}
+function scalar(value) {
+	if (value === null || value === void 0) return "—";
+	if (Array.isArray(value)) return `${value.length} эл.`;
+	if (typeof value === "object") return "объект";
+	return String(value);
+}
+
+//#endregion
+//#region pages/nodes.tsx
+const __nsh_ht0 = template(["view", { style: { height: 8 } }]);
+/**
+* The «Узлы» sections: the local node card, the paired remotes with their
+* relayed status, and diagnostics — all through the existing `node.*` commands.
+*
+* Why these are sections of the Devices page and not a page of their own: a
+* route the sidebar can open is registered in the bridge's ROUTES list
+* (manager/src/bridge.rs), which this change may not touch, and the bridge
+* bounces any unregistered route back to «Сервер». The sections are a
+* self-contained component, so registering a «Узлы» route later is a
+* one-line bridge change plus moving this component into `renderPage`.
+*
+* Why the paired remotes are enumerated from the Engine's sync snapshot and
+* not from `node.peers`: the management contract (PRs #370/#371, fixed by the
+* sibling workers) addresses `node.peers` at a REMOTE target — it answers
+* that target's own peer list, and the kernel refuses the local node as a
+* target (`bad_request`) for every management op, `node.status` included.
+* The local node's own peer list reaches the pages only as
+* `state.sync.peers`. What `node.peers` still gives, per remote, is that
+* remote's own view — shown under each peer as «Его список узлов».
+*
+* `node.peers` and `node.diag.*` are dispatched by the bridge only from
+* PR #370 (in flight at this base); until it lands the asks time out and the
+* sections say so honestly. `node.status` works today for remote targets.
+*
+* Every read of changing state is a function called inside JSX — a component
+* body runs once here, and only JSX expressions re-evaluate.
+*/
+function NodesSections(props) {
+	const state = () => props.state();
+	initNodes((command, node) => props.onCommand(command, { id: node }));
+	cleanup(() => disposeNodes());
+	effect(() => {
+		const next = state();
+		untracked(() => syncNodes(next));
+	});
+	const remotes = () => remotesOf(state());
+	const reach = () => localNodeReachability(state());
+	const target = () => effectiveDiagTarget(state());
+	const targetName = () => remotes().find((peer) => peer.id === target())?.name ?? target();
+	const localId = () => state().registry?.localDeviceId ?? "";
+	const online = () => remotes().filter((peer) => peer.status === "online").length;
+	return [(() => {
+		const __nsh_hv0 = element("view");
+		insert(__nsh_hv0, [component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return "Узел этого компьютера";
+			}
+		}), component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return [
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						icon: "monitor",
+						get iconFill() {
+							return props.colors.raised;
+						},
+						get accent() {
+							return props.colors.accent;
+						},
+						get title() {
+							return state().client.name;
+						},
+						get subtitle() {
+							return localId() ? `ID узла: ${localId()}` : "ID узла появится, когда движок ответит";
+						},
+						get right() {
+							return component(StatusDot, {
+								get colors() {
+									return props.colors;
+								},
+								get tone() {
+									return reach() === "up" ? "success" : reach() === "down" ? "danger" : "muted";
+								}
+							});
+						},
+						last: false
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Движок",
+						get subtitle() {
+							return statusLabel(state().engine.status);
+						},
+						last: false
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Синхронизация",
+						get subtitle() {
+							return state().sync.running ? "Включена" : "Выключена";
+						},
+						last: false
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Контрольный API узла",
+						get subtitle() {
+							return reachLine(reach());
+						},
+						last: false
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Связанных узлов",
+						get subtitle() {
+							return `${remotes().length}${remotes().length ? ` · в сети ${online()}` : ""}`;
+						},
+						last: true
+					})
+				];
+			}
+		})]);
+		return __nsh_hv0;
+	})(), () => reach() === "down" ? (() => {
+		const __nsh_hv1 = element("view");
+		insert(__nsh_hv1, [component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return "Связанные узлы";
+			}
+		}), component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return component(CardRow, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Локальный узел не запущен",
+					subtitle: "Статусы и диагностика связанных узлов появятся, когда узел на этом компьютере запустится.",
+					last: true
+				});
+			}
+		})]);
+		return __nsh_hv1;
+	})() : [(() => {
+		const __nsh_hv2 = element("view");
+		insert(__nsh_hv2, [component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get right() {
+				return (() => {
+					const __nsh_hv3 = element("view");
+					prop(__nsh_hv3, "class", "flex-row items-center gap-2");
+					const __nsh_hv4 = element("text");
+					bindProp(__nsh_hv4, "style", () => ({
+						fontSize: 12,
+						color: props.colors.muted
+					}));
+					const __nsh_hv5 = text("автообновление 30 с");
+					append(__nsh_hv4, __nsh_hv5);
+					append(__nsh_hv3, __nsh_hv4);
+					insert(__nsh_hv3, component(PillButton, {
+						get colors() {
+							return props.colors;
+						},
+						label: "Обновить",
+						onPress: () => refreshNodes(state())
+					}));
+					return __nsh_hv3;
+				})();
+			},
+			get children() {
+				return "Связанные узлы";
+			}
+		}), component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return remotes().length ? remotes().map((peer, index, list) => component(PeerRows, {
+					get key() {
+						return peer.id;
+					},
+					get colors() {
+						return props.colors;
+					},
+					peer,
+					get status() {
+						return answerFor("node.status", peer.id);
+					},
+					get seen() {
+						return answerFor("node.peers", peer.id);
+					},
+					get selected() {
+						return target() === peer.id;
+					},
+					get last() {
+						return index === list.length - 1;
+					},
+					onSelect: () => setDiagTarget(peer.id)
+				})) : component(CardRow, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Пока никого",
+					subtitle: "Подключите второе устройство, чтобы увидеть его статус и диагностику",
+					last: true
+				});
+			}
+		})]);
+		return __nsh_hv2;
+	})(), (() => {
+		const __nsh_hv6 = element("view");
+		insert(__nsh_hv6, [component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return target() ? `Диагностика · ${targetName()}` : "Диагностика";
+			}
+		}), () => target() ? [
+			() => remotes().length > 1 ? (() => {
+				const __nsh_hv7 = element("text");
+				bindProp(__nsh_hv7, "style", () => ({
+					fontSize: 12,
+					lineHeight: 17,
+					color: props.colors.muted,
+					marginBottom: 8
+				}));
+				const __nsh_hv8 = text("Нажмите строку узла выше, чтобы выбрать его для диагностики.");
+				append(__nsh_hv7, __nsh_hv8);
+				return __nsh_hv7;
+			})() : null,
+			component(DiagCard, {
+				get colors() {
+					return props.colors;
+				},
+				title: "Сводка",
+				get answer() {
+					return answerFor("node.diag.summary", target());
+				}
+			}),
+			clone(__nsh_ht0),
+			component(DiagCard, {
+				get colors() {
+					return props.colors;
+				},
+				title: "Хранилище",
+				get answer() {
+					return answerFor("node.diag.storage", target());
+				}
+			})
+		] : component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return component(CardRow, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Нет узлов для диагностики",
+					subtitle: "Диагностика читается со связанных узлов через локальный узел",
+					last: true
+				});
+			}
+		})]);
+		return __nsh_hv6;
+	})()]];
+}
+/** One paired remote: its relayed status row (pressing it selects the node
+* for diagnostics) and the row with the remote's own peer list. A component,
+* so the list map keys it the way the kit's rows are keyed. */
+function PeerRows(props) {
+	return [component(CardRow, {
+		get colors() {
+			return props.colors;
+		},
+		get title() {
+			return props.peer.name;
+		},
+		get subtitle() {
+			return statusLine(props.status, props.peer.name);
+		},
+		get onPress() {
+			return props.onSelect;
+		},
+		get right() {
+			return (() => {
+				const __nsh_hv9 = element("view");
+				prop(__nsh_hv9, "class", "flex-row items-center gap-2");
+				insert(__nsh_hv9, [() => props.selected ? (() => {
+					const __nsh_hv10 = element("text");
+					bindProp(__nsh_hv10, "style", () => ({
+						fontSize: 12,
+						color: props.colors.accent
+					}));
+					const __nsh_hv11 = text("диагностика");
+					append(__nsh_hv10, __nsh_hv11);
+					return __nsh_hv10;
+				})() : null, component(StatusDot, {
+					get colors() {
+						return props.colors;
+					},
+					get tone() {
+						return dotTone(props.status);
+					}
+				})]);
+				return __nsh_hv9;
+			})();
+		},
+		last: false
+	}), component(CardRow, {
+		get colors() {
+			return props.colors;
+		},
+		title: "Его список узлов",
+		get subtitle() {
+			return peersLine(props.seen);
+		},
+		get last() {
+			return props.last;
+		}
+	})];
+}
+/** One diagnostics read: its state line, then the answer's own fields as
+* rows — the diag payload shapes belong to the in-flight ops contract, so
+* they are rendered defensively, never assumed. Everything reactive is read
+* inside JSX, the way the pages' pattern requires. */
+function DiagCard(props) {
+	const rows = () => props.answer?.state === "ok" ? dataRows(props.answer.data) : [];
+	return component(Card, {
+		get colors() {
+			return props.colors;
+		},
+		get children() {
+			return [component(CardRow, {
+				get colors() {
+					return props.colors;
+				},
+				get title() {
+					return props.title;
+				},
+				get subtitle() {
+					return diagStateLine(props.answer);
+				},
+				get last() {
+					return rows().length === 0;
+				}
+			}), () => rows().map((row, index) => component(CardRow, {
+				get key() {
+					return `${row.label}-${index}`;
+				},
+				get colors() {
+					return props.colors;
+				},
+				get title() {
+					return row.label;
+				},
+				get subtitle() {
+					return row.value;
+				},
+				get last() {
+					return index === rows().length - 1;
+				}
+			}))];
+		}
+	});
+}
+
+//#endregion
 //#region pages/network.tsx
 /** The next mode in the cycle: full → metadata → none → full. Narrowing never
 * deletes local data; widening uses the kernel's existing backfill. */
@@ -5359,7 +6085,8 @@ function DevicesPage(props) {
 						}
 					}));
 					return __nsh_hv17;
-				})()
+				})(),
+				component(NodesSections, props)
 			];
 		}
 	});
