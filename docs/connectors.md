@@ -127,6 +127,7 @@ an allowlist, not an RPC bridge:
 | `mundus.objects.list` | `objects.list` | read-only |
 | `mundus.kv.get` | `kv.get` | read-only |
 | `mundus.time.running` | `time.running` | read-only |
+| `mundus.objects.upsert` | `objects.upsert` | write — host-validated against the domain schema before dispatch |
 
 Every call is checked twice: against the allowlist table, and against the
 connector manifest's declared `permissions[]`. The raw dispatch function is
@@ -153,22 +154,22 @@ connector is the update path: the candidate version must be strictly newer
 | `entrySha256` | lowercase hex sha256 of the entry file |
 | `permissions[]` | SDK operations the connector declares it needs |
 
-Deliberately not in this slice: network/catalog fetching, write operations in
-the SDK, asynchronous connector entry points, and wiring into the node's
-request loop.
+Deliberately not in this slice: network/catalog fetching, asynchronous
+connector entry points, and wiring into the node's request loop.
 
 ## In-node entries (`connectors/<id>/entry.js`)
 
 Each shipped connector also carries an `entry.js` — the variant that runs
-inside the node's QuickJS VM. This section describes the entry-side contract;
-the SDK table above describes the read-only slice at this base, and the write
-operation the entries call lands with the conn-runtime write slice.
+inside the node's QuickJS VM. This section describes the entry-side contract
+(run input contract v2).
 
-- **Local run input.** `main(input)` receives `{fileName, text, id?}` — the
-  raw file text (CSV for `hevy`, export JSON for `huawei-health`) plus an
-  optional id seed. Entries parse minimally in-entry (a quote-aware CSV
-  split / `JSON.parse`); the full canonicalization pipeline stays in the
-  Node CLI path.
+- **Local run input.** `main(input)` receives `{fileName, text}` — the raw
+  file text (CSV for `hevy`, export JSON for `huawei-health`). There is NO
+  `id` field: entries do not read it. Entries parse minimally in-entry (a
+  quote-aware CSV split / `JSON.parse`); the full canonicalization pipeline
+  stays in the Node CLI path. `fileName` is metadata only: it rides in
+  `content.<connector>.fileName`, so a different file name refreshes it via
+  update — never a new object.
 - **Remote activation.** A remote run carries no input: `main(undefined)` —
   or any input without a string `text` — answers
   `{status: "ready", connector, version}` without importing and without
@@ -181,19 +182,27 @@ operation the entries call lands with the conn-runtime write slice.
   dispatch — a validating host with limited rights, not a raw passthrough.
 - **Convergence.** Repeat import of the same file writes nothing (skip),
   changed data updates in place under the same ids, foreign objects are
-  conflicts and are never taken over. `input.id` (a stable seed) namespaces
-  object ids as `<seed>-<digest>`.
+  conflicts and are never taken over. Object ids derive ONLY from the
+  record's own identity digest — `hevy-workout-<digest>` /
+  `huawei-health-workout-<digest>` — so the same records converge no matter
+  which file name they arrive under.
 
 **Known divergences of the in-node slice** (accepted for this slice; the
 Node CLI path keeps the full pipeline):
 
 - **Id derivation.** In-node object ids derive from a compact built-in
-  53-bit hash of the workout identity, not from the sha256 the Node CLI
+  53-bit hash of the record identity, not from the sha256 the Node CLI
   path uses — the single-file size gate cannot fit a sha256 mirror
-  alongside the in-entry parser. Ids therefore differ between the two
-  paths: do not mix them for the same file. Convergence within the in-node
-  path is preserved, which is what no-duplicates requires; a future slice
-  can unify id derivation host-side.
+  alongside the in-entry parser. The identity uses only stable record
+  fields: Hevy hashes the workout start instant (normalized ISO) — title,
+  notes and set data are editable in Hevy and deliberately excluded, so a
+  re-export with edited metadata updates the same object instead of
+  duplicating it (two workouts sharing a start instant are refused with a
+  clear problem); Huawei Health hashes `startTimeMs` + `sportType`, both
+  factual record fields. Ids therefore differ between the two paths: do not
+  mix them for the same file. Convergence within the in-node path is
+  preserved, which is what no-duplicates requires; a future slice can unify
+  id derivation host-side.
 - **Parsing.** Hevy: metric columns only (an imperial file is refused with
   a clear problem, not converted) and the named-month date form is not
   parsed. Huawei Health: the `partTimeMap` quoting repair and the summary

@@ -3,29 +3,32 @@
 // has no require/process/fetch/TextEncoder, and the installer copies ONLY
 // connector.json + this file (install.rs), so the file is self-contained.
 //
-// RUN CONTRACT (local run): main(input) receives {fileName, text, id?} —
-// the raw export JSON text plus an optional id seed. The entry parses it
-// minimally in-entry (JSON.parse; mirrors connectors/huawei-health/
-// export.mjs). Documented limitations of the in-node slice — the Node CLI
-// path (connectors/huawei-health/cli.mjs) keeps the full pipeline: the
-// partTimeMap quoting repair is NOT applied (such a file is refused with an
-// honest parse problem), the summary inside the `attribute` simplify marker
-// is NOT read, and content carries the raw entry instead of the canonical
-// content shape. Handled in-node: BOM, day-grouped (motionPathData) and
-// flat shapes, summaryData as a JSON string.
+// RUN CONTRACT v2 (local run): main(input) receives {fileName, text} — the
+// raw export JSON text. There is NO id field: input.id is not read at all.
+// The entry parses it minimally in-entry (JSON.parse; mirrors
+// connectors/huawei-health/export.mjs). Documented limitations of the
+// in-node slice — the Node CLI path (connectors/huawei-health/cli.mjs)
+// keeps the full pipeline: the partTimeMap quoting repair is NOT applied
+// (such a file is refused with an honest parse problem), the summary inside
+// the `attribute` simplify marker is NOT read, and content carries the raw
+// entry instead of the canonical content shape. Handled in-node: BOM,
+// day-grouped (motionPathData) and flat shapes, summaryData as a JSON
+// string. fileName is METADATA only (content.huaweiHealth.fileName): it
+// rides in content, so a different file name refreshes it via update —
+// never a new object, because the id derives from the record identity alone.
 //
 // REMOTE RUN (activation) takes NO input: main(undefined) — or any input
 // without a string `text` — returns {status:"ready", connector, version}
 // without importing or calling the SDK. Activation is a health check, not
 // an import; real imports run locally where the data file is.
 //
-// IDS: deterministic per activity identity (startTime + sportType) via a
-// compact built-in 53-bit hash — the 500-line single-file gate cannot fit
-// a sha256 mirror alongside the in-entry parser. Ids therefore DIFFER from
-// the Node CLI path's sha256 ids: do not mix the two paths for the same
-// file (each path converges within itself; content shapes differ too).
-// input.id (non-empty string) namespaces ids ("<seed>-<digest>"); pass a
-// stable seed so repeat imports converge.
+// IDS: derived ONLY from the record's own identity — startTime (epoch ms)
+// + sportType, both factual record fields a re-export does not edit (no
+// title/notes exist in this export) — via a compact built-in 53-bit hash:
+// "huawei-health-workout-<digest>". The hash is compact because the
+// 500-line single-file gate cannot fit a sha256 mirror alongside the
+// in-entry parser; ids therefore DIFFER from the Node CLI path's sha256
+// ids — do not mix the two paths for the same file.
 //
 // WRITES go through mundus.objects.upsert({id, typeId, title?, props,
 // content?}) — the connector-facing shape of PR #392
@@ -42,7 +45,7 @@ var SOURCE = "huawei-health";
 var TYPE_ID = "core.workout";
 // Must equal connector.json "version"; entry.test.mjs asserts the ready
 // response carries exactly it.
-var ENTRY_VERSION = "0.2.0";
+var ENTRY_VERSION = "0.3.0";
 var SEPARATOR = "\u0000";
 
 // Deterministic 53-bit string hash (cyrb53-style, Math.imul-exact in every
@@ -239,7 +242,7 @@ function readExport(text) {
 
 // --- drafts (minimal mirror of connectors/huawei-health/workout.mjs) ---
 
-function buildWorkoutDrafts(rows, seed, fileName) {
+function buildWorkoutDrafts(rows, fileName) {
   var problems = [];
   var claimed = {};
   var drafts = [];
@@ -253,7 +256,7 @@ function buildWorkoutDrafts(rows, seed, fileName) {
     claimed[identity] = row.label;
     var sport = sportTypeInfo(row.sportType);
     var digest = digestOf(identity);
-    var objectId = (seed === null ? "huawei-health-workout-" : seed + "-") + digest;
+    var objectId = "huawei-health-workout-" + digest;
     var sourceId = SOURCE + ":" + digest;
     drafts.push({
       objectId: objectId,
@@ -381,14 +384,13 @@ function main(input) {
     return fail(result, "the mundus SDK global is not installed");
   }
   var fileName = typeof input.fileName === "string" ? input.fileName : null;
-  var seed = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : null;
   var read = readExport(input.text);
   if (read.error) return fail(result, read.error);
   if (read.problems.length > 0) {
     return fail(result, read.problems.length + " entr(y/ies) cannot be imported", read.problems);
   }
   if (read.rows.length === 0) return fail(result, "the file holds no activity");
-  var built = buildWorkoutDrafts(read.rows, seed, fileName);
+  var built = buildWorkoutDrafts(read.rows, fileName);
   if (built.problems.length > 0) {
     return fail(result, built.problems.length + " activity cannot be imported", built.problems);
   }

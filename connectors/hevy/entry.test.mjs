@@ -136,22 +136,89 @@ test("a local run parses the raw CSV text in-entry and writes workouts", () => {
   assert.equal(push.contentJson.hevy.fileName, "workouts.csv");
 });
 
-test("the id seed namespaces object ids and repeat imports converge", () => {
+test("same content under two different file names: no new objects, same ids", () => {
   const { store, context } = harness();
-  const first = localRun(context, { id: "my-file" });
+  const first = runMain(context, { fileName: "first.csv", text: CSV });
   assert.equal(first.ok, true, first.error);
   assert.equal(first.counts.create, 2);
-  for (const id of store.keys()) assert.match(id, /^my-file-[0-9a-f]{16}$/);
-  const second = localRun(context, { id: "my-file" });
-  assert.deepEqual(second.counts, { create: 0, update: 0, skip: 2, conflict: 0, failed: 0 });
   assert.equal(store.size, 2);
-  // A different seed namespaces anew — the caller's choice, documented.
-  const third = localRun(context, { id: "other-file" });
-  assert.equal(third.counts.create, 2);
-  assert.equal(store.size, 4);
+  const idsBefore = [...store.keys()].sort();
+  // fileName is metadata: it lands in content and never affects the id.
+  for (const object of store.values()) {
+    assert.equal(object.contentJson.hevy.fileName, "first.csv");
+    assert.match(object.id, /^hevy-workout-[0-9a-f]{16}$/);
+  }
+  // Proof (a): the same records under a DIFFERENT file name create nothing
+  // and keep the same object ids. fileName rides in content, so the import
+  // may refresh that metadata via update — never a new object.
+  const second = runMain(context, { fileName: "second.csv", text: CSV });
+  assert.equal(second.ok, true, second.error);
+  assert.equal(second.counts.create, 0);
+  assert.equal(second.counts.conflict, 0);
+  assert.equal(second.counts.failed, 0);
+  assert.deepEqual([...store.keys()].sort(), idsBefore);
+  assert.equal(store.size, 2);
+  for (const object of store.values()) {
+    assert.equal(object.contentJson.hevy.fileName, "second.csv", "metadata refreshes via update");
+  }
+  // The removed id field is not read at all: passing it changes nothing.
+  const third = runMain(context, { fileName: "third.csv", text: CSV, id: "ignored-seed" });
+  assert.equal(third.ok, true, third.error);
+  assert.equal(third.counts.create, 0);
+  assert.deepEqual([...store.keys()].sort(), idsBefore);
+  assert.equal(store.size, 2);
+  for (const id of store.keys()) assert.match(id, /^hevy-workout-[0-9a-f]{16}$/);
 });
 
-test("repeat import without a seed writes nothing: no duplicates", () => {
+test("overlapping exports converge: shared records keep their objects", () => {
+  const lines = CSV.split("\n");
+  const header = lines[0];
+  const pushRows = lines.slice(1, 3);
+  const swimRow = "Swim,2024-03-17 10:00:00,2024-03-17 10:45:00,,Laps,,,1,normal,0,1,1.5,2700,";
+  const { store, context } = harness();
+  // File A: Push + Run. File B (a later, overlapping export): Push + Swim.
+  const first = runMain(context, { fileName: "a.csv", text: CSV });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.counts.create, 2);
+  const pushIdBefore = [...store.values()].find((object) => object.title === "Push").id;
+  const second = runMain(context, {
+    fileName: "b.csv",
+    text: [header, ...pushRows, swimRow].join("\n"),
+  });
+  assert.equal(second.ok, true, second.error);
+  // Proof (b): only the new Swim workout is created; the shared Push
+  // records keep their object (a metadata refresh via update is allowed).
+  assert.equal(second.counts.create, 1);
+  assert.equal(second.counts.conflict, 0);
+  assert.equal(second.counts.failed, 0);
+  assert.equal(store.size, 3);
+  const pushObjects = [...store.values()].filter((object) => object.title === "Push");
+  assert.equal(pushObjects.length, 1, "the shared workout must not duplicate");
+  assert.equal(pushObjects[0].id, pushIdBefore, "the shared workout keeps its object id");
+});
+
+test("a re-export with edited metadata updates the same object, never duplicates", () => {
+  const { store, context } = harness();
+  const first = localRun(context);
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.counts.create, 2);
+  const idsBefore = [...store.keys()].sort();
+  // Hevy-side rename: same start time and sets, new title. The title is
+  // NOT part of the object identity, so this must converge onto the same
+  // object (update) instead of creating a duplicate.
+  const renamed = CSV.split("\n")
+    .map((line, index) => (index === 1 || index === 2 ? line.replace("Push,", "Push day,") : line))
+    .join("\n");
+  const second = runMain(context, { fileName: "reexport.csv", text: renamed });
+  assert.equal(second.ok, true, second.error);
+  assert.equal(second.counts.create, 0);
+  assert.equal(second.counts.conflict, 0);
+  assert.equal(second.counts.failed, 0);
+  assert.deepEqual([...store.keys()].sort(), idsBefore, "same object ids after the rename");
+  assert.equal(store.size, 2);
+});
+
+test("repeat import of the same file writes nothing: no duplicates", () => {
   const { store, calls, context } = harness();
   localRun(context);
   const upsertsAfterFirst = calls.filter((call) => call.op === "objects.upsert").length;
