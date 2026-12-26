@@ -108,11 +108,14 @@ jobs:
           - os: macos-15
             mundus_core_target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
-    # One hosted macOS request at a time for this account: the arm64 pool is
-    # the contended part, and asking twice at once lowers the odds for both.
-    # Windows takes a group of its own per run, so it never queues behind macOS.
+    # Concurrency group is per run for every OS. A repo-wide shared macOS
+    # group let any newer push cancel every other PR's still-pending macOS
+    # job ("Canceling since a higher priority waiting request for
+    # macos-hosted exists"): cancel-in-progress only protects running jobs,
+    # never pending ones, so parallel work starved the whole queue. Pool
+    # capacity stranding is handled by requeue-stranded-jobs.yml instead.
     concurrency:
-      group: ${{ startsWith(matrix.os, 'macos') && 'macos-hosted' || format('not-macos-{0}', github.run_id) }}
+      group: ${{ format('{0}-{1}', matrix.os, github.run_id) }}
       cancel-in-progress: false
     timeout-minutes: 120
     defaults:
