@@ -4,8 +4,9 @@
 // The server binary is assumed to be named `mundus-server` and produced by
 // `cargo build --release`; this script builds exactly that one bin target
 // (`cargo build --release --locked --bin mundus-server`), stages it with
-// desktop/install-linux.sh and desktop/server/mundus-server.service, and
-// packs a deterministic tarball:
+// desktop/install-linux.sh, desktop/server/mundus-server.service and the
+// official connector packages bundle (connectors-bundle/, built by
+// scripts/build-connectors.mjs), and packs a deterministic tarball:
 //
 //   desktop/release/mundus-server-<version>-linux-x86_64.tar.gz
 //   desktop/release/mundus-server-<version>-linux-x86_64.tar.gz.sha512
@@ -31,6 +32,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync }
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+import { BUNDLE_DIR_NAME, stageConnectorsBundle } from "./connectors-bundle.mjs";
 import { deriveReleaseBom } from "./release-bom.mjs";
 import { emitReleaseFeeds } from "./release-feeds.mjs";
 import { createReceipt, RELEASE_RECEIPT_FILE, writeReceipt } from "./release-receipt.mjs";
@@ -143,6 +145,21 @@ export async function buildServerTarball({
   const epoch = sourceDateEpoch ?? 0;
   if (!Number.isSafeInteger(epoch) || epoch < 0)
     fail("sourceDateEpoch must be a non-negative integer");
+
+  // The official connector packages ride in the tarball too:
+  // connectors-bundle/ (catalog.json + dist/<id>/) next to the binary,
+  // produced by the independent connector build (node/bun only). The build
+  // fails closed when a connector lacks a valid source connector.json, and
+  // that failure propagates here — a shipment without the trusted packages
+  // is a build bug, never a silent skip. install-linux.sh places the bundle
+  // and pins MUNDUS_CONNECTORS_BUNDLE_DIR in the installed user unit.
+  stageConnectorsBundle({
+    root,
+    bundleDir: path.join(stage, BUNDLE_DIR_NAME),
+    sourceDateEpoch: epoch,
+    log,
+  });
+
   // GNU tar flags pin every volatile header field; Node's zlib gzip header
   // carries mtime 0, so the .tar.gz bytes depend only on the payload.
   const tar = run(

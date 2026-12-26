@@ -15,6 +15,10 @@
 #
 # Layout (all per-user, no admin):
 #   binary   $env:LOCALAPPDATA\Programs\mundus-server\mundus-server.exe
+#   bundle   $env:LOCALAPPDATA\Programs\mundus-server\connectors-bundle
+#                                         (official connector packages;
+#                                         MUNDUS_CONNECTORS_BUNDLE_DIR is
+#                                         pinned in the task action)
 #   config   $env:APPDATA\mundus-server  (pairing codes; NOT $env:APPDATA\mundus --
 #                                         case-insensitive collision with Desktop %APPDATA%\Mundus)
 #   data     $env:LOCALAPPDATA\mundus-server     (never the Desktop profile)
@@ -23,7 +27,8 @@
 #   task     Task Scheduler "MundusServer", per-user ONLOGON, /RL LIMITED
 #
 # The archive is built by desktop/scripts/build-server-zip-windows.mjs (binary
-# + this installer); the contract is docs/windows-server.md.
+# + this installer + the connectors-bundle tree); the contract is
+# docs/windows-server.md.
 #
 # Test seams (fixture tests only; never set outside tests): the three
 # MUNDUS_SERVER_*_DIR overrides redirect every path, MUNDUS_SERVER_SCHTASKS_BIN
@@ -44,6 +49,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 
 $TaskName = 'MundusServer'
 $BinName = 'mundus-server.exe'
+$BundleName = 'connectors-bundle'
 $InstallerName = 'install-windows-server.ps1'
 $DesktopLockName = 'engine.lock.json'
 
@@ -59,6 +65,7 @@ function Resolve-BaseDir([string]$Override, [string]$EnvVar, [string]$Leaf) {
 
 $ProgramsDir = Resolve-BaseDir $env:MUNDUS_SERVER_PROGRAMS_DIR 'LOCALAPPDATA' 'Programs\mundus-server'
 $BinPath = Join-Path $ProgramsDir $BinName
+$BundlePath = Join-Path $ProgramsDir $BundleName
 $ConfigDir = Resolve-BaseDir $env:MUNDUS_SERVER_CONFIG_DIR 'APPDATA' 'mundus-server'
 $DataDir = Resolve-BaseDir $env:MUNDUS_SERVER_DATA_DIR 'LOCALAPPDATA' 'mundus-server'
 $LogDir = Join-Path $DataDir 'logs'
@@ -101,7 +108,11 @@ function Assert-SafeDataDir {
 function Get-TaskAction {
     $bin = $BinPath.Replace("'", "''")
     $data = $DataDir.Replace("'", "''")
-    $command = "& '$bin' --data-dir '$data'"
+    $bundle = $BundlePath.Replace("'", "''")
+    # The bundle env pin rides in the action itself — the Windows analog of
+    # the systemd unit's Environment=MUNDUS_CONNECTORS_BUNDLE_DIR. The node
+    # resolves the env var first, then <exe_dir>/connectors-bundle.
+    $command = "`$env:MUNDUS_CONNECTORS_BUNDLE_DIR = '$bundle'; & '$bin' --data-dir '$data'"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
     return "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded"
 }
@@ -162,11 +173,12 @@ function Install-OrUpdate([string]$ArchivePath, [bool]$IsUpdate) {
 
     # Same-volume staging: the atomic swap below is a rename within one volume.
     $stage = Join-Path $ProgramsDir ('.mundus-server-install-' + [guid]::NewGuid().ToString('N'))
+    $newBundle = $null
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
     try {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::ExtractToDirectory($ArchivePath, $stage)
-        foreach ($member in @($BinName, $InstallerName)) {
+        foreach ($member in @($BinName, $InstallerName, $BundleName)) {
             if (-not (Test-Path -LiteralPath (Join-Path $stage $member))) {
                 Die "archive is missing required member: $member"
             }
@@ -183,6 +195,15 @@ function Install-OrUpdate([string]$ArchivePath, [bool]$IsUpdate) {
             Die "could not swap the binary; rolled back: $_"
         }
 
+        # The official connector packages bundle: replaced wholesale next to
+        # the binary (shipment payload, like the exe — never user data). The
+        # server is stopped here, so the brief window without a bundle has no
+        # reader.
+        $newBundle = Join-Path $ProgramsDir ('.connectors-bundle.new-' + [guid]::NewGuid().ToString('N'))
+        Copy-Item -LiteralPath (Join-Path $stage $BundleName) -Destination $newBundle -Recurse
+        if (Test-Path -LiteralPath $BundlePath) { Remove-Item -LiteralPath $BundlePath -Recurse -Force }
+        Move-Item -LiteralPath $newBundle -Destination $BundlePath
+
         # Re-register so the action pins the current paths, and restart a
         # server that was running before the swap.
         if (Test-TaskRegistered) {
@@ -194,6 +215,7 @@ function Install-OrUpdate([string]$ArchivePath, [bool]$IsUpdate) {
         }
     } finally {
         Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        if ($newBundle) { Remove-Item -LiteralPath $newBundle -Recurse -Force -ErrorAction SilentlyContinue }
     }
     Say "installed $BinName to $BinPath"
     Say "data dir $DataDir preserved (ark.db, mundus-device-id.txt survive updates)"
@@ -232,6 +254,7 @@ function Show-Status {
         Say "no lock file at $LockFile (server not running)"
     }
     Say "binary: $BinPath"
+    Say "bundle: $BundlePath"
     Say "data:   $DataDir"
 }
 
@@ -264,7 +287,8 @@ function Uninstall-Server([bool]$WipeData) {
     if (Test-Path -LiteralPath $LockFile) { Stop-ServerGracefully }
     if (Test-TaskRegistered) { Invoke-SchTasks @('/Delete', '/TN', $TaskName, '/F') }
     Remove-Item -LiteralPath $BinPath -Force -ErrorAction SilentlyContinue
-    Say "removed $BinPath and task '$TaskName'"
+    Remove-Item -LiteralPath $BundlePath -Recurse -Force -ErrorAction SilentlyContinue
+    Say "removed $BinPath, $BundlePath and task '$TaskName'"
     if ($WipeData) {
         Clear-ServerDirs
     } else {

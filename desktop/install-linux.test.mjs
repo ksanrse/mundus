@@ -42,6 +42,7 @@ test("every systemctl invocation is a --user invocation", () => {
 test("the install layout is the per-user server layout", () => {
   for (const expected of [
     'BIN_DEST="$HOME/.local/bin/mundus-server"',
+    'BUNDLE_DEST="$DATA_DIR/connectors-bundle"',
     'CONFIG_DIR="$HOME/.config/mundus"',
     'UNIT_DEST="$HOME/.config/systemd/user/$UNIT_NAME"',
     'DATA_DIR="$HOME/.local/share/mundus-server"',
@@ -77,14 +78,48 @@ test("the binary swap is atomic and the update preserves data", () => {
 test("uninstall preserves data unless --purge is passed explicitly", () => {
   assert.match(script, /--uninstall/);
   assert.match(script, /--purge/);
-  // rm -rf appears only inside the purge branch, only on the two server dirs.
+  // rm -rf appears only on exact, named paths: the purge branch (the two
+  // server dirs) and the connector-bundle payload swap/removal (never user
+  // data — the bundle is shipment payload like the binary).
   const rmRfLines = script.split("\n").filter((line) => line.includes("rm -rf"));
-  assert.equal(rmRfLines.length, 1);
-  assert.match(rmRfLines[0], /rm -rf "\$DATA_DIR" "\$CONFIG_DIR"/);
+  assert.ok(rmRfLines.length >= 1);
+  const purgeLines = rmRfLines.filter((line) => line.includes('rm -rf "$DATA_DIR" "$CONFIG_DIR"'));
+  assert.equal(purgeLines.length, 1, "exactly one purge rm -rf, on the two server dirs");
   const purgeAt = script.indexOf('if [ "$PURGE" = 1 ]');
-  assert.ok(purgeAt >= 0 && script.indexOf("rm -rf") > purgeAt);
+  assert.ok(purgeAt >= 0 && script.indexOf('rm -rf "$DATA_DIR" "$CONFIG_DIR"') > purgeAt);
+  for (const line of rmRfLines) {
+    if (line === purgeLines[0]) continue;
+    assert.match(
+      line,
+      /rm -rf "\$(tmp_bundle|BUNDLE_DEST)"/,
+      `rm -rf outside the purge branch must target only the bundle payload: ${line}`,
+    );
+  }
   // The preserved-data message names both dirs.
   assert.match(script, /data preserved at \$DATA_DIR and config at \$CONFIG_DIR/);
+});
+
+test("the installer places the official connector bundle and pins its env var", () => {
+  // Fail closed when the extracted tarball carries no bundle.
+  assert.match(script, /\[ -f "\$BUNDLE_SRC\/catalog\.json" \]/);
+  assert.match(script, /no connectors-bundle\/catalog\.json next to this script/);
+  // Placed under the data dir with a stage-then-swap replace.
+  assert.match(script, /BUNDLE_SRC="\$SCRIPT_DIR\/connectors-bundle"/);
+  assert.match(script, /cp -R "\$BUNDLE_SRC" "\$tmp_bundle"/);
+  assert.match(script, /mv -f -- "\$tmp_bundle" "\$BUNDLE_DEST"/);
+  // Removed on uninstall (payload, like the binary), never on plain update.
+  const uninstallFn = script.slice(script.indexOf("uninstall() {"));
+  assert.match(uninstallFn, /rm -rf "\$BUNDLE_DEST"/);
+  // The env pin reaches both backends: the shipped unit and the direct-run
+  // start (installer path and the printed raw command).
+  assert.match(
+    unit,
+    /^Environment=MUNDUS_CONNECTORS_BUNDLE_DIR=%h\/\.local\/share\/mundus-server\/connectors-bundle$/m,
+  );
+  assert.match(script, /MUNDUS_CONNECTORS_BUNDLE_DIR="\$BUNDLE_DEST" \\/);
+  assert.match(script, /start:  MUNDUS_CONNECTORS_BUNDLE_DIR="\$BUNDLE_DEST" nohup "\$BIN_DEST"/);
+  // The printed layout names the bundle.
+  assert.match(script, /bundle  \$BUNDLE_DEST  \(official connector packages/);
 });
 
 test("the installer prints the exact enable/start/status/logs commands", () => {
@@ -259,7 +294,7 @@ test("the printed direct-run commands work from any directory", () => {
   // they keep working after the extracted tarball directory is gone.
   assert.match(
     script,
-    /start:  nohup "\$BIN_DEST" --data-dir "\$DATA_DIR" >>"\$CONSOLE_LOG" 2>&1 <\/dev\/null & echo \\\$! >"\$PID_FILE"/,
+    /start:  MUNDUS_CONNECTORS_BUNDLE_DIR="\$BUNDLE_DEST" nohup "\$BIN_DEST" --data-dir "\$DATA_DIR" >>"\$CONSOLE_LOG" 2>&1 <\/dev\/null & echo \\\$! >"\$PID_FILE"/,
   );
   assert.match(script, /stop:   "\$BIN_DEST" stop --data-dir "\$DATA_DIR" && rm -f "\$PID_FILE"/);
   assert.match(script, /status: "\$BIN_DEST" status/);

@@ -23,7 +23,7 @@ const COMMIT = "a".repeat(40);
 const EPOCH = 1_700_000_000;
 const linuxOnly = { skip: process.platform !== "linux" };
 
-async function fixture({ withBinary = true } = {}) {
+async function fixture({ withBinary = true, sourceManifest = true } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "mundus-server-pack-"));
   await mkdir(path.join(root, "desktop", "server"), { recursive: true });
   await mkdir(path.join(root, "runtime", "crates", "engine-base", "src"), { recursive: true });
@@ -46,6 +46,45 @@ async function fixture({ withBinary = true } = {}) {
   ]) {
     await writeFile(path.join(root, to), await readFile(path.join(repoRoot, from)));
   }
+  // The independent connector build plus a minimal connectors tree, so the
+  // bundle staging runs the real build script against fixture sources.
+  await mkdir(path.join(root, "scripts"), { recursive: true });
+  for (const name of ["build-connectors.mjs", "connector-manifest.mjs"]) {
+    await writeFile(
+      path.join(root, "scripts", name),
+      await readFile(path.join(repoRoot, "scripts", name)),
+    );
+  }
+  await mkdir(path.join(root, "connectors", "demo"), { recursive: true });
+  await writeFile(
+    path.join(root, "connectors", "registry.json"),
+    JSON.stringify({
+      connectors: [
+        {
+          id: "demo",
+          name: "Demo",
+          description: "demo connector",
+          connection: [{ type: "file", label: "file", run: "node entry.mjs" }],
+        },
+      ],
+    }),
+  );
+  if (sourceManifest) {
+    await writeFile(
+      path.join(root, "connectors", "demo", "connector.json"),
+      JSON.stringify({
+        id: "demo",
+        name: "Demo package",
+        version: "1.2.3",
+        entry: "entry.mjs",
+        permissions: ["objects.upsert"],
+      }),
+    );
+  }
+  await writeFile(
+    path.join(root, "connectors", "demo", "entry.mjs"),
+    "export function main() { return { ok: true }; }\n",
+  );
   if (withBinary) {
     await mkdir(path.join(root, "target", "release"), { recursive: true });
     await writeFile(path.join(root, "target", "release", "mundus-server"), "fake-server-binary\n");
@@ -89,6 +128,28 @@ test("a checkout without the bin target skips or fails closed", async () => {
   );
 });
 
+test("the tarball fails closed when the connector build fails", async () => {
+  // A connector without its source connector.json (the conn-catalog
+  // dependency) must fail the whole pack with the build's message intact —
+  // never ship a tarball without the trusted packages.
+  const root = await fixture({ sourceManifest: false });
+  await assert.rejects(
+    () =>
+      buildServerTarball({
+        root,
+        outDir: outDirOf(root, "no-bundle"),
+        commit: COMMIT,
+        skipBuild: true,
+        sourceDateEpoch: EPOCH,
+      }),
+    /connector build failed closed[\s\S]*missing source manifest connectors\/demo\/connector\.json/,
+  );
+  assert.equal(
+    existsSync(path.join(outDirOf(root, "no-bundle"), "mundus-server-0.10.0-linux-x86_64.tar.gz")),
+    false,
+  );
+});
+
 test("the tarball packs the binary, installer and unit with fixed modes", linuxOnly, async () => {
   const root = await fixture();
   const outDir = outDirOf(root, "pack");
@@ -124,14 +185,23 @@ test("the tarball packs the binary, installer and unit with fixed modes", linuxO
   assert.equal(bom.source.toolchain.target, "x86_64-unknown-linux-gnu");
   assert.equal(bom.source.commit, COMMIT);
 
-  // Entries: one top-level dir, sorted, with the staged modes.
+  // Entries: one top-level dir, sorted, with the staged modes. The bundle
+  // tree (catalog.json + dist/demo/) rides next to the binary.
+  const stem = "mundus-server-0.10.0-linux-x86_64";
   const listed = spawnSync("tar", ["-tzf", file], { encoding: "utf8" });
   assert.equal(listed.status, 0, listed.stderr);
   assert.deepEqual(listed.stdout.trim().split("\n"), [
-    "mundus-server-0.10.0-linux-x86_64/",
-    "mundus-server-0.10.0-linux-x86_64/install-linux.sh",
-    "mundus-server-0.10.0-linux-x86_64/mundus-server",
-    "mundus-server-0.10.0-linux-x86_64/mundus-server.service",
+    `${stem}/`,
+    `${stem}/connectors-bundle/`,
+    `${stem}/connectors-bundle/catalog.json`,
+    `${stem}/connectors-bundle/dist/`,
+    `${stem}/connectors-bundle/dist/demo/`,
+    `${stem}/connectors-bundle/dist/demo/connector.json`,
+    `${stem}/connectors-bundle/dist/demo/entry.mjs`,
+    `${stem}/connectors-bundle/dist/demo/integrity.json`,
+    `${stem}/install-linux.sh`,
+    `${stem}/mundus-server`,
+    `${stem}/mundus-server.service`,
   ]);
   const verbose = spawnSync("tar", ["-tvzf", file], { encoding: "utf8" });
   assert.equal(verbose.status, 0, verbose.stderr);
@@ -141,9 +211,11 @@ test("the tarball packs the binary, installer and unit with fixed modes", linuxO
       .split("\n")
       .map((line) => [line.split(/\s+/).at(-1), line.slice(0, 10)]),
   );
-  assert.equal(modes["mundus-server-0.10.0-linux-x86_64/mundus-server"], "-rwxr-xr-x");
-  assert.equal(modes["mundus-server-0.10.0-linux-x86_64/install-linux.sh"], "-rwxr-xr-x");
-  assert.equal(modes["mundus-server-0.10.0-linux-x86_64/mundus-server.service"], "-rw-r--r--");
+  assert.equal(modes[`${stem}/mundus-server`], "-rwxr-xr-x");
+  assert.equal(modes[`${stem}/install-linux.sh`], "-rwxr-xr-x");
+  assert.equal(modes[`${stem}/mundus-server.service`], "-rw-r--r--");
+  assert.equal(modes[`${stem}/connectors-bundle/catalog.json`], "-rw-r--r--");
+  assert.equal(modes[`${stem}/connectors-bundle/dist/demo/connector.json`], "-rw-r--r--");
 
   // The packed binary is byte-identical to the built one.
   const extract = path.join(root, "extract");
@@ -157,6 +229,33 @@ test("the tarball packs the binary, installer and unit with fixed modes", linuxO
     ),
     "fake-server-binary\n",
   );
+
+  // The extracted bundle verifies at bring-up: the catalog carries the
+  // sha256 digests and the entry pin matches the extracted entry bytes.
+  const bundle = path.join(extract, stem, "connectors-bundle");
+  const catalog = JSON.parse(await readFile(path.join(bundle, "catalog.json"), "utf8"));
+  assert.equal(catalog.connectors.length, 1);
+  const listed0 = catalog.connectors[0];
+  assert.equal(listed0.id, "demo");
+  assert.equal(listed0.version, "1.2.3");
+  assert.equal(listed0.payload, "dist/demo");
+  const entryBytes = await readFile(path.join(bundle, "dist", "demo", "entry.mjs"));
+  const entrySha256 = createHash("sha256").update(entryBytes).digest("hex");
+  assert.equal(listed0.entrySha256, entrySha256);
+  assert.equal(listed0.integrity.algorithm, "sha256");
+  assert.equal(listed0.integrity.files["entry.mjs"], entrySha256);
+  const manifest = JSON.parse(
+    await readFile(path.join(bundle, "dist", "demo", "connector.json"), "utf8"),
+  );
+  assert.deepEqual(Object.keys(manifest), [
+    "id",
+    "name",
+    "version",
+    "entry",
+    "entrySha256",
+    "permissions",
+  ]);
+  assert.equal(manifest.entrySha256, entrySha256);
 });
 
 test("the same inputs pack byte-identical tarballs", linuxOnly, async () => {

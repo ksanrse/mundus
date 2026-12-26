@@ -15,6 +15,7 @@ target is absent.
 | What | Path | Notes |
 | --- | --- | --- |
 | Binary | `~/.local/bin/mundus-server` | installed atomically (stage + rename) |
+| Bundle | `~/.local/share/mundus-server/connectors-bundle/` | official connector packages (`catalog.json` + `dist/<id>/`); `MUNDUS_CONNECTORS_BUNDLE_DIR` pins it |
 | Config | `~/.config/mundus/` | mode 0700; pairing code files live here |
 | Unit | `~/.config/systemd/user/mundus-server.service` | `systemd --user`, no root; systemd backend only |
 | Pid file | `~/.local/share/mundus-server/mundus-server.pid` | direct-run backend only (no systemd) |
@@ -41,8 +42,11 @@ node desktop/scripts/build-server-tarball.mjs
 
 The script runs `cargo build --release --locked --bin mundus-server` (the
 focused form of `cargo build --release` for the one binary), stages the
-binary with `desktop/install-linux.sh` and
-`desktop/server/mundus-server.service`, and writes to `desktop/release/`:
+binary with `desktop/install-linux.sh`, `desktop/server/mundus-server.service`
+and the official connector packages bundle (`connectors-bundle/`, produced by
+the independent connector build `scripts/build-connectors.mjs` — node/bun
+only, fail-closed when a connector lacks a valid source `connector.json`),
+and writes to `desktop/release/`:
 
 - `mundus-server-<version>-linux-x86_64.tar.gz` — the deliverable
 - `mundus-server-<version>-linux-x86_64.tar.gz.sha512` — `sha512sum -c` compatible
@@ -77,14 +81,34 @@ cd mundus-server-<version>-linux-x86_64
 
 The installer is strict-mode bash, refuses to run as root, and prints the
 exact commands below when it finishes. It creates the config and data dirs
-(0700) and installs the binary to `~/.local/bin` atomically. The service
-backend is chosen automatically:
+(0700) and installs the binary to `~/.local/bin` atomically. It also places
+the bundled official connector packages at
+`~/.local/share/mundus-server/connectors-bundle` (fail-closed when the
+extracted tarball carries no bundle catalog) — see the next section. The
+service backend is chosen automatically:
 
 - **systemd (default)** — when `systemctl` exists: installs the unit to
   `~/.config/systemd/user/` and runs `systemctl --user daemon-reload`.
 - **direct-run (fallback)** — when `systemctl` is absent (NAS boxes, minimal
   images): no unit is installed; the server runs as a plain background
   process managed through a pid file (see the next section).
+
+## Bundled official connector packages
+
+The tarball carries `connectors-bundle/` — `catalog.json` plus `dist/<id>/`
+with each package's `connector.json` (the Rust `ConnectorManifest` shape:
+`id`, `name`, `version`, `entry`, `entrySha256`, `permissions[]`) and
+`integrity.json` — next to the binary. The installer places the tree at
+`~/.local/share/mundus-server/connectors-bundle` (stage-then-swap, replaced on
+every install/update) and pins `MUNDUS_CONNECTORS_BUNDLE_DIR` to it in the
+installed user unit; the direct-run start command (installer path and the
+printed raw command) exports the same variable. The node resolves the env var
+first, then `<exe_dir>/connectors-bundle`, verifies the catalog digests and
+each `entrySha256` at bring-up, and installs with no manual file copying.
+Uninstall removes the bundle with the binary (shipment payload, not user
+data); `--purge` still only deletes the two exact per-user dirs. The full
+layout contract and the per-shipment placement table are in
+[docs/connectors.md](connectors.md).
 
 ## Enable, start, status, logs (systemd backend)
 
@@ -167,8 +191,8 @@ on the direct-run backend use `mundus-server stop` (or
 
 Download (or build) a newer tarball, extract it, and re-run the installer
 (`install-linux.sh`) from the new directory. The installer stops a running
-service, replaces the binary and unit atomically, and starts the service
-again if it was active. The data dir is never touched: `ark.db`,
+service, replaces the binary, unit and connector bundle atomically, and starts
+the service again if it was active. The data dir is never touched: `ark.db`,
 `mundus-device-id.txt` and the lock file stay in place. On the direct-run
 backend the same holds: a running server (found through the pid file) is
 stopped gracefully, the binary is swapped, and it is started again.

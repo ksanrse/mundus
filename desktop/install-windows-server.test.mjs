@@ -19,6 +19,11 @@ test("installer pins the decided per-user layout and refusals", async () => {
   assert.match(script, /-WindowStyle Hidden/); // headless task action
   assert.match(script, /-EncodedCommand/);
   assert.match(script, /--data-dir/); // data dir pinned in the action
+  assert.match(script, /MUNDUS_CONNECTORS_BUNDLE_DIR/); // bundle env pin in the action
+  assert.match(script, /\$BundleName = 'connectors-bundle'/);
+  assert.match(script, /\$BundlePath = Join-Path \$ProgramsDir \$BundleName/);
+  assert.match(script, /\$BinName, \$InstallerName, \$BundleName/); // required archive members
+  assert.match(script, /Remove-Item -LiteralPath \$BundlePath -Recurse -Force/); // uninstall removes the payload
   assert.match(script, /IsInRole/); // elevated-run refusal for real installs
   assert.match(script, /\$isolated = \$env:MUNDUS_SERVER_PROGRAMS_DIR -and/); // isolated mode needs all three overrides
   assert.doesNotMatch(script, /Get-FileHash/); // .NET hashing: some PS builds (CI runners) lack the cmdlet
