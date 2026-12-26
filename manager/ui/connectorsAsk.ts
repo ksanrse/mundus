@@ -24,6 +24,14 @@
  * Same discipline as `nodesAsk.ts`: one ask in flight (single answer slot,
  * no nonce), arrivals detected against the slot's content at issue time,
  * honest timeout/stale labels. An install ok enqueues a list refresh.
+ *
+ * CONTRACT v3 (streaming import, owner command): the additive ops
+ * `connectors.import.begin/chunk/finish/cancel/status` ride the same
+ * machinery — the streaming controller (`connectorStream.ts`) drives them
+ * one ask at a time through `askAndWait`, which resolves with the filed
+ * answer via the listener registry below. DEPENDENCY, flagged in the PR:
+ * the manager/src bridge ops for import.* (conn-bridge2, parallel slice)
+ * are not on this branch yet; the UI sends the fixed wire shapes regardless.
  */
 import { signal } from "nsh";
 import type { ConnectorOpAnswer, ManagerState } from "./state";
@@ -35,10 +43,20 @@ export type ConnectorAsk = {
   id?: string;
   path?: string;
   input?: Record<string, unknown>;
-  /** The target node device id — a remote run only (conn-bridge2 contract). */
+  /** The target node device id — a remote run or import op. */
   node?: string;
   /** The exact package version a remote run activates. */
   version?: string;
+  /** The streaming import session (contract v3 ops). */
+  importId?: string;
+  /** The chunk sequence number (contract v3 `connectors.import.chunk`). */
+  seq?: number;
+  /** The whole file size in bytes (contract v3 `connectors.import.begin`). */
+  totalBytes?: number;
+  /** The file name (contract v3 `connectors.import.begin`). */
+  fileName?: string;
+  /** One chunk's text (contract v3 `connectors.import.chunk`). */
+  text?: string;
   forId?: string;
 };
 
@@ -78,17 +96,70 @@ export function activeConnectorAsk(): ConnectorAsk | null {
   return active();
 }
 
+/** Answer listeners, keyed like the filed answers: the streaming controller
+ * awaits each op's answer through `askAndWait` without polling. */
+type AnswerListener = (answer: ConnectorAnswer) => void;
+const listeners = new Map<string, Set<AnswerListener>>();
+
+/** Subscribe to the terminal answer filed under `key`; returns the
+ * unsubscribe. Listeners hear ok, error, timeout and stale — never the
+ * intermediate «loading». */
+export function subscribeAnswer(key: string, listener: AnswerListener): () => void {
+  let set = listeners.get(key);
+  if (!set) listeners.set(key, (set = new Set()));
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+  };
+}
+
+function notify(key: string, answer: ConnectorAnswer) {
+  const set = listeners.get(key);
+  if (!set) return;
+  for (const listener of [...set]) listener(answer);
+}
+
+/** Filing recency per answer key — the result row uses it to show the
+ * newest of a one-shot run answer and a streaming finish answer. */
+const recency = new Map<string, number>();
+let recencySeq = 0;
+
+function markFiled(key: string) {
+  recency.set(key, ++recencySeq);
+}
+
+/** How recently the answer under this key was filed (0 = never). */
+export function answerRecency(command: string, forId?: string, node?: string): number {
+  return recency.get(keyOf(command, forId, node)) ?? 0;
+}
+
+/** Enqueue one ask and resolve with its filed terminal answer — the
+ * streaming controller's building block (begin/chunk/finish/cancel/status). */
+export function askAndWait(ask: ConnectorAsk): Promise<ConnectorAnswer> {
+  return new Promise((resolve) => {
+    const key = askKey(ask);
+    const unsubscribe = subscribeAnswer(key, (answer) => {
+      unsubscribe();
+      resolve(answer);
+    });
+    enqueue(ask);
+  });
+}
+
 /** Wire the dispatch. Idempotent per mount. */
 export function initConnectors(sendFn: (ask: ConnectorAsk) => void) {
   send = sendFn;
 }
 
-/** Drop everything in flight; filed answers stay as the cache. */
+/** Drop everything in flight; filed answers stay as the cache. A pending
+ * `askAndWait` resolves with an honest error instead of hanging. */
 export function disposeConnectors() {
   if (askTimer !== null) {
     clearTimeout(askTimer);
     askTimer = null;
   }
+  const current = active();
+  if (current) notify(askKey(current), { state: "error", message: "раздел закрыт" });
   active.set(null);
   queue.set([]);
 }
@@ -151,13 +222,14 @@ function slotMatches(slot: ConnectorOpAnswer, ask: ConnectorAsk): boolean {
   if (slot.command !== ask.command) return false;
   // A run answer names its connector; an install answer names the installed
   // id, which is not the ask's key — match installs by command alone.
-  if (ask.command === "connectors.run") {
-    if (slot.id && ask.id && slot.id !== ask.id) return false;
-    // A remote run's answer may echo the node; when it does, it must be the
-    // asked one. One ask is in flight at a time, so an answer without the
-    // echo still files against the only ask it can belong to.
-    if (ask.node && slot.node && slot.node !== ask.node) return false;
+  if (ask.command === "connectors.run" && slot.id && ask.id && slot.id !== ask.id) {
+    return false;
   }
+  // A remote answer may echo the node or the import session; when it does,
+  // it must be the asked one. One ask is in flight at a time, so an answer
+  // without the echo still files against the only ask it can belong to.
+  if (ask.node && slot.node && slot.node !== ask.node) return false;
+  if (ask.importId && slot.importId && slot.importId !== ask.importId) return false;
   return true;
 }
 
@@ -169,12 +241,12 @@ function enqueueFollowUps(ask: ConnectorAsk) {
 }
 
 function file(key: string, slot: ConnectorOpAnswer) {
-  answers.set({
-    ...answers(),
-    [key]: slot.ok
-      ? { state: "ok", data: slot.data }
-      : { state: "error", message: slot.error ?? "unknown control error" },
-  });
+  const answer: ConnectorAnswer = slot.ok
+    ? { state: "ok", data: slot.data }
+    : { state: "error", message: slot.error ?? "unknown control error" };
+  answers.set({ ...answers(), [key]: answer });
+  markFiled(key);
+  notify(key, answer);
 }
 
 function resolveActive() {
@@ -194,19 +266,18 @@ function onAskTimeout() {
   if (!current) return;
   const key = askKey(current);
   const slot = lastState?.connectorOp;
-  if (slot && slotMatches(slot, current)) {
-    if (JSON.stringify(slot) !== activeBaseline) {
-      file(key, slot);
-    } else {
-      answers.set({
-        ...answers(),
-        [key]: slot.ok
-          ? { state: "stale", data: slot.data }
-          : { state: "stale", message: slot.error ?? "unknown control error" },
-      });
-    }
+  if (slot && slotMatches(slot, current) && JSON.stringify(slot) !== activeBaseline) {
+    file(key, slot);
   } else {
-    answers.set({ ...answers(), [key]: { state: "timeout" } });
+    const answer: ConnectorAnswer =
+      slot && slotMatches(slot, current)
+        ? slot.ok
+          ? { state: "stale", data: slot.data }
+          : { state: "stale", message: slot.error ?? "unknown control error" }
+        : { state: "timeout" };
+    answers.set({ ...answers(), [key]: answer });
+    markFiled(key);
+    notify(key, answer);
   }
   active.set(null);
   pump();

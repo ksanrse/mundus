@@ -169,6 +169,10 @@ export type ConnectorOpAnswer = {
   command: string;
   id?: string;
   node?: string;
+  /** The streaming import session the answer belongs to (contract v3). */
+  importId?: string;
+  /** The chunk sequence an ack answers (contract v3). */
+  seq?: number;
   ok: boolean;
   data?: unknown;
   error?: string;

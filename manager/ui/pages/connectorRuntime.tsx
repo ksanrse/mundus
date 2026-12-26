@@ -38,11 +38,14 @@ const HAS_API_KEY = new Set(
  *   entries derive object ids from the record's identity digest); the result
  *   row shows the answer's real counts. No sample input exists anywhere in
  *   this section.
- * - REMOTE (contract v2): a no-input run is an AVAILABILITY CHECK
+ * - REMOTE (contract v2 + v3): a no-input run is an AVAILABILITY CHECK
  *   («проверка доступности») — never presented as an import; a with-input run
- *   is a real import on the target, relaying the file's `{fileName, text}`
- *   verbatim (data text only, 1 MiB at most, never code or paths). The
- *   package always comes from the target's OWN store, exact version.
+ *   up to 1 MiB is a one-shot import on the target; over 1 MiB it is a
+ *   STREAMING import (contract v3: begin/chunk/finish/cancel/status, the file
+ *   read in `File.slice` windows of at most 256 KiB, progress from the chunk
+ *   acks, cancel, resume from the target's nextSeq) — data text only, never
+ *   code or paths, 512 MiB spool cap. The package always comes from the
+ *   target's OWN store, exact version.
  * - INSTALL: only a dev-repo path — packaged apps get connectors pre-installed
  *   by the bundle, so the dist-path rows are labeled dev-repository-only, not
  *   the primary path.
@@ -70,6 +73,11 @@ export function ConnectorRuntimeSection(
       ...(ask.input ? { input: ask.input } : {}),
       ...(ask.node ? { node: ask.node } : {}),
       ...(ask.version ? { version: ask.version } : {}),
+      ...(ask.importId ? { importId: ask.importId } : {}),
+      ...(ask.seq !== undefined ? { seq: ask.seq } : {}),
+      ...(ask.totalBytes !== undefined ? { totalBytes: ask.totalBytes } : {}),
+      ...(ask.fileName ? { fileName: ask.fileName } : {}),
+      ...(ask.text !== undefined ? { text: ask.text } : {}),
     }),
   );
   cleanup(() => disposeConnectors());
@@ -100,8 +108,8 @@ export function ConnectorRuntimeSection(
         }}
       >
         Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта; на
-        сопряжённом узле — проверка доступности без ввода или импорт с текстом файла (лимит 1 МБ);
-        код и пути по P2P не передаются никогда.
+        сопряжённом узле — проверка доступности без ввода или импорт с текстом файла (большие файлы
+        — потоково, окно 256 КБ); код и пути по P2P не передаются никогда.
       </Text>
       <Card colors={props.colors}>
         {listAnswer()?.state === "error" ? (

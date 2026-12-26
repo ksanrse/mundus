@@ -20,7 +20,12 @@ import { CardRow, PillButton } from "../nsh-ui";
 import type { PageProps } from "../commands";
 import type { DeviceRow } from "../state";
 import { fileInput, isJsonFile } from "../connectorFiles";
-import { activeConnectorAsk, connectorAnswerFor, runConnector } from "../connectorsAsk";
+import {
+  activeConnectorAsk,
+  answerRecency,
+  connectorAnswerFor,
+  runConnector,
+} from "../connectorsAsk";
 import { installLine, runLine } from "../connectorsFormat";
 import { nodePick, pickErrors, pickedFiles, pickFileFor } from "./connectorRunState";
 
@@ -72,10 +77,12 @@ export function LocalImportRows(props: {
   const runAns = () => connectorAnswerFor("connectors.run", id(), "");
   const busy = () => activeConnectorAsk() !== null || runAns()?.state === "loading";
   const json = () => isJsonFile(id());
-  const importFile = () => {
+  const importFile = async () => {
     const file = picked();
     if (!file) return;
-    runConnector(id(), fileInput(file));
+    // One-shot path (small files): a single slice read, never file.text().
+    const text = await file.readAll();
+    runConnector(id(), fileInput(file.name, text));
   };
   return (
     <>
@@ -132,10 +139,11 @@ export function LocalImportRows(props: {
   );
 }
 
-/** The result row of one card: the run answer of the selected node, else the
- * install answer, else an honest «nothing yet». A ready/status answer (a
- * remote availability check) renders as a status line — never as import
- * counts. */
+/** The result row of one card: the newest of the one-shot run answer and the
+ * streaming finish answer for the selected node (filing recency decides),
+ * else the install answer, else an honest «nothing yet». A ready/status
+ * answer (a remote availability check) renders as a status line — never as
+ * import counts. */
 export function ResultRow(props: {
   colors: PageProps["colors"];
   id: string;
@@ -143,10 +151,16 @@ export function ResultRow(props: {
   last: boolean;
 }) {
   const runAns = () => connectorAnswerFor("connectors.run", props.id, props.node);
+  const finishAns = () => connectorAnswerFor("connectors.import.finish", props.id, props.node);
   const installAns = () => connectorAnswerFor("connectors.install", props.id);
   const line = () => {
-    const run = runAns();
-    if (run) return runLine(run);
+    const runNewer =
+      answerRecency("connectors.run", props.id, props.node) >=
+      answerRecency("connectors.import.finish", props.id, props.node);
+    const preferred = runNewer ? runAns() : finishAns();
+    const fallback = runNewer ? finishAns() : runAns();
+    const chosen = preferred ?? fallback;
+    if (chosen) return runLine(chosen);
     const install = installAns();
     if (install) return installLine(install);
     return "";

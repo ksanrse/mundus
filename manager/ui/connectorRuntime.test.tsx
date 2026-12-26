@@ -15,9 +15,9 @@ import { expect, open, test } from "nsh/test";
  */
 
 const NOTE =
-  "Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта; на сопряжённом узле — проверка доступности без ввода или импорт с текстом файла (лимит 1 МБ); код и пути по P2P не передаются никогда.";
+  "Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта; на сопряжённом узле — проверка доступности без ввода или импорт с текстом файла (большие файлы — потоково, окно 256 КБ); код и пути по P2P не передаются никогда.";
 const REMOTE_NOTE =
-  "Пакет берётся из собственного хранилища узла, версия должна совпасть точно; по P2P передаётся только текст данных (лимит 1 МБ), никогда код или пути.";
+  "Пакет берётся из собственного хранилища узла, версия должна совпасть точно; по P2P передаётся только текст данных, никогда код или пути.";
 const COUNTS = "Импортировано: 3 · Обновлено: 1 · Пропущено: 2";
 const COUNTS_2 = "Импортировано: 5 · Обновлено: 0 · Пропущено: 1";
 
@@ -119,27 +119,13 @@ test("a remote no-input run is an availability check, never an import; a with-in
   // goes verbatim alongside node and version.
   await app.press("probe-file-csv");
   await app.press("Выбрать CSV");
-  await app.waitFor("Файл: workouts.csv");
+  await app.waitFor("Файл: workouts.csv · 57 Б");
   await app.press("Импортировать на узел");
   await app.waitFor(
     "text:probe-cmd: #4 connectors.run hevy node=desktop version=2.0.0 input:fileName+text",
   );
   await app.press("probe-ok");
   await app.waitFor(COUNTS);
-});
-
-test("a remote file over the 1 MiB relay limit is refused with a clear error and nothing is sent", async () => {
-  const app = await open("./connectorRuntime.probe.tsx");
-  await app.setViewport(1024, 700);
-  await app.waitFor("text:probe-cmd: #1 connectors.list");
-  await app.press("probe-ok");
-  await app.press("Мастерская >> nth=0");
-  await app.press("probe-file-large");
-  await app.press("Выбрать CSV");
-  await app.waitFor("Файл: huge.csv");
-  await app.press("Импортировать на узел");
-  await app.waitFor("Файл «huge.csv» слишком большой для удалённого запуска: лимит 1 МБ");
-  await app.waitFor("text:probe-cmd: #1 connectors.list");
 });
 
 test("a remote refusal shows the node's own error words", async () => {
