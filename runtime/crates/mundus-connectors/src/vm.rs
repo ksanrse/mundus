@@ -134,17 +134,65 @@ impl ConnectorVm {
     ///
     /// The entry script must define a global `main` function; a throw, a
     /// timeout interrupt or a memory-limit abort all surface as
-    /// [`ConnectorError::Js`].
+    /// [`ConnectorError::Js`]. One armed timeout window covers the eval and
+    /// the call, exactly as before. For persisted multi-call sessions
+    /// (streaming imports) use [`ConnectorVm::load_entry`] once and then
+    /// [`ConnectorVm::call_main`] per window instead.
     pub fn run_connector(
         &self,
         entry_source: &str,
         input: Option<&serde_json::Value>,
     ) -> Result<serde_json::Value, ConnectorError> {
         self.arm_deadline();
-        let result = self.context.with(|ctx| {
+        let result = self
+            .eval_entry(entry_source)
+            .and_then(|()| self.invoke_main(input));
+        self.disarm_deadline();
+        result
+    }
+
+    /// Evaluate an entry script once, defining its global `main` and any
+    /// entry globals, without calling it. Pair with [`ConnectorVm::call_main`]
+    /// for persisted multi-call sessions (streaming imports): VM globals —
+    /// including the entry's parse state — survive between `call_main`
+    /// invocations on the same VM. Each method call is separately subject to
+    /// the execution timeout.
+    pub fn load_entry(&self, entry_source: &str) -> Result<(), ConnectorError> {
+        self.arm_deadline();
+        let result = self.eval_entry(entry_source);
+        self.disarm_deadline();
+        result
+    }
+
+    /// Call the loaded entry's `main(input)` WITHOUT re-evaluating the entry
+    /// source, so VM globals persist across calls — one persisted VM per
+    /// import session, one call per stream window. `input` is passed as a
+    /// parsed JSON value (`undefined` when `None`); the result is the
+    /// JSON-serialized return value. A throw, timeout interrupt or
+    /// memory-limit abort surfaces as [`ConnectorError::Js`].
+    pub fn call_main(
+        &self,
+        input: Option<&serde_json::Value>,
+    ) -> Result<serde_json::Value, ConnectorError> {
+        self.arm_deadline();
+        let result = self.invoke_main(input);
+        self.disarm_deadline();
+        result
+    }
+
+    fn eval_entry(&self, entry_source: &str) -> Result<(), ConnectorError> {
+        self.context.with(|ctx| {
             ctx.eval::<(), _>(entry_source)
                 .catch(&ctx)
-                .map_err(|error| ConnectorError::Js(error.to_string()))?;
+                .map_err(|error| ConnectorError::Js(error.to_string()))
+        })
+    }
+
+    fn invoke_main(
+        &self,
+        input: Option<&serde_json::Value>,
+    ) -> Result<serde_json::Value, ConnectorError> {
+        let result = self.context.with(|ctx| {
             let input_value = match input {
                 Some(value) => {
                     let json = serde_json::to_string(value).map_err(|error| {
@@ -169,7 +217,6 @@ impl ConnectorVm {
             let _ = ctx.globals().remove("__mundusInput");
             text
         });
-        self.disarm_deadline();
         let json = result?;
         serde_json::from_str(&json)
             .map_err(|error| ConnectorError::Js(format!("main() result is not JSON: {error}")))

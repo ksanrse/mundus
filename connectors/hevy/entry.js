@@ -1,56 +1,31 @@
-// Hevy in-node entry: runs inside the node's QuickJS VM
-// (runtime/crates/mundus-connectors). Plain script, no Node APIs — the VM
-// has no require/process/fetch/TextEncoder, and the installer copies ONLY
-// connector.json + this file (install.rs), so the file is self-contained.
-//
-// RUN CONTRACT v2 (local run): main(input) receives {fileName, text} — the
-// raw CSV export text. There is NO id field: input.id is not read at all.
-// Parsing is minimal, in-entry (quote-aware CSV split mirroring
-// connectors/hevy/csv.mjs; a naive split silently corrupts quoted cells).
-// Documented limitations — the Node CLI path (scripts/hevy-import.mjs)
-// keeps the full pipeline: metric columns only (imperial files are refused,
-// not converted), named-month dates not parsed, rpe not validated, content
-// carries raw export rows (header first), not the canonical content.mjs
-// shape. fileName is METADATA only (content.hevy.fileName): it rides in
-// content, so a different file name refreshes it via update — never a new
-// object, because the id derives from the record identity alone.
-//
-// REMOTE RUN (activation) takes NO input: main(undefined) — or any input
-// without a string `text` — returns {status:"ready", connector, version}
-// without importing or calling the SDK. Activation is a health check, not
-// an import; real imports run locally where the data file is.
-//
-// IDS: derived ONLY from the record's own identity — the workout start
-// instant (normalized ISO), the one field a Hevy re-export never edits —
-// via a compact built-in 53-bit hash: "hevy-workout-<digest>". Title, notes
-// and set data are editable in Hevy and deliberately NOT in the identity,
-// so a re-export with edited metadata updates the same object instead of
-// duplicating it. Two workouts sharing a start instant are refused with a
-// clear problem rather than merged. The hash is compact because the
-// 500-line single-file gate cannot fit a sha256 mirror alongside the
-// in-entry parser; ids therefore DIFFER from the Node CLI path's sha256 ids
-// — do not mix the two paths for the same file.
-//
-// WRITES: mundus.objects.upsert({id, typeId, title?, props, content?})
-// (conn-runtime write slice, runtime/crates/mundus-node/
-// src/connector_writes.rs). The host owns the envelope (typeVersion,
-// timestamps) and validates props against the closed core.workout schema
-// (domain/src/type/definitions/workout.json); this entry writes exactly
-// that schema's fields. Permissions (connector.json): objects.list,
-// objects.upsert — exactly the ops called.
-//
-// The live Hevy API is NOT reachable in-node (no network, no key); live
-// import remains the Node CLI path (--live, HEVY_API_KEY). Live-shaped test
-// data is a labeled fixture, not an account.
+// Hevy in-node entry — QuickJS VM (runtime/crates/mundus-connectors), plain
+// script, no Node APIs, self-contained (the installer copies only this file).
+// Contract v3 (docs/connectors.md): main({stream:{seq,text,done,fileName,
+// totalBytes}}) once per window on ONE persisted VM (host: load_entry once,
+// call_main per window); parse state lives in VM globals, the raw carry is
+// bounded by the largest record; done:true returns the one-shot result shape;
+// a re-sent seq is a no-op; post-done calls replay the cached result.
+// main({fileName,text}) one-shot is UNCHANGED (one done window, local state);
+// no input / no text → {status:"ready", connector, version}.
+// IDs: "hevy-workout-<digest53>" of the start instant ONLY (editable metadata
+// excluded → re-exports update, never duplicate; same-start refused). Ids
+// differ from Node CLI sha256 ids — do not mix paths. WRITES:
+// mundus.objects.upsert({id,typeId,title?,props,content?}), host-validated
+// against the closed core.workout schema. Permissions: objects.list,
+// objects.upsert. Limits (Node CLI keeps the full pipeline): metric-only, no
+// named-month dates, no rpe validation, raw-rows content, no live API.
 
 var SOURCE = "hevy";
 var TYPE_ID = "core.workout";
-// Must equal connector.json "version" (asserted by entry.test.mjs).
-var ENTRY_VERSION = "0.3.0";
+var ENTRY_VERSION = "0.3.0"; // must equal connector.json "version"
 var SEPARATOR = "\u0000";
 
-// Deterministic 53-bit string hash (cyrb53-style, Math.imul-exact in every
-// JS engine). Not cryptographic — it only derives object ids.
+// Persisted parse state for the streaming session on this VM (the host runs
+// one VM per importId). One-shot runs use a local state instead.
+var STREAM = null;
+
+// Deterministic 53-bit string hash (cyrb53-style, Math.imul-exact).
+// Not cryptographic — it only derives object ids.
 function digestOf(text) {
   var h1 = 0xdeadbeef;
   var h2 = 0x41c6ce57;
@@ -69,25 +44,22 @@ function stableStringify(value) {
   if (value !== null && typeof value === "object") {
     var parts = Object.keys(value)
       .sort()
-      .map(function (key) {
-        return JSON.stringify(key) + ":" + stableStringify(value[key]);
-      });
+      .map((key) => JSON.stringify(key) + ":" + stableStringify(value[key]));
     return "{" + parts.join(",") + "}";
   }
   return JSON.stringify(value == null ? null : value);
 }
 
-// --- dates (mirrors connectors/hevy/dates.mjs); named-month forms
-// ("15 Mar 2024, 07:32") are NOT parsed in-node — reported, not guessed.
-
+// Dates mirror connectors/hevy/dates.mjs; named-month forms are NOT parsed
+// in-node — reported, not guessed.
 var INSTANT =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|z|[+-]\d{2}:?\d{2})?)?$/;
 
 function offsetMinutes(raw) {
   if (raw === undefined || raw === "Z" || raw === "z") return 0;
   var digits = raw.slice(1).replace(":", "");
-  var hours = Number(digits.slice(0, 2));
-  var minutes = Number(digits.slice(2, 4));
+  var hours = Number(digits.slice(0, 2)),
+    minutes = Number(digits.slice(2, 4));
   if (!isFinite(hours) || !isFinite(minutes) || hours > 23 || minutes > 59) return null;
   return (raw.charAt(0) === "-" ? -1 : 1) * (hours * 60 + minutes);
 }
@@ -97,13 +69,13 @@ function parseHevyInstant(raw) {
   if (text === "") return null;
   var match = INSTANT.exec(text);
   if (!match) return null;
-  var year = Number(match[1]);
-  var month2 = Number(match[2]);
-  var day2 = Number(match[3]);
-  var hour = Number(match[4] || "0");
-  var minute = Number(match[5] || "0");
-  var second = Number(match[6] || "0");
-  var shift = offsetMinutes(match[8]);
+  var year = Number(match[1]),
+    month2 = Number(match[2]),
+    day2 = Number(match[3]);
+  var hour = Number(match[4] || "0"),
+    minute = Number(match[5] || "0");
+  var second = Number(match[6] || "0"),
+    shift = offsetMinutes(match[8]);
   if (shift === null) return null;
   var millis = Number(((match[7] || "") + "000").slice(0, 3));
   var wallClock = Date.UTC(year, month2 - 1, day2, hour, minute, second, millis);
@@ -116,54 +88,44 @@ function parseHevyInstant(raw) {
   return { iso: parsed.toISOString(), ms: parsed.getTime() };
 }
 
-function parseCsv(text) {
-  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-  var grid = [[]];
-  var field = "";
-  var quoted = false;
-  for (var i = 0; i < text.length; i += 1) {
-    var ch = text[i];
-    if (quoted) {
-      if (ch !== '"') {
-        field += ch;
-      } else if (text[i + 1] === '"') {
-        field += '"';
-        i += 1;
-      } else {
-        quoted = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      quoted = true;
-      continue;
-    }
-    if (ch === ",") {
-      grid[grid.length - 1].push(field);
-      field = "";
-      continue;
-    }
-    if (ch === "\r" || ch === "\n") {
-      if (ch === "\r" && text[i + 1] === "\n") i += 1;
-      grid[grid.length - 1].push(field);
-      field = "";
-      grid.push([]);
-      continue;
-    }
-    field += ch;
-  }
-  if (quoted) return { error: "CSV ends inside a quoted cell" };
-  grid[grid.length - 1].push(field);
-  var records = grid.filter(function (cells) {
-    return !(cells.length === 1 && cells[0].trim() === "");
-  });
-  return { grid: records };
+function streamBegin(fileName) {
+  var S = { fileName: fileName, carry: "", headers: null, rows: [], line: 1, resume: 0 };
+  S.problems = [];
+  S.weightCol = null;
+  S.distanceCol = null;
+  S.lastSeq = -1;
+  S.fatal = null;
+  S.quoted = false;
+  S.result = null;
+  return S;
 }
 
-// Metric columns only: an imperial column (weight_lbs / distance_miles) is
-// refused with a clear problem — unit conversion is Node-path only. Unlike
-// the Node reader, a non-integer set_index is refused here, not slipped
-// through as undefined.
+function fatal(S, message) {
+  S.fatal = message;
+}
+
+// Quote-aware cell split of ONE complete record (embedded newlines inside
+// quoted cells arrive intact — the boundary scanner ignores them).
+function splitCells(record) {
+  var cells = [];
+  var field = "";
+  var quoted = false;
+  for (var i = 0; i < record.length; i += 1) {
+    var ch = record.charAt(i);
+    if (quoted && ch !== '"') field += ch;
+    else if (quoted && record.charAt(i + 1) === '"') {
+      field += '"';
+      i += 1;
+    } else if (quoted) quoted = false;
+    else if (ch === '"') quoted = true;
+    else if (ch === ",") {
+      cells.push(field);
+      field = "";
+    } else field += ch;
+  }
+  cells.push(field);
+  return cells;
+}
 
 var REQUIRED_COLUMNS = ["title", "start_time", "end_time", "exercise_title", "set_index"];
 
@@ -187,31 +149,33 @@ function parseInteger(raw) {
   return { value: parsed.value };
 }
 
+// Metric columns only: an imperial column is refused with a clear problem —
+// unit conversion is Node-path only. A non-integer set_index is refused
+// here, not slipped through as undefined like the Node reader does.
 function unitColumn(headers, metric, imperial, label) {
   var hasMetric = headers.indexOf(metric) !== -1;
   var hasImperial = headers.indexOf(imperial) !== -1;
-  if (hasMetric && hasImperial) {
-    return { error: "CSV holds both " + metric + " and " + imperial };
-  }
+  if (hasMetric && hasImperial) return { error: "CSV holds both " + metric + " and " + imperial };
   if (hasImperial) {
-    var message = "imperial " + label + " (" + imperial + ") not converted in-node; use Node CLI";
-    return { error: message };
+    return {
+      error: "imperial " + label + " (" + imperial + ") not converted in-node; use Node CLI",
+    };
   }
   return { column: hasMetric ? metric : null };
 }
 
-function readSetRows(csvText) {
-  var parsed = parseCsv(csvText);
-  if (parsed.error) return { error: parsed.error };
-  var grid = parsed.grid;
-  if (grid.length === 0) return { error: "CSV holds no header row" };
-  var headers = grid[0].map(function (header) {
-    return header.trim();
-  });
+function trimAll(cells) {
+  var out = [];
+  for (var i = 0; i < cells.length; i += 1) out.push(cells[i].trim());
+  return out;
+}
+
+function streamHeaders(S, cells) {
+  var headers = trimAll(cells);
   var seen = {};
   for (var h = 0; h < headers.length; h += 1) {
-    if (headers[h] === "") return { error: "CSV header row holds an empty column name" };
-    if (seen[headers[h]]) return { error: 'CSV header repeats column "' + headers[h] + '"' };
+    if (headers[h] === "") return fatal(S, "CSV header row holds an empty column name");
+    if (seen[headers[h]]) return fatal(S, 'CSV header repeats column "' + headers[h] + '"');
     seen[headers[h]] = true;
   }
   var missing = [];
@@ -219,82 +183,127 @@ function readSetRows(csvText) {
     if (headers.indexOf(REQUIRED_COLUMNS[m]) === -1) missing.push(REQUIRED_COLUMNS[m]);
   }
   if (missing.length > 0) {
-    return { error: "CSV is missing required column(s): " + missing.join(", ") };
+    return fatal(S, "CSV is missing required column(s): " + missing.join(", "));
   }
   var weight = unitColumn(headers, "weight_kg", "weight_lbs", "weight");
-  if (weight.error) return { error: weight.error };
+  if (weight.error) return fatal(S, weight.error);
   var distance = unitColumn(headers, "distance_km", "distance_miles", "distance");
-  if (distance.error) return { error: distance.error };
-  var rows = [];
-  var problems = [];
-  function bad(line, message) {
-    problems.push("record " + line + ": " + message);
-  }
-  for (var r = 1; r < grid.length; r += 1) {
-    var line = r + 1;
-    var cells = grid[r];
-    if (cells.length > headers.length) {
-      return { error: "CSV line " + line + " has more cells than the header has columns" };
-    }
-    var fields = {};
-    for (var c = 0; c < headers.length; c += 1) fields[headers[c]] = cells[c] || "";
-    var start = parseHevyInstant(fields.start_time);
-    if (start === null) {
-      bad(line, 'start_time "' + text(fields.start_time) + '" is not a timestamp');
-      continue;
-    }
-    var exerciseTitle = text(fields.exercise_title);
-    if (exerciseTitle === "") {
-      bad(line, "exercise_title is empty");
-      continue;
-    }
-    var setIndex = parseInteger(fields.set_index);
-    if (setIndex.value === null || setIndex.invalid !== undefined) {
-      bad(line, "set_index is not an integer");
-      continue;
-    }
-    var reps = parseInteger(fields.reps);
-    if (reps.invalid !== undefined) {
-      bad(line, "reps is not an integer");
-      continue;
-    }
-    var heavy = weight.column === null ? { value: null } : parseNumber(fields[weight.column]);
-    if (heavy.invalid !== undefined) {
-      bad(line, weight.column + " is not a number");
-      continue;
-    }
-    if (heavy.value !== null && heavy.value < 0) {
-      bad(line, "negative weight");
-      continue;
-    }
-    var far = distance.column === null ? { value: null } : parseNumber(fields[distance.column]);
-    if (far.invalid !== undefined) {
-      bad(line, distance.column + " is not a number");
-      continue;
-    }
-    var duration = parseNumber(fields.duration_seconds);
-    if (duration.invalid !== undefined) {
-      bad(line, "duration_seconds is not a number");
-      continue;
-    }
-    rows.push({
-      cells: cells,
-      title: text(fields.title),
-      startRaw: text(fields.start_time),
-      endRaw: text(fields.end_time),
-      exerciseTitle: exerciseTitle,
-      setIndex: setIndex.value,
-      weightKg: heavy.value === null ? null : Math.round(heavy.value * 1000) / 1000,
-      reps: reps.value,
-      distanceM: far.value === null ? null : Math.round(far.value * 100000) / 100,
-      durationSec: duration.value === null ? null : Math.round(duration.value),
-      start: start,
-    });
-  }
-  return { headers: headers, rows: rows, problems: problems };
+  if (distance.error) return fatal(S, distance.error);
+  S.headers = headers;
+  S.weightCol = weight.column;
+  S.distanceCol = distance.column;
 }
 
-// --- drafts (minimal mirror of connectors/hevy/workout.mjs) ---
+function streamRow(S, cells) {
+  var line = S.line;
+  if (cells.length > S.headers.length) {
+    return fatal(S, "CSV line " + line + " has more cells than the header has columns");
+  }
+  var fields = {};
+  for (var c = 0; c < S.headers.length; c += 1) fields[S.headers[c]] = cells[c] || "";
+  function bad(message) {
+    S.problems.push("record " + line + ": " + message);
+  }
+  var start = parseHevyInstant(fields.start_time);
+  var exerciseTitle = text(fields.exercise_title);
+  var setIndex = parseInteger(fields.set_index);
+  var reps = parseInteger(fields.reps);
+  var heavy = S.weightCol === null ? { value: null } : parseNumber(fields[S.weightCol]);
+  var far = S.distanceCol === null ? { value: null } : parseNumber(fields[S.distanceCol]);
+  var duration = parseNumber(fields.duration_seconds);
+  if (start === null) return bad('start_time "' + text(fields.start_time) + '" is not a timestamp');
+  if (exerciseTitle === "") return bad("exercise_title is empty");
+  var setBad = setIndex.value === null || setIndex.invalid !== undefined;
+  if (setBad) return bad("set_index is not an integer");
+  if (reps.invalid !== undefined) return bad("reps is not an integer");
+  if (heavy.invalid !== undefined) return bad(S.weightCol + " is not a number");
+  if (heavy.value !== null && heavy.value < 0) return bad("negative weight");
+  if (far.invalid !== undefined) return bad(S.distanceCol + " is not a number");
+  if (duration.invalid !== undefined) return bad("duration_seconds is not a number");
+  S.rows.push({
+    cells: cells,
+    title: text(fields.title),
+    startRaw: text(fields.start_time),
+    endRaw: text(fields.end_time),
+    exerciseTitle: exerciseTitle,
+    setIndex: setIndex.value,
+    weightKg: heavy.value === null ? null : Math.round(heavy.value * 1000) / 1000,
+    reps: reps.value,
+    distanceM: far.value === null ? null : Math.round(far.value * 100000) / 100,
+    durationSec: duration.value === null ? null : Math.round(duration.value),
+    start: start,
+  });
+}
+
+function streamRecord(S, record) {
+  if (S.fatal !== null) return;
+  var cells = splitCells(record);
+  if (cells.length === 1 && cells[0].trim() === "") return; // blank line
+  if (S.headers === null) {
+    streamHeaders(S, cells);
+    return;
+  }
+  S.line += 1;
+  streamRow(S, cells);
+}
+
+// One window of raw text: append to the carry, dispatch every complete
+// record (row boundary = newline outside quotes), keep the incomplete tail.
+// The quote flag and the resume offset persist in S, so a quoted cell, an
+// escaped "" pair or a CRLF split across windows still parses; the carry
+// stays bounded by the largest single record.
+function streamFeed(S, text, done) {
+  var fresh = S.carry === "" && S.headers === null && S.line === 1 && S.resume === 0;
+  S.carry += text;
+  if (fresh && S.carry.charCodeAt(0) === 0xfeff) S.carry = S.carry.slice(1); // BOM
+  var start = 0;
+  var i = S.resume;
+  while (i < S.carry.length) {
+    var ch = S.carry.charAt(i);
+    if (ch === '"') {
+      if (!S.quoted) S.quoted = true;
+      else if (i + 1 >= S.carry.length && !done) break; // escaped "" may split across windows
+      else if (S.carry.charAt(i + 1) === '"') i += 1; // escaped pair stays inside the cell
+      else S.quoted = false;
+    } else if (!S.quoted && (ch === "\n" || ch === "\r")) {
+      if (ch === "\r" && i + 1 >= S.carry.length && !done) break; // CRLF may split
+      streamRecord(S, S.carry.slice(start, i));
+      if (ch === "\r" && S.carry.charAt(i + 1) === "\n") i += 1;
+      start = i + 1;
+    }
+    i += 1;
+  }
+  S.resume = i - start;
+  S.carry = S.carry.slice(start);
+  if (!done) return { ok: true, stream: { rows: S.rows.length, problems: S.problems.length } };
+  if (S.quoted && S.fatal === null) S.fatal = "CSV ends inside a quoted cell";
+  if (S.carry !== "") streamRecord(S, S.carry);
+  S.carry = "";
+  return streamFinish(S);
+}
+
+function streamFinish(S) {
+  var result = { ok: false, connector: SOURCE, error: "", problems: [], counts: null, items: [] };
+  if (S.fatal !== null) fail(result, S.fatal);
+  else if (S.headers === null) fail(result, "CSV holds no header row");
+  else if (S.problems.length > 0) {
+    fail(result, S.problems.length + " set row(s) cannot be imported", S.problems);
+  } else if (S.rows.length === 0) fail(result, "the file holds no set rows");
+  else {
+    var built = buildWorkoutDrafts(S.rows, S.headers, S.fileName);
+    if (built.problems.length > 0) {
+      fail(result, built.problems.length + " workout(s) cannot be imported", built.problems);
+    } else if (built.drafts.length === 0) fail(result, "the file holds no workout");
+    else {
+      var converged = runConvergence(built.drafts);
+      result.ok = true;
+      result.counts = converged.counts;
+      result.items = converged.items;
+    }
+  }
+  S.result = result;
+  return result;
+}
 
 function buildWorkoutDrafts(rows, headers, fileName) {
   var problems = [];
@@ -312,14 +321,9 @@ function buildWorkoutDrafts(rows, headers, fileName) {
   var claimed = {};
   var drafts = [];
   for (i = 0; i < order.length; i += 1) {
-    var ordered = groups[order[i]].slice().sort(function (a, b) {
-      return a.setIndex - b.setIndex;
-    });
+    var ordered = groups[order[i]].slice().sort((a, b) => a.setIndex - b.setIndex);
     var first = ordered[0];
-    var multiEnd = ordered.some(function (row) {
-      return row.endRaw !== first.endRaw;
-    });
-    if (multiEnd) {
+    if (ordered.some((row) => row.endRaw !== first.endRaw)) {
       problems.push("workout at " + first.startRaw + ": multiple end_times");
       continue;
     }
@@ -354,8 +358,8 @@ function buildWorkoutDrafts(rows, headers, fileName) {
     var durationSec = measuredSec > 0 ? measuredSec : setDurationSec;
     var distanceM = hasDistance ? Math.round(distanceSum * 100) / 100 : null;
     // The object id derives ONLY from the workout start instant (normalized
-    // ISO) — the one field a Hevy re-export never edits; editable metadata
-    // (title, notes, set data) stays out so edits update, never duplicate.
+    // ISO) — editable metadata (title, notes, set data) stays out so edits
+    // update, never duplicate.
     var digest = digestOf(start.iso);
     var objectId = "hevy-workout-" + digest;
     if (claimed[objectId] !== undefined) {
@@ -367,12 +371,8 @@ function buildWorkoutDrafts(rows, headers, fileName) {
     var sourceId = SOURCE + ":" + digest;
     var title = first.title === "" ? "Hevy " + start.iso.slice(0, 10) : first.title;
     // Content carries the raw export rows (header first); the canonical
-    // content.mjs shape is Node-path only (documented limitation).
-    var contentRows = [headers].concat(
-      ordered.map(function (row) {
-        return row.cells;
-      }),
-    );
+    // content.mjs shape is Node-path only.
+    var contentRows = [headers].concat(ordered.map((row) => row.cells));
     drafts.push({
       objectId: objectId,
       sourceId: sourceId,
@@ -394,20 +394,17 @@ function buildWorkoutDrafts(rows, headers, fileName) {
   return { drafts: drafts, problems: problems };
 }
 
-// --- convergence (mirrors connectors/lib/converge.mjs) ---
+function conflict(reason) {
+  return { action: "conflict", reason: reason };
+}
 
 function classifyExisting(existing, draft) {
   if (existing === undefined || existing === null) return { action: "create", reason: "" };
-  if (existing.typeId !== TYPE_ID) {
-    return { action: "conflict", reason: "id is already a " + existing.typeId + " object" };
-  }
+  if (existing.typeId !== TYPE_ID)
+    return conflict("id is already a " + existing.typeId + " object");
   var props = existing.propsJson || {};
-  if (props.source !== SOURCE) {
-    return { action: "conflict", reason: "id belongs to source " + String(props.source) };
-  }
-  if (props.sourceId !== draft.sourceId) {
-    return { action: "conflict", reason: "id was imported from another export" };
-  }
+  if (props.source !== SOURCE) return conflict("id belongs to source " + String(props.source));
+  if (props.sourceId !== draft.sourceId) return conflict("id was imported from another export");
   var same =
     stableStringify(existing.propsJson) === stableStringify(draft.props) &&
     stableStringify(existing.contentJson) === stableStringify(draft.content);
@@ -416,12 +413,11 @@ function classifyExisting(existing, draft) {
 }
 
 function runConvergence(drafts) {
-  var ids = [];
-  for (var i = 0; i < drafts.length; i += 1) ids.push(drafts[i].objectId);
+  var ids = drafts.map((draft) => draft.objectId);
   var listed = ids.length === 0 ? [] : mundus.objects.list({ ids: ids });
   var existing = {};
   var list = listed || [];
-  for (i = 0; i < list.length; i += 1) existing[list[i].id] = list[i];
+  for (var i = 0; i < list.length; i += 1) existing[list[i].id] = list[i];
   var counts = { create: 0, update: 0, skip: 0, conflict: 0, failed: 0 };
   var items = [];
   for (i = 0; i < drafts.length; i += 1) {
@@ -432,7 +428,7 @@ function runConvergence(drafts) {
     var reason = decision.reason;
     if (action === "create" || action === "update") {
       // The host owns the envelope (typeVersion, timestamps) and validates
-      // props against the closed core.workout schema (PR #392).
+      // props against the closed core.workout schema.
       var renamed = stored && typeof stored.title === "string" && stored.title !== "";
       try {
         mundus.objects.upsert({
@@ -454,7 +450,6 @@ function runConvergence(drafts) {
 }
 
 function ready() {
-  // Activation / no-text input: a health answer, never an import, no SDK calls.
   return { status: "ready", connector: SOURCE, version: ENTRY_VERSION };
 }
 
@@ -464,28 +459,36 @@ function fail(result, error, problems) {
   return result;
 }
 
+// Streaming session entry: one call per window on the persisted VM.
+function streamMain(stream) {
+  if (STREAM === null) {
+    STREAM = streamBegin(typeof stream.fileName === "string" ? stream.fileName : null);
+  }
+  var S = STREAM;
+  if (S.result !== null) return S.result; // post-finish calls replay the cached result
+  var seq = typeof stream.seq === "number" && isFinite(stream.seq) ? stream.seq : 0;
+  if (seq <= S.lastSeq) return { ok: true, stream: { seq: S.lastSeq, rows: S.rows.length } };
+  if (typeof stream.text !== "string") {
+    return { ok: false, connector: SOURCE, error: "stream window has no text" };
+  }
+  S.lastSeq = seq;
+  if (S.fatal === null && (typeof mundus === "undefined" || !mundus || !mundus.objects)) {
+    S.fatal = "the mundus SDK global is not installed";
+  }
+  return streamFeed(S, stream.text, stream.done === true);
+}
+
 function main(input) {
+  var stream =
+    input !== null && typeof input === "object" && !Array.isArray(input) ? input.stream : null;
+  if (stream && typeof stream === "object") return streamMain(stream);
   if (input === null || typeof input !== "object" || Array.isArray(input)) return ready();
   if (typeof input.text !== "string") return ready();
-  var result = { ok: false, connector: SOURCE, error: "", problems: [], counts: null, items: [] };
+  // One-shot compatibility: the whole file as a single done window on a local
+  // state — same parse core, same result shape as a streamed import.
+  var S = streamBegin(typeof input.fileName === "string" ? input.fileName : null);
   if (typeof mundus === "undefined" || !mundus || !mundus.objects) {
-    return fail(result, "the mundus SDK global is not installed");
+    S.fatal = "the mundus SDK global is not installed";
   }
-  var fileName = typeof input.fileName === "string" ? input.fileName : null;
-  var read = readSetRows(input.text);
-  if (read.error) return fail(result, read.error);
-  if (read.problems.length > 0) {
-    return fail(result, read.problems.length + " set row(s) cannot be imported", read.problems);
-  }
-  if (read.rows.length === 0) return fail(result, "the file holds no set rows");
-  var built = buildWorkoutDrafts(read.rows, read.headers, fileName);
-  if (built.problems.length > 0) {
-    return fail(result, built.problems.length + " workout(s) cannot be imported", built.problems);
-  }
-  if (built.drafts.length === 0) return fail(result, "the file holds no workout");
-  var converged = runConvergence(built.drafts);
-  result.ok = true;
-  result.counts = converged.counts;
-  result.items = converged.items;
-  return result;
+  return streamFeed(S, input.text, true);
 }
