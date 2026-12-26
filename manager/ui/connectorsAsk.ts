@@ -7,15 +7,19 @@
  * nowhere and the section says so honestly (timeouts), exactly like the node
  * ops did before PR #370.
  *
- * A run targets the LOCAL node (`{id, input?}` — the orchestrator-fixed
- * `{fileName, text, id?}` raw file content, parsed in-entry) or, per the
- * conn-bridge2 extension of the same command, a paired REMOTE node
- * (`{id, node, version}` — node set + version required, relayed to
- * `POST /v1/node/connectors/run {node, id, version}` from PR #387; NO input
- * ever crosses to a remote — the activation is a health/permission check,
- * and the entry answers a ready/status response). The answer envelope may
- * echo the node; the machinery matches it when present and keys the filed
- * answer by command + connector + node either way.
+ * A run targets the LOCAL node (`{id, input?}` — the contract-v2
+ * `{fileName, text}` raw file content, parsed in-entry; no `id` field) or a
+ * paired REMOTE node (`{id, node, version, input?}` — node set + version
+ * required, relayed to `POST /v1/node/connectors/run` per PR #387 extended by
+ * contract v2). A remote run WITHOUT input is an availability check (the entry
+ * answers a ready/status response — never an import); WITH input it is a real
+ * import on the target, the `{fileName, text}` relayed verbatim, data text
+ * only, 1 MiB at most. DEPENDENCY, flagged in the PR: the manager/src envelope
+ * relaying a remote `input` (conn-bridge2, in parallel) is not on this branch
+ * yet — the base bridge refuses remote input client-side, and the UI sends the
+ * contract shape regardless. The answer envelope may echo the node; the
+ * machinery matches it when present and keys the filed answer by command +
+ * connector + node either way.
  *
  * Same discipline as `nodesAsk.ts`: one ask in flight (single answer slot,
  * no nonce), arrivals detected against the slot's content at issue time,
@@ -100,10 +104,11 @@ export function installConnector(id: string, path: string) {
   enqueue({ command: "connectors.install", path, forId: id });
 }
 
-/** Run an installed connector: on the local node with the raw file input
- * (`{fileName, text, id?}` — the entry parses in-entry), or on a paired
- * remote by exact id+version with NO input (the relay route of PR #387 takes
- * none; the entry answers a ready/status response). */
+/** Run an installed connector: on the local node with the raw `{fileName,
+ * text}` input (the entry parses in-entry), or on a paired remote by exact
+ * id+version — without input as an availability check, with the file's
+ * `{fileName, text}` verbatim as a real import on the target (1 MiB limit,
+ * refused in the rows before sending). */
 export function runConnector(
   id: string,
   input?: Record<string, unknown>,

@@ -15,13 +15,9 @@ import {
   syncConnectors,
 } from "../connectorsAsk";
 import type { ConnectorAnswer } from "../connectorsAsk";
-import {
-  LocalImportRows,
-  NodePills,
-  RemoteActivateRows,
-  ResultRow,
-  nodePick,
-} from "./connectorRun";
+import { LocalImportRows, NodePills, ResultRow } from "./connectorRun";
+import { RemoteActivateRows } from "./connectorRemote";
+import { nodePick } from "./connectorRunState";
 import registry from "../../../connectors/registry.json";
 
 /** Which registry connectors carry an API-key connection — the flag the rows
@@ -38,14 +34,18 @@ const HAS_API_KEY = new Set(
  * NODE the run happens on — this computer, or a paired remote — and activate.
  *
  * - LOCAL: the run carries a REAL picked export file (Hevy CSV, Huawei Health
- *   JSON) as the input object; the result row shows the answer's real counts.
- *   No sample input exists anywhere in this section. A connector not yet
- *   installed locally installs from a server-local dist path (the repo-local
- *   `connectors/dist/<id>` built by scripts/build-connectors.mjs, or a
- *   clearly labeled dev path).
- * - REMOTE: «Активировать» relays id + exact version only — the target runs
- *   the package from its OWN store (PR #387 relay route); no input, no path,
- *   no code crosses to a remote node, and the rows say so.
+ *   JSON) as the raw `{fileName, text}` input (contract v2 — no `id` field;
+ *   entries derive object ids from the record's identity digest); the result
+ *   row shows the answer's real counts. No sample input exists anywhere in
+ *   this section.
+ * - REMOTE (contract v2): a no-input run is an AVAILABILITY CHECK
+ *   («проверка доступности») — never presented as an import; a with-input run
+ *   is a real import on the target, relaying the file's `{fileName, text}`
+ *   verbatim (data text only, 1 MiB at most, never code or paths). The
+ *   package always comes from the target's OWN store, exact version.
+ * - INSTALL: only a dev-repo path — packaged apps get connectors pre-installed
+ *   by the bundle, so the dist-path rows are labeled dev-repository-only, not
+ *   the primary path.
  *
  * The bridge commands (connectors.list / install / run, the run extended with
  * {node, version} by conn-bridge2) and the /v1/connectors + /v1/node routes
@@ -99,9 +99,9 @@ export function ConnectorRuntimeSection(
           marginBottom: 8,
         }}
       >
-        Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта, на
-        сопряжённом узле — по id и точной версии из его собственного хранилища; код, пути и файлы на
-        удалённый узел не передаются.
+        Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта; на
+        сопряжённом узле — проверка доступности без ввода или импорт с текстом файла (лимит 1 МБ);
+        код и пути по P2P не передаются никогда.
       </Text>
       <Card colors={props.colors}>
         {listAnswer()?.state === "error" ? (
@@ -206,8 +206,10 @@ function ConnectorCard(props: {
   );
 }
 
-/** The local install controls of a connector the node does not have yet: a
- * server-local dist path, clearly labeled as this machine's own. */
+/** The local install controls of a connector the node does not have yet.
+ * DEV-REPOSITORY ONLY, labeled as such: packaged apps receive connectors
+ * pre-installed by the bundle, so this dist path is not the primary path for
+ * them — it exists for dev builds out of the repository. */
 function InstallRows(props: { colors: PageProps["colors"]; id: string; name: string }) {
   const colors = props.colors;
   const id = () => props.id;
@@ -219,8 +221,8 @@ function InstallRows(props: { colors: PageProps["colors"]; id: string; name: str
     <>
       <CardRow
         colors={colors}
-        title="Путь dist"
-        subtitle="на ЭТОЙ машине: официальную сборку делает scripts/build-connectors.mjs в connectors/dist/<id>; путь правится для локального dev-пакета"
+        title="Путь dist (dev-репозиторий)"
+        subtitle="только для dev-сборок из репозитория: scripts/build-connectors.mjs собирает connectors/dist/<id>; в собранном приложении коннекторы предустановлены бандлом"
         last={false}
         right={
           <Input
@@ -244,8 +246,8 @@ function InstallRows(props: { colors: PageProps["colors"]; id: string; name: str
       />
       <CardRow
         colors={colors}
-        title="Установка на этот компьютер"
-        subtitle="на удалённый узел установка в этот срез не входит"
+        title="Установка из dev-репозитория"
+        subtitle="не основной путь для собранных приложений; на удалённый узел установка не входит"
         last={false}
         right={
           <PillButton
