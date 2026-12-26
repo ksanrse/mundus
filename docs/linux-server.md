@@ -218,6 +218,28 @@ would violate the one-SQLite-writer rule.
    shred -u ~/.config/mundus/pairing-code.txt 2>/dev/null || rm -f ~/.config/mundus/pairing-code.txt
    ```
 
+## Remote management of paired nodes
+
+Once paired, the CLI manages a peer node over the P2P management channel —
+no `MUNDUS_AUTH_SECRET` needed after pairing. The full command and route
+tables, the auth model and the operation semantics are in
+[docs/remote-management.md](remote-management.md). The commands, all run
+against the local server and relayed to the peer named by `--node`:
+
+```text
+~/.local/bin/mundus-server status --node DEVICE-ID
+~/.local/bin/mundus-server sync start|stop|pause|resume --node DEVICE-ID
+~/.local/bin/mundus-server policy get --node DEVICE-ID
+~/.local/bin/mundus-server policy set --node DEVICE-ID --policy-file PATH
+~/.local/bin/mundus-server peers --node DEVICE-ID
+~/.local/bin/mundus-server revoke DEVICE-ID --node DEVICE-ID
+~/.local/bin/mundus-server device disable DEVICE-ID --node DEVICE-ID
+~/.local/bin/mundus-server diag --node DEVICE-ID --object-id OBJECT-ID [--unit UNIT]
+```
+
+Exit codes: `0` success, `3` the local server is not running, `4` the remote
+peer refused or failed the request, `1` any other error.
+
 ## CI and nightly plumbing
 
 - `ci.yml` job `server-packaging` (ubuntu-24.04): `bash -n` on the installer,

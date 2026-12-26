@@ -173,6 +173,28 @@ the one-SQLite-writer rule.
 4. The Manager lists the incoming request — **Accept** it there, then delete
    the code file.
 
+## Remote management of paired nodes
+
+Once paired, the CLI manages a peer node over the P2P management channel —
+no `MUNDUS_AUTH_SECRET` needed after pairing. The full command and route
+tables, the auth model and the operation semantics are in
+[docs/remote-management.md](remote-management.md). The commands, all run
+against the local server and relayed to the peer named by `--node`:
+
+```text
+mundus-server.exe status --node DEVICE-ID
+mundus-server.exe sync start|stop|pause|resume --node DEVICE-ID
+mundus-server.exe policy get --node DEVICE-ID
+mundus-server.exe policy set --node DEVICE-ID --policy-file PATH
+mundus-server.exe peers --node DEVICE-ID
+mundus-server.exe revoke DEVICE-ID --node DEVICE-ID
+mundus-server.exe device disable DEVICE-ID --node DEVICE-ID
+mundus-server.exe diag --node DEVICE-ID --object-id OBJECT-ID [--unit UNIT]
+```
+
+Exit codes: `0` success, `3` the local server is not running, `4` the remote
+peer refused or failed the request, `1` any other error.
+
 ## CI and nightly plumbing
 
 - `ci.yml` job `server-packaging-windows` (windows-latest): parses the

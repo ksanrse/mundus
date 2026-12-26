@@ -339,6 +339,8 @@ The full rule set for contributors and agents is in [`AGENTS.md`](AGENTS.md).
 | ------------------------- | -------------------------------------------------- |
 | Mundus Core architecture     | [`docs/exocortex.md`](docs/exocortex.md)           |
 | Sync: iroh, relay, beacon | [`docs/sync.md`](docs/sync.md)                     |
+| Remote node management    | [`docs/remote-management.md`](docs/remote-management.md) |
+| Connectors                | [`docs/connectors.md`](docs/connectors.md)         |
 | Write boundary            | [`docs/write-boundary.md`](docs/write-boundary.md) |
 | Linux development         | [`docs/linux-dev.md`](docs/linux-dev.md)           |
 | Packaging and releases    | [`desktop/DEV.md`](desktop/DEV.md)                 |
