@@ -503,6 +503,9 @@ async fn setup() -> Result<SetupState, DynError> {
         report.log_summary();
     }
 
+    #[cfg(target_os = "macos")]
+    engine::macos_cli_shim::ensure_cli_shim();
+
     let db_path = std::env::var("MUNDUS_DB_PATH")
         .unwrap_or_else(|_| lock_dir.join("ark.db").to_string_lossy().into_owned());
     tracing::info!(db_path = %db_path, "Mundus Core db path");
