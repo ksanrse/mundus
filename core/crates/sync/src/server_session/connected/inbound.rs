@@ -55,12 +55,7 @@ impl ConnectedServerSession {
             if actor.is_revoked() {
                 return false;
             }
-            let message_id = entity_inbox_message_id(
-                &peer_device_id,
-                &entity.entity_type,
-                &entity.id,
-                &entity.hlc,
-            );
+            let message_id = entity_inbox_message_id(&peer_device_id, entity);
             match snapshot
                 .apply_entity(self.storage.as_ref(), entity, &message_id)
                 .await
