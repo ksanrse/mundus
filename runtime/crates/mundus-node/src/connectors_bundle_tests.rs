@@ -122,6 +122,43 @@ fn parent_dir_fallback_covers_the_nsis_resources_layout() {
 }
 
 #[test]
+fn resources_dir_fallback_covers_the_macos_app_layout() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    // macOS .app: Contents/Resources/connectors-bundle next to
+    // Contents/MacOS; the shipped binary's exe dir is Contents/MacOS.
+    let contents = temp.path().join("Mundus.app").join("Contents");
+    let exe_dir = contents.join("MacOS");
+    std::fs::create_dir_all(&exe_dir).expect("macos dir");
+    let bundle = contents.join("Resources").join(BUNDLE_DIR_NAME);
+    write_bundle(&bundle, "alpha", "1.0.0", BODY);
+
+    assert_eq!(
+        resolve_bundle_dir(None, Some(&exe_dir)).expect("resolved"),
+        bundle
+    );
+}
+
+#[test]
+fn the_nsis_parent_beats_the_macos_resources_fallback() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    // Priority order is fixed: exe dir, then the parent (NSIS), then the
+    // parent's Resources (macOS .app). With both present the NSIS layout
+    // wins, so an existing Windows resolution never changes.
+    let contents = temp.path().join("Mundus.app").join("Contents");
+    let exe_dir = contents.join("MacOS");
+    std::fs::create_dir_all(&exe_dir).expect("macos dir");
+    let nsis_bundle = contents.join(BUNDLE_DIR_NAME);
+    write_bundle(&nsis_bundle, "alpha", "1.0.0", BODY);
+    let macos_bundle = contents.join("Resources").join(BUNDLE_DIR_NAME);
+    write_bundle(&macos_bundle, "beta", "2.0.0", BODY);
+
+    assert_eq!(
+        resolve_bundle_dir(None, Some(&exe_dir)).expect("resolved"),
+        nsis_bundle
+    );
+}
+
+#[test]
 fn no_bundle_anywhere_resolves_to_none() {
     let temp = tempfile::tempdir().expect("tempdir");
     let exe_dir = temp.path().join("bin");

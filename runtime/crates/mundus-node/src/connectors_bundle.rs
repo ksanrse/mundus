@@ -13,7 +13,11 @@
 //! 3. `<exe_dir>/../connectors-bundle` — the Windows desktop NSIS
 //!    payload places the bundle at `resources/connectors-bundle` next
 //!    to `resources/engine/` and `resources/cli/`, so the engine and
-//!    CLI binaries resolve it one directory up.
+//!    CLI binaries resolve it one directory up;
+//! 4. `<exe_dir>/../Resources/connectors-bundle` — the macOS desktop
+//!    .app stages the bundle at `Contents/Resources/connectors-bundle`
+//!    next to `Contents/MacOS/`, so the binaries inside the app resolve
+//!    it through the `Resources` sibling directory.
 //!
 //! A dev run with no bundle anywhere skips silently. A found bundle is
 //! verified against its catalog digests and each `connector.json`
@@ -37,9 +41,10 @@ pub const BUNDLE_ENV_VAR: &str = "MUNDUS_CONNECTORS_BUNDLE_DIR";
 pub const BUNDLE_DIR_NAME: &str = "connectors-bundle";
 
 /// Resolve the bundle directory in the fixed priority order (env
-/// override, `<exe_dir>/connectors-bundle`, then the exe dir's parent —
-/// the NSIS `resources/` layout). `None` when no bundle is configured
-/// or found (dev runs skip silently).
+/// override, `<exe_dir>/connectors-bundle`, the exe dir's parent — the
+/// NSIS `resources/` layout — then the parent's `Resources/`, the macOS
+/// .app layout). `None` when no bundle is configured or found (dev runs
+/// skip silently).
 pub fn resolve_bundle_dir(env_override: Option<&OsStr>, exe_dir: Option<&Path>) -> Option<PathBuf> {
     if let Some(dir) = env_override.filter(|value| !value.is_empty()) {
         return Some(PathBuf::from(dir));
@@ -48,6 +53,7 @@ pub fn resolve_bundle_dir(env_override: Option<&OsStr>, exe_dir: Option<&Path>) 
     let mut candidates = vec![exe_dir.join(BUNDLE_DIR_NAME)];
     if let Some(parent) = exe_dir.parent() {
         candidates.push(parent.join(BUNDLE_DIR_NAME));
+        candidates.push(parent.join("Resources").join(BUNDLE_DIR_NAME));
     }
     candidates
         .into_iter()

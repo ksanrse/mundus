@@ -446,6 +446,15 @@ jobs:
           # and the receipt are still emitted for the publish handoff).
           just build-mac
 
+      # Fail the release when the staged .app carries no verifiable
+      # connectors bundle — a DMG without the official packages must never
+      # reach the artifact upload or the publish. package-macos-dmg.mjs
+      # already verifies before producing the DMG; this re-checks the staged
+      # tree before it leaves the runner.
+      - name: Verify staged connectors bundle
+        shell: bash
+        run: node desktop/scripts/connectors-bundle.mjs --verify desktop/.tmp/macos-dmg-stage/Mundus.app/Contents/Resources/connectors-bundle
+
       # Everything the mac publish step reads lives under desktop/release
       # (DMG, manifest.json, the receipt); publish-mac on
       # ubuntu-latest downloads it there.
