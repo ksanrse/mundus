@@ -265,3 +265,27 @@ fn a_remote_run_failure_propagates_the_target_message_on_the_wire() {
         .expect_err("the relay answers peer_offline");
     assert!(error.contains("device-b is offline"), "unexpected: {error}");
 }
+
+#[test]
+fn a_remote_run_whose_escaped_body_exceeds_the_http_cap_is_refused_client_side() {
+    // JSON escaping inflates the encoded body beyond the raw text length:
+    // a control character becomes \uXXXX (6x). 200 KiB of them is well
+    // under the raw 1 MiB text limit yet encodes to ~1.2 MiB, over the
+    // node's 1 MiB HTTP body cap (control.rs MAX_BODY_BYTES). The Manager
+    // refuses locally, naming the HTTP limit, before any discovery or
+    // frame — no lock anywhere, so the refusal must not name the lock.
+    let dir = TempDir::new("connectors-remote-escaped-body");
+    let client = NodeClient::new(Some(dir.path().to_path_buf()));
+    let text = "\u{1}".repeat(200 * 1024);
+
+    let error = client
+        .connectors_run_remote(
+            "device-b",
+            "hevy",
+            "0.1.0",
+            json!({ "fileName": "data.csv", "text": text }),
+        )
+        .expect_err("the escaped body is over the HTTP cap");
+    assert!(error.contains("HTTP"), "unexpected: {error}");
+    assert!(error.contains("1 MiB"), "unexpected: {error}");
+}

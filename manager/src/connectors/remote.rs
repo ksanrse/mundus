@@ -14,7 +14,9 @@
 //! target's `main(input)` — with input a REAL import on the target, without
 //! it an availability check (`main` receives `undefined` and answers
 //! ready/status; the UI labels it an availability check, never an import).
-//! `text` is capped at 1 MiB, refused client-side when larger; permissions
+//! `text` is capped at 1 MiB raw (the kernel's run-input limit) and the
+//! whole encoded request body at the node's 1 MiB HTTP limit (wrapper and
+//! escaping included), both refused client-side when larger; permissions
 //! are checked on the TARGET pre-host like a local run, and the target's
 //! refusals (size, permission) reach the UI verbatim.
 //!
@@ -42,6 +44,13 @@ const IMPORT_STATUS: &str = "/v1/node/connectors/import/status";
 
 /// The remote run input `text` size limit (contract v2): 1 MiB of UTF-8.
 pub(crate) const MAX_INPUT_TEXT_BYTES: usize = 1024 * 1024;
+
+/// The node's control plane caps the whole encoded HTTP body at 1 MiB
+/// (`MAX_BODY_BYTES` in `runtime/crates/mundus-node/src/control.rs`), JSON
+/// wrapper and string escaping included. The Manager refuses locally what
+/// the node would answer with a bare 413, so the UI gets the actionable
+/// message instead.
+pub(crate) const MAX_HTTP_BODY_BYTES: usize = 1024 * 1024;
 
 /// The hard cap on one import chunk's `text` (contract v3): 256 KiB. The
 /// session honors the windowBytes the begin answer names, never above this.
@@ -71,6 +80,11 @@ impl NodeClient {
         if !input.is_null() {
             body["input"] = input;
         }
+        ensure_body_fits(
+            RELAY_RUN,
+            &body,
+            "; use the streaming import (connectors.import.begin) for larger files",
+        )?;
         let (status, value) = self.exchange(RELAY_RUN, Some(body))?;
         interpret_relay(status, &value)
     }
@@ -132,6 +146,7 @@ impl NodeClient {
             "seq": seq,
             "text": text,
         });
+        ensure_body_fits(IMPORT_CHUNK, &body, "")?;
         let (status, value) = self.exchange(IMPORT_CHUNK, Some(body))?;
         interpret_relay(status, &value)
     }
@@ -171,10 +186,32 @@ impl NodeClient {
     }
 }
 
+/// Fail fast when the encoded relay body would exceed the node's HTTP cap.
+/// The encoded size is what crosses loopback, not the raw text length: the
+/// JSON wrapper always adds bytes and escaping can multiply them, so a
+/// raw text within its own limit can still overflow the body cap.
+fn ensure_body_fits(route: &str, body: &Value, hint: &str) -> Result<(), String> {
+    let encoded = serde_json::to_vec(body)
+        .map_err(|error| format!("local: cannot encode the {route} request: {error}"))?
+        .len();
+    if encoded > MAX_HTTP_BODY_BYTES {
+        return Err(format!(
+            concat!(
+                "local: the {} request body would be {} bytes, ",
+                "over the 1 MiB HTTP body limit ({} bytes); ",
+                "JSON wrapping and escaping count toward it{}"
+            ),
+            route, encoded, MAX_HTTP_BODY_BYTES, hint
+        ));
+    }
+    Ok(())
+}
+
 /// The remote run input, validated client-side before any discovery: an
 /// object whose `fileName` and `text` are strings, `text` within the 1 MiB
-/// limit. A `Null` input is the availability check and passes; the target
-/// validates the shape authoritatively.
+/// raw limit. A `Null` input is the availability check and passes; the
+/// target validates the shape authoritatively. The encoded-body guard in
+/// `connectors_run_remote` is the HTTP-layer authority on top of this.
 fn validate_remote_input(input: &Value) -> Result<(), String> {
     if input.is_null() {
         return Ok(());
