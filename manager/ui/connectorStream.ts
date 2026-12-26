@@ -11,12 +11,19 @@
  * `file.text()` whole-file — so memory stays bounded by ONE window (256 KiB
  * plus its decoded string), independent of file size, up to the 512 MiB spool
  * cap. Windows split at UTF-8 character boundaries (`safeWindowEnd`); record
- * boundaries inside the text are the entry's job.
+ * boundaries inside the text are the entry's job. Decoding is STRICT
+ * (`fatal: true`): a broken byte sequence raises an explicit error that
+ * fails the import and cancels the session on the target — never a silent
+ * U+FFFD. A BOM is preserved as U+FEFF (`ignoreBOM: true`), matching the
+ * manager-run Rust side's strict `from_utf8`.
  *
  * Progress = receivedBytes/totalBytes from the chunk acks. Cancel stops the
  * loop between chunks. After a disconnect the controller asks `import.status`
  * and re-sends from the target's `nextSeq` (idempotent acks make re-sends
- * safe), showing «возобновлено».
+ * safe), showing «возобновлено» — with a BOUNDED number of attempts
+ * (MAX_RESUME_ATTEMPTS): a transient offline retries with a delay, a dead loop
+ * fails with an error and sends `connectors.import.cancel`, and a terminal
+ * target state (finished/cancelled) is never resumed.
  *
  * DEPENDENCY, flagged in the PR: the manager/src bridge ops for import.*
  * (conn-bridge2, parallel slice) are not on this branch yet; the controller
@@ -71,6 +78,59 @@ export function progressPercent(received: number, total: number): number {
   return Math.min(100, Math.floor((received / total) * 100));
 }
 
+/** Strict UTF-8 decode, matching the manager-run Rust side: invalid bytes
+ * throw instead of silently becoming U+FFFD, and a BOM is kept as U+FEFF
+ * instead of being stripped. */
+const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/** The bounded-resume tuning: how many failed-chunk attempts before the
+ * import fails, and the base delay between them (attempt N waits
+ * RESUME_BASE_DELAY_MS * (N - 1); the first status ask is immediate). */
+const MAX_RESUME_ATTEMPTS = 5;
+const RESUME_BASE_DELAY_MS = 1000;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** The resume decision after a failed chunk ask. Pure — unit-tested without
+ * any file or probe. `statusData` is the status answer's data, or null when
+ * the status ask itself failed (offline/timeout). */
+export type ResumeDecision =
+  | { action: "resume"; nextSeq: number; receivedBytes?: number }
+  | { action: "retry" }
+  | { action: "stop"; message: string };
+
+export function decideResume(
+  statusData: Record<string, unknown> | null,
+  seq: number,
+): ResumeDecision {
+  if (!statusData) {
+    // The status ask itself failed: the session may still be alive on the
+    // target (TTL 1 h) — retry within the attempt bound.
+    return { action: "retry" };
+  }
+  const state = typeof statusData.state === "string" ? statusData.state : "";
+  if (state === "finished" || state === "cancelled") {
+    // A terminal target state is never resumed.
+    return {
+      action: "stop",
+      message: state === "finished" ? "сессия на узле уже завершена" : "сессия на узле отменена",
+    };
+  }
+  const nextSeq = typeof statusData.nextSeq === "number" ? statusData.nextSeq : -1;
+  if (nextSeq < 0 || nextSeq > seq + 1) {
+    // No resumable point named (or the target claims ahead-of-sent progress):
+    // retrying the same status cannot help — stop honestly.
+    return { action: "stop", message: "узел не назвал точку возобновления" };
+  }
+  return {
+    action: "resume",
+    nextSeq,
+    ...(typeof statusData.receivedBytes === "number"
+      ? { receivedBytes: statusData.receivedBytes }
+      : {}),
+  };
+}
+
 /**
  * The largest prefix of `buf` that ends on a UTF-8 character boundary.
  * A window sliced at an arbitrary byte offset can cut a multi-byte
@@ -112,10 +172,12 @@ export async function readWindow(
   if (end === 0 && buf.length > 0) {
     // A window smaller than one UTF-8 character cannot occur with the
     // 256 KiB contract window; keep progress if a caller ever passes one.
+    // The strict decoder turns a byte sequence that cannot hold a whole
+    // character into a loud error instead of a silent U+FFFD.
     end = buf.length;
   }
   return {
-    text: new TextDecoder().decode(buf.subarray(0, end)),
+    text: STRICT_UTF8.decode(buf.subarray(0, end)),
     nextOffset: offset + end,
   };
 }
@@ -196,13 +258,28 @@ export async function startStreamingImport(opts: {
   let seq = 0;
   let offset = 0;
   let receivedBytes = 0;
+  let resumeAttempts = 0;
 
   while (offset < file.size) {
     if (cancelFlags.get(key)) {
       setState(key, { phase: "cancelled", message: "отменено" });
       return;
     }
-    const { text, nextOffset } = await readWindow(file, offset, windowBytes);
+    let window: { text: string; nextOffset: number };
+    try {
+      window = await readWindow(file, offset, windowBytes);
+    } catch (error) {
+      // Strict UTF-8: a broken byte sequence is an explicit error, never a
+      // silent U+FFFD. The session is still live on the target — cancel it.
+      const detail = error instanceof Error ? error.message : String(error);
+      setState(key, {
+        phase: "error",
+        message: `файл не является корректным UTF-8: ${detail}`,
+      });
+      await askAndWait({ command: "connectors.import.cancel", node, importId, forId: id });
+      return;
+    }
+    const { text, nextOffset } = window;
     offsets[seq + 1] = nextOffset;
     const ack = await askAndWait({
       command: "connectors.import.chunk",
@@ -213,39 +290,59 @@ export async function startStreamingImport(opts: {
       forId: id,
     });
     const ackData = answerData(ack);
-    if (!ackData) {
-      // Disconnect mid-transfer: ask the target where it stopped and resume
-      // from its nextSeq — idempotent acks make the re-send safe.
-      const status = await askAndWait({
-        command: "connectors.import.status",
-        node,
-        importId,
-        forId: id,
+    if (ackData) {
+      resumeAttempts = 0;
+      receivedBytes =
+        typeof ackData.receivedBytes === "number" ? ackData.receivedBytes : receivedBytes;
+      seq += 1;
+      offset = offsets[seq];
+      setState(key, { phase: "sending", seq, receivedBytes });
+      continue;
+    }
+    // The chunk ask failed: ask the target where it stopped and resume from
+    // its nextSeq — idempotent acks make the re-send safe. Bounded: a
+    // transient offline retries with a delay, a dead loop fails honestly.
+    resumeAttempts += 1;
+    if (resumeAttempts > MAX_RESUME_ATTEMPTS) {
+      setState(key, {
+        phase: "error",
+        message: "импорт прерван: узел не подтверждает передачу",
       });
-      const statusData = answerData(status);
-      const nextSeq = typeof statusData?.nextSeq === "number" ? statusData.nextSeq : -1;
-      if (nextSeq >= 0 && nextSeq <= seq + 1) {
-        seq = nextSeq;
-        offset = offsets[seq] ?? offset;
-        receivedBytes =
-          typeof statusData?.receivedBytes === "number" ? statusData.receivedBytes : receivedBytes;
-        setState(key, {
-          phase: "sending",
-          seq,
-          receivedBytes,
-          resumed: true,
-          message: "возобновлено",
-        });
-        continue;
-      }
-      setState(key, { phase: "error", message: answerError(ack) });
+      await askAndWait({ command: "connectors.import.cancel", node, importId, forId: id });
       return;
     }
-    receivedBytes =
-      typeof ackData.receivedBytes === "number" ? ackData.receivedBytes : receivedBytes;
-    seq += 1;
-    offset = offsets[seq];
-    setState(key, { phase: "sending", seq, receivedBytes });
+    if (resumeAttempts > 1) {
+      await sleep(RESUME_BASE_DELAY_MS * (resumeAttempts - 1));
+    }
+    const status = await askAndWait({
+      command: "connectors.import.status",
+      node,
+      importId,
+      forId: id,
+    });
+    const decision = decideResume(answerData(status), seq);
+    if (decision.action === "stop") {
+      setState(key, { phase: "error", message: decision.message });
+      return;
+    }
+    if (decision.action === "retry") {
+      // The status ask itself failed (offline): re-send the chunk — an
+      // idempotent re-send is safe — and ask status again if it fails too.
+      setState(key, { phase: "sending", message: "нет связи, повторяем…" });
+      continue;
+    }
+    seq = decision.nextSeq;
+    offset = offsets[seq] ?? offset;
+    if (decision.receivedBytes !== undefined) {
+      receivedBytes = decision.receivedBytes;
+    }
+    setState(key, {
+      phase: "sending",
+      seq,
+      receivedBytes,
+      resumed: true,
+      message: "возобновлено",
+    });
   }
 
   if (cancelFlags.get(key)) {
