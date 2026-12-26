@@ -80,8 +80,17 @@ export type CommandArgs = {
   policy?: RemotePolicy;
   /** The server-local dist path a `connectors.install` press installs from. */
   path?: string;
-  /** The sample input a `connectors.run` press executes with. */
+  /** The real input a LOCAL `connectors.run` press executes with — the
+   * orchestrator-fixed `{fileName, text, id?}` raw file content (the entry
+   * parses in-entry; `id` seeds deterministic object ids so a repeat import
+   * converges). Never a sample; never sent on a remote run. */
   input?: Record<string, unknown>;
+  /** The target node device id of a REMOTE `connectors.run` press — the
+   * conn-bridge2 extension: node set + `version` required, relayed to
+   * `POST /v1/node/connectors/run` (PR #387). Never carries input or path. */
+  node?: string;
+  /** The exact package version a remote `connectors.run` press activates. */
+  version?: string;
 };
 
 export type Command = (name: string, args?: CommandArgs) => void;

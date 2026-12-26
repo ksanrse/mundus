@@ -7,6 +7,7 @@
 //! Driven entirely through the public host API (`MundusCoreHost::call`), the
 //! same operations the node's control routes use.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -397,4 +398,90 @@ async fn remote_run_refusals_fail_closed() {
     node_a.shutdown().await;
     node_b.shutdown().await;
     stranger.shutdown().await;
+}
+
+/// Pre-install the bundled-official package on a node at bring-up, before
+/// sync ever starts. Today this is the node's own local install path over
+/// the committed official package directory (manifest + pinned entry
+/// sha256); when the bundled-catalog pre-install lands, this helper is the
+/// single seam it plugs into — the remote activation path below does not
+/// change.
+fn preinstall_official_package(node: &TestNode) -> Result<Value, String> {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hello");
+    node.runtime.install(&fixture)
+}
+
+/// The activation path for bundled-official packages: a FRESH target node
+/// has the official package pre-installed at bring-up (before sync starts),
+/// and the origin activates it remotely by id+version only — no code bytes,
+/// no paths over P2P. Unknown id and version mismatch are refused on the
+/// same fresh target.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn remote_activate_of_preinstalled_official_package_on_fresh_target() {
+    let node_a = TestNode::open("device-a").await;
+    let node_b = TestNode::open("device-b").await;
+
+    // Bring-up pre-install on the fresh target, before sync starts.
+    let installed = preinstall_official_package(&node_b).expect("pre-install official package");
+    assert_eq!(installed["id"], json!("hello"));
+    assert_eq!(installed["version"], json!("0.1.0"));
+    pair(&node_a, &node_b).await;
+
+    // Activate remotely by id+version only; the result is the connector's
+    // own main() output produced on the target, with the SDK call
+    // round-tripping through the TARGET's kernel host.
+    let activated = node_a
+        .node_op(
+            &node_b,
+            "connectors.run",
+            json!({ "connector_id": "hello", "connector_version": "0.1.0" }),
+        )
+        .await;
+    assert_eq!(activated["ok"], json!(true), "{activated}");
+    assert_eq!(
+        activated["payload"]["hello"],
+        json!("mundus"),
+        "{activated}"
+    );
+    assert!(
+        activated["payload"].get("running").is_some(),
+        "the SDK call must round-trip on the target: {activated}"
+    );
+    // The origin never had the package — activation executed on the target.
+    assert_eq!(node_a.runtime.list()["connectors"], json!([]));
+
+    // Unknown id on the fresh target is refused.
+    let unknown = node_a
+        .node_op(
+            &node_b,
+            "connectors.run",
+            json!({ "connector_id": "no-such-package", "connector_version": "0.1.0" }),
+        )
+        .await;
+    assert_eq!(unknown["ok"], json!(false), "{unknown}");
+    assert!(
+        unknown["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("not installed")),
+        "the refusal detail must reach the origin: {unknown}"
+    );
+
+    // Version mismatch on the fresh target is refused.
+    let mismatch = node_a
+        .node_op(
+            &node_b,
+            "connectors.run",
+            json!({ "connector_id": "hello", "connector_version": "9.9.9" }),
+        )
+        .await;
+    assert_eq!(mismatch["ok"], json!(false), "{mismatch}");
+    assert!(
+        mismatch["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("version mismatch")),
+        "the refusal detail must reach the origin: {mismatch}"
+    );
+
+    node_a.shutdown().await;
+    node_b.shutdown().await;
 }

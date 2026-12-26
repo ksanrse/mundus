@@ -3,49 +3,57 @@ import { Input } from "nsh/base";
 import { CardRow, PillButton } from "../nsh-ui";
 import { Card, SectionLabel } from "../page";
 import type { PageProps } from "../commands";
+import type { DeviceRow } from "../state";
+import { remotesOf } from "../nodesFormat";
 import {
   activeConnectorAsk,
   askConnectorList,
   connectorAnswerFor,
   disposeConnectors,
   initConnectors,
-  installAndRun,
-  runConnector,
+  installConnector,
   syncConnectors,
 } from "../connectorsAsk";
 import type { ConnectorAnswer } from "../connectorsAsk";
+import {
+  LocalImportRows,
+  NodePills,
+  RemoteActivateRows,
+  ResultRow,
+  nodePick,
+} from "./connectorRun";
+import registry from "../../../connectors/registry.json";
+
+/** Which registry connectors carry an API-key connection — the flag the rows
+ * label honestly (a live check needs the key; a file import does not). A
+ * connector without one is export-only. */
+const HAS_API_KEY = new Set(
+  (registry.connectors as { id: string; connection?: { type?: string }[] }[])
+    .filter((entry) => (entry.connection ?? []).some((way) => way.type === "api"))
+    .map((entry) => entry.id),
+);
 
 /**
- * The connectors runtime section: per connector of the registry, «Установить
- * и запустить» — install from the server-local dist path (repo-local
- * `connectors/dist/<id>`, built by scripts/build-connectors.mjs, or a
- * user-picked path) and run it with a sample input, showing the result.
+ * The connectors runtime section: per connector of the registry, pick the
+ * NODE the run happens on — this computer, or a paired remote — and activate.
  *
- * Honesty labels, per the review and the fixed contract:
- * - execution happens on the LOCAL node in this slice — remote execution
- *   over the P2P mgmt channel is out of it, and no node picker pretends
- *   otherwise;
- * - Huawei Health is export-only (no public API) — labeled on its row;
- * - Hevy's live check needs an API key — the connect dialog says so, and
- *   this row notes that the run uses a sample input, not the live API.
+ * - LOCAL: the run carries a REAL picked export file (Hevy CSV, Huawei Health
+ *   JSON) as the input object; the result row shows the answer's real counts.
+ *   No sample input exists anywhere in this section. A connector not yet
+ *   installed locally installs from a server-local dist path (the repo-local
+ *   `connectors/dist/<id>` built by scripts/build-connectors.mjs, or a
+ *   clearly labeled dev path).
+ * - REMOTE: «Активировать» relays id + exact version only — the target runs
+ *   the package from its OWN store (PR #387 relay route); no input, no path,
+ *   no code crosses to a remote node, and the rows say so.
  *
- * The bridge commands (connectors.list / install / run) and the /v1/connectors
- * routes are the bridge worker's slice; until they land the asks time out
- * and the rows say so. Answers are read from `state.connectorOp` like
- * nodeOp ({command, id?, ok, data|error}); the envelope assumption is
+ * The bridge commands (connectors.list / install / run, the run extended with
+ * {node, version} by conn-bridge2) and the /v1/connectors + /v1/node routes
+ * are the bridge and routes workers' slices; until they land the asks time
+ * out and the rows say so. Answers are read from `state.connectorOp` like
+ * nodeOp ({command, id?, node?, ok, data|error}); the envelope assumption is
  * isolated in `connectorsAsk.ts`.
  */
-
-/** The sample input a run press executes with, per connector. The routes
- * worker defines how input reaches the entry's `main()`; the shape here is
- * illustrative and labeled as a sample in the UI. */
-const SAMPLE_INPUT: Record<string, Record<string, unknown>> = {
-  hevy: { sample: true, workouts: [] },
-  "huawei-health": { sample: true, export: [] },
-};
-
-/** Connectors with no live API — export-only, labeled as such. */
-const EXPORT_ONLY = new Set(["huawei-health"]);
 
 /** The user-edited dist path per connector; absent means the repo-local
  * default `connectors/dist/<id>`. */
@@ -60,6 +68,8 @@ export function ConnectorRuntimeSection(
       ...(ask.id ? { id: ask.id } : {}),
       ...(ask.path ? { path: ask.path } : {}),
       ...(ask.input ? { input: ask.input } : {}),
+      ...(ask.node ? { node: ask.node } : {}),
+      ...(ask.version ? { version: ask.version } : {}),
     }),
   );
   cleanup(() => disposeConnectors());
@@ -76,13 +86,22 @@ export function ConnectorRuntimeSection(
 
   const installed = () => installedFrom(connectorAnswerFor("connectors.list"));
   const listAnswer = () => connectorAnswerFor("connectors.list");
+  const remotes = () => remotesOf(state());
 
   return (
     <View>
-      <SectionLabel colors={props.colors}>Локальный рантайм коннекторов</SectionLabel>
-      <Text style={{ fontSize: 12, lineHeight: 17, color: props.colors.muted, marginBottom: 8 }}>
-        Установка и запуск выполняются на ЛОКАЛЬНОМ узле этой машины — удалённый запуск по P2P в
-        этот срез не входит. Dist собирается командой scripts/build-connectors.mjs.
+      <SectionLabel colors={props.colors}>Рантайм коннекторов</SectionLabel>
+      <Text
+        style={{
+          fontSize: 12,
+          lineHeight: 17,
+          color: props.colors.muted,
+          marginBottom: 8,
+        }}
+      >
+        Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта, на
+        сопряжённом узле — по id и точной версии из его собственного хранилища; код, пути и файлы на
+        удалённый узел не передаются.
       </Text>
       <Card colors={props.colors}>
         {listAnswer()?.state === "error" ? (
@@ -94,12 +113,15 @@ export function ConnectorRuntimeSection(
           />
         ) : null}
         {props.connectors.map((connector, index, all) => (
-          <ConnectorRuntimeRow
+          <ConnectorCard
             key={connector.id}
             colors={props.colors}
             id={connector.id}
             name={connector.name}
+            hasApiKey={HAS_API_KEY.has(connector.id)}
             installed={installed()[connector.id]}
+            remotes={remotes()}
+            keyConnected={state().connectors?.[connector.id]?.connected === true}
             last={index === all.length - 1}
           />
         ))}
@@ -123,128 +145,118 @@ function installedFrom(answer: ConnectorAnswer | undefined): Record<string, stri
   return out;
 }
 
-function ConnectorRuntimeRow(props: {
+function ConnectorCard(props: {
   colors: PageProps["colors"];
   id: string;
   name: string;
+  hasApiKey: boolean;
   installed: string | undefined;
+  remotes: DeviceRow[];
+  keyConnected: boolean;
   last: boolean;
 }) {
   const colors = props.colors;
-  const id = () => props.id;
-  const path = () => pathDrafts()[id()] ?? `connectors/dist/${id()}`;
-  const installAns = () => connectorAnswerFor("connectors.install", id());
-  const runAns = () => connectorAnswerFor("connectors.run", id());
-  const busy = () =>
-    activeConnectorAsk() !== null ||
-    installAns()?.state === "loading" ||
-    runAns()?.state === "loading";
-  const press = () => {
-    const input = SAMPLE_INPUT[id()] ?? { sample: true };
-    if (props.installed) runConnector(id(), input);
-    else installAndRun(id(), path(), input);
-  };
+  const node = () => nodePick()[props.id] ?? "";
+  const remote = () => props.remotes.find((entry) => entry.id === node());
   const subtitle = () => {
     const parts: string[] = [];
     if (props.installed) parts.push(`Установлен · v${props.installed}`);
     else parts.push("Не установлен");
-    if (EXPORT_ONLY.has(id())) parts.push("только экспорт — живого API нет");
-    else if (!props.installed) parts.push("живая проверка требует API-ключ");
+    if (!props.hasApiKey) parts.push("только экспорт — живого API нет");
     return parts.join(" · ");
   };
   return (
     <>
+      <CardRow colors={colors} title={props.name} subtitle={subtitle()} last={false} />
       <CardRow
         colors={colors}
-        title={props.name}
-        subtitle={subtitle()}
+        title="Узел запуска"
+        subtitle={
+          props.remotes.length
+            ? undefined
+            : "нет сопряжённых узлов — доступен только локальный запуск"
+        }
+        last={false}
+        right={<NodePills colors={colors} id={props.id} remotes={props.remotes} />}
+      />
+      {node() === "" ? (
+        props.installed ? (
+          <LocalImportRows
+            colors={colors}
+            id={props.id}
+            name={props.name}
+            hasApiKey={props.hasApiKey}
+            keyConnected={props.keyConnected}
+          />
+        ) : (
+          <InstallRows colors={colors} id={props.id} name={props.name} />
+        )
+      ) : (
+        <RemoteActivateRows
+          colors={colors}
+          id={props.id}
+          name={props.name}
+          node={node()}
+          nodeName={remote()?.name ?? node()}
+          installed={props.installed}
+        />
+      )}
+      <ResultRow colors={colors} id={props.id} node={node()} last={props.last} />
+    </>
+  );
+}
+
+/** The local install controls of a connector the node does not have yet: a
+ * server-local dist path, clearly labeled as this machine's own. */
+function InstallRows(props: { colors: PageProps["colors"]; id: string; name: string }) {
+  const colors = props.colors;
+  const id = () => props.id;
+  const path = () => pathDrafts()[id()] ?? `connectors/dist/${id()}`;
+  const installAns = () => connectorAnswerFor("connectors.install", id());
+  const busy = () => activeConnectorAsk() !== null || installAns()?.state === "loading";
+  const install = () => installConnector(id(), path().trim());
+  return (
+    <>
+      <CardRow
+        colors={colors}
+        title="Путь dist"
+        subtitle="на ЭТОЙ машине: официальную сборку делает scripts/build-connectors.mjs в connectors/dist/<id>; путь правится для локального dev-пакета"
+        last={false}
+        right={
+          <Input
+            value={path()}
+            onChange={(event: { value?: string } | string) =>
+              pathDrafts.set({
+                ...pathDrafts(),
+                [id()]: typeof event === "string" ? event : (event.value ?? ""),
+              })
+            }
+            placeholder={`connectors/dist/${id()}`}
+            accessibilityLabel={`Путь dist ${props.name}`}
+            class="h-8 rounded-[10px] px-2.5 text-[13px]"
+            style={{
+              backgroundColor: colors.input ?? colors.raised,
+              color: colors.foreground,
+              width: 220,
+            }}
+          />
+        }
+      />
+      <CardRow
+        colors={colors}
+        title="Установка на этот компьютер"
+        subtitle="на удалённый узел установка в этот срез не входит"
         last={false}
         right={
           <PillButton
             colors={colors}
             tone="accent"
-            label={props.installed ? "Запустить" : "Установить и запустить"}
-            disabled={busy()}
-            onPress={press}
+            label="Установить"
+            disabled={busy() || !path().trim()}
+            onPress={install}
           />
         }
       />
-      {props.installed ? null : (
-        <CardRow
-          colors={colors}
-          title="Путь dist"
-          last={false}
-          right={
-            <Input
-              value={path()}
-              onChange={(event: { value?: string } | string) =>
-                pathDrafts.set({
-                  ...pathDrafts(),
-                  [id()]: typeof event === "string" ? event : (event.value ?? ""),
-                })
-              }
-              placeholder={`connectors/dist/${id()}`}
-              accessibilityLabel={`Путь dist ${props.name}`}
-              class="h-8 rounded-[10px] px-2.5 text-[13px]"
-              style={{
-                backgroundColor: colors.input ?? colors.raised,
-                color: colors.foreground,
-                width: 220,
-              }}
-            />
-          }
-        />
-      )}
-      <CardRow
-        colors={colors}
-        title="Результат"
-        subtitle={resultLine(installAns(), runAns()) || "Запуск с примером ввода"}
-        last={props.last}
-      />
     </>
   );
-}
-
-function resultLine(
-  installAns: ConnectorAnswer | undefined,
-  runAns: ConnectorAnswer | undefined,
-): string {
-  if (runAns) return runLine(runAns);
-  if (installAns) return installLine(installAns);
-  return "";
-}
-
-function installLine(answer: ConnectorAnswer): string {
-  if (answer.state === "loading") return "Устанавливаем…";
-  if (answer.state === "error") return answer.message;
-  if (answer.state === "timeout") return "Узел не ответил за 20 с";
-  if (answer.state === "stale") return `Нет свежего ответа · ${answer.message ?? "установка"}`;
-  const data = answer.data as Record<string, unknown> | null;
-  if (data && typeof data === "object") {
-    if (data.ok === false) return String(data.error ?? "установка отклонена");
-    if (typeof data.version === "string") return `Установлен · v${data.version}`;
-  }
-  return "Установлен";
-}
-
-function runLine(answer: ConnectorAnswer): string {
-  if (answer.state === "loading") return "Запускаем…";
-  if (answer.state === "error") return answer.message;
-  if (answer.state === "timeout") return "Узел не ответил за 20 с";
-  if (answer.state === "stale") return `Нет свежего ответа · ${answer.message ?? "запуск"}`;
-  const data = answer.data as Record<string, unknown> | null;
-  if (data && typeof data === "object") {
-    if (data.ok === false) return String(data.error ?? "запуск отклонён");
-    if (data.result !== undefined) return `Результат: ${shortJson(data.result)}`;
-  }
-  return `Результат: ${shortJson(answer.data)}`;
-}
-
-function shortJson(value: unknown): string {
-  try {
-    const text = JSON.stringify(value) ?? String(value);
-    return text.length > 120 ? `${text.slice(0, 117)}…` : text;
-  } catch {
-    return String(value);
-  }
 }
