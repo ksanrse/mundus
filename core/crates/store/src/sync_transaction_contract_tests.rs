@@ -108,5 +108,7 @@ mod core_task_write;
 mod inbound_apply;
 #[path = "sync_transaction_contract_tests/inbox_identity.rs"]
 mod inbox_identity;
+#[path = "sync_transaction_contract_tests/inbox_pending_replay.rs"]
+mod inbox_pending_replay;
 #[path = "sync_transaction_contract_tests/inbox_recovery.rs"]
 mod inbox_recovery;
