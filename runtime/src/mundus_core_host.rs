@@ -11,6 +11,8 @@
 // (kernel events forwarded into one bus together with engine-side
 // `emit_event`s).
 
+use std::sync::Arc;
+
 use kernel::service::{MundusCoreHostConfig, MundusCoreServiceError};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -57,8 +59,12 @@ pub struct MundusCoreResponse {
 /// semantics are unchanged). Events arrive from the service's broadcast bus
 /// and are re-published on the shared host's bus together with engine-side
 /// `emit_event`s.
+///
+/// The inner shared host sits behind an `Arc` so the composed node runtime
+/// (`mundus_node::runtime::begin`) can hold the same host for its control
+/// plane — exactly one Mundus Core service per process.
 pub struct MundusCoreHost {
-    inner: mundus_node::host::MundusCoreHost,
+    inner: Arc<mundus_node::host::MundusCoreHost>,
 }
 
 impl MundusCoreHost {
@@ -73,7 +79,7 @@ impl MundusCoreHost {
         // apps; a request param would let clients lie about that, so it lives
         // in construction-time config. On failure we warn and pass None —
         // nothing gets misclassified.
-        let inner = mundus_node::host::MundusCoreHost::open_with_options(
+        let opened = mundus_node::host::MundusCoreHost::open_with_options(
             db_path,
             mundus_node::host::HostOptions {
                 host_config: Some(MundusCoreHostConfig {
@@ -89,7 +95,16 @@ impl MundusCoreHost {
                  or another Engine?): {error}"
             ))
         })?;
-        Ok(Self { inner })
+        Ok(Self {
+            inner: Arc::new(opened),
+        })
+    }
+
+    /// The shared host behind this adapter, for handing to the composed node
+    /// runtime (`mundus_node::runtime::begin`) so the node control plane
+    /// talks to the same in-process Mundus Core service.
+    pub fn shared_host(&self) -> Arc<mundus_node::host::MundusCoreHost> {
+        self.inner.clone()
     }
 
     /// Execute one Mundus Core request — same `{"operation": "...", ...params}`
@@ -144,9 +159,16 @@ impl MundusCoreHost {
 
     /// Stop accepting work and wait for the Mundus Core worker to close its
     /// database owner before returning. Call this during orderly Engine
-    /// shutdown and before removing a database directory in tests.
+    /// shutdown and before removing a database directory in tests. Fails when
+    /// the shared host is still held by someone else (e.g. a running node
+    /// control plane) — stop those consumers first.
     pub async fn shutdown(self, deadline: std::time::Instant) -> MundusCoreResult<()> {
-        self.inner.shutdown(deadline).await.map_err(Into::into)
+        match Arc::try_unwrap(self.inner) {
+            Ok(inner) => inner.shutdown(deadline).await.map_err(Into::into),
+            Err(_) => Err(MundusCoreHostError::Unavailable(
+                "Mundus Core host is still shared by another consumer".to_string(),
+            )),
+        }
     }
 }
 

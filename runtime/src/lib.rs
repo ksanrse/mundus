@@ -35,6 +35,7 @@ pub mod command_bus;
 pub mod crash_reporter;
 pub mod db_backup;
 pub mod desktop_authority;
+pub mod desktop_node;
 pub(crate) mod device_name;
 pub mod diagnostics;
 // file_index + app_index + privileged live in the
@@ -55,7 +56,6 @@ pub mod manager_api;
 pub mod protocol_usage;
 pub mod report;
 pub mod storage_maintenance;
-pub mod sync;
 #[cfg(test)]
 mod test_links;
 pub mod updater;

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// KOS-349: stage Engine + Manager (+ Swift helpers) into Mundus.app
-// (ad-hoc signed; icon + Info.plist wired) and wrap it in Mundus-<ver>.dmg
-// via dmgbuild with a drag-to-Applications layout over a hidpi background.
+// KOS-349: stage Engine + Manager + the mundus-server CLI (+ Swift helpers)
+// into Mundus.app (ad-hoc signed; icon + Info.plist wired) and wrap it in
+// Mundus-<ver>.dmg via dmgbuild with a drag-to-Applications layout over a
+// hidpi background. The CLI binary is signed by the same inside-out pass:
+// macos-codesign.mjs listMachOFiles walks every Mach-O in the bundle.
 //
 // Signing / notarization: not wired yet. When Apple secrets land in the
 // macOS nightly job, replace the ad-hoc codesign below with a Developer ID
@@ -21,7 +23,13 @@ import {
 import { homedir } from "node:os";
 import path, { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dmgName, ENGINE_BINARY_UNIX, MANAGER_MAC_BIN, PRODUCT_NAME } from "./brand.mjs";
+import {
+  dmgName,
+  ENGINE_BINARY_UNIX,
+  MANAGER_MAC_BIN,
+  PRODUCT_NAME,
+  SERVER_BINARY_UNIX,
+} from "./brand.mjs";
 import {
   BUNDLE_ID,
   logGatekeeperAssessment,
@@ -62,6 +70,16 @@ function managerBinaryCandidates() {
   return [
     path.join(targetDir, "release", "manager"),
     path.join(cortexRoot, "manager", "target", "release", "manager"),
+  ];
+}
+
+function serverBinaryCandidates() {
+  const targetDir = process.env.CARGO_TARGET_DIR
+    ? path.resolve(process.env.CARGO_TARGET_DIR)
+    : path.join(cortexRoot, "target");
+  return [
+    path.join(targetDir, "release", SERVER_BINARY_UNIX),
+    path.join(cortexRoot, "target", "release", SERVER_BINARY_UNIX),
   ];
 }
 
@@ -154,6 +172,8 @@ function writeInfoPlist(appContents, version) {
  * Layout matches Manager's engine_candidates + Engine's native helper lookup:
  *   Contents/MacOS/Mundus
  *   Contents/MacOS/mundus-engine
+ *   Contents/MacOS/mundus-server   (the product CLI, same binary as the
+ *                                   headless server delivery)
  *   Contents/MacOS/native/macos/<helpers>
  */
 export function stageMacosApp({ version, stageDir }) {
@@ -168,12 +188,16 @@ export function stageMacosApp({ version, stageDir }) {
 
   const engineSrc = findBinary(engineBinaryCandidates(), ENGINE_BINARY_UNIX);
   const managerSrc = findBinary(managerBinaryCandidates(), "manager");
+  const serverSrc = findBinary(serverBinaryCandidates(), SERVER_BINARY_UNIX);
   const engineDst = path.join(macos, ENGINE_BINARY_UNIX);
   const managerDst = path.join(macos, MANAGER_MAC_BIN);
+  const serverDst = path.join(macos, SERVER_BINARY_UNIX);
   copyFileSync(engineSrc, engineDst);
   copyFileSync(managerSrc, managerDst);
+  copyFileSync(serverSrc, serverDst);
   chmodSync(engineDst, 0o755);
   chmodSync(managerDst, 0o755);
+  chmodSync(serverDst, 0o755);
 
   const helpersSrc = path.join(desktopRoot, ".tmp", "native", "macos");
   // Only package the tray helper, even if an old build left other binaries behind.

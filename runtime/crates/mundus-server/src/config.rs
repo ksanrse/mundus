@@ -29,6 +29,7 @@ pub(crate) struct Target {
 pub(crate) enum Command {
     Run(NodeConfig),
     Status(Target, Option<String>),
+    Peers(Target),
     Stop(Target),
     Pair(Target, PathBuf),
     Help,
@@ -40,17 +41,22 @@ pub(crate) fn usage() -> &'static str {
      \x20   [--device-id ID] [--device-name NAME] [--control-addr 127.0.0.1:0] \\\n\
      \x20   [--test-ops] [--log-level FILTER]\n\
      \x20 mundus-server status [--data-dir DIR] [--node DEVICE-ID]\n\
+     \x20 mundus-server peers [--data-dir DIR]\n\
      \x20 mundus-server stop [--data-dir DIR]\n\
      \x20 mundus-server pair --code-file PATH [--data-dir DIR]\n\
      \n\
      With no subcommand the server runs in the foreground. The data dir\n\
      resolves as --data-dir, then MUNDUS_DATA_DIR, then the platform default\n\
-     (~/.local/share/mundus-server on Linux/macOS). status/stop/pair read\n\
+     (~/.local/share/mundus-server on Linux/macOS). status/peers/stop/pair read\n\
      mundus-server.lock.json in that dir and talk to the running loopback\n\
      control API; pair takes the Manager's pairing code from an owner-only\n\
      file so the code stays out of argv, shell history and logs.\n\
-     status --node DEVICE-ID asks that paired peer for its status over the\n\
-     P2P management channel (exit 0 on success, 4 on a remote error).\n\
+     peers lists the nodes known to the local node (device_id and device\n\
+     name) through the sync.peers control operation, so an id can be copied\n\
+     into status --node DEVICE-ID, which asks that paired peer for its status\n\
+     over the P2P management channel.\n\
+     Exit codes: 0 success, 3 the server is not running, 4 a remote peer\n\
+     refused or failed the request (status --node only), 1 any other error.\n\
      A custom iroh relay URL is read from MUNDUS_IROH_RELAY_URL (never argv)."
 }
 
@@ -123,16 +129,15 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
     let data_dir_flag = values.remove("--data-dir");
     match subcommand {
         "run" => parse_run(values, flags, data_dir_flag),
-        "status" | "stop" => {
+        "status" | "stop" | "peers" => {
             reject_extra_flags(&values, &flags, false, subcommand == "status")?;
-            let node = values.remove("--node");
             let target = Target {
                 data_dir: dirs::resolve_data_dir(data_dir_flag.as_deref())?,
             };
-            Ok(if subcommand == "status" {
-                Command::Status(target, node)
-            } else {
-                Command::Stop(target)
+            Ok(match subcommand {
+                "status" => Command::Status(target, values.remove("--node")),
+                "stop" => Command::Stop(target),
+                _ => Command::Peers(target),
             })
         }
         "pair" => {
