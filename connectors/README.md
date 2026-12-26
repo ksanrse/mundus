@@ -1,19 +1,50 @@
 # Connectors
 
 Внешние источники данных Mundus живут здесь, по одному каталогу на коннектор.
-Каталог коннектора содержит его код; манифест коннектора — его запись в
-`registry.json`:
+У коннектора два манифеста с разными ролями:
 
-- `id`, `name`, `description`, `icon` — карточка в магазине коннекторов (страница «Источники»);
-- `connection[]` — способы подключения. `type: "api"` — ключ в поле и сохранение
-  локально (`keyFile` в data dir, `keyEnv` для CLI); `type: "csv"` и другие
-  файловые/offline-типы — импорт командой (`run`). Веб-скрапинг-connector
-  объявляет `type: "scrape"` и описывает, что парсит.
+- `connectors/registry.json` — каталог магазина: карточка для страницы
+  «Источники» (`id`, `name`, `description`, `icon`, `connection[]` со способами
+  подключения: `api` с `keyFile`/`keyEnv`, файловые типы с командой `run`);
+- `connectors/<id>/connector.json` — пакетный манифест, источник истины для
+  runtime-установщика. Его форма — в точности Rust `ConnectorManifest`
+  (runtime/crates/mundus-connectors/src/manifest.rs) без `entrySha256`:
+  `{id, name, version (semver), entry, permissions[]}`. `entrySha256`
+  вычисляется сборкой и в исходник не записывается. `permissions[]` перечисляет
+  ровно те SDK-операции, которые вызывает entry.
 
-`registry.json` перечисляет каталоги коннекторов; страница «Источники» читает
-манифесты оттуда. Отдельного файла манифеста в каталоге коннектора нет — сборка
-материализует запись в `manifest.json` внутри собранного payload. CLI-обёртки
-вроде `scripts/hevy-import.mjs` тонкие и импортируют код из каталога коннектора.
+CLI-обёртки вроде `scripts/hevy-import.mjs` тонкие и импортируют код из
+каталога коннектора; Node-путь импорта остаётся прежним.
+
+## In-node entry (entry.js)
+
+Каждый коннектор дополнительно несёт `entry.js` — вариант для выполнения
+внутри QuickJS-VM узла (runtime/crates/mundus-connectors). Контракт:
+
+- один самодостаточный файл без Node API (нет `require`/`process`/`fetch`/
+  `TextEncoder`; в VM нет и модульной системы — поэтому sha256/UTF-8 и ядро
+  сходимости инлайнятся в файл и pinned тестами против `node:crypto`);
+- глобальная `main(input)`; `input` — массив строк-источника или `{rows}`
+  (строки produces чистые модули парсинга: `connectors/hevy/rows.mjs` +
+  `csv.mjs` для Hevy, `connectors/huawei-health/export.mjs` для Huawei Health);
+  парсинг остаётся в этих модулях и переиспользуется Node CLI-путём;
+- чтение только через SDK-глобал `mundus` (`mundus.objects.list`,
+  `mundus.kv.get`, `mundus.time.running`), запись через
+  `mundus.objects.upsert({object})` с объектами формы `core.workout`; каждый
+  вызов проверяется против `permissions[]` манифеста;
+- сходимость как в `connectors/lib/converge.mjs`: повторный импорт той же
+  выгрузки ничего не пишет (skip), изменённые данные обновляются под теми же
+  id, чужие объекты — conflict и не трогаются. id выводятся in-node
+  (sha256 идентичности), поэтому совпадают с Node-путём — никаких дублей
+  между путями;
+- результат `main` — JSON-объект `{ok, connector, error, problems, counts,
+  items}`; проблемы данных сообщаются, а не бросаются.
+
+Живой API в in-node entry недоступен (в VM нет сети и ключа): live-импорт Hevy
+остаётся Node CLI-путём (`just hevy-import --live`, `HEVY_API_KEY`), а
+Huawei Health остаётся файловым источником (экспорт JSON), как и указано в
+каталоге магазина. Известные расхождения in-node entry задокументированы в
+шапке каждого `entry.js`.
 
 ## Каталог сейчас
 
@@ -34,8 +65,12 @@ node scripts/build-connectors.mjs --connector hevy --skip-tests
 node --test scripts/build-connectors.test.mjs  # тесты сборщика
 ```
 
-Сборщик использует только node и bun из toolchain.json — никакого Rust, никакой
-нативной пересборки и никакого менеджера пакетов. Для каждого коннектора из
+Сборщик (`scripts/build-connectors.mjs`) принадлежит conn-pack-воркеру и по
+зафиксированному контракту читает `connectors/<id>/connector.json`, подставляет
+`entrySha256` собранного entry и пишет `dist/<id>/connector.json` в точной
+Rust-форме рядом с payload и `integrity.json`. Он использует только node и bun
+из toolchain.json — никакого Rust, никакой нативной пересборки и никакого
+менеджера пакетов. Для каждого коннектора из
 `registry.json` он:
 
 1. проверяет манифест (форма записи; `api`-подключение обязано назвать
