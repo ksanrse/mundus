@@ -155,14 +155,15 @@ fn connector_errors_map_to_presentable_messages() {
 
 #[test]
 fn the_answer_envelope_carries_command_id_and_outcome() {
-    let ok = envelope("connectors.run", "hevy", Ok(json!({ "result": 1 })));
+    let ok = envelope("connectors.run", "hevy", "", Ok(json!({ "result": 1 })));
     assert_eq!(ok["command"], json!("connectors.run"));
     assert_eq!(ok["id"], json!("hevy"));
     assert_eq!(ok["ok"], json!(true));
     assert_eq!(ok["data"]["result"], json!(1));
     assert!(ok.get("error").is_none(), "{ok}");
+    assert!(ok.get("node").is_none(), "{ok}");
 
-    let err = envelope("connectors.run", "hevy", Err("no reply".to_owned()));
+    let err = envelope("connectors.run", "hevy", "", Err("no reply".to_owned()));
     assert_eq!(err["command"], json!("connectors.run"));
     assert_eq!(err["id"], json!("hevy"));
     assert_eq!(err["ok"], json!(false));
@@ -171,8 +172,17 @@ fn the_answer_envelope_carries_command_id_and_outcome() {
 
     // No id named: the key is absent, not null — the UI matches on its
     // presence.
-    let list = envelope("connectors.list", "", Ok(json!({ "connectors": [] })));
+    let list = envelope("connectors.list", "", "", Ok(json!({ "connectors": [] })));
     assert!(list.get("id").is_none(), "{list}");
+
+    // A remote ask carries its target node; a local one does not.
+    let remote = envelope(
+        "connectors.run",
+        "hevy",
+        "device-b",
+        Ok(json!({ "ran": true })),
+    );
+    assert_eq!(remote["node"], json!("device-b"));
 }
 
 #[test]
