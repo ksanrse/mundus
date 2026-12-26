@@ -131,7 +131,7 @@ test("a push of two different commits plans the union of both diffs", (t) => {
   assert.equal(plan.full, false, plan.reasons.join("; "));
   assert.deepEqual(plan.changed.sort(), ["desktop/scripts/probe.mjs", "docs/other.md"]);
   assert.equal(plan.trees.length, 2, "each pushed commit certifies its own tree");
-  assert.deepEqual(plan.checks, ["format"]);
+  assert.deepEqual(plan.checks, ["doc-paths", "doc-unicode", "format"]);
 });
 
 test("empty or malformed piped stdin under the hook fails closed", (t) => {
@@ -196,11 +196,11 @@ test("a push of a commit that is not the disk tree cannot hit the disk cache", a
   const tree = diskTree(dir);
   recordPass(dir, tree, ["format", "manager"]);
   const head = git("rev-parse", "HEAD");
-  // Another ref pointing at a different commit; its tree is not the disk tree.
+  // Another ref on a different commit, not the disk tree (checks stay ["format"]).
   git("checkout", "-q", "-b", "other", "origin/main");
-  mkdirSync(path.join(dir, "docs"), { recursive: true });
-  writeFileSync(path.join(dir, "docs", "other.md"), "y\n");
-  git("add", "docs/other.md");
+  mkdirSync(path.join(dir, "desktop", "scripts"), { recursive: true });
+  writeFileSync(path.join(dir, "desktop", "scripts", "other.mjs"), "export {};\n");
+  git("add", "desktop/scripts/other.mjs");
   git("commit", "-qm", "other");
   const second = git("rev-parse", "HEAD");
   const plan = pushPlanIn(
