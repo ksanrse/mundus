@@ -19,10 +19,22 @@ use mundus_node::config::{BindChoice, NodeConfig};
 use mundus_node::dirs;
 
 /// A client subcommand target: the data dir the running server was started
-/// with, where `mundus-server.lock.json` is discovered.
+/// with, plus whether `--data-dir` / `MUNDUS_DATA_DIR` was explicitly set.
 #[derive(Clone, Debug)]
 pub(crate) struct Target {
     pub(crate) data_dir: PathBuf,
+    pub(crate) explicit_data_dir: bool,
+}
+
+impl Target {
+    pub(crate) fn resolve(data_dir_flag: Option<&str>) -> Result<Self, String> {
+        let explicit_data_dir =
+            data_dir_flag.is_some() || engine_base::brand::env("DATA_DIR").is_some();
+        Ok(Self {
+            data_dir: dirs::resolve_data_dir(data_dir_flag)?,
+            explicit_data_dir,
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +63,8 @@ pub(crate) enum Command {
     /// `diag --node <id> --object-id <id> [--unit <unit>]` — the composite of
     /// the summary, storage and conflicts routes.
     Diag(Target, String, String, Option<String>),
+    /// `menu` / `ui` — interactive terminal menu.
+    Menu(Target),
     Help,
 }
 
@@ -70,6 +84,7 @@ pub(crate) fn usage() -> &'static str {
      \x20 mundus-server device disable DEVICE-ID --node DEVICE-ID [--data-dir DIR]\n\
      \x20 mundus-server diag --node DEVICE-ID --object-id OBJECT-ID\n\
      \x20   [--unit UNIT] [--data-dir DIR]\n\
+     \x20 mundus-server menu|ui [--data-dir DIR]\n\
      \n\
      With no subcommand the server runs in the foreground. The data dir\n\
      resolves as --data-dir, then MUNDUS_DATA_DIR, then the platform default\n\
@@ -175,19 +190,18 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
     }
     match subcommand {
         "run" => parse_run(values, flags, data_dir_flag),
-        "status" | "stop" | "peers" => {
+        "status" | "stop" | "peers" | "menu" | "ui" => {
             reject_extra_flags(
                 &values,
                 &flags,
                 false,
                 matches!(subcommand, "status" | "peers"),
             )?;
-            let target = Target {
-                data_dir: dirs::resolve_data_dir(data_dir_flag.as_deref())?,
-            };
+            let target = Target::resolve(data_dir_flag.as_deref())?;
             Ok(match subcommand {
                 "status" => Command::Status(target, values.remove("--node")),
                 "stop" => Command::Stop(target),
+                "menu" | "ui" => Command::Menu(target),
                 _ => Command::Peers(target, values.remove("--node")),
             })
         }
@@ -199,9 +213,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
             if !values.is_empty() {
                 return Err(format!("unconsumed arguments: {:?}", values.keys()));
             }
-            let target = Target {
-                data_dir: dirs::resolve_data_dir(data_dir_flag.as_deref())?,
-            };
+            let target = Target::resolve(data_dir_flag.as_deref())?;
             Ok(Command::Pair(target, PathBuf::from(code_file)))
         }
         other => Err(format!("unknown subcommand: {other}\n{}", usage())),
