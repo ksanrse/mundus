@@ -97,6 +97,12 @@ At bring-up the node verifies the bundle against the catalog digests and each
 `connector.json` `entrySha256` before installing, exactly like the local
 install path below.
 
+**Recorded remainder:** the macOS server shipment (`desktop/install-macos-server.sh`,
+packed by `desktop/scripts/build-server-tarball-macos.mjs`) does not carry the
+bundle yet — it was outside the packaging slice that added the Linux and
+Windows shipments above. A macOS node therefore resolves no bundled packages
+until that shipment is wired the same way.
+
 ## The in-node runtime
 
 `runtime/crates/mundus-connectors` is the connector runtime inside the node
