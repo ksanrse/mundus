@@ -52,6 +52,8 @@ pub mod hosts;
 pub mod install_cleanup;
 pub mod installer;
 pub mod legacy_sweep;
+#[cfg(target_os = "macos")]
+pub mod macos_cli_shim;
 pub mod macos_dock;
 pub mod manager_api;
 pub mod protocol_usage;
