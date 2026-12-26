@@ -20,7 +20,8 @@ use mundus_node::shutdown::{CLI_STOP_TIMEOUT, GRACEFUL_SHUTDOWN_BUDGET};
 
 use crate::client::ControlClient;
 use crate::config::{Command, Target};
-use crate::presence::{self, Presence};
+use crate::engine_client::{self, TargetResolution};
+use crate::presence;
 
 pub(crate) async fn execute(command: Command) -> Result<ExitCode, String> {
     match command {
@@ -31,6 +32,7 @@ pub(crate) async fn execute(command: Command) -> Result<ExitCode, String> {
         },
         Command::Stop(target) => stop(&target).await,
         Command::Pair(target, code_file) => pair(&target, &code_file).await,
+        Command::Menu(target) => crate::menu::run(&target).await,
         Command::Run(_) | Command::Help => {
             Err("internal error: expected a client subcommand".to_string())
         }
@@ -72,13 +74,14 @@ fn not_running(
     Ok(ExitCode::from(3))
 }
 
-/// Discover the running server, or report not-running (exit 3). Shared with
-/// the `peers` subcommand ([`crate::peers`]).
+/// Discover the running local target (`mundus-server` or desktop
+/// `mundus-engine`), or report not-running (exit 3).
 pub(crate) fn discover(target: &Target) -> Result<Result<ControlClient, ExitCode>, String> {
-    match presence::check(&target.data_dir)? {
-        Presence::NotRunning => Ok(Err(not_running(target, None)?)),
-        Presence::Stale(lock) => Ok(Err(not_running(target, Some(&lock))?)),
-        Presence::Running(lock) => Ok(Ok(ControlClient::from_lock(lock))),
+    match engine_client::resolve_target(target)? {
+        TargetResolution::Found(local) => Ok(Ok(ControlClient::from_target(local))),
+        TargetResolution::NotRunning { stale_server, .. } => {
+            Ok(Err(not_running(target, stale_server.as_ref())?))
+        }
     }
 }
 
@@ -178,6 +181,9 @@ async fn stop(target: &Target) -> Result<ExitCode, String> {
         Ok(client) => client,
         Err(code) => return Ok(code),
     };
+    if client.target().is_engine() {
+        return Err("mundus-server is not running (desktop mundus-engine is active — stop it from the Mundus desktop app or tray)".to_string());
+    }
     client.post("/v1/admin/shutdown", &json!({})).await?;
     // Confirm the graceful stop: the server removes its lock file during
     // shutdown, after the Mundus Core writer has closed. The deadline safely exceeds

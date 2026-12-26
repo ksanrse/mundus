@@ -25,6 +25,8 @@
 mod client;
 mod commands;
 mod config;
+mod engine_client;
+mod menu;
 mod node_ops;
 mod peers;
 mod presence;

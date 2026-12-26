@@ -17,8 +17,6 @@ use std::process::ExitCode;
 
 use serde_json::{json, Value};
 
-use mundus_node::dirs;
-
 use crate::client::ControlClient;
 use crate::commands::discover;
 use crate::config::{Command, Target};
@@ -41,11 +39,7 @@ pub(crate) fn parse(
     ) {
         return Ok(None);
     }
-    let target = || -> Result<Target, String> {
-        Ok(Target {
-            data_dir: dirs::resolve_data_dir(data_dir_flag)?,
-        })
-    };
+    let target = || -> Result<Target, String> { Target::resolve(data_dir_flag) };
     let command = match (first.as_str(), rest) {
         ("sync", [sub]) => {
             let node = take_node(values)?;
