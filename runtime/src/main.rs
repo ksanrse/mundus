@@ -497,9 +497,8 @@ async fn setup() -> Result<SetupState, DynError> {
     // version, the profile, databases, backups and running processes are
     // never touched; a dev build launched from target/ never matches the
     // install layout and scans nothing. Runs under the singleton, after the
-    // temp sweep. Replaces the unconditional
-    // `engine_versions::prune_self_install` startup call — see
-    // docs/engine-version-cleanup.md.
+    // temp sweep. Replaces the former unconditional engine_versions
+    // startup prune (function removed) — see docs/engine-version-cleanup.md.
     if let Some(report) = engine::install_cleanup::startup_pass(&lock_dir) {
         report.log_summary();
     }
