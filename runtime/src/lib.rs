@@ -49,6 +49,7 @@ pub mod engine_settings;
 pub mod engine_supervisor;
 pub mod engine_versions;
 pub mod hosts;
+pub mod install_cleanup;
 pub mod installer;
 pub mod legacy_sweep;
 pub mod macos_dock;

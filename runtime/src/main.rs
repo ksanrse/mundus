@@ -491,21 +491,16 @@ async fn setup() -> Result<SetupState, DynError> {
         }
     }
 
-    // prune superseded `versions/<v>` dirs — current + one previous
-    // are kept for rollback. Runs under the singleton, after the temp sweep;
-    // a dev build launched from target/ never matches the install layout and
-    // prunes nothing.
-    if let Some(report) = engine::engine_versions::prune_self_install() {
-        if !report.is_idle() {
-            tracing::info!(
-                removed = ?report.removed,
-                freed_bytes = report.removed_bytes,
-                skipped = ?report.skipped,
-                kept_newer = ?report.kept_newer,
-                failed = report.failed,
-                "pruned old engine versions"
-            );
-        }
+    // Safe cleanup of confirmed-outdated `versions/<v>` dirs — DRY-RUN by
+    // default (one summary line in the log); deletion only behind the
+    // explicit opt-in MUNDUS_CLEANUP_OLD_VERSIONS=1. Current + one rollback
+    // version, the profile, databases, backups and running processes are
+    // never touched; a dev build launched from target/ never matches the
+    // install layout and scans nothing. Runs under the singleton, after the
+    // temp sweep. Replaces the former unconditional engine_versions
+    // startup prune (function removed) — see docs/engine-version-cleanup.md.
+    if let Some(report) = engine::install_cleanup::startup_pass(&lock_dir) {
+        report.log_summary();
     }
 
     let db_path = std::env::var("MUNDUS_DB_PATH")
