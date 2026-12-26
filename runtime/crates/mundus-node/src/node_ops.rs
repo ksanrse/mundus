@@ -24,6 +24,18 @@
 //!   data `input {fileName, text}` relayed verbatim to the target entry's
 //!   `main(input)`; run-by-id-and-version of a package ALREADY INSTALLED on
 //!   the target — no code bytes or paths cross P2P)
+//! - POST `/v1/node/connectors/import/begin`  → `connectors.import.begin`
+//!   (requires `id`+`version`+`fileName`+`totalBytes`; answers
+//!   `{importId, windowBytes}`)
+//! - POST `/v1/node/connectors/import/chunk`  → `connectors.import.chunk`
+//!   (requires `importId`+`seq`+`text`; one window per request, idempotent
+//!   per seq; answers `{ack, receivedBytes}`)
+//! - POST `/v1/node/connectors/import/finish` → `connectors.import.finish`
+//!   (requires `importId`; answers the entry's own result)
+//! - POST `/v1/node/connectors/import/cancel` → `connectors.import.cancel`
+//!   (requires `importId`; answers `{cancelled: true}`)
+//! - POST `/v1/node/connectors/import/status` → `connectors.import.status`
+//!   (requires `importId`; answers `{state, receivedBytes, nextSeq}`)
 //!
 //! Every body carries `"node"` (the target device id) plus the operation's
 //! own fields. The body is a closed contract: unknown top-level fields are
@@ -63,6 +75,11 @@ pub(crate) enum NodeOp {
     DiagStorage,
     DiagConflicts,
     ConnectorsRun,
+    ImportBegin,
+    ImportChunk,
+    ImportFinish,
+    ImportCancel,
+    ImportStatus,
 }
 
 /// The loopback paths, one per operation. The wire op each relays to lives in
@@ -81,6 +98,11 @@ pub(crate) const ROUTES: &[(&str, NodeOp)] = &[
     ("/v1/node/diag/storage", NodeOp::DiagStorage),
     ("/v1/node/diag/conflicts", NodeOp::DiagConflicts),
     ("/v1/node/connectors/run", NodeOp::ConnectorsRun),
+    ("/v1/node/connectors/import/begin", NodeOp::ImportBegin),
+    ("/v1/node/connectors/import/chunk", NodeOp::ImportChunk),
+    ("/v1/node/connectors/import/finish", NodeOp::ImportFinish),
+    ("/v1/node/connectors/import/cancel", NodeOp::ImportCancel),
+    ("/v1/node/connectors/import/status", NodeOp::ImportStatus),
 ];
 
 /// The parameter bag fields the kernel's closed `MgmtParamsWire` accepts.
@@ -99,6 +121,11 @@ const PARAM_FIELDS: &[&str] = &[
     "connector_id",
     "connector_version",
     "input",
+    "import_id",
+    "seq",
+    "text",
+    "file_name",
+    "total_bytes",
 ];
 
 /// The route a path addresses, for the control plane's path dispatch.
@@ -129,6 +156,11 @@ impl NodeOp {
             NodeOp::DiagStorage => "diag.storage",
             NodeOp::DiagConflicts => "diag.conflicts",
             NodeOp::ConnectorsRun => "connectors.run",
+            NodeOp::ImportBegin => "connectors.import.begin",
+            NodeOp::ImportChunk => "connectors.import.chunk",
+            NodeOp::ImportFinish => "connectors.import.finish",
+            NodeOp::ImportCancel => "connectors.import.cancel",
+            NodeOp::ImportStatus => "connectors.import.status",
         }
     }
 
@@ -141,16 +173,36 @@ impl NodeOp {
             NodeOp::PolicySet => &["policy"],
             NodeOp::DiagConflicts => &["object_id"],
             NodeOp::ConnectorsRun => &["connector_id", "connector_version"],
+            NodeOp::ImportBegin => &[
+                "connector_id",
+                "connector_version",
+                "file_name",
+                "total_bytes",
+            ],
+            NodeOp::ImportChunk => &["import_id", "seq", "text"],
+            NodeOp::ImportFinish | NodeOp::ImportCancel | NodeOp::ImportStatus => &["import_id"],
             _ => &[],
         }
     }
 
     /// Body-field aliases this operation accepts on top of the wire names,
     /// normalized into the parameter bag before the relay. `connectors.run`
-    /// takes the short `id`/`version` pair the local run route uses.
+    /// takes the short `id`/`version` pair the local run route uses; the
+    /// import ops take the manager's camelCase names (`importId`,
+    /// `fileName`, `totalBytes`).
     fn body_aliases(self) -> &'static [(&'static str, &'static str)] {
         match self {
             NodeOp::ConnectorsRun => &[("id", "connector_id"), ("version", "connector_version")],
+            NodeOp::ImportBegin => &[
+                ("id", "connector_id"),
+                ("version", "connector_version"),
+                ("fileName", "file_name"),
+                ("totalBytes", "total_bytes"),
+            ],
+            NodeOp::ImportChunk
+            | NodeOp::ImportFinish
+            | NodeOp::ImportCancel
+            | NodeOp::ImportStatus => &[("importId", "import_id")],
             _ => &[],
         }
     }
@@ -237,7 +289,9 @@ fn build_params(op: NodeOp, body: &Value) -> Result<Value, RouteError> {
         params.insert((*field).to_string(), value.clone());
     }
     // Normalize the operation's body-field aliases into the wire names (the
-    // wire name wins when both are present).
+    // wire name wins when both are present). The alias value is validated
+    // against the WIRE field's type, so a numeric alias like `totalBytes`
+    // passes while `id`/`version` still require strings.
     for (alias, wire) in op.body_aliases() {
         if params.contains_key(*wire) {
             continue;
@@ -248,7 +302,7 @@ fn build_params(op: NodeOp, body: &Value) -> Result<Value, RouteError> {
         if value.is_null() {
             continue;
         }
-        if !value.is_string() {
+        if !field_type_ok(wire, value) {
             return Err((
                 StatusCode::BAD_REQUEST,
                 format!("field '{alias}' has the wrong type"),
@@ -277,6 +331,37 @@ fn build_params(op: NodeOp, body: &Value) -> Result<Value, RouteError> {
                 .map_err(|message| (StatusCode::BAD_REQUEST, message))?;
         }
     }
+    // Streaming import (contract v3): the same fail-fast gate for the
+    // data-only import fields — the kernel matrix re-checks authoritatively
+    // on the target and the host seam re-checks as defense in depth.
+    let bad_request = |message: String| (StatusCode::BAD_REQUEST, message);
+    match op {
+        NodeOp::ImportBegin => {
+            if let Some(name) = params.get("file_name").and_then(Value::as_str) {
+                domain::sync_contracts::wire::validate_import_file_name(name)
+                    .map_err(bad_request)?;
+            }
+            if let Some(total) = params.get("total_bytes").and_then(Value::as_u64) {
+                domain::sync_contracts::wire::validate_import_total_bytes(total)
+                    .map_err(bad_request)?;
+            }
+        }
+        NodeOp::ImportChunk => {
+            if let Some(import_id) = params.get("import_id").and_then(Value::as_str) {
+                domain::sync_contracts::wire::validate_import_id(import_id).map_err(bad_request)?;
+            }
+            if let Some(text) = params.get("text").and_then(Value::as_str) {
+                domain::sync_contracts::wire::validate_import_chunk_text(text)
+                    .map_err(bad_request)?;
+            }
+        }
+        NodeOp::ImportFinish | NodeOp::ImportCancel | NodeOp::ImportStatus => {
+            if let Some(import_id) = params.get("import_id").and_then(Value::as_str) {
+                domain::sync_contracts::wire::validate_import_id(import_id).map_err(bad_request)?;
+            }
+        }
+        _ => {}
+    }
     Ok(Value::Object(params))
 }
 
@@ -287,6 +372,7 @@ fn field_type_ok(field: &str, value: &Value) -> bool {
         "bindings" => value.is_array(),
         "policy" => value.is_object(),
         "input" => value.is_object(),
+        "seq" | "total_bytes" => value.is_u64(),
         _ => value.is_string(),
     }
 }

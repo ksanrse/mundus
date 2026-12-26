@@ -32,6 +32,31 @@ fn every_route_maps_to_its_wire_op() {
             NodeOp::ConnectorsRun,
             "connectors.run",
         ),
+        (
+            "/v1/node/connectors/import/begin",
+            NodeOp::ImportBegin,
+            "connectors.import.begin",
+        ),
+        (
+            "/v1/node/connectors/import/chunk",
+            NodeOp::ImportChunk,
+            "connectors.import.chunk",
+        ),
+        (
+            "/v1/node/connectors/import/finish",
+            NodeOp::ImportFinish,
+            "connectors.import.finish",
+        ),
+        (
+            "/v1/node/connectors/import/cancel",
+            NodeOp::ImportCancel,
+            "connectors.import.cancel",
+        ),
+        (
+            "/v1/node/connectors/import/status",
+            NodeOp::ImportStatus,
+            "connectors.import.status",
+        ),
     ];
     assert_eq!(ROUTES.len(), expected.len());
     for (path, op, wire) in expected {
@@ -202,4 +227,156 @@ fn connectors_run_input_shape_and_limit_are_enforced_at_the_route() {
         .expect_err("over-limit input refused");
     assert_eq!(error.0, StatusCode::BAD_REQUEST);
     assert!(error.1.contains("1 MiB limit"), "{}", error.1);
+}
+
+#[test]
+fn import_routes_normalize_the_manager_body_shape() {
+    // begin: the manager's camelCase body normalizes onto the wire names.
+    let params = build_params(
+        NodeOp::ImportBegin,
+        &body(json!({
+            "node": "b",
+            "id": "importer",
+            "version": "1.0.0",
+            "fileName": "workouts.csv",
+            "totalBytes": 1048576
+        })),
+    )
+    .expect("import begin params build");
+    assert_eq!(params["connector_id"], "importer");
+    assert_eq!(params["connector_version"], "1.0.0");
+    assert_eq!(params["file_name"], "workouts.csv");
+    assert_eq!(params["total_bytes"], json!(1048576));
+
+    // chunk: importId normalizes; seq and text pass through.
+    let params = build_params(
+        NodeOp::ImportChunk,
+        &body(json!({
+            "node": "b",
+            "importId": "imp-1",
+            "seq": 3,
+            "text": "run,1500\n"
+        })),
+    )
+    .expect("import chunk params build");
+    assert_eq!(params["import_id"], "imp-1");
+    assert_eq!(params["seq"], json!(3));
+    assert_eq!(params["text"], "run,1500\n");
+
+    // finish/cancel/status carry only the import id.
+    for op in [
+        NodeOp::ImportFinish,
+        NodeOp::ImportCancel,
+        NodeOp::ImportStatus,
+    ] {
+        let params = build_params(op, &body(json!({ "node": "b", "importId": "imp-1" })))
+            .expect("session op params build");
+        assert_eq!(params["import_id"], "imp-1");
+        assert!(params.get("seq").is_none());
+    }
+}
+
+#[test]
+fn import_routes_enforce_required_fields_and_types() {
+    // Missing required fields are client errors before any relay.
+    for (op, body_value) in [
+        (
+            NodeOp::ImportBegin,
+            json!({ "node": "b", "id": "importer" }),
+        ),
+        (
+            NodeOp::ImportChunk,
+            json!({ "node": "b", "importId": "imp-1" }),
+        ),
+        (NodeOp::ImportFinish, json!({ "node": "b" })),
+        (NodeOp::ImportCancel, json!({ "node": "b" })),
+        (NodeOp::ImportStatus, json!({ "node": "b" })),
+    ] {
+        let error = build_params(op, &body(body_value)).expect_err("missing field refused");
+        assert_eq!(error.0, StatusCode::BAD_REQUEST);
+    }
+    // Wrong types: numeric fields must be non-negative integers, text a
+    // string.
+    let error = build_params(
+        NodeOp::ImportChunk,
+        &body(json!({ "node": "b", "importId": "imp-1", "seq": "0", "text": "x" })),
+    )
+    .expect_err("a string seq is refused");
+    assert_eq!(error.0, StatusCode::BAD_REQUEST);
+    let error = build_params(
+        NodeOp::ImportBegin,
+        &body(json!({
+            "node": "b", "id": "i", "version": "1.0.0",
+            "fileName": "a.csv", "totalBytes": "big"
+        })),
+    )
+    .expect_err("a string totalBytes is refused");
+    assert_eq!(error.0, StatusCode::BAD_REQUEST);
+}
+
+#[test]
+fn import_routes_fail_fast_on_limits_and_shapes() {
+    // Over the 256 KiB window: refused at the route, naming the window.
+    let over_window = build_params(
+        NodeOp::ImportChunk,
+        &body(json!({
+            "node": "b",
+            "importId": "imp-1",
+            "seq": 0,
+            "text": "x".repeat(
+                domain::sync_contracts::wire::CONNECTOR_IMPORT_WINDOW_BYTES + 1
+            )
+        })),
+    )
+    .expect_err("over-window text refused");
+    assert_eq!(over_window.0, StatusCode::BAD_REQUEST);
+    assert!(
+        over_window.1.contains("256 KiB window"),
+        "{}",
+        over_window.1
+    );
+
+    // Over the 512 MiB spool cap at begin.
+    let over_cap = build_params(
+        NodeOp::ImportBegin,
+        &body(json!({
+            "node": "b",
+            "id": "importer",
+            "version": "1.0.0",
+            "fileName": "big.csv",
+            "totalBytes": domain::sync_contracts::wire::CONNECTOR_IMPORT_TOTAL_BYTES_CAP + 1
+        })),
+    )
+    .expect_err("over-cap totalBytes refused");
+    assert_eq!(over_cap.0, StatusCode::BAD_REQUEST);
+    assert!(over_cap.1.contains("512 MiB spool cap"), "{}", over_cap.1);
+
+    // A path-like file name or import id is refused as a client error.
+    let path_name = build_params(
+        NodeOp::ImportBegin,
+        &body(json!({
+            "node": "b", "id": "importer", "version": "1.0.0",
+            "fileName": "../etc/passwd", "totalBytes": 10
+        })),
+    )
+    .expect_err("a path-like fileName refused");
+    assert_eq!(path_name.0, StatusCode::BAD_REQUEST);
+    let bad_id = build_params(
+        NodeOp::ImportStatus,
+        &body(json!({ "node": "b", "importId": "../escape" })),
+    )
+    .expect_err("a path-like importId refused");
+    assert_eq!(bad_id.0, StatusCode::BAD_REQUEST);
+
+    // Exactly at the window and cap passes the route gate.
+    assert!(build_params(
+        NodeOp::ImportChunk,
+        &body(json!({
+            "node": "b",
+            "importId": "imp-1",
+            "seq": 0,
+            "text": "x".repeat(domain::sync_contracts::wire::CONNECTOR_IMPORT_WINDOW_BYTES)
+        })),
+    )
+    .is_ok());
 }

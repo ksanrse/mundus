@@ -70,6 +70,29 @@ pub struct MgmtParamsWire {
     /// sides of the channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<Value>,
+    /// `connectors.import.*`: the target-issued import session id
+    /// (returned by `connectors.import.begin`, carried by every other
+    /// import op). Validated by `validate_import_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_id: Option<String>,
+    /// `connectors.import.chunk`: the window sequence number, starting at
+    /// 0. Acks are idempotent per seq — a re-send of an applied seq is a
+    /// no-op.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    /// `connectors.import.chunk`: the window's data text (UTF-8, at most
+    /// `CONNECTOR_IMPORT_WINDOW_BYTES`). Data only — never code or paths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// `connectors.import.begin`: the import file's name — a label for the
+    /// entry, never a filesystem path. Validated by
+    /// `validate_import_file_name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
+    /// `connectors.import.begin`: the declared total size in bytes, capped
+    /// at `CONNECTOR_IMPORT_TOTAL_BYTES_CAP` (the target's disk spool cap).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
 }
 
 /// The maximum UTF-8 byte length of `connectors.run` input `text` (1 MiB).
@@ -198,6 +221,11 @@ mod tests {
             connector_id: Some("hello".to_string()),
             connector_version: Some("0.1.0".to_string()),
             input: Some(serde_json::json!({"fileName": "a.csv", "text": "x"})),
+            import_id: Some("imp-1".to_string()),
+            seq: Some(3),
+            text: Some("chunk".to_string()),
+            file_name: Some("a.csv".to_string()),
+            total_bytes: Some(1024),
         };
         let raw = serde_json::to_string(&params).expect("params serialize");
         assert_eq!(

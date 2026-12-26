@@ -209,5 +209,9 @@ pub(super) async fn handle_message(
 mod tests;
 
 #[cfg(test)]
+#[path = "mgmt_import_tests.rs"]
+mod import_tests;
+
+#[cfg(test)]
 #[path = "mgmt_target_tests.rs"]
 mod target_tests;

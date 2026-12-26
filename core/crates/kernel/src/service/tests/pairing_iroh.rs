@@ -389,6 +389,7 @@ async fn cancel_pairing_clears_responder_prompt() {
 }
 
 mod accept_pairing;
+mod connectors_import;
 mod connectors_run;
 mod failure_cases;
 mod mgmt_pause_resume;

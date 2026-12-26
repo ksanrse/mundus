@@ -15,6 +15,8 @@
 //! file names, same wire shapes, same exit codes.
 
 pub mod config;
+pub mod connector_import;
+pub mod connector_import_vm;
 pub mod connector_writes;
 pub mod connectors;
 pub mod connectors_bundle;
