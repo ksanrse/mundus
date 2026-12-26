@@ -1,4 +1,5 @@
 use super::*;
+use ::domain::sync_contracts::sync_log;
 
 pub(super) async fn handle_message(
     relay: &SyncSession,
@@ -12,7 +13,9 @@ pub(super) async fn handle_message(
                 .apply_task_merge_batch(from_device_id, transport_public_key, batch)
                 .await
             {
-                eprintln!("{TAG} task merge batch rejected from {from_device_id}: {error}");
+                sync_log::emit_error(&format!(
+                    "{TAG} task merge batch rejected from {from_device_id}: {error}"
+                ));
             }
         }
         LanSyncMessage::TaskMergeBatchAck {
@@ -29,7 +32,9 @@ pub(super) async fn handle_message(
                 )
                 .await
             {
-                eprintln!("{TAG} task merge ACK rejected from {from_device_id}: {error}");
+                sync_log::emit_error(&format!(
+                    "{TAG} task merge ACK rejected from {from_device_id}: {error}"
+                ));
             }
         }
         _ => (),

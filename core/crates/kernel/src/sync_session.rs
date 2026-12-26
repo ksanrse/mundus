@@ -26,6 +26,9 @@ mod transport_events;
 mod pairing_retry_tests;
 
 #[cfg(test)]
+mod task_merge_skip_log_tests;
+
+#[cfg(test)]
 mod revoked_device_catchup_tests;
 
 #[cfg(test)]

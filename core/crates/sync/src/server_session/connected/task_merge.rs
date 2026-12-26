@@ -1,6 +1,7 @@
 use super::{ConnectedServerSession, ServerSessionActor};
 use domain::sync_contracts::protocol_negotiation::ProtocolCapability;
 use domain::sync_contracts::session_io::SessionIoSender;
+use domain::sync_contracts::sync_log;
 use domain::sync_contracts::wire::LanSyncMessage;
 
 use crate::task_merge_delivery::prepare_outbound_batch;
@@ -24,7 +25,7 @@ impl ConnectedServerSession {
             Ok(batch) if !actor.is_revoked() => batch,
             Ok(_) => return false,
             Err(error) => {
-                eprintln!("task merge batch preparation failed: {error}");
+                sync_log::emit_error(&format!("task merge batch preparation failed: {error}"));
                 return true;
             }
         };

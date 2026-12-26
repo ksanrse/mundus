@@ -1,6 +1,7 @@
 use super::{ConnectedServerSession, ServerSessionActor};
 use domain::sync_contracts::protocol_negotiation::ProtocolCapability;
 use domain::sync_contracts::session_io::SessionIoSender;
+use domain::sync_contracts::sync_log;
 use domain::sync_contracts::wire::LanSyncMessage;
 
 use crate::{
@@ -263,7 +264,7 @@ impl ConnectedServerSession {
             Ok(ack) if !actor.is_revoked() => ack,
             Ok(_) => return false,
             Err(error) => {
-                eprintln!("task merge batch rejected: {error}");
+                sync_log::emit_error(&format!("task merge batch rejected: {error}"));
                 return true;
             }
         };
@@ -315,7 +316,7 @@ impl ConnectedServerSession {
             Ok(advanced) if !actor.is_revoked() => advanced,
             Ok(_) => return false,
             Err(error) => {
-                eprintln!("task merge batch ACK failed: {error}");
+                sync_log::emit_error(&format!("task merge batch ACK failed: {error}"));
                 return true;
             }
         };

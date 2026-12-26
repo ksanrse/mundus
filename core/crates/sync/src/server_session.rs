@@ -6,6 +6,7 @@ use domain::sync_contracts::protocol_negotiation::{
     ProtocolCapability, ProtocolNegotiationError, ProtocolOffer, ProtocolSelectionTranscript,
     MAX_PROTOCOL_OFFER_VERSIONS,
 };
+use domain::sync_contracts::sync_log;
 use domain::sync_contracts::wire::LanSyncMessage;
 use domain::sync_storage::{CommittedFeedPort, PeerProgressPort, PeerSyncPolicyPort};
 use domain::types::VersionVector;
@@ -187,6 +188,7 @@ pub fn accept_client_hello(
             peer_offer.version_ids(),
         ));
     }
+    sync_log::emit_negotiated_set(&peer_device_id, &negotiated, peer_offer_authenticated);
 
     let (reply_auth_nonce, reply_auth_hmac) = match request.auth_secret.as_deref() {
         Some(secret) => {

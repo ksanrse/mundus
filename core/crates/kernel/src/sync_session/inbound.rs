@@ -5,6 +5,7 @@ use ::domain::sync_contracts::protocol_negotiation::{
     ProtocolNegotiationError, ProtocolOffer, MAX_PROTOCOL_OFFER_VERSIONS,
     SUPPORTED_PROTOCOL_VERSIONS,
 };
+use ::domain::sync_contracts::sync_log;
 use ::domain::sync_contracts::wire::LanSyncMessage;
 use ::sync::protocol::merge_peer_records;
 impl SyncSession {
@@ -186,6 +187,7 @@ impl SyncSession {
                     return;
                 }
 
+                sync_log::emit_negotiated_set(&device_id, &negotiated, offer_authenticated);
                 let was_new = {
                     let mut peers = self.peers.lock().await;
                     let was_new = !peers.contains_key(&device_id);

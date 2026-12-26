@@ -1,8 +1,10 @@
+use domain::sync_contracts::sync_log;
 use domain::sync_policy::PolicyIdentity;
 use domain::sync_storage::PeerSyncPolicyPort;
 use domain::task_merge::{TaskMergeDeliveryPort, TaskMergePrepareError};
 use domain::task_merge_sync::TaskMergeBatch;
 
+const TAG: &str = "[TaskMergeDelivery]";
 const OUTBOUND_BATCH_LIMIT: usize = 100;
 
 pub async fn prepare_outbound_batch<S: PeerSyncPolicyPort + TaskMergeDeliveryPort + ?Sized>(
@@ -13,6 +15,13 @@ pub async fn prepare_outbound_batch<S: PeerSyncPolicyPort + TaskMergeDeliveryPor
         .accepted_policy_identity_for_peer(peer_device_id)
         .await?
     else {
+        // A peer with no accepted policy identity never receives task merge
+        // batches; say so (rate-limited) instead of no-op silently.
+        sync_log::emit_rate_limited(
+            &format!("task-merge-delivery:{peer_device_id}:no_policy_identity"),
+            sync_log::DEFAULT_WINDOW,
+            &format!("{TAG} batch skipped for {peer_device_id}: reasons=no_policy_identity"),
+        );
         return Ok(None);
     };
 
@@ -21,7 +30,14 @@ pub async fn prepare_outbound_batch<S: PeerSyncPolicyPort + TaskMergeDeliveryPor
         .await
     {
         Ok(batch) => batch,
-        Err(TaskMergePrepareError::PolicyRejected) => return Ok(None),
+        Err(TaskMergePrepareError::PolicyRejected) => {
+            sync_log::emit_rate_limited(
+                &format!("task-merge-delivery:{peer_device_id}:policy_rejected"),
+                sync_log::DEFAULT_WINDOW,
+                &format!("{TAG} batch skipped for {peer_device_id}: reasons=policy_rejected"),
+            );
+            return Ok(None);
+        }
         Err(TaskMergePrepareError::Failure(error)) => return Err(error),
     };
     let Some(batch) = batch else {
@@ -71,6 +87,7 @@ pub async fn acknowledge_outbound_batch<S: PeerSyncPolicyPort + TaskMergeDeliver
 #[cfg(test)]
 mod tests {
     use super::{acknowledge_outbound_batch, prepare_outbound_batch};
+    use domain::sync_contracts::sync_log;
     use domain::sync_storage::PeerSyncPolicyPort;
     use domain::task_merge::{TaskMergeDeliveryPort, TaskMergePrepareError};
     use domain::{PolicyIdentity, TaskMergeBatch, TaskMergeBatchAck};
@@ -202,5 +219,44 @@ mod tests {
             *storage.acknowledged.lock().unwrap(),
             vec![("batch-1".into(), 1)]
         );
+    }
+
+    static LOG_CAPTURED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    fn capture_log(_level: sync_log::Level, line: &str) {
+        LOG_CAPTURED.lock().unwrap().push(line.to_owned());
+    }
+
+    #[tokio::test]
+    async fn missing_policy_identity_logs_a_rate_limited_reason() {
+        let storage = FakeStorage::new();
+        *storage.identity.lock().unwrap() = None;
+
+        let previous = sync_log::swap_sink(capture_log);
+        let first = prepare_outbound_batch(&storage, "peer").await.unwrap();
+        let second = prepare_outbound_batch(&storage, "peer").await.unwrap();
+        sync_log::swap_sink(previous);
+
+        assert!(first.is_none());
+        assert!(second.is_none());
+        let lines = LOG_CAPTURED.lock().unwrap();
+        assert_eq!(lines.len(), 1, "the repeat inside the window is suppressed");
+        assert!(lines[0].contains("reasons=no_policy_identity"));
+        assert!(lines[0].contains("peer"));
+    }
+
+    #[tokio::test]
+    async fn policy_refusal_logs_a_rate_limited_reason() {
+        let mut storage = FakeStorage::new();
+        storage.reject_policy = true;
+
+        let previous = sync_log::swap_sink(capture_log);
+        prepare_outbound_batch(&storage, "peer").await.unwrap();
+        prepare_outbound_batch(&storage, "peer").await.unwrap();
+        sync_log::swap_sink(previous);
+
+        let lines = LOG_CAPTURED.lock().unwrap();
+        assert_eq!(lines.len(), 1, "the repeat inside the window is suppressed");
+        assert!(lines[0].contains("reasons=policy_rejected"));
     }
 }

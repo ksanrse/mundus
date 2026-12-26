@@ -1,5 +1,6 @@
 use super::mgmt::{MgmtExecutorCallback, MgmtPendingMap, MgmtResponseCache};
 use super::*;
+use ::domain::sync_contracts::sync_log;
 
 impl SyncSession {
     pub fn new(storage: Arc<dyn SyncRuntimeStorage>, config: SyncSessionConfig) -> Arc<Self> {
@@ -222,7 +223,9 @@ impl SyncSession {
             .collect::<Vec<_>>();
         for device_id in peer_ids {
             if let Err(error) = self.pump_task_merge_batch(&device_id).await {
-                eprintln!("{TAG} task merge live send failed for {device_id}: {error}");
+                sync_log::emit_error(&format!(
+                    "{TAG} task merge live send failed for {device_id}: {error}"
+                ));
             }
         }
         Ok(())

@@ -2,6 +2,7 @@ use domain::sync_contracts::protocol_negotiation::{
     validate_protocol_selection, verify_hello_auth_hmac, NegotiatedProtocol, ProtocolCapability,
     ProtocolNegotiationError, ProtocolOffer,
 };
+use domain::sync_contracts::sync_log;
 use domain::sync_contracts::wire::LanSyncMessage;
 
 #[derive(Clone, Copy)]
@@ -110,6 +111,11 @@ pub fn accept_server_hello(
     {
         return Err(ServerHelloRejection::MissingRegistryHistory);
     }
+
+    // validate_protocol_selection verifies the selection proof only when
+    // both the secret and the HMAC were present; it errs otherwise.
+    let authenticated = request.auth_secret.is_some() && negotiation_hmac.is_some();
+    sync_log::emit_negotiated_set(&device_id, &protocol, authenticated);
 
     Ok(AcceptedServerHello {
         device_id,

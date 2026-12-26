@@ -318,3 +318,112 @@ fn pairing_auth_signal_survives_offer_validation_and_round_trips() {
         .supported_capabilities
         .contains(PAIRING_NEGOTIATION_AUTH_V1));
 }
+
+static LOG_CAPTURED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn capture_log(_level: crate::sync_contracts::sync_log::Level, line: &str) {
+    LOG_CAPTURED.lock().unwrap().push(line.to_owned());
+}
+
+#[test]
+fn negotiated_set_log_lists_capability_names_and_auth_flag() {
+    let local = offer(Some(&[1]), &[REGISTRY_HISTORY_V1, TASK_MERGE_BOOTSTRAP_V2]);
+    let remote = offer(Some(&[1]), &[REGISTRY_HISTORY_V1, TASK_MERGE_BOOTSTRAP_V2]);
+    let protocol = negotiate_protocol(&local, &remote, true).unwrap();
+
+    let previous = crate::sync_contracts::sync_log::swap_sink(capture_log);
+    crate::sync_contracts::sync_log::emit_negotiated_set("peer-device", &protocol, true);
+    // A repeat inside the window is suppressed.
+    crate::sync_contracts::sync_log::emit_negotiated_set("peer-device", &protocol, true);
+    crate::sync_contracts::sync_log::swap_sink(previous);
+
+    let lines = LOG_CAPTURED.lock().unwrap();
+    assert_eq!(lines.len(), 1);
+    let line = &lines[0];
+    assert!(line.contains("registry_history_v1"));
+    assert!(line.contains("task_merge_bootstrap_v2"));
+    assert!(line.contains("auth=true"));
+    assert!(line.contains("peer-device"));
+}
+
+#[test]
+fn negotiated_set_log_never_contains_secret_material() {
+    const CANARY_SECRET: &str = "canary-secret-value-9f8e7d6c";
+    let initiator = offer(Some(&[1]), &[DURABLE_RECEIPT_ACK_V1]);
+    let responder = offer(Some(&[1]), &[DURABLE_RECEIPT_ACK_V1]);
+    let selected = negotiate_protocol(&initiator, &responder, true).unwrap();
+    let selected_ids = selected
+        .capabilities
+        .iter()
+        .map(|capability| capability.wire_id().to_owned())
+        .collect::<Vec<_>>();
+    let transcript = ProtocolSelectionTranscript {
+        space_id: "space",
+        initiator_device_id: "initiator",
+        responder_device_id: "responder",
+        initiator_nonce: "nonce-a",
+        responder_nonce: "nonce-b",
+        initiator_offer: &initiator,
+        responder_offer: &responder,
+        selection: &selected,
+    };
+    let proof = compute_negotiation_selection_hmac(CANARY_SECRET, &transcript);
+
+    let validated = validate_protocol_selection(
+        &initiator,
+        selected.version,
+        Some(&responder.version_ids()),
+        Some(&responder.capability_ids()),
+        Some(&selected_ids),
+        Some(CANARY_SECRET),
+        "space",
+        "initiator",
+        "responder",
+        Some("nonce-a"),
+        Some("nonce-b"),
+        Some(&proof),
+    )
+    .unwrap();
+
+    let previous = crate::sync_contracts::sync_log::swap_sink(capture_log);
+    crate::sync_contracts::sync_log::emit_negotiated_set("responder", &validated, true);
+    crate::sync_contracts::sync_log::swap_sink(previous);
+
+    let lines = LOG_CAPTURED.lock().unwrap();
+    assert_eq!(lines.len(), 1);
+    let line = &lines[0];
+    assert!(!line.contains(CANARY_SECRET));
+    assert!(!line.contains(proof.as_str()));
+    assert!(!line.contains("nonce-a"));
+    assert!(line.contains("durable_receipt_ack_v1"));
+    assert!(line.contains("auth=true"));
+}
+
+#[test]
+fn legacy_selection_logs_an_empty_capability_set() {
+    let local = ProtocolOffer::current_with_registry_history(true);
+    let validated = validate_protocol_selection(
+        &local,
+        1,
+        None,
+        None,
+        None,
+        None,
+        "space",
+        "initiator",
+        "responder",
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+
+    let previous = crate::sync_contracts::sync_log::swap_sink(capture_log);
+    crate::sync_contracts::sync_log::emit_negotiated_set("legacy-peer", &validated, false);
+    crate::sync_contracts::sync_log::swap_sink(previous);
+
+    let lines = LOG_CAPTURED.lock().unwrap();
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].contains("caps=[]"));
+    assert!(lines[0].contains("auth=false"));
+}

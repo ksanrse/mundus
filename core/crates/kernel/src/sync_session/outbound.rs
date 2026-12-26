@@ -9,6 +9,7 @@ use ::domain::sync_contracts::protocol_negotiation::{
     compute_hello_auth_hmac, compute_negotiation_offer_hmac, generate_auth_nonce,
     ProtocolCapability, ProtocolOffer,
 };
+use ::domain::sync_contracts::sync_log;
 use ::domain::sync_contracts::wire::{generate_id, LanSyncMessage, PROTOCOL_VERSION};
 use ::sync::protocol::{
     is_usage_entity, merge_usage_cursors, observe_non_usage_entity, should_send_entity,
@@ -213,7 +214,9 @@ impl SyncSession {
         });
 
         if let Err(error) = self.pump_task_merge_batch(peer_device_id).await {
-            eprintln!("{TAG} task merge backfill failed for {peer_device_id}: {error}");
+            sync_log::emit_error(&format!(
+                "{TAG} task merge backfill failed for {peer_device_id}: {error}"
+            ));
         }
     }
 
@@ -236,7 +239,26 @@ impl SyncSession {
             )
         };
         let registry_ready = self.registry_ready_for_connected_peer(peer_device_id).await;
-        if !authenticated || !registry_ready || !supported {
+        let mut skip_reasons = Vec::new();
+        if !authenticated {
+            skip_reasons.push("not_authenticated");
+        }
+        if !registry_ready {
+            skip_reasons.push("registry_not_ready");
+        }
+        if !supported {
+            skip_reasons.push("task_merge_bootstrap_v2_not_negotiated");
+        }
+        if !skip_reasons.is_empty() {
+            // Rate-limited per peer and reason set: the pump runs on every
+            // sync cycle, so an unthrottled line would flood the log while
+            // a permanently skipped channel must still leave a trace.
+            let reasons = skip_reasons.join(",");
+            sync_log::emit_rate_limited(
+                &format!("task-merge-skip:{peer_device_id}:{reasons}"),
+                sync_log::DEFAULT_WINDOW,
+                &format!("{TAG} task merge skip for {peer_device_id}: reasons={reasons}"),
+            );
             return Ok(());
         }
         let Some(batch) = ::sync::task_merge_delivery::prepare_outbound_batch(
