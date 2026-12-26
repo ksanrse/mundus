@@ -1,10 +1,10 @@
 //! The `mundus` SDK global exposed inside a connector VM.
 //!
 //! The SDK is an allowlist, not a RPC bridge: JS can reach only the
-//! operations in [`SDK_OPERATIONS`], each mapped to one kernel operation
-//! with an access kind, and every call is additionally checked against the
-//! connector manifest's declared `permissions`. There is no path from JS
-//! to an arbitrary kernel operation, and no filesystem/network/OS access.
+//! operations in [`SDK_OPERATIONS`], each mapped to one host operation with
+//! an access kind, and every call is additionally checked against the
+//! connector manifest's declared `permissions`. There is no path from JS to
+//! an arbitrary kernel operation, and no filesystem/network/OS access.
 //!
 //! Write operations go through [`HostOps::call_write`]: the host validates
 //! the payload against the domain type schema before dispatch — a
@@ -24,6 +24,15 @@
 //! The host owns the write envelope (type version, createdAt/updatedAt) and
 //! validates `props` against the domain schema — `core.workout` requires
 //! `activity`, `startedAt`, `durationSec`, `source`, `sourceId`.
+//!
+//! Import staging (`mundus.import.stage`) is a host-side op, not a kernel
+//! write: it appends per-row records `{seq, identityKey, payload}` to the
+//! import session's stage spool and is gated by the SAME manifest permission
+//! as `objects.upsert`. It is exposed in the JS prelude ONLY in
+//! import-session VMs ([`crate::SdkOptions::expose_import_stage`]); one-shot
+//! runs leave `mundus.import` undefined so entries fall back to the legacy
+//! direct `mundus.objects.upsert`. Records are domain-validated at publish
+//! time, never at stage time.
 
 use serde_json::Value;
 
@@ -34,29 +43,63 @@ use crate::host::HostOps;
 pub enum SdkAccess {
     Read,
     Write,
+    /// Host-side import staging: appends records to the import session's
+    /// stage spool. Not a kernel write and not domain-validated at stage
+    /// time — validation happens when the host publishes the batch.
+    ImportStage,
 }
 
-/// The SDK allowlist: `(sdk operation, kernel operation, access)` triples.
+/// The SDK allowlist: `(sdk operation, host operation, access, required
+/// manifest permission)` tuples.
 ///
-/// The JS-facing name and the kernel operation name coincide today; the
-/// table exists so the two can diverge deliberately later.
-pub const SDK_OPERATIONS: &[(&str, &str, SdkAccess)] = &[
-    ("objects.list", "objects.list", SdkAccess::Read),
-    ("kv.get", "kv.get", SdkAccess::Read),
-    ("time.running", "time.running", SdkAccess::Read),
-    ("objects.upsert", "objects.upsert", SdkAccess::Write),
+/// The JS-facing name and the host operation name coincide today; the table
+/// exists so the two can diverge deliberately later. `import.stage` is
+/// gated by the same manifest permission as `objects.upsert`: a connector
+/// allowed to write workouts may stage import rows for the atomic publish
+/// at finish.
+pub const SDK_OPERATIONS: &[(&str, &str, SdkAccess, &str)] = &[
+    (
+        "objects.list",
+        "objects.list",
+        SdkAccess::Read,
+        "objects.list",
+    ),
+    ("kv.get", "kv.get", SdkAccess::Read, "kv.get"),
+    (
+        "time.running",
+        "time.running",
+        SdkAccess::Read,
+        "time.running",
+    ),
+    (
+        "objects.upsert",
+        "objects.upsert",
+        SdkAccess::Write,
+        "objects.upsert",
+    ),
+    (
+        "import.stage",
+        "import.stage",
+        SdkAccess::ImportStage,
+        "objects.upsert",
+    ),
 ];
 
 /// The JS prelude that builds the `mundus` global over the raw dispatch
 /// function, then removes the raw function from the global scope so
 /// connector code cannot call it directly.
+///
+/// `mundus.import.stage` is added only when the host set
+/// `__mundusExposeImportStage` before evaluating this prelude
+/// (import-session VMs); the flag is consumed and deleted here, so one-shot
+/// runs never see `mundus.import` at all.
 pub const SDK_PRELUDE: &str = r#"
 globalThis.mundus = (() => {
   const dispatch = globalThis.__mundusDispatch;
   delete globalThis.__mundusDispatch;
   const call = (operation, params) =>
     JSON.parse(dispatch(operation, JSON.stringify(params ?? {})));
-  return {
+  const api = {
     objects: {
       list: (params) => call("objects.list", params),
       upsert: (object) => call("objects.upsert", object),
@@ -64,6 +107,11 @@ globalThis.mundus = (() => {
     kv: { get: (key) => call("kv.get", { key }) },
     time: { running: (params) => call("time.running", params) },
   };
+  if (globalThis.__mundusExposeImportStage === true) {
+    delete globalThis.__mundusExposeImportStage;
+    api.import = { stage: (payload) => call("import.stage", payload) };
+  }
+  return api;
 })();
 "#;
 
@@ -79,17 +127,20 @@ pub fn dispatch_sdk_call(
     operation: &str,
     params_json: &str,
 ) -> Result<String, String> {
-    let Some(&(_, kernel_operation, access)) = SDK_OPERATIONS
+    let Some(&(_, host_operation, access, required_permission)) = SDK_OPERATIONS
         .iter()
-        .find(|(sdk_operation, _, _)| *sdk_operation == operation)
+        .find(|(sdk_operation, ..)| *sdk_operation == operation)
     else {
         return Err(format!(
             "operation {operation:?} is not in the connector SDK allowlist"
         ));
     };
-    if !permissions.iter().any(|permission| permission == operation) {
+    if !permissions
+        .iter()
+        .any(|permission| permission == required_permission)
+    {
         return Err(format!(
-            "connector {connector_id:?} has not declared permission {operation:?}"
+            "connector {connector_id:?} has not declared permission {required_permission:?}"
         ));
     }
     let params: Value = serde_json::from_str(params_json)
@@ -99,10 +150,11 @@ pub fn dispatch_sdk_call(
         other => other,
     };
     let result = match access {
-        SdkAccess::Read => host.call(kernel_operation, params),
-        SdkAccess::Write => host.call_write(kernel_operation, params),
+        SdkAccess::Read => host.call(host_operation, params),
+        SdkAccess::Write => host.call_write(host_operation, params),
+        SdkAccess::ImportStage => host.call_import_stage(host_operation, params),
     }
-    .map_err(|message| format!("host operation {kernel_operation:?} failed: {message}"))?;
+    .map_err(|message| format!("host operation {host_operation:?} failed: {message}"))?;
     serde_json::to_string(&result)
-        .map_err(|error| format!("host result for {kernel_operation:?} is not JSON: {error}"))
+        .map_err(|error| format!("host result for {host_operation:?} is not JSON: {error}"))
 }

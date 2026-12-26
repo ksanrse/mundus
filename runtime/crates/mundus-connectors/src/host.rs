@@ -27,4 +27,18 @@ pub trait HostOps: Send + Sync {
     fn call_write(&self, operation: &str, _params: Value) -> Result<Value, String> {
         Err(format!("host refuses write operation {operation:?}"))
     }
+
+    /// Stage import records into the host's import-stage spool
+    /// (`mundus.import.stage`, streaming-import sessions only).
+    ///
+    /// The default refuses: hosts opt into staging deliberately, and only
+    /// the persisted VM of a streaming-import session has a stage spool.
+    /// The payload is deliberately NOT domain-validated here — records are
+    /// validated against the domain schema at publish time, when the host
+    /// builds the write envelopes for the atomic batch.
+    fn call_import_stage(&self, operation: &str, _params: Value) -> Result<Value, String> {
+        Err(format!(
+            "host refuses import staging operation {operation:?}"
+        ))
+    }
 }
