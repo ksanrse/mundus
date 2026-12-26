@@ -35,6 +35,8 @@ const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 pub(crate) struct ControlState {
     pub(crate) mundus_core: Arc<MundusCoreHost>,
+    /// The node's connector runtime: local install/list/run routes.
+    pub(crate) connectors: Arc<crate::connectors::NodeConnectorsRuntime>,
     pub(crate) config: Arc<NodeConfig>,
     pub(crate) device_id: String,
     pub(crate) device_name: String,
@@ -71,6 +73,13 @@ pub(crate) enum Route {
     PairAccept,
     PairDecline,
     PairCancel,
+    /// GET `/v1/connectors` — list the connectors installed on this node.
+    ConnectorsList,
+    /// POST `/v1/connectors/install` — install from a local path (the
+    /// human approval act; remote install over P2P is not offered).
+    ConnectorsInstall,
+    /// POST `/v1/connectors/run` — run an installed connector locally.
+    ConnectorsRun,
     Shutdown,
     Metrics,
     TestOps,
@@ -194,6 +203,9 @@ fn route_for(method: Method, path: &str) -> Route {
         "/v1/sync/pair/accept" | "/v1/sync.pair.accept" => "sync.pair.accept",
         "/v1/sync/pair/decline" | "/v1/sync.pair.decline" => "sync.pair.decline",
         "/v1/sync/pair/cancel" | "/v1/sync.pair.cancel" => "sync.pair.cancel",
+        "/v1/connectors" | "/v1/connectors.list" => "connectors.list",
+        "/v1/connectors/install" | "/v1/connectors.install" => "connectors.install",
+        "/v1/connectors/run" | "/v1/connectors.run" => "connectors.run",
         "/v1/admin/shutdown" | "/v1/admin.shutdown" => "admin.shutdown",
         "/v1/diag/metrics" | "/v1/diag.metrics" => "diag.metrics",
         "/v1/test/ops" => "test.ops",
@@ -206,7 +218,9 @@ fn route_for(method: Method, path: &str) -> Route {
 /// operation dispatch so no route is reachable with the wrong method.
 fn method_allowed(route: Route, method: &Method) -> bool {
     match route {
-        Route::Health | Route::Snapshot | Route::Peers | Route::Metrics => method == Method::GET,
+        Route::Health | Route::Snapshot | Route::Peers | Route::Metrics | Route::ConnectorsList => {
+            method == Method::GET
+        }
         Route::PairShow => method == Method::GET || method == Method::POST,
         Route::PairConnect
         | Route::PairAccept
@@ -214,6 +228,8 @@ fn method_allowed(route: Route, method: &Method) -> bool {
         | Route::PairCancel
         | Route::NodeStatus
         | Route::NodeOp(_)
+        | Route::ConnectorsInstall
+        | Route::ConnectorsRun
         | Route::Shutdown
         | Route::TestOps => method == Method::POST,
         Route::NotFound | Route::MethodNotAllowed => false,
@@ -240,6 +256,9 @@ fn route_for_operation(operation: &str) -> Route {
         "sync.pair.accept" => Route::PairAccept,
         "sync.pair.decline" => Route::PairDecline,
         "sync.pair.cancel" => Route::PairCancel,
+        "connectors.list" => Route::ConnectorsList,
+        "connectors.install" => Route::ConnectorsInstall,
+        "connectors.run" => Route::ConnectorsRun,
         "admin.shutdown" => Route::Shutdown,
         "diag.metrics" => Route::Metrics,
         "test.ops" => Route::TestOps,

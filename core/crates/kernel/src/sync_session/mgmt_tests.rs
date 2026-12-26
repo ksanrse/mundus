@@ -24,6 +24,7 @@ fn status_result() -> MgmtResultWire {
         }),
         payload: None,
         error: None,
+        message: None,
     }
 }
 
@@ -187,6 +188,7 @@ fn response_cache_entries_expire() {
         status: None,
         payload: None,
         error: Some("unauthorized".to_string()),
+        message: None,
     };
     cache.insert("device-a", "req-1", result, now);
     assert_eq!(cache.len(), 1);
@@ -219,6 +221,7 @@ fn outcome_maps_wire_results_to_stable_error_codes() {
             status: None,
             payload: Some(serde_json::json!({"accepted": true})),
             error: None,
+            message: None,
         },
     );
     let MgmtOutcome::Ok { result, .. } = payload else {
@@ -235,6 +238,7 @@ fn outcome_maps_wire_results_to_stable_error_codes() {
             status: None,
             payload: None,
             error: Some("rm -rf /".to_string()),
+            message: None,
         },
     );
     assert!(matches!(
@@ -253,6 +257,7 @@ fn outcome_maps_wire_results_to_stable_error_codes() {
             status: None,
             payload: None,
             error: Some("unauthorized".to_string()),
+            message: None,
         },
     );
     assert!(matches!(
@@ -285,6 +290,7 @@ fn outcome_envelope_carries_status_and_payload_keys() {
             status: None,
             payload: Some(serde_json::json!(["device-a"])),
             error: None,
+            message: None,
         },
     );
     let envelope = with_payload.into_json();
@@ -294,4 +300,50 @@ fn outcome_envelope_carries_status_and_payload_keys() {
     let err = MgmtOutcome::err("bad_request", None, "nope".to_string()).into_json();
     assert_eq!(err["ok"], serde_json::json!(false));
     assert_eq!(err["error"], serde_json::json!("bad_request"));
+}
+
+#[test]
+fn parameter_matrix_enforces_the_connector_run_contract() {
+    // `connectors.run` requires the id+version pair and accepts nothing else.
+    assert!(validate_mgmt_params("connectors.run", &MgmtParamsWire::default()).is_err());
+    let id_only = MgmtParamsWire {
+        connector_id: Some("hello".to_string()),
+        ..MgmtParamsWire::default()
+    };
+    assert!(validate_mgmt_params("connectors.run", &id_only).is_err());
+    let both = MgmtParamsWire {
+        connector_id: Some("hello".to_string()),
+        connector_version: Some("0.1.0".to_string()),
+        ..MgmtParamsWire::default()
+    };
+    assert!(validate_mgmt_params("connectors.run", &both).is_ok());
+    // Fields other operations carry are refused here...
+    let smuggled = MgmtParamsWire {
+        device_id: Some("device-b".to_string()),
+        ..both.clone()
+    };
+    assert!(validate_mgmt_params("connectors.run", &smuggled).is_err());
+    // ...and the connector fields are refused on other operations.
+    assert!(validate_mgmt_params("status", &both).is_err());
+    assert!(validate_mgmt_params("sync.peers", &both).is_err());
+    // The id is joined onto the target's install dir: it must be a single
+    // safe path component, so traversal shapes fail as bad_request on both
+    // sides before any handler runs.
+    for bad_id in ["../etc", "..", ".", "Hello", "a/b", "a\\b", ""] {
+        let params = MgmtParamsWire {
+            connector_id: Some(bad_id.to_string()),
+            connector_version: Some("0.1.0".to_string()),
+            ..MgmtParamsWire::default()
+        };
+        assert!(
+            validate_mgmt_params("connectors.run", &params).is_err(),
+            "connector_id {bad_id:?} must be refused"
+        );
+    }
+    let empty_version = MgmtParamsWire {
+        connector_id: Some("hello".to_string()),
+        connector_version: Some(String::new()),
+        ..MgmtParamsWire::default()
+    };
+    assert!(validate_mgmt_params("connectors.run", &empty_version).is_err());
 }

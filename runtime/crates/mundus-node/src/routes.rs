@@ -52,6 +52,9 @@ pub(crate) async fn execute(
         Route::PairAccept => pair_decision(state, body, "sync.pair.accept").await,
         Route::PairDecline => pair_decision(state, body, "sync.pair.decline").await,
         Route::PairCancel => pair_cancel(state).await,
+        Route::ConnectorsList => Ok(state.connectors.list()),
+        Route::ConnectorsInstall => connectors_install(state, body).await,
+        Route::ConnectorsRun => connectors_run(state, body).await,
         Route::Shutdown => {
             let sender = state.shutdown_tx.clone();
             tokio::spawn(async move {
@@ -227,6 +230,31 @@ async fn pair_cancel(state: &ControlState) -> Result<Value, RouteError> {
     // kept — cancelling a replacement attempt must not unpair a working peer.
     *state.pending_peer_ticket.lock().await = None;
     Ok(result)
+}
+
+/// Local connector install (POST `/v1/connectors/install` `{path}`) — the
+/// human approval act on this node. Refusals (unreadable path, invalid
+/// manifest, sha256 mismatch, not-newer update) are client errors.
+async fn connectors_install(state: &ControlState, body: &Value) -> Result<Value, RouteError> {
+    let path = string_field(body, &["path"])
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "path is required".to_string()))?;
+    state
+        .connectors
+        .install(std::path::Path::new(&path))
+        .map_err(|message| (StatusCode::BAD_REQUEST, message))
+}
+
+/// Local connector run (POST `/v1/connectors/run` `{id, input}`): run the
+/// installed connector on this node, passing `input` to its `main`.
+async fn connectors_run(state: &ControlState, body: &Value) -> Result<Value, RouteError> {
+    let id = string_field(body, &["id", "connector_id"])
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "id is required".to_string()))?;
+    let input = body.get("input").cloned().unwrap_or(Value::Null);
+    state
+        .connectors
+        .run_local(&id, input)
+        .await
+        .map_err(|message| (StatusCode::BAD_REQUEST, message))
 }
 
 async fn start_stopped_sync(state: &ControlState) -> Result<Value, String> {

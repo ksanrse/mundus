@@ -55,6 +55,7 @@ use ::net::sync_bind::SyncBind;
 use ::sync::transport_select::{select_transport, TransportChoice};
 
 mod admission;
+mod connector_runtime;
 mod definitions;
 mod runtime;
 mod sync;
@@ -63,6 +64,7 @@ mod sync;
 mod tests;
 
 use self::admission::{AdmissionPermit, RequestAdmission};
+pub use self::connector_runtime::ConnectorRuntimeHost;
 pub(crate) use self::definitions::{
     DataVolumeScope, ObjectWriteSnapshot, Request, StartSyncParams, SyncPolicyRuleInput,
     SyncRuntime, SyncStartParams,
@@ -109,6 +111,10 @@ pub(crate) struct ServiceState {
     backup_gate: TokioMutex<()>,
     /// Host config resolved by the Engine at construction.
     windows_dir: Option<String>,
+    /// The host-wired connector runtime the management executor delegates
+    /// `connectors.run` to (see [`ConnectorRuntimeHost`]). `None` on hosts
+    /// that wire no connector runtime — those targets refuse the operation.
+    connectors: StdMutex<Option<Arc<dyn ConnectorRuntimeHost>>>,
 }
 
 impl ServiceState {
@@ -120,6 +126,7 @@ impl ServiceState {
             sync: TokioMutex::new(None),
             backup_gate: TokioMutex::new(()),
             windows_dir: host_config.windows_dir,
+            connectors: StdMutex::new(None),
         }
     }
 }
@@ -154,6 +161,7 @@ pub struct MundusCoreService {
     worker: Option<std::thread::JoinHandle<()>>,
     panic_count: Arc<AtomicU64>,
     shutdown_deadline: Arc<StdMutex<Option<Instant>>>,
+    state: Arc<ServiceState>,
 }
 
 impl MundusCoreService {
@@ -195,8 +203,21 @@ impl MundusCoreService {
             worker: Some(worker),
             panic_count,
             shutdown_deadline,
+            state,
         };
         Ok(service)
+    }
+
+    /// Wire the host-provided connector runtime ([`ConnectorRuntimeHost`])
+    /// this service's management executor delegates `connectors.run` to.
+    /// Called by the host right after open, before sync starts; the executor
+    /// looks the runtime up per execution, so the wiring may also land later.
+    pub fn set_connector_runtime(&self, runtime: Arc<dyn ConnectorRuntimeHost>) {
+        *self
+            .state
+            .connectors
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(runtime);
     }
 
     /// Execute one request — same ops and semantics as the sidecar's

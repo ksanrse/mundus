@@ -8,13 +8,15 @@
 //! authenticated peer of an admitted registry session that negotiated
 //! `mgmt_v1`; pairing alone grants reachability, not authorization.
 //!
-//! The operation allowlist (`ops.rs`) covers five remote-management families:
+//! The operation allowlist (`ops.rs`) covers six remote-management families:
 //! node state (`status`), sync control (`sync.start`/`sync.stop` for full
 //! lifecycle, `sync.pause`/`sync.resume` for data-plane pause with the
 //! management channel preserved), sync policy (`sync.policy.get`/
 //! `sync.policy.set`), device management and revocation (`sync.peers`,
-//! `sync.pair.decline`, `devices.disable`), and diagnostics (`diag.summary`,
-//! `diag.storage`, `diag.conflicts`). Every operation except `status` and the
+//! `sync.pair.decline`, `devices.disable`), diagnostics (`diag.summary`,
+//! `diag.storage`, `diag.conflicts`), and connector execution
+//! (`connectors.run` — run-by-id-and-version of a package already installed
+//! on the target; no code bytes cross the channel). Every operation except `status` and the
 //! pause flag ops wraps an existing kernel handler through the executor
 //! bridge the service layer wires onto the session; `status` is answered
 //! from the session's own peer table.
@@ -102,11 +104,12 @@ impl MgmtOutcome {
             .copied()
             .find(|known| *known == code)
             .unwrap_or("target_error");
-        Self::err(
-            code,
-            Some(request_id),
-            format!("target {target} answered with error '{code}'"),
-        )
+        let detail = result
+            .message
+            .as_deref()
+            .map(|message| format!("target {target} answered with error '{code}': {message}"))
+            .unwrap_or_else(|| format!("target {target} answered with error '{code}'"));
+        Self::err(code, Some(request_id), detail)
     }
 
     /// The kernel-operation envelope: `ok: true` with the result payloads, or

@@ -27,6 +27,11 @@ fn every_route_maps_to_its_wire_op() {
             NodeOp::DiagConflicts,
             "diag.conflicts",
         ),
+        (
+            "/v1/node/connectors/run",
+            NodeOp::ConnectorsRun,
+            "connectors.run",
+        ),
     ];
     assert_eq!(ROUTES.len(), expected.len());
     for (path, op, wire) in expected {

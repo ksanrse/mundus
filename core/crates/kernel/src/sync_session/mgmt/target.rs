@@ -105,6 +105,7 @@ impl SyncSession {
                     status: Some(self.local_mgmt_status().await),
                     payload: None,
                     error: None,
+                    message: None,
                 };
                 self.cache_and_send_mgmt_result(from_device_id, &request_id, result)
                     .await;
@@ -119,6 +120,7 @@ impl SyncSession {
                     status: None,
                     payload: Some(json!({ "paused": true })),
                     error: None,
+                    message: None,
                 };
                 self.cache_and_send_mgmt_result(from_device_id, &request_id, result)
                     .await;
@@ -134,6 +136,7 @@ impl SyncSession {
                     status: None,
                     payload: Some(json!({ "resumed": true })),
                     error: None,
+                    message: None,
                 };
                 self.cache_and_send_mgmt_result(from_device_id, &request_id, result)
                     .await;
@@ -147,6 +150,7 @@ impl SyncSession {
                     status: None,
                     payload: Some(json!({ "accepted": true })),
                     error: None,
+                    message: None,
                 };
                 self.cache_and_send_mgmt_result(from_device_id, &request_id, result)
                     .await;
@@ -171,6 +175,7 @@ impl SyncSession {
                             status: None,
                             payload: Some(payload),
                             error: None,
+                            message: None,
                         };
                         self.cache_and_send_mgmt_result(from_device_id, &request_id, result)
                             .await;
@@ -243,6 +248,10 @@ impl SyncSession {
                 status: None,
                 payload: None,
                 error: Some(code.to_string()),
+                // The refusal detail rides along so the origin can surface
+                // why (unknown connector id, version mismatch, integrity
+                // failure) instead of a bare error code.
+                message: Some(message.to_string()),
             },
         )
         .await;

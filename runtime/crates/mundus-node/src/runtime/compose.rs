@@ -156,6 +156,13 @@ pub async fn begin(
     let mut lock_guard = LockGuard::new(&config.data_dir);
     lock_guard.clear_stale()?;
 
+    // The connector runtime: local install/list/run routes plus the
+    // host-side seam the kernel's management executor delegates remote
+    // `connectors.run` to. Wired before sync starts so every session the
+    // service starts can execute admitted connector runs.
+    let connectors = crate::connectors::NodeConnectorsRuntime::new(&config.data_dir, &host);
+    host.set_connector_runtime(connectors.clone());
+
     // Sync start, sequenced per the profile policy. Inline (server): before
     // the control plane binds, failures are fatal. Background (desktop): the
     // task is spawned after the control plane is up (below).
@@ -214,6 +221,7 @@ pub async fn begin(
     };
     let state = Arc::new(ControlState {
         mundus_core: host.clone(),
+        connectors: connectors.clone(),
         config: Arc::new(config.clone()),
         device_id: identity.device_id.clone(),
         device_name: identity.device_name.clone(),

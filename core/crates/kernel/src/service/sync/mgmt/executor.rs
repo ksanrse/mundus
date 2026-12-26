@@ -50,8 +50,39 @@ async fn execute_management_operation(
         "diag.summary" => diag_summary(state, params).await,
         "diag.storage" => handle_request(state, Request::StorageBreakdown).await,
         "diag.conflicts" => diag_conflicts(state, params).await,
+        "connectors.run" => run_connector(state, params).await,
         other => Err(format!("operation '{other}' has no kernel handler binding")),
     }
+}
+
+/// `connectors.run`: delegate to the host-wired connector runtime — the
+/// kernel stays free of the JS runtime (see `service::connector_runtime`).
+/// The runtime resolves the package from this node's own local install
+/// dir, re-verifies its integrity and checks the version match; a node
+/// with no runtime wired refuses the operation.
+async fn run_connector(
+    state: &Arc<ServiceState>,
+    params: &MgmtParamsWire,
+) -> Result<Value, String> {
+    let id = params
+        .connector_id
+        .clone()
+        .ok_or_else(|| "connector_id is required".to_string())?;
+    let version = params
+        .connector_version
+        .clone()
+        .ok_or_else(|| "connector_version is required".to_string())?;
+    let runtime = {
+        state
+            .connectors
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    };
+    let Some(runtime) = runtime else {
+        return Err("connector runtime is not wired on this node".to_string());
+    };
+    runtime.run(id, version).await
 }
 
 fn required_device_id(params: &MgmtParamsWire) -> Result<String, String> {

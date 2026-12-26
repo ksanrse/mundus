@@ -14,6 +14,7 @@
 //! file names, same wire shapes, same exit codes.
 
 pub mod config;
+pub mod connectors;
 pub mod control;
 pub mod device;
 pub mod dirs;

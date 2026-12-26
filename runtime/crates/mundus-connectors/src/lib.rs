@@ -16,8 +16,9 @@
 //! are refused.
 //!
 //! Deliberately NOT in this slice: network/catalog fetching, write
-//! operations in the SDK, asynchronous connector entry points, and wiring
-//! into the node's request loop.
+//! operations in the SDK, asynchronous connector entry points, and remote
+//! install over P2P (the node wires this runtime into its request loop and
+//! management executor; see `mundus-node::connectors`).
 
 mod error;
 mod host;

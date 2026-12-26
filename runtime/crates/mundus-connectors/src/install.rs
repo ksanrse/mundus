@@ -122,6 +122,27 @@ impl ConnectorInstaller {
             .flatten()
             .and_then(|manifest| manifest.version().ok())
     }
+
+    /// Every installed connector, sorted by id. A directory whose manifest
+    /// does not parse is skipped — the list is a read-only view, not an
+    /// integrity gate (every run re-verifies regardless).
+    pub fn list(&self) -> Vec<InstalledConnector> {
+        let mut installed = Vec::new();
+        let Ok(entries) = std::fs::read_dir(&self.root) else {
+            return installed;
+        };
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            if let Ok(Some(manifest)) = read_installed_manifest(&dir) {
+                installed.push(InstalledConnector { manifest, dir });
+            }
+        }
+        installed.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+        installed
+    }
 }
 
 fn read_manifest(package_dir: &Path) -> Result<ConnectorManifest, ConnectorError> {

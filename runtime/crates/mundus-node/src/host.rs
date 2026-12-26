@@ -135,6 +135,20 @@ impl MundusCoreHost {
             .panic_count()
     }
 
+    /// Wire the host-provided connector runtime into the kernel service so
+    /// admitted remote `connectors.run` management requests can execute on
+    /// this node (see [`crate::connectors::NodeConnectorsRuntime`]). Called
+    /// by the node bring-up right after open, before sync starts.
+    pub fn set_connector_runtime(
+        &self,
+        runtime: std::sync::Arc<dyn kernel::service::ConnectorRuntimeHost>,
+    ) {
+        self.service
+            .as_ref()
+            .expect("MundusCoreHost service is present until shutdown")
+            .set_connector_runtime(runtime);
+    }
+
     /// Subscribe to the forwarded event bus. `None` when the host was opened
     /// without event forwarding (the minimal server path has no bus).
     pub fn subscribe_events(&self) -> Option<broadcast::Receiver<(String, Value)>> {

@@ -32,6 +32,7 @@ pub(crate) const MGMT_OPERATIONS: &[&str] = &[
     "diag.summary",
     "diag.storage",
     "diag.conflicts",
+    "connectors.run",
 ];
 
 /// Test-only fault injection: accepted only under `MUNDUS_MGMT_TEST_OPS=1`,
@@ -70,6 +71,7 @@ fn accepted_params(operation: &str) -> &'static [&'static str] {
         "sync.pair.decline" | "devices.disable" => &["device_id"],
         "diag.summary" => &["bindings", "range_start", "range_end"],
         "diag.conflicts" => &["object_id", "unit"],
+        "connectors.run" => &["connector_id", "connector_version"],
         _ => &[],
     }
 }
@@ -81,6 +83,7 @@ fn required_params(operation: &str) -> &'static [&'static str] {
         "sync.policy.set" => &["policy"],
         "sync.pair.decline" | "devices.disable" => &["device_id"],
         "diag.conflicts" => &["object_id"],
+        "connectors.run" => &["connector_id", "connector_version"],
         _ => &[],
     }
 }
@@ -97,6 +100,8 @@ pub(crate) fn validate_mgmt_params(operation: &str, params: &MgmtParamsWire) -> 
         ("range_end", params.range_end.is_some()),
         ("object_id", params.object_id.is_some()),
         ("unit", params.unit.is_some()),
+        ("connector_id", params.connector_id.is_some()),
+        ("connector_version", params.connector_version.is_some()),
     ];
     for (field, is_present) in present {
         if *is_present && !accepted_params(operation).contains(field) {
@@ -123,5 +128,33 @@ pub(crate) fn validate_mgmt_params(operation: &str, params: &MgmtParamsWire) -> 
                 .map_err(|error| format!("invalid device_id: {error}"))?;
         }
     }
+    // The connector id is joined onto the target's local install dir, so it
+    // must be a single safe path component — the same rule the connector
+    // manifest enforces on its own `id` field.
+    if let Some(connector_id) = params.connector_id.as_deref() {
+        if accepted_params(operation).contains(&"connector_id") && !valid_connector_id(connector_id)
+        {
+            return Err(format!("invalid connector_id: {connector_id:?}"));
+        }
+    }
+    if let Some(connector_version) = params.connector_version.as_deref() {
+        if accepted_params(operation).contains(&"connector_version")
+            && (connector_version.is_empty() || connector_version.len() > 64)
+        {
+            return Err("invalid connector_version: empty or over 64 characters".to_string());
+        }
+    }
     Ok(())
+}
+
+/// The connector id rule shared with the manifest validation: non-empty
+/// lowercase `[a-z0-9._-]`, a single path component (`.`/`..` excluded —
+/// the id is joined onto the target's install dir).
+fn valid_connector_id(id: &str) -> bool {
+    !id.is_empty()
+        && id != "."
+        && id != ".."
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
 }

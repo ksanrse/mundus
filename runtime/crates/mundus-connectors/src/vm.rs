@@ -135,13 +135,39 @@ impl ConnectorVm {
     /// timeout interrupt or a memory-limit abort all surface as
     /// [`ConnectorError::Js`].
     pub fn run_connector(&self, entry_source: &str) -> Result<serde_json::Value, ConnectorError> {
+        self.run_entry(entry_source, "JSON.stringify(globalThis.main())")
+    }
+
+    /// Evaluate a connector entry script and call its `main(input)`, where
+    /// `input` is embedded as a JSON literal (JSON is a valid JS expression),
+    /// returning the JSON-serialized result.
+    pub fn run_connector_with_input(
+        &self,
+        entry_source: &str,
+        input: &serde_json::Value,
+    ) -> Result<serde_json::Value, ConnectorError> {
+        let input_json = serde_json::to_string(input)
+            .map_err(|error| ConnectorError::Js(format!("input is not JSON: {error}")))?;
+        self.run_entry(
+            entry_source,
+            &format!("JSON.stringify(globalThis.main({input_json}))"),
+        )
+    }
+
+    /// Evaluate the entry source, then evaluate `call_expression` and parse
+    /// its result as JSON — the shared tail of the run entry points.
+    fn run_entry(
+        &self,
+        entry_source: &str,
+        call_expression: &str,
+    ) -> Result<serde_json::Value, ConnectorError> {
         self.arm_deadline();
         let result = self.context.with(|ctx| {
             ctx.eval::<(), _>(entry_source)
                 .catch(&ctx)
                 .map_err(|error| ConnectorError::Js(error.to_string()))?;
             let json = ctx
-                .eval::<rquickjs::String, _>("JSON.stringify(globalThis.main())")
+                .eval::<rquickjs::String, _>(call_expression)
                 .catch(&ctx)
                 .map_err(|error| ConnectorError::Js(error.to_string()))?;
             json.to_string()
