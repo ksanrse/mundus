@@ -31,6 +31,11 @@ import {
   SERVER_BINARY_UNIX,
 } from "./brand.mjs";
 import {
+  BUNDLE_DIR_NAME,
+  stageConnectorsBundle,
+  verifyStagedBundle,
+} from "./connectors-bundle.mjs";
+import {
   BUNDLE_ID,
   logGatekeeperAssessment,
   signMacosApp,
@@ -175,8 +180,14 @@ function writeInfoPlist(appContents, version) {
  *   Contents/MacOS/mundus-server   (the product CLI, same binary as the
  *                                   headless server delivery)
  *   Contents/MacOS/native/macos/<helpers>
+ *   Contents/Resources/connectors-bundle/  (the official connector packages;
+ *                                   the node resolves them at
+ *                                   <exe_dir>/../Resources/connectors-bundle)
+ *
+ * `bundleRoot` is the checkout the independent connector build runs against
+ * (default: this repo); tests pass a fixture root to stay hermetic.
  */
-export function stageMacosApp({ version, stageDir }) {
+export function stageMacosApp({ version, stageDir, bundleRoot = cortexRoot }) {
   rmSync(stageDir, { recursive: true, force: true });
   const appName = `${PRODUCT_NAME}.app`;
   const appRoot = path.join(stageDir, appName);
@@ -213,6 +224,17 @@ export function stageMacosApp({ version, stageDir }) {
   const trayDst = path.join(contents, "Resources", "tray-template.png");
   mkdirSync(path.dirname(trayDst), { recursive: true });
   copyFileSync(traySrc, trayDst);
+
+  // The official connector packages ride in the .app too, staged exactly
+  // like the Linux tarball / Windows zip / NSIS shipments stage them
+  // (PR #394 pattern): Contents/Resources/connectors-bundle with
+  // catalog.json + dist/<id>/. The independent build fails closed when a
+  // connector lacks a valid source connector.json, and that failure
+  // propagates here — never ship an app without the trusted packages.
+  stageConnectorsBundle({
+    root: bundleRoot,
+    bundleDir: path.join(contents, "Resources", BUNDLE_DIR_NAME),
+  });
 
   writeInfoPlist(contents, version);
 
@@ -401,6 +423,10 @@ export async function packageMacosDmg(
   mkdirSync(releaseDir, { recursive: true });
   const stageDir = path.join(desktopRoot, ".tmp", "macos-dmg-stage");
   const appPath = stageMacosApp({ version, stageDir });
+  // Fail closed BEFORE the DMG is produced: the staged .app must carry a
+  // verifiable connectors bundle. The release workflow re-checks the same
+  // tree before the artifact is uploaded/published.
+  verifyStagedBundle(path.join(appPath, "Contents", "Resources", BUNDLE_DIR_NAME));
   const fileName = dmgName(version);
   const dmgPath = path.join(releaseDir, fileName);
   createUnsignedDmg({
