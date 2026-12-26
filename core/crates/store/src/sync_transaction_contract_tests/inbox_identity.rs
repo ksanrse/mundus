@@ -179,3 +179,106 @@ fn contiguous_usage_cursor_heals_when_the_missing_seq_arrives() {
     assert_eq!(usage_cursor(&connection), "3");
     assert_eq!(rows(&connection, "SELECT COUNT(*) FROM usage_sync_log"), 3);
 }
+
+/// The real upgrade transition: a database receipted by the old binary holds
+/// the seq=1 copy under the LEGACY key (the old key ignored origin), already
+/// applied with its ref, feed entry and cursor. The new binary redelivers that
+/// copy under its v2 key and then delivers seq=2: no duplicate application, no
+/// duplicate ref or feed rows, and the contiguous cursor advances past both
+/// seqs. The orphaned legacy receipt stays in place by design (no mass
+/// cleanup); it simply never matches a new delivery again.
+#[test]
+fn upgrade_transition_from_a_legacy_receipted_database() {
+    let (_database, mut connection) = database();
+    let first = usage_day(Some(1));
+    let second = usage_day(Some(2));
+    let first_payload = serde_json::to_string(&first).expect("entity serializes");
+
+    // What the old binary persisted for the seq=1 delivery: the entity row,
+    // its version, the ref, the head, the cursor, the feed entry, and the
+    // receipt under the legacy key (which ignored origin).
+    crate::usage::upsert_usage_day(
+        &connection,
+        &domain::types::UsageDay {
+            id: "day-1".into(),
+            device_id: "device-a".into(),
+            day: "2026-10-20".into(),
+            payload_json: json!({"a": [], "t": [], "s": []}),
+            updated_at: HLC.into(),
+        },
+    )
+    .expect("usage day row seeds");
+    connection
+        .execute(
+            "INSERT INTO usage_sync_versions(entity_type, entity_id, hlc) \
+             VALUES ('usage_day', 'day-1', ?1)",
+            [HLC],
+        )
+        .expect("usage version seeds");
+    connection
+        .execute(
+            "INSERT INTO usage_sync_log(device_id, seq, entity_type, entity_id, hlc, deleted) \
+             VALUES ('device-a', 1, 'usage_day', 'day-1', ?1, 0)",
+            [HLC],
+        )
+        .expect("usage ref seeds");
+    connection
+        .execute(
+            "INSERT INTO usage_sync_heads(device_id, max_seq) VALUES ('device-a', 1)",
+            [],
+        )
+        .expect("usage head seeds");
+    crate::sync_kv::set_sync_kv(
+        &connection,
+        crate::VERSION_VECTOR_KEY,
+        "{\"@usage:device-a\":\"1\"}",
+    )
+    .expect("cursor seeds");
+    crate::committed_feed::append_committed_change(
+        &connection,
+        "usage_day",
+        "day-1",
+        HLC,
+        false,
+        Some("device-a"),
+        Some(1),
+    )
+    .expect("feed entry seeds");
+    receive_inbox_payload(&connection, "device-a", LEGACY_KEY, &first_payload)
+        .expect("legacy receipt seeds");
+    set_inbox_state(&connection, "device-a", LEGACY_KEY, InboxState::Applied)
+        .expect("legacy receipt marks applied");
+    assert_eq!(usage_cursor(&connection), "1");
+
+    // Redelivery of the same copy now derives the v2 key: it passes through
+    // the hlc guard (Stale) without duplicating the row, the ref or the feed.
+    let redelivered = apply(&mut connection, &first).expect("v2 redelivery applies");
+    assert_eq!(redelivered.outcome, InboundApplyOutcome::Stale);
+    assert_eq!(redelivered.state, InboxState::Applied);
+    assert_eq!(rows(&connection, "SELECT COUNT(*) FROM usage_days"), 1);
+    assert_eq!(rows(&connection, "SELECT COUNT(*) FROM usage_sync_log"), 1);
+    assert_eq!(
+        rows(&connection, "SELECT COUNT(*) FROM ark_committed_feed"),
+        1
+    );
+    assert_eq!(usage_cursor(&connection), "1");
+    // One new receipt under the v2 key; the legacy receipt is orphaned by design.
+    assert_eq!(rows(&connection, "SELECT COUNT(*) FROM sync_inbox"), 2);
+    // Re-redelivery under the same v2 key is a pure no-op.
+    let again = apply(&mut connection, &first).expect("same-key redelivery dedups");
+    assert_eq!(again.state, InboxState::Applied);
+    assert_eq!(rows(&connection, "SELECT COUNT(*) FROM sync_inbox"), 2);
+
+    // The next ref copy gets its own key, records its ref and advances the
+    // contiguous cursor past both seqs.
+    let second_copy = apply(&mut connection, &second).expect("seq 2 applies");
+    assert_eq!(second_copy.outcome, InboundApplyOutcome::Stale);
+    assert_eq!(rows(&connection, "SELECT COUNT(*) FROM usage_sync_log"), 2);
+    assert_eq!(rows(&connection, "SELECT COUNT(*) FROM usage_days"), 1);
+    assert_eq!(
+        rows(&connection, "SELECT COUNT(*) FROM ark_committed_feed"),
+        1
+    );
+    assert_eq!(usage_cursor(&connection), "2");
+    assert_eq!(rows(&connection, "SELECT COUNT(*) FROM sync_inbox"), 3);
+}
