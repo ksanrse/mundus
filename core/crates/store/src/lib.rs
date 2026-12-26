@@ -52,6 +52,8 @@ mod core_storage_tests;
 #[cfg(test)]
 mod data_platform_tests;
 #[cfg(test)]
+mod ingress_compat_tests;
+#[cfg(test)]
 mod load_all_json_tests;
 #[cfg(test)]
 mod load_and_clear_tests;
