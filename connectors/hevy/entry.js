@@ -3,47 +3,50 @@
 // has no require/process/fetch/TextEncoder, and the installer copies ONLY
 // connector.json + this file (install.rs), so the file is self-contained.
 //
-// RUN CONTRACT (local run): main(input) receives {fileName, text, id?} —
-// the raw CSV export text plus an optional id seed. The entry parses the
-// CSV minimally in-entry (quote-aware, mirrors connectors/hevy/csv.mjs — a
-// naive split silently corrupts quoted cells) and reads set rows minimally
-// (mirrors connectors/hevy/rows.mjs). Documented limitations of the
-// in-node slice — the Node CLI path (scripts/hevy-import.mjs) keeps the
-// full pipeline: metric columns only (weight_kg/distance_km; an imperial
-// file is refused, not converted), the named-month date form is not parsed,
-// rpe is not validated, and content carries the raw export rows (header row
-// first) instead of the canonical content.mjs shape.
+// RUN CONTRACT v2 (local run): main(input) receives {fileName, text} — the
+// raw CSV export text. There is NO id field: input.id is not read at all.
+// Parsing is minimal, in-entry (quote-aware CSV split mirroring
+// connectors/hevy/csv.mjs; a naive split silently corrupts quoted cells).
+// Documented limitations — the Node CLI path (scripts/hevy-import.mjs)
+// keeps the full pipeline: metric columns only (imperial files are refused,
+// not converted), named-month dates not parsed, rpe not validated, content
+// carries raw export rows (header first), not the canonical content.mjs
+// shape. fileName is METADATA only (content.hevy.fileName): it rides in
+// content, so a different file name refreshes it via update — never a new
+// object, because the id derives from the record identity alone.
 //
 // REMOTE RUN (activation) takes NO input: main(undefined) — or any input
 // without a string `text` — returns {status:"ready", connector, version}
 // without importing or calling the SDK. Activation is a health check, not
 // an import; real imports run locally where the data file is.
 //
-// IDS: deterministic per workout identity (title + start timestamp) via a
-// compact built-in 53-bit hash — the 500-line single-file gate cannot fit a
-// sha256 mirror alongside the in-entry parser. Ids therefore DIFFER from
-// the Node CLI path's sha256 ids: do not mix the two paths for the same
-// file (each path converges within itself; content shapes differ too).
-// input.id (non-empty string) namespaces ids ("<seed>-<digest>"); pass a
-// stable seed so repeat imports converge.
+// IDS: derived ONLY from the record's own identity — the workout start
+// instant (normalized ISO), the one field a Hevy re-export never edits —
+// via a compact built-in 53-bit hash: "hevy-workout-<digest>". Title, notes
+// and set data are editable in Hevy and deliberately NOT in the identity,
+// so a re-export with edited metadata updates the same object instead of
+// duplicating it. Two workouts sharing a start instant are refused with a
+// clear problem rather than merged. The hash is compact because the
+// 500-line single-file gate cannot fit a sha256 mirror alongside the
+// in-entry parser; ids therefore DIFFER from the Node CLI path's sha256 ids
+// — do not mix the two paths for the same file.
 //
-// WRITES go through mundus.objects.upsert({id, typeId, title?, props,
-// content?}) — the connector-facing shape of PR #392
-// (runtime/crates/mundus-node/src/connector_writes.rs). The host owns the
-// envelope (typeVersion, createdAt/updatedAt) and validates props against
-// the closed core.workout schema (domain/src/type/definitions/workout.json);
-// this entry writes exactly that schema's fields. Declared permissions
-// (connector.json): objects.list, objects.upsert — exactly the ops called.
+// WRITES: mundus.objects.upsert({id, typeId, title?, props, content?})
+// (conn-runtime write slice, runtime/crates/mundus-node/
+// src/connector_writes.rs). The host owns the envelope (typeVersion,
+// timestamps) and validates props against the closed core.workout schema
+// (domain/src/type/definitions/workout.json); this entry writes exactly
+// that schema's fields. Permissions (connector.json): objects.list,
+// objects.upsert — exactly the ops called.
 //
-// The live Hevy API is NOT reachable in-node (no network, no key) — live
-// import remains the Node CLI path (--live, HEVY_API_KEY); live-shaped test
+// The live Hevy API is NOT reachable in-node (no network, no key); live
+// import remains the Node CLI path (--live, HEVY_API_KEY). Live-shaped test
 // data is a labeled fixture, not an account.
 
 var SOURCE = "hevy";
 var TYPE_ID = "core.workout";
-// Must equal connector.json "version"; entry.test.mjs asserts the ready
-// response carries exactly it.
-var ENTRY_VERSION = "0.2.0";
+// Must equal connector.json "version" (asserted by entry.test.mjs).
+var ENTRY_VERSION = "0.3.0";
 var SEPARATOR = "\u0000";
 
 // Deterministic 53-bit string hash (cyrb53-style, Math.imul-exact in every
@@ -74,9 +77,8 @@ function stableStringify(value) {
   return JSON.stringify(value == null ? null : value);
 }
 
-// --- dates (mirrors connectors/hevy/dates.mjs) ---
-// The named-month form ("15 Mar 2024, 07:32") is NOT parsed in-node — a
-// documented limitation; such rows are reported as problems, not guessed.
+// --- dates (mirrors connectors/hevy/dates.mjs); named-month forms
+// ("15 Mar 2024, 07:32") are NOT parsed in-node — reported, not guessed.
 
 var INSTANT =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|z|[+-]\d{2}:?\d{2})?)?$/;
@@ -114,13 +116,6 @@ function parseHevyInstant(raw) {
   return { iso: parsed.toISOString(), ms: parsed.getTime() };
 }
 
-function round(value, digits) {
-  var factor = Math.pow(10, digits);
-  return Math.round(value * factor) / factor;
-}
-
-// --- CSV (minimal RFC 4180 reader, mirrors connectors/hevy/csv.mjs) ---
-
 function parseCsv(text) {
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   var grid = [[]];
@@ -129,15 +124,13 @@ function parseCsv(text) {
   for (var i = 0; i < text.length; i += 1) {
     var ch = text[i];
     if (quoted) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          field += '"';
-          i += 1;
-        } else {
-          quoted = false;
-        }
-      } else {
+      if (ch !== '"') {
         field += ch;
+      } else if (text[i + 1] === '"') {
+        field += '"';
+        i += 1;
+      } else {
+        quoted = false;
       }
       continue;
     }
@@ -167,12 +160,10 @@ function parseCsv(text) {
   return { grid: records };
 }
 
-// --- rows (minimal mirror of connectors/hevy/rows.mjs) ---
-// Metric columns only: weight_kg / distance_km. An imperial column
-// (weight_lbs / distance_miles) is refused with a clear problem — unit
-// conversion is a documented limitation of the in-node slice; the Node CLI
-// path converts. Unlike the Node reader, a non-integer set_index is refused
-// here rather than slipping through as undefined.
+// Metric columns only: an imperial column (weight_lbs / distance_miles) is
+// refused with a clear problem — unit conversion is Node-path only. Unlike
+// the Node reader, a non-integer set_index is refused here, not slipped
+// through as undefined.
 
 var REQUIRED_COLUMNS = ["title", "start_time", "end_time", "exercise_title", "set_index"];
 
@@ -293,9 +284,9 @@ function readSetRows(csvText) {
       endRaw: text(fields.end_time),
       exerciseTitle: exerciseTitle,
       setIndex: setIndex.value,
-      weightKg: heavy.value === null ? null : round(heavy.value, 3),
+      weightKg: heavy.value === null ? null : Math.round(heavy.value * 1000) / 1000,
       reps: reps.value,
-      distanceM: far.value === null ? null : round(far.value * 1000, 2),
+      distanceM: far.value === null ? null : Math.round(far.value * 100000) / 100,
       durationSec: duration.value === null ? null : Math.round(duration.value),
       start: start,
     });
@@ -305,22 +296,20 @@ function readSetRows(csvText) {
 
 // --- drafts (minimal mirror of connectors/hevy/workout.mjs) ---
 
-function identityOf(row) {
-  return row.title + SEPARATOR + row.startRaw;
-}
-
-function buildWorkoutDrafts(rows, headers, seed, fileName) {
+function buildWorkoutDrafts(rows, headers, fileName) {
   var problems = [];
   var groups = {};
   var order = [];
   for (var i = 0; i < rows.length; i += 1) {
-    var identity = identityOf(rows[i]);
-    if (groups[identity] === undefined) {
+    // Grouping key keeps title + start raw; the object id uses the start instant only.
+    var identity = rows[i].title + SEPARATOR + rows[i].startRaw;
+    if (!groups[identity]) {
       groups[identity] = [];
       order.push(identity);
     }
     groups[identity].push(rows[i]);
   }
+  var claimed = {};
   var drafts = [];
   for (i = 0; i < order.length; i += 1) {
     var ordered = groups[order[i]].slice().sort(function (a, b) {
@@ -331,13 +320,12 @@ function buildWorkoutDrafts(rows, headers, seed, fileName) {
       return row.endRaw !== first.endRaw;
     });
     if (multiEnd) {
-      problems.push('workout "' + first.title + '" at ' + first.startRaw + ": multiple end_times");
+      problems.push("workout at " + first.startRaw + ": multiple end_times");
       continue;
     }
     var end = parseHevyInstant(first.endRaw);
     if (end === null) {
-      // A guessed duration would be invented data, so the workout is refused
-      // rather than written with a duration the export never stated.
+      // A guessed duration would be invented data: refuse, never default.
       problems.push('workout "' + first.startRaw + '": end_time is not a timestamp');
       continue;
     }
@@ -364,14 +352,22 @@ function buildWorkoutDrafts(rows, headers, seed, fileName) {
     }
     var measuredSec = Math.round((end.ms - start.ms) / 1000);
     var durationSec = measuredSec > 0 ? measuredSec : setDurationSec;
-    var distanceM = hasDistance ? round(distanceSum, 2) : null;
-    var digest = digestOf(identityOf(first));
-    var objectId = (seed === null ? "hevy-workout-" : seed + "-") + digest;
+    var distanceM = hasDistance ? Math.round(distanceSum * 100) / 100 : null;
+    // The object id derives ONLY from the workout start instant (normalized
+    // ISO) — the one field a Hevy re-export never edits; editable metadata
+    // (title, notes, set data) stays out so edits update, never duplicate.
+    var digest = digestOf(start.iso);
+    var objectId = "hevy-workout-" + digest;
+    if (claimed[objectId] !== undefined) {
+      var clash = 'workout "' + first.title + '" at ' + first.startRaw;
+      problems.push(clash + ": shares its start time with another workout");
+      continue;
+    }
+    claimed[objectId] = true;
     var sourceId = SOURCE + ":" + digest;
     var title = first.title === "" ? "Hevy " + start.iso.slice(0, 10) : first.title;
-    // Content carries the raw export rows (header row first) — nothing the
-    // file said is dropped; the canonical content.mjs shape is Node-path
-    // only (documented limitation).
+    // Content carries the raw export rows (header first); the canonical
+    // content.mjs shape is Node-path only (documented limitation).
     var contentRows = [headers].concat(
       ordered.map(function (row) {
         return row.cells;
@@ -457,11 +453,8 @@ function runConvergence(drafts) {
   return { counts: counts, items: items };
 }
 
-// --- entry point ---
-
 function ready() {
-  // Remote activation (no input) and any input without a string `text`:
-  // a health/status answer, never an import, no SDK calls.
+  // Activation / no-text input: a health answer, never an import, no SDK calls.
   return { status: "ready", connector: SOURCE, version: ENTRY_VERSION };
 }
 
@@ -479,14 +472,13 @@ function main(input) {
     return fail(result, "the mundus SDK global is not installed");
   }
   var fileName = typeof input.fileName === "string" ? input.fileName : null;
-  var seed = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : null;
   var read = readSetRows(input.text);
   if (read.error) return fail(result, read.error);
   if (read.problems.length > 0) {
     return fail(result, read.problems.length + " set row(s) cannot be imported", read.problems);
   }
   if (read.rows.length === 0) return fail(result, "the file holds no set rows");
-  var built = buildWorkoutDrafts(read.rows, read.headers, seed, fileName);
+  var built = buildWorkoutDrafts(read.rows, read.headers, fileName);
   if (built.problems.length > 0) {
     return fail(result, built.problems.length + " workout(s) cannot be imported", built.problems);
   }

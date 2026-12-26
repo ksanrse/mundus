@@ -173,21 +173,96 @@ test("a local run parses the raw export text in-entry and writes workouts", () =
   assert.equal(walk.contentJson.huaweiHealth.recordDay, null);
 });
 
-test("the id seed namespaces object ids and repeat imports converge", () => {
+test("same content under two different file names: no new objects, same ids", () => {
   const { store, context } = harness();
-  const first = localRun(context, EXPORT_TEXT, { id: "my-file" });
+  const first = localRun(context, EXPORT_TEXT, { fileName: "first.json" });
   assert.equal(first.ok, true, first.error);
   assert.equal(first.counts.create, 2);
-  for (const id of store.keys()) assert.match(id, /^my-file-[0-9a-f]{16}$/);
-  const second = localRun(context, EXPORT_TEXT, { id: "my-file" });
-  assert.deepEqual(second.counts, { create: 0, update: 0, skip: 2, conflict: 0, failed: 0 });
   assert.equal(store.size, 2);
-  const third = localRun(context, EXPORT_TEXT, { id: "other-file" });
-  assert.equal(third.counts.create, 2);
-  assert.equal(store.size, 4);
+  const idsBefore = [...store.keys()].sort();
+  // fileName is metadata: it lands in content and never affects the id.
+  for (const object of store.values()) {
+    assert.equal(object.contentJson.huaweiHealth.fileName, "first.json");
+    assert.match(object.id, /^huawei-health-workout-[0-9a-f]{16}$/);
+  }
+  // Proof (a): the same records under a DIFFERENT file name create nothing
+  // and keep the same object ids. fileName rides in content, so the import
+  // may refresh that metadata via update — never a new object.
+  const second = localRun(context, EXPORT_TEXT, { fileName: "second.json" });
+  assert.equal(second.ok, true, second.error);
+  assert.equal(second.counts.create, 0);
+  assert.equal(second.counts.conflict, 0);
+  assert.equal(second.counts.failed, 0);
+  assert.deepEqual([...store.keys()].sort(), idsBefore);
+  assert.equal(store.size, 2);
+  for (const object of store.values()) {
+    assert.equal(
+      object.contentJson.huaweiHealth.fileName,
+      "second.json",
+      "metadata refreshes via update",
+    );
+  }
+  // The removed id field is not read at all: passing it changes nothing.
+  const third = localRun(context, EXPORT_TEXT, { fileName: "third.json", id: "ignored-seed" });
+  assert.equal(third.ok, true, third.error);
+  assert.equal(third.counts.create, 0);
+  assert.deepEqual([...store.keys()].sort(), idsBefore);
+  assert.equal(store.size, 2);
+  for (const id of store.keys()) assert.match(id, /^huawei-health-workout-[0-9a-f]{16}$/);
 });
 
-test("repeat import without a seed writes nothing: no duplicates", () => {
+test("overlapping exports converge: shared records keep their objects", () => {
+  const root = JSON.parse(EXPORT_TEXT);
+  const walkEntry = root[1]; // the flat summaryData entry
+  const swimEntry = {
+    sportType: 102,
+    startTime: 1710638400000, // 2024-03-17T10:00:00.000Z
+    totalTime: 1500000,
+    totalDistance: 1000,
+    totalCalories: 200000,
+  };
+  const { store, context } = harness();
+  // File A: Run + Walk. File B (a later, overlapping export): Walk + Swim.
+  const first = localRun(context, EXPORT_TEXT, { fileName: "a.json" });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.counts.create, 2);
+  const walkIdBefore = [...store.values()].find((o) => o.propsJson.activity === "walk").id;
+  const second = localRun(context, JSON.stringify([walkEntry, swimEntry]), { fileName: "b.json" });
+  assert.equal(second.ok, true, second.error);
+  // Proof (b): only the new Swim activity is created; the shared Walk
+  // record keeps its object (a metadata refresh via update is allowed).
+  assert.equal(second.counts.create, 1);
+  assert.equal(second.counts.conflict, 0);
+  assert.equal(second.counts.failed, 0);
+  assert.equal(store.size, 3);
+  const walkObjects = [...store.values()].filter((object) => object.propsJson.activity === "walk");
+  assert.equal(walkObjects.length, 1, "the shared activity must not duplicate");
+  assert.equal(walkObjects[0].id, walkIdBefore, "the shared activity keeps its object id");
+});
+
+test("a re-export with edited metadata updates the same object, never duplicates", () => {
+  const root = JSON.parse(EXPORT_TEXT);
+  // Metadata edit only: same startTime + sportType (the identity), new timeZone.
+  const walkEntry = { ...root[1], timeZone: "+0500" };
+  const { store, context } = harness();
+  const first = localRun(context, EXPORT_TEXT);
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.counts.create, 2);
+  const idsBefore = [...store.keys()].sort();
+  const second = localRun(context, JSON.stringify([root[0], walkEntry]), {
+    fileName: "reexport.json",
+  });
+  assert.equal(second.ok, true, second.error);
+  // Same identity (startTime + sportType), edited metadata -> converges onto
+  // the same objects (update), never duplicates.
+  assert.equal(second.counts.create, 0);
+  assert.equal(second.counts.conflict, 0);
+  assert.equal(second.counts.failed, 0);
+  assert.deepEqual([...store.keys()].sort(), idsBefore, "same object ids after the edit");
+  assert.equal(store.size, 2);
+});
+
+test("repeat import of the same file writes nothing: no duplicates", () => {
   const { store, calls, context } = harness();
   localRun(context);
   const upsertsAfterFirst = calls.filter((call) => call.op === "objects.upsert").length;
