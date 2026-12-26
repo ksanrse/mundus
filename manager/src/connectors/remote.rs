@@ -31,8 +31,21 @@ use crate::node::NodeClient;
 /// The management-channel relay route for a remote run (PR #387).
 const RELAY_RUN: &str = "/v1/node/connectors/run";
 
+// The streaming-import relay routes (contract v3), one per op. Field names
+// on the wire are the contract's literals; the conn-relay follow-up owns the
+// routes, so reconciling a naming deviation is a one-line change here.
+const IMPORT_BEGIN: &str = "/v1/node/connectors/import/begin";
+const IMPORT_CHUNK: &str = "/v1/node/connectors/import/chunk";
+const IMPORT_FINISH: &str = "/v1/node/connectors/import/finish";
+const IMPORT_CANCEL: &str = "/v1/node/connectors/import/cancel";
+const IMPORT_STATUS: &str = "/v1/node/connectors/import/status";
+
 /// The remote run input `text` size limit (contract v2): 1 MiB of UTF-8.
 pub(crate) const MAX_INPUT_TEXT_BYTES: usize = 1024 * 1024;
+
+/// The hard cap on one import chunk's `text` (contract v3): 256 KiB. The
+/// session honors the windowBytes the begin answer names, never above this.
+pub(crate) const MAX_WINDOW_BYTES: usize = 256 * 1024;
 
 impl NodeClient {
     /// `POST /v1/node/connectors/run` `{node, id, version, input?}`: run the
@@ -59,6 +72,101 @@ impl NodeClient {
             body["input"] = input;
         }
         let (status, value) = self.exchange(RELAY_RUN, Some(body))?;
+        interpret_relay(status, &value)
+    }
+
+    /// `POST /v1/node/connectors/import/begin` `{node, id, version, fileName,
+    /// totalBytes}`: open a streaming import session on a PAIRED target
+    /// (contract v3). Answers `{importId, windowBytes}`; permissions are
+    /// checked on the TARGET pre-host at begin, exactly like a run. No paths
+    /// or code cross P2P — `fileName` is metadata, the data follows as chunk
+    /// text.
+    pub fn import_begin(
+        &self,
+        node: &str,
+        id: &str,
+        version: &str,
+        file_name: &str,
+        total_bytes: u64,
+    ) -> Result<Value, String> {
+        require_field(node, "a target node id")?;
+        require_field(id, "a connector id")?;
+        if version.trim().is_empty() {
+            return Err("local: a remote run needs the exact installed version".to_owned());
+        }
+        require_field(file_name, "a file name")?;
+        let body = json!({
+            "node": node,
+            "id": id,
+            "version": version,
+            "fileName": file_name,
+            "totalBytes": total_bytes,
+        });
+        let (status, value) = self.exchange(IMPORT_BEGIN, Some(body))?;
+        interpret_relay(status, &value)
+    }
+
+    /// `POST /v1/node/connectors/import/chunk` `{node, importId, seq, text}`:
+    /// send one window of the import data. Each chunk is a SEPARATE request;
+    /// the target answers `{ack: seq, receivedBytes}` and a re-sent seq is a
+    /// no-op (idempotent), which is what makes resume safe. `text` is capped
+    /// at 256 KiB, refused client-side when larger.
+    pub fn import_chunk(
+        &self,
+        node: &str,
+        import_id: &str,
+        seq: u64,
+        text: &str,
+    ) -> Result<Value, String> {
+        require_field(node, "a target node id")?;
+        require_field(import_id, "an import id")?;
+        if text.len() > MAX_WINDOW_BYTES {
+            return Err(format!(
+                "local: an import chunk exceeds the 256 KiB window ({} bytes)",
+                text.len()
+            ));
+        }
+        let body = json!({
+            "node": node,
+            "importId": import_id,
+            "seq": seq,
+            "text": text,
+        });
+        let (status, value) = self.exchange(IMPORT_CHUNK, Some(body))?;
+        interpret_relay(status, &value)
+    }
+
+    /// `POST /v1/node/connectors/import/finish` `{node, importId}`: close the
+    /// session; the target runs the entry's final call and answers its result
+    /// `{ok, counts, items}`, returned verbatim.
+    pub fn import_finish(&self, node: &str, import_id: &str) -> Result<Value, String> {
+        require_field(node, "a target node id")?;
+        require_field(import_id, "an import id")?;
+        let body = json!({ "node": node, "importId": import_id });
+        let (status, value) = self.exchange(IMPORT_FINISH, Some(body))?;
+        interpret_relay(status, &value)
+    }
+
+    /// `POST /v1/node/connectors/import/cancel` `{node, importId}`: abandon
+    /// the session on the target; answers `{cancelled: true}`. The target
+    /// cleans its temp spool on cancel, finish and TTL.
+    pub fn import_cancel(&self, node: &str, import_id: &str) -> Result<Value, String> {
+        require_field(node, "a target node id")?;
+        require_field(import_id, "an import id")?;
+        let body = json!({ "node": node, "importId": import_id });
+        let (status, value) = self.exchange(IMPORT_CANCEL, Some(body))?;
+        interpret_relay(status, &value)
+    }
+
+    /// `POST /v1/node/connectors/import/status` `{node, importId}`: read the
+    /// session state `{state, receivedBytes, nextSeq}` — the resume contract:
+    /// the manager re-sends from `nextSeq`, and idempotent acks make that
+    /// safe.
+    pub fn import_status(&self, node: &str, import_id: &str) -> Result<Value, String> {
+        require_field(node, "a target node id")?;
+        require_field(import_id, "an import id")?;
+        let body = json!({ "node": node, "importId": import_id });
+        let (status, value) = self.exchange(IMPORT_STATUS, Some(body))?;
         interpret_relay(status, &value)
     }
 }

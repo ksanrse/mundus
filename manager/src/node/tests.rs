@@ -250,7 +250,7 @@ pub(crate) fn serve_once(status: u16, reply: &str) -> (u16, std::sync::mpsc::Rec
 
 /// Whether a captured request is complete: the headers ended and the
 /// announced content length has arrived.
-fn request_complete(received: &[u8]) -> bool {
+pub(crate) fn request_complete(received: &[u8]) -> bool {
     let text = String::from_utf8_lossy(received);
     let Some(head_end) = text.find("\r\n\r\n") else {
         return false;
