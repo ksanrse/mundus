@@ -277,3 +277,112 @@ fn a_cancelled_session_stops_sending_and_sends_the_cancel_op() {
     assert_eq!(cancel_body["node"], json!("device-b"));
     assert_eq!(cancel_body["importId"], json!("imp-1"));
 }
+
+#[test]
+fn finish_is_refused_locally_when_the_sent_bytes_are_short_of_the_declaration() {
+    // The declared totalBytes exceeds what the file actually holds: the
+    // manager's own byte count must stop the session before the finish op
+    // is ever sent (defense in depth behind the target's finish gate).
+    let content = "z".repeat(200); // windows of 64 bytes
+    let relay = FakeRelay::start(|path, body| {
+        if path.ends_with("/begin") {
+            return (
+                200,
+                "{\"ok\":true,\"data\":{\"importId\":\"imp-1\",\"windowBytes\":64}}".to_owned(),
+            );
+        }
+        if path.ends_with("/chunk") {
+            let seq = body["seq"].as_u64().expect("seq");
+            return (
+                200,
+                format!(
+                    "{{\"ok\":true,\"data\":{{\"ack\":{seq},\"receivedBytes\":{}}}}}",
+                    (seq + 1) * 64
+                ),
+            );
+        }
+        (200, "{\"ok\":true,\"data\":{}}".to_owned())
+    });
+    let (dir, client) = relay_client(&relay, "session-short");
+    let mut args = session_args(&dir, &content, None);
+    args["totalBytes"] = json!(content.len() + 5);
+    let cancel = AtomicBool::new(false);
+    let (events, mut emit) = collect_events();
+
+    let outcome = run_session(&client, &args, &cancel, &mut emit);
+
+    let SessionOutcome::Failed("finish", message) = outcome else {
+        panic!("expected the finish gate to refuse the short transfer");
+    };
+    assert!(message.contains("declared bytes"), "{message}");
+    assert!(
+        message.contains(&format!("sent {} of {}", content.len(), content.len() + 5)),
+        "{message}"
+    );
+    let requests = relay.requests();
+    let paths: Vec<&str> = requests.iter().map(|r| r.path.as_str()).collect();
+    assert!(
+        !paths.iter().any(|p| p.ends_with("/finish")),
+        "no finish op is sent for a short transfer: {paths:?}"
+    );
+    let events = events.lock().expect("events");
+    assert!(events.iter().any(|e| e == "op:finish:err"), "{events:?}");
+}
+
+#[test]
+fn a_resumed_session_counts_progress_from_the_status_received_bytes() {
+    // Resume with acks that carry NO receivedBytes field: the progress
+    // fallback must build on the status's receivedBytes (128), not on zero.
+    let content = "x".repeat(300); // 5 windows of 64 bytes
+    let relay = FakeRelay::start(|path, body| {
+        if path.ends_with("/status") {
+            return (
+                200,
+                concat!(
+                    "{\"ok\":true,\"data\":{\"state\":\"receiving\",",
+                    "\"receivedBytes\":128,\"nextSeq\":2}}"
+                )
+                .to_owned(),
+            );
+        }
+        if path.ends_with("/chunk") {
+            let seq = body["seq"].as_u64().expect("seq");
+            return (200, format!("{{\"ok\":true,\"data\":{{\"ack\":{seq}}}}}"));
+        }
+        (
+            200,
+            "{\"ok\":true,\"data\":{\"ok\":true,\"counts\":{\"rows\":5}}}".to_owned(),
+        )
+    });
+    let (dir, client) = relay_client(&relay, "session-resume-progress");
+    let args = session_args(&dir, &content, Some("imp-1"));
+    let cancel = AtomicBool::new(false);
+    let (events, mut emit) = collect_events();
+
+    let outcome = run_session(&client, &args, &cancel, &mut emit);
+
+    assert!(
+        matches!(outcome, SessionOutcome::Finished(_)),
+        "the resumed session finishes"
+    );
+    let seqs: Vec<u64> = relay
+        .requests()
+        .iter()
+        .filter(|r| r.path.ends_with("/chunk"))
+        .map(|r| r.body["seq"].as_u64().expect("seq"))
+        .collect();
+    assert_eq!(seqs, vec![2, 3, 4], "only unacked seqs are re-sent");
+    // Progress continues from the target's 128 received bytes: 192, 256,
+    // then the 44-byte tail window reaches the whole 300.
+    let events = events.lock().expect("events");
+    for expected in [
+        "progress:2:192/300",
+        "progress:3:256/300",
+        "progress:4:300/300",
+    ] {
+        assert!(
+            events.iter().any(|e| e == expected),
+            "missing {expected} in {events:?}"
+        );
+    }
+}

@@ -8,7 +8,10 @@
 //! ones, and idempotent acks make any re-send a no-op on the target. Window
 //! boundaries are re-derived with the contract default window, which is
 //! safe: the target tracks receivedBytes/nextSeq authoritatively and the
-//! entry's own carry buffer absorbs any record-boundary shift.
+//! entry's own carry buffer absorbs any record-boundary shift. Progress
+//! resumes from the status's own receivedBytes (never from zero), and
+//! before finish the manager re-checks its own sent-byte count against the
+//! declared totalBytes — defense in depth behind the target's finish gate.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -87,7 +90,7 @@ pub(crate) fn run_session(
             return SessionOutcome::Failed("begin", message);
         }
     };
-    let (import_id, window, start_seq) = match &sa.import_id {
+    let (import_id, window, start_seq, start_received) = match &sa.import_id {
         // Resume: status names nextSeq; re-send only from there. The window
         // must match the original session's, or the re-derived boundaries
         // would not line up with the target's nextSeq: the ask may carry
@@ -104,6 +107,11 @@ pub(crate) fn run_session(
                 let next_seq = field(&data, "nextSeq", "next_seq")
                     .and_then(Value::as_u64)
                     .unwrap_or(0);
+                // Progress resumes from the target's own receivedBytes, so
+                // it never restarts from zero after a disconnect.
+                let received = field(&data, "receivedBytes", "received_bytes")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
                 let window =
                     sa.window_bytes
                         .or_else(|| {
@@ -112,7 +120,7 @@ pub(crate) fn run_session(
                             })
                         })
                         .unwrap_or(DEFAULT_WINDOW_BYTES);
-                (import_id.clone(), window, next_seq)
+                (import_id.clone(), window, next_seq, received)
             }
         },
         None => {
@@ -137,7 +145,7 @@ pub(crate) fn run_session(
                         .and_then(Value::as_u64)
                         .map(|bytes| bytes as usize)
                         .unwrap_or(DEFAULT_WINDOW_BYTES);
-                    (import_id, window, 0)
+                    (import_id, window, 0, 0)
                 }
             }
         }
@@ -161,7 +169,10 @@ pub(crate) fn run_session(
         }
     }
     let mut seq = start_seq;
-    let mut received_bytes = 0u64;
+    // The manager's own count of the bytes it read and sent, starting from
+    // the target's receivedBytes on a resume so progress never restarts
+    // from zero; the finish gate below compares it with the declaration.
+    let mut sent_bytes = start_received;
     loop {
         if cancel.load(Ordering::Relaxed) {
             let answer = client.import_cancel(&sa.node, &import_id);
@@ -187,9 +198,12 @@ pub(crate) fn run_session(
                         return SessionOutcome::Failed("chunk", message);
                     }
                 }
-                received_bytes = field(&data, "receivedBytes", "received_bytes")
+                sent_bytes += text.len() as u64;
+                // Progress prefers the target's own receivedBytes; the
+                // local count is the fallback (and the resume base).
+                let received_bytes = field(&data, "receivedBytes", "received_bytes")
                     .and_then(Value::as_u64)
-                    .unwrap_or(received_bytes + text.len() as u64);
+                    .unwrap_or(sent_bytes);
                 emit(SessionEvent::Progress(ImportProgress {
                     import_id: import_id.clone(),
                     seq,
@@ -204,6 +218,18 @@ pub(crate) fn run_session(
         let answer = client.import_cancel(&sa.node, &import_id);
         emit(SessionEvent::Op("cancel", answer));
         return SessionOutcome::Cancelled;
+    }
+    // Defense in depth behind the target's own finish gate: the manager
+    // counted the bytes it read and sent itself, so a transfer that came
+    // up short of the declared totalBytes fails here before the finish op
+    // is ever sent.
+    if sent_bytes != sa.total_bytes {
+        let message = format!(
+            "local: sent {sent_bytes} of {} declared bytes, refusing finish",
+            sa.total_bytes
+        );
+        emit(SessionEvent::Op("finish", Err(message.clone())));
+        return SessionOutcome::Failed("finish", message);
     }
     match client.import_finish(&sa.node, &import_id) {
         Err(message) => {

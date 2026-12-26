@@ -10,6 +10,12 @@ use crate::connector_writes::support::{
 };
 use domain::sync_contracts::wire::CONNECTOR_IMPORT_TOTAL_BYTES_CAP;
 
+/// The finish all-or-nothing gate's tests live in their own file (the
+/// file-size rule): `finish_tests` below is a child module, so `use super::*`
+/// there sees every helper in this file.
+#[path = "connector_import_finish_tests.rs"]
+mod finish_tests;
+
 /// A streaming entry: keeps the parse carry in VM globals across windows,
 /// upserts one `core.workout` per completed row through the
 /// permission-gated SDK write op, and answers the import result on the
@@ -90,12 +96,17 @@ async fn begin_chunk_finish_flow_with_idempotent_resend_and_gap_refusal() {
     install(&data_dir, &source);
     let manager = manager(&data_dir, &host, Duration::from_secs(3600));
 
+    // The declared totalBytes is the EXACT byte count of what will be
+    // sent: finish refuses anything short of the declaration.
+    let window0 = "run,2026-03-01T10:00:00.000Z,1500\nsw";
+    let window1 = "im,2026-03-02T08:00:00.000Z,900\n";
+    let total = (window0.len() + window1.len()) as u64;
     let begun = manager
         .begin(
             "importer".to_string(),
             "1.0.0".to_string(),
             "workouts.csv".to_string(),
-            1024,
+            total,
         )
         .await
         .expect("begin opens a session");
@@ -105,7 +116,6 @@ async fn begin_chunk_finish_flow_with_idempotent_resend_and_gap_refusal() {
     assert!(spool.exists(), "the temp spool exists while receiving");
 
     // Window 0 ends mid-row ("sw") — the entry must carry it.
-    let window0 = "run,2026-03-01T10:00:00.000Z,1500\nsw";
     let first = manager
         .chunk(import_id.clone(), 0, window0.to_string())
         .await
@@ -134,11 +144,7 @@ async fn begin_chunk_finish_flow_with_idempotent_resend_and_gap_refusal() {
 
     // Resume from nextSeq: the carried "sw" completes the split row.
     let second = manager
-        .chunk(
-            import_id.clone(),
-            1,
-            "im,2026-03-02T08:00:00.000Z,900\n".to_string(),
-        )
+        .chunk(import_id.clone(), 1, window1.to_string())
         .await
         .expect("chunk 1 applies");
     assert_eq!(second["ack"], json!(1), "{second}");
@@ -455,7 +461,12 @@ async fn concurrent_receiving_sessions_are_bounded() {
         .expect_err("the concurrent bound is enforced");
     assert!(overflow.contains("too many concurrent"), "{overflow}");
 
-    // Finished sessions free the bound: finish one, then begin again.
+    // Finished sessions free the bound: fill one session to its declared
+    // total (finish refuses a short transfer), finish it, then begin again.
+    manager
+        .chunk(ids[0].clone(), 0, "x".repeat(1024))
+        .await
+        .expect("a chunk up to the declared total applies");
     manager.finish(ids[0].clone()).await.expect("finish frees");
     manager
         .begin(

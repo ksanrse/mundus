@@ -399,7 +399,10 @@ impl ImportSessionManager {
     /// `connectors.import.finish`: the final `done:true` window call;
     /// answers the entry's own result. The spool is cleaned and the VM
     /// dropped; the record stays (state `finished`) until the TTL so
-    /// `status` can still answer.
+    /// `status` can still answer. A finish whose received bytes do not
+    /// equal the declared totalBytes is a truncated transfer: refused
+    /// fail-closed like a failed window feed (VM dropped, spool deleted,
+    /// record removed), so a partial file is never published as complete.
     pub(crate) async fn finish(&self, import_id: String) -> Result<Value, String> {
         validate_import_id(&import_id)?;
         self.sweep_expired();
@@ -408,7 +411,7 @@ impl ImportSessionManager {
         let seq = {
             let meta = session.meta.lock().expect("meta lock");
             match meta.state {
-                SessionState::Receiving => meta.next_seq,
+                SessionState::Receiving => {}
                 other => {
                     return Err(format!(
                         "import session {import_id:?} is already {}",
@@ -416,6 +419,19 @@ impl ImportSessionManager {
                     ))
                 }
             }
+            if meta.received_bytes != session.total_bytes {
+                // Equality is the right check: chunk refuses anything beyond
+                // total_bytes, so received can only ever be short here.
+                let received = meta.received_bytes;
+                let declared = session.total_bytes;
+                drop(meta);
+                self.remove_session(&import_id, &session);
+                return Err(format!(
+                    "import session {import_id:?} truncated: received {received} \
+                     of {declared} declared bytes"
+                ));
+            }
+            meta.next_seq
         };
         let result = match self
             .feed_window(&import_id, &session, seq, String::new(), true)
