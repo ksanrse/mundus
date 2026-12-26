@@ -18,7 +18,8 @@ pub(crate) const TIME_ENTRY_DEFINITION: &str = include_str!("definitions/time_en
 pub(crate) const WORKOUT_DEFINITION: &str = include_str!("definitions/workout.json");
 
 pub use registrations::{
-    canonical_type_registrations, current_canonical_version, is_canonical_version,
+    canonical_type_registrations, canonical_version_transitions, current_canonical_version,
+    is_canonical_version, VersionTransition,
 };
 
 /// Only the live `core.task` version is written. Objects still on `0.1.0` are

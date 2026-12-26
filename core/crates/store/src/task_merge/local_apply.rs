@@ -50,7 +50,10 @@ pub struct TaskMergeLocalLinkRevision {
 fn is_type_replacement(existing: &MundusCoreObject, bootstrap: &MundusCoreObject) -> bool {
     existing.type_id != bootstrap.type_id
         && bootstrap.type_id == "core.task"
-        && domain::r#type::definitions::is_supported_core_task_version(&bootstrap.type_version)
+        && domain::r#type::migration::is_readable_stored_version(
+            "core.task",
+            &bootstrap.type_version,
+        )
 }
 
 pub fn apply_local_mutation(

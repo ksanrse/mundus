@@ -126,6 +126,12 @@ pub fn apply_inbound_bootstrap(
         TaskMergeBootstrapCheck::New(prepared) => prepared,
     };
     let bootstrap = prepared.bootstrap().clone();
+    // The stored bootstrap keeps its original form and digest; the projected
+    // object is normalized onto the live type version through the
+    // author-declared transition, so a snapshot written by an older engine
+    // compares equal to an object this engine already migrated.
+    let mut projected_object = bootstrap.object.clone();
+    domain::r#type::migrate(&mut projected_object).map_err(TaskMergeStoreError::Invalid)?;
 
     if let Some(existing_object) =
         crate::objects::get_object(transaction, &bootstrap.object.id).map_err(storage_error)?
@@ -138,7 +144,7 @@ pub fn apply_inbound_bootstrap(
         existing_links.sort_by(|left, right| left.id.cmp(&right.id));
         let mut incoming_links = bootstrap.links.clone();
         incoming_links.sort_by(|left, right| left.id.cmp(&right.id));
-        if existing_object != bootstrap.object || existing_links != incoming_links {
+        if existing_object != projected_object || existing_links != incoming_links {
             return Err(TaskMergeStoreError::Invalid(
                 "task_merge_bootstrap_existing_object_mismatch".into(),
             ));
@@ -146,7 +152,7 @@ pub fn apply_inbound_bootstrap(
     }
 
     persist_bootstrap(transaction, prepared)?;
-    crate::objects::upsert_object(transaction, &bootstrap.object).map_err(storage_error)?;
+    crate::objects::upsert_object(transaction, &projected_object).map_err(storage_error)?;
     transaction
         .execute(
             "DELETE FROM object_links WHERE source_object_id = ?1",

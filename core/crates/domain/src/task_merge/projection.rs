@@ -337,6 +337,66 @@ mod tests {
     }
 
     #[test]
+    fn bootstrap_accepts_a_declared_legacy_snapshot_version() {
+        // A bootstrap written by an older engine carries the type version that
+        // was live when it was written. The author-declared transition
+        // (core.task 0.1.0 -> 0.2.0) keeps such a snapshot readable instead of
+        // rejecting the whole journal page that carries it.
+        let mut legacy = task();
+        legacy.type_version = "0.1.0".into();
+        let bootstrap = TaskMergeBootstrap {
+            id: OperationId::parse("10000000000000000000000000000000").unwrap(),
+            object: legacy,
+            links: Vec::new(),
+            source_hlc: "2026-10-28T21:44:25.483Z:000000:ark-core-rpc-local".into(),
+            baseline_ids: TaskMergeUnit::ALL
+                .iter()
+                .enumerate()
+                .map(|(index, unit)| {
+                    (
+                        *unit,
+                        OperationId::parse(format!("{:032x}", index + 1)).unwrap(),
+                    )
+                })
+                .collect(),
+        };
+
+        let baseline = bootstrap
+            .baseline_operations()
+            .expect("declared legacy snapshot version stays readable");
+        assert_eq!(baseline.len(), TaskMergeUnit::ALL.len());
+    }
+
+    #[test]
+    fn bootstrap_rejects_an_undeclared_snapshot_version() {
+        // Versions no author declared a transition from stay rejected: reading
+        // them would mean guessing a schema.
+        let mut unknown = task();
+        unknown.type_version = "0.0.9".into();
+        let bootstrap = TaskMergeBootstrap {
+            id: OperationId::parse("10000000000000000000000000000000").unwrap(),
+            object: unknown,
+            links: Vec::new(),
+            source_hlc: "2026-10-17T00:00:00.000Z:000001:device-1".into(),
+            baseline_ids: TaskMergeUnit::ALL
+                .iter()
+                .enumerate()
+                .map(|(index, unit)| {
+                    (
+                        *unit,
+                        OperationId::parse(format!("{:032x}", index + 1)).unwrap(),
+                    )
+                })
+                .collect(),
+        };
+
+        assert_eq!(
+            bootstrap.baseline_operations().unwrap_err(),
+            MergeError::InvalidBootstrap
+        );
+    }
+
+    #[test]
     fn bootstrap_rejects_missing_units_and_foreign_links() {
         let mut bootstrap = TaskMergeBootstrap {
             id: OperationId::parse("10000000000000000000000000000000").unwrap(),
