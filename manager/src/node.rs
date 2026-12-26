@@ -64,16 +64,19 @@ impl NodeClient {
     /// POST /v1/node/status `{ "node": "<device-id>" }`. The answer is the
     /// relayed status envelope, or a presentable error message.
     pub fn status(&self, node: &str) -> Result<Value, String> {
-        if node.trim().is_empty() {
-            return Err("local: a node device id is required".to_owned());
-        }
+        require_node(node)?;
+        self.call("/v1/node/status", json!({ "node": node }))
+    }
+
+    /// One relayed management call, shared by every operation in `ops.rs`:
+    /// POST `path` with `body` to the local node's loopback control API,
+    /// which relays it to the addressed peer over P2P. The answer is the
+    /// relayed envelope's `data`, or a presentable error message.
+    fn call(&self, path: &str, body: Value) -> Result<Value, String> {
         let lock = self.lock()?;
         let mut response = self
             .agent()
-            .post(format!(
-                "http://127.0.0.1:{}/v1/node/status",
-                lock.http_port
-            ))
+            .post(format!("http://127.0.0.1:{}{path}", lock.http_port))
             .header("Authorization", format!("Bearer {}", lock.auth_token))
             .config()
             // The route answers remote failures with 4xx/5xx and a JSON body
@@ -82,7 +85,7 @@ impl NodeClient {
             .http_status_as_error(false)
             .timeout_global(Some(TIMEOUT))
             .build()
-            .send_json(json!({ "node": node }))
+            .send_json(body)
             .map_err(|error| {
                 format!(
                     "no reply from the local node at 127.0.0.1:{}: {error}",
@@ -103,6 +106,15 @@ impl NodeClient {
         static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
         AGENT.get_or_init(ureq::Agent::new_with_defaults)
     }
+}
+
+/// The target node id every management call addresses; refused before any
+/// discovery, so a broken press never touches the lock or the network.
+fn require_node(node: &str) -> Result<(), String> {
+    if node.trim().is_empty() {
+        return Err("local: a node device id is required".to_owned());
+    }
+    Ok(())
 }
 
 /// One control-API answer, interpreted: the relayed status on success, a
@@ -265,6 +277,9 @@ pub fn ask_status(context: &ComponentContext, state: &Arc<Mutex<Value>>, node: S
         context.emit("state", state.clone());
     });
 }
+
+mod ops;
+pub use ops::{ask, COMMANDS};
 
 #[cfg(test)]
 mod tests;
