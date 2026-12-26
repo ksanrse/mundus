@@ -97,7 +97,23 @@ fn try_connectors_list(port: u16, token: &str) -> Result<serde_json::Value, Stri
             head.lines().next().unwrap_or("")
         ));
     }
-    serde_json::from_str(body).map_err(|error| format!("body json: {error}"))
+    let value: serde_json::Value =
+        serde_json::from_str(body).map_err(|error| format!("body json: {error}"))?;
+    // The control plane wraps every route payload in {ok, data} (the
+    // dispatch in control.rs); unwrap it exactly like the server's own
+    // client does, so the returned value is the route payload itself.
+    if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
+        Ok(value
+            .get("data")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null))
+    } else {
+        Err(value
+            .get("error")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("control operation failed")
+            .to_string())
+    }
 }
 
 /// Poll the lock file and the control plane until the connectors list
@@ -106,6 +122,7 @@ fn try_connectors_list(port: u16, token: &str) -> Result<serde_json::Value, Stri
 fn wait_for_connectors(data_dir: &Path, child: &mut Child) -> Result<serde_json::Value, String> {
     let lock = data_dir.join("mundus-server.lock.json");
     let deadline = Instant::now() + Duration::from_secs(90);
+    let mut last_error = "no lock file yet".to_string();
     while Instant::now() < deadline {
         if let Ok(Some(status)) = child.try_wait() {
             return Err(format!("staged server exited early: {status}"));
@@ -115,15 +132,18 @@ fn wait_for_connectors(data_dir: &Path, child: &mut Child) -> Result<serde_json:
                 let port = lock["http_port"].as_u64().unwrap_or(0) as u16;
                 let token = lock["auth_token"].as_str().unwrap_or("").to_string();
                 if port > 0 && !token.is_empty() {
-                    if let Ok(list) = try_connectors_list(port, &token) {
-                        return Ok(list);
+                    match try_connectors_list(port, &token) {
+                        Ok(list) => return Ok(list),
+                        Err(error) => last_error = error,
                     }
                 }
             }
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    Err("control plane did not answer within 90s".to_string())
+    Err(format!(
+        "control plane did not answer within 90s (last error: {last_error})"
+    ))
 }
 
 #[test]
