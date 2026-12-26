@@ -1,15 +1,15 @@
 // Streaming tests for the in-node huawei-health entry under contract v4
 // (variant Б, two-phase import). One node:vm context per session, like the
 // host's load_entry once + call_main per window, with the import-session host
-// simulated around the entry: phase 1 stream windows stage per-activity
-// records through mundus.import.stage into a spool (gated by the
-// objects.upsert permission); the host groups spool records by identityKey
-// (first-appearance order, file order within an identity); phase 2 group
-// windows via main({group:{...}}) answer {ok, decision, upsert?, item?};
-// publish validates every upsert like connector_writes.rs and applies ALL as
-// one atomic batch; the finish answer composes counts from the decisions plus
-// items (capped) — the legacy one-shot result shape, so chunked == one-shot
-// compares deepEqual. Any phase error discards the spool: published ZERO.
+// simulated around the entry: phase 1 stages per-activity records through
+// mundus.import.stage (gated by objects.upsert); the host groups spool records
+// by identityKey (first-appearance order, file order within an identity);
+// phase 2 group windows answer {ok, decision, upsert?, item?}; publish applies
+// ALL upserts as one atomic batch (receipt data.applied); the finish answer
+// mirrors compose_finish_answer (done result + host decision counts +
+// items capped 200 + totalItems + applied), so chunked == one-shot compares
+// the store, the normalized counts and the items. Any phase error discards
+// the spool: published ZERO.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -22,14 +22,12 @@ import {
   runMain,
   validateWriteParams,
 } from "../lib/entry-harness.mjs";
-
 const here = path.resolve(import.meta.dirname);
 const entryPath = path.join(here, "entry.js");
 const manifest = JSON.parse(readFileSync(path.join(here, "connector.json"), "utf8"));
 
 const START_RUN = 1710466320000; // 2024-03-15T07:32:00.000Z
 const START_WALK = 1710552000000; // 2024-03-16T09:20:00.000Z
-
 // Day-grouped entry plus a flat entry whose summary travels as a JSON string.
 const EXPORT_TEXT = JSON.stringify([
   {
@@ -52,7 +50,6 @@ const EXPORT_TEXT = JSON.stringify([
     summaryData: JSON.stringify({ totalTime: 1800000, totalDistance: 3000, totalCalories: 150000 }),
   },
 ]);
-
 // Escapes inside strings (summaryData carries \"), nesting (motionPathData),
 // multibyte text, and CRLF whitespace between tokens.
 const TRICKY_TEXT = JSON.stringify(
@@ -77,9 +74,7 @@ const TRICKY_TEXT = JSON.stringify(
   null,
   2,
 ).replace(/\n/g, "\r\n");
-
 // --- simulated import-session host (same shape as the hevy suite) ---------
-
 function makeSession(store = makeStore(), permissions = manifest.permissions) {
   const calls = [];
   const mock = makeMockMundus({ store, permissions, connectorId: manifest.id, calls });
@@ -98,16 +93,19 @@ function makeSession(store = makeStore(), permissions = manifest.permissions) {
   return { store, calls, spool, context };
 }
 
-function streamCall(context, seq, text, done, fileName = "e.json") {
-  return runMain(context, { stream: { seq, text, done, fileName, totalBytes: text.length } });
+function streamCall(context, seq, text, done, fileName = "e.json", totalBytes = text.length) {
+  return runMain(context, { stream: { seq, text, done, fileName, totalBytes } });
 }
 
+// The host feed pattern (connector_import.rs chunk + finish): every chunk
+// window goes with done:false, then finish feeds ONE separate done window
+// with empty text and seq = nextSeq.
 function feedPhase1(session, windows, fileName) {
-  let result;
+  const totalBytes = windows.reduce((n, text) => n + text.length, 0);
   windows.forEach((text, seq) => {
-    result = streamCall(session.context, seq, text, seq === windows.length - 1, fileName);
+    streamCall(session.context, seq, text, false, fileName, totalBytes);
   });
-  return result;
+  return streamCall(session.context, windows.length, "", true, fileName, totalBytes);
 }
 
 function groupSpool(spool) {
@@ -144,6 +142,7 @@ function runPhase2(context, groups, perWindow) {
 function publishBatch(store, publish) {
   const stored = publish.filter((a) => a.upsert).map((a) => validateWriteParams(a.upsert));
   for (const object of stored) store.set(object.id, JSON.parse(JSON.stringify(object)));
+  return { ok: true, applied: stored.length };
 }
 
 function normalizeError(error) {
@@ -156,20 +155,31 @@ function normalizeError(error) {
     items: [],
   };
 }
-
-function finishAnswer(connector, publish) {
-  const counts = { create: 0, update: 0, skip: 0, conflict: 0, failed: 0 };
+// The host finish answer (connector_import_publish.rs compose_finish_answer):
+// the entry's done-result keys plus the host-aggregated decision counts, the
+// publish-spool items capped at 200 with the full totalItems, and applied.
+const DECISION_COUNT_KEY = {
+  create: "created",
+  update: "updated",
+  skip: "skipped",
+  conflict: "conflicts",
+  failed: "failed",
+};
+function finishAnswer(done, publish, applied) {
+  const answer = { ...done, ok: true };
+  const counts = { ...(done.counts || {}) };
   const items = [];
   for (const a of publish) {
-    counts[a.decision] += 1;
-    items.push(a.item);
+    const key = DECISION_COUNT_KEY[a.decision];
+    counts[key] = (counts[key] || 0) + 1;
+    if (a.item) items.push(a.item);
   }
-  const answer = { ok: true, connector, error: "", problems: [], counts };
+  answer.counts = counts;
   answer.items = items.slice(0, 200);
-  if (items.length > 200) answer.totalItems = items.length;
+  answer.totalItems = items.length;
+  answer.applied = applied;
   return answer;
 }
-
 function completeSession(session, phase1, perWindow = Infinity) {
   if (phase1.ok !== true) {
     session.spool.length = 0;
@@ -178,19 +188,19 @@ function completeSession(session, phase1, perWindow = Infinity) {
   const phase2 = runPhase2(session.context, groupSpool(session.spool), perWindow);
   session.spool.length = 0;
   if (phase2.error) return { answer: normalizeError(phase2.error), published: 0, decisions: [] };
+  let receipt;
   try {
-    publishBatch(session.store, phase2.publish);
+    receipt = publishBatch(session.store, phase2.publish);
   } catch (error) {
     const answer = { ok: false, connector: phase1.connector, error: String(error.message) };
     return { answer: normalizeError(answer), published: 0, decisions: [] };
   }
   return {
-    answer: finishAnswer(phase1.connector, phase2.publish),
+    answer: finishAnswer(phase1, phase2.publish, receipt.applied),
     published: phase2.publish.length,
     decisions: phase2.publish,
   };
 }
-
 function runSession(session, windows, fileName, perWindow) {
   return completeSession(session, feedPhase1(session, windows, fileName), perWindow);
 }
@@ -206,6 +216,36 @@ function storeSignature(store) {
       return { id, typeId, title, propsJson, contentJson };
     })
     .sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+// chunked == one-shot: the raw answer JSON cannot match — the host composes
+// the streaming finish answer from the done result plus its own aggregated
+// decision keys, totalItems and applied — so the comparison is the store,
+// the normalized decision counts and the items.
+const LEGACY_COUNT_KEY = {
+  created: "create",
+  updated: "update",
+  skipped: "skip",
+  conflicts: "conflict",
+  failed: "failed",
+};
+
+function normalizedCounts(answer) {
+  // The one-shot counts carry the full legacy vocabulary zero-initialized;
+  // the host-aggregated counts carry only the decisions that occurred.
+  const counts = { create: 0, update: 0, skip: 0, conflict: 0, failed: 0 };
+  for (const [key, value] of Object.entries(answer.counts)) {
+    if (key !== "rows") counts[LEGACY_COUNT_KEY[key] || key] = value;
+  }
+  return counts;
+}
+
+function assertSameImport(answer, baseline, store, baseStore, message) {
+  assert.deepEqual(storeSignature(store), storeSignature(baseStore), message);
+  assert.deepEqual(normalizedCounts(answer), baseline.counts, message);
+  assert.deepEqual(answer.items, baseline.items, message);
+  assert.equal(answer.totalItems, baseline.items.length, message);
+  assert.equal(answer.applied, baseline.counts.create + baseline.counts.update, message);
 }
 
 function windowsOf(text, size) {
@@ -230,15 +270,11 @@ test("chunked import equals one-shot at every single split position", () => {
   for (let point = 1; point < EXPORT_TEXT.length; point += 1) {
     const session = makeSession();
     const { answer } = runSession(session, splitAt(EXPORT_TEXT, point), "export.json");
-    assert.deepEqual(answer, baseline, `split at ${point}`);
-    assert.deepEqual(
-      storeSignature(session.store),
-      storeSignature(base.store),
-      `split at ${point}`,
-    );
+    assertSameImport(answer, baseline, session.store, base.store, `split at ${point}`);
   }
   const single = makeSession();
-  assert.deepEqual(runSession(single, [EXPORT_TEXT], "export.json").answer, baseline);
+  const { answer } = runSession(single, [EXPORT_TEXT], "export.json");
+  assertSameImport(answer, baseline, single.store, base.store, "single window");
 });
 
 test("char-by-char windows parse escapes, nesting and CRLF whitespace identically", () => {
@@ -249,12 +285,7 @@ test("char-by-char windows parse escapes, nesting and CRLF whitespace identicall
   for (const size of [1, 2, 3, 7, 64]) {
     const session = makeSession();
     const { answer } = runSession(session, windowsOf(TRICKY_TEXT, size), "export.json");
-    assert.deepEqual(answer, baseline, `window size ${size}`);
-    assert.deepEqual(
-      storeSignature(session.store),
-      storeSignature(base.store),
-      `window size ${size}`,
-    );
+    assertSameImport(answer, baseline, session.store, base.store, `window size ${size}`);
   }
 });
 
@@ -266,7 +297,7 @@ test("a BOM at the file start is stripped at any window split", () => {
   for (const point of [1, 2, 5, 40]) {
     const session = makeSession();
     const { answer } = runSession(session, splitAt(text, point), "export.json");
-    assert.deepEqual(answer, baseline, `split at ${point}`);
+    assertSameImport(answer, baseline, session.store, base.store, `split at ${point}`);
   }
 });
 
@@ -290,13 +321,14 @@ test("a re-sent seq is a no-op and post-done calls replay the cached result", ()
   const resent = streamCall(session.context, 0, "garbage", false);
   assert.equal(resent.ok, true);
   assert.equal(session.spool.length, stagedBefore, "a re-sent seq must not stage twice");
-  let phase1;
   for (let seq = 1; seq < windows.length; seq += 1) {
-    phase1 = streamCall(session.context, seq, windows[seq], seq === windows.length - 1);
+    streamCall(session.context, seq, windows[seq], false);
   }
+  const phase1 = streamCall(session.context, windows.length, "", true);
   assert.equal(phase1.ok, true, phase1.error);
+  assert.deepEqual(phase1.counts, { rows: 2 });
   const { answer } = completeSession(session, phase1);
-  assert.equal(answer.counts.create, 2);
+  assert.equal(answer.counts.created, 2);
   assert.equal(session.store.size, 2);
   const callsAfter = session.calls.length;
   const replay = streamCall(session.context, 99, "more", true);
@@ -308,11 +340,13 @@ test("chunked re-import and overlapping exports converge: no duplicates", () => 
   const store = makeStore();
   const first = runSession(makeSession(store), windowsOf(EXPORT_TEXT, 70), "a.json");
   assert.equal(first.answer.ok, true, first.answer.error);
-  assert.equal(first.answer.counts.create, 2);
+  assert.deepEqual(first.answer.counts, { rows: 2, created: 2 });
   const idsBefore = [...store.keys()].sort();
   const second = runSession(makeSession(store), windowsOf(EXPORT_TEXT, 23), "b.json");
   assert.equal(second.answer.ok, true, second.answer.error);
-  assert.equal(second.answer.counts.create, 0);
+  // A different fileName rides in content, so the re-import converges as
+  // updates on the same ids — never duplicates.
+  assert.deepEqual(second.answer.counts, { rows: 2, updated: 2 });
   assert.deepEqual([...store.keys()].sort(), idsBefore);
   const swim = JSON.stringify([
     JSON.parse(EXPORT_TEXT)[0],
@@ -320,7 +354,7 @@ test("chunked re-import and overlapping exports converge: no duplicates", () => 
   ]);
   const third = runSession(makeSession(store), windowsOf(swim, 31), "c.json");
   assert.equal(third.answer.ok, true, third.answer.error);
-  assert.equal(third.answer.counts.create, 1);
+  assert.deepEqual(third.answer.counts, { rows: 2, updated: 1, created: 1 });
   assert.equal(store.size, 3);
   for (const id of idsBefore) assert.ok(store.has(id), `shared object ${id} kept`);
 });
@@ -362,14 +396,14 @@ test("a one-shot run on the same VM does not disturb an open stream session", ()
   assert.equal(solo.ok, true, solo.error);
   assert.equal(solo.counts.create, 2);
   assert.equal(session.store.size, 2);
-  let phase1;
   for (let seq = 1; seq < windows.length; seq += 1) {
-    phase1 = streamCall(session.context, seq, windows[seq], seq === windows.length - 1, "s.json");
+    streamCall(session.context, seq, windows[seq], false, "s.json");
   }
+  const phase1 = streamCall(session.context, windows.length, "", true, "s.json");
   const { answer } = completeSession(session, phase1);
   assert.equal(answer.ok, true, answer.error);
   // fileName rides in content, so the shared activities converge as updates.
-  assert.deepEqual(answer.counts, { create: 0, update: 2, skip: 0, conflict: 0, failed: 0 });
+  assert.deepEqual(answer.counts, { rows: 2, updated: 2 });
   assert.equal(session.store.size, 2);
 });
 
@@ -424,7 +458,7 @@ test("one wrapper element with two activities stages two records and two workout
   const session = makeSession();
   const { answer } = runSession(session, windowsOf(text, 40), "e.json");
   assert.equal(answer.ok, true, answer.error);
-  assert.deepEqual(answer.counts, { create: 2, update: 0, skip: 0, conflict: 0, failed: 0 });
+  assert.deepEqual(answer.counts, { rows: 2, created: 2 });
   assert.equal(session.store.size, 2);
   const staged = session.calls.filter((c) => c.op === "import.stage").map((c) => c.params);
   assert.equal(staged.length, 2);
@@ -454,7 +488,7 @@ test("a staged update preserves a user-side rename", () => {
   const changed = EXPORT_TEXT.replace("2640000", "2700000");
   const second = runSession(makeSession(store), windowsOf(changed, 50), "a.json");
   assert.equal(second.answer.ok, true, second.answer.error);
-  assert.equal(second.answer.counts.update, 1);
+  assert.deepEqual(second.answer.counts, { rows: 2, updated: 1, skipped: 1 });
   const decision = second.decisions.find((d) => d.item.id === target.id);
   assert.equal(decision.upsert.title, "Renamed by user");
   assert.equal(store.get(target.id).title, "Renamed by user");

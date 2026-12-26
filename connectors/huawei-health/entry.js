@@ -4,8 +4,8 @@
 // extracts one top-level element at a time, readEntry parses each activity and
 // stages it via mundus.import.stage({seq, identityKey, payload}) (identityKey =
 // startTimeMs+sportType), VM memory O(carry + one element); done returns
-// {ok, counts} (zero on success; any problem/fatal is an error — the host
-// discards the spool, publishes ZERO); re-sent seq no-op, post-done replays.
+// {ok, counts:{rows:N}} (any problem/fatal is an error — the host discards
+// the spool, publishes ZERO); re-sent seq no-op, post-done replays.
 // Phase 2 (group windows): main({group:{identityKey,rows,done,groupIndex,
 // groupCount}}) — the host groups staged records by identityKey (intra-file
 // dedup via the claimed map); done builds the full draft, converges via
@@ -406,8 +406,8 @@ function streamFeed(S, text, done) {
   if (S.fatal === null && S.phase !== "start" && S.phase !== "done") S.fatal = open;
   return streamFinish(S);
 }
-// Phase-1 done: parse verdict only (counts zero; any problem/fatal is an error,
-// so the host discards the spool); final counts come from phase 2.
+// Phase-1 done: parse verdict only (counts carry the staged count; any
+// problem/fatal discards the spool host-side); final counts from phase 2.
 function streamFinish(S) {
   var result = newResult();
   if (S.fatal !== null) fail(result, S.fatal);
@@ -415,8 +415,7 @@ function streamFinish(S) {
     fail(result, S.problems.length + " entr(y/ies) cannot be imported", S.problems);
   } else if (S.staged === 0) fail(result, "the file holds no activity");
   else {
-    result.ok = true;
-    result.counts = { create: 0, update: 0, skip: 0, conflict: 0, failed: 0 };
+    result = { ok: true, connector: SOURCE, counts: { rows: S.staged } };
   }
   S.result = result;
   return result;

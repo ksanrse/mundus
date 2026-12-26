@@ -3,15 +3,14 @@
 // (docs/connectors.md). Phase 1 (stream windows): parse rows incrementally,
 // stage each valid row via mundus.import.stage({seq, identityKey, payload})
 // (identityKey = title+startRaw), VM memory O(carry + one row); done returns
-// {ok, counts} (zero on success; any problem/fatal is an error — the host
-// discards the spool, publishes ZERO); re-sent seq no-op, post-done replays.
+// {ok, counts:{rows:N}} (any problem/fatal is an error — the host discards
+// the spool, publishes ZERO); re-sent seq no-op, post-done replays.
 // Phase 2 (group windows): main({group:{identityKey,rows,done,groupIndex,
 // groupCount}}) — the host groups staged records by identityKey (file order
-// within an identity, so A,B,A merges into ONE workout) and drives the VM per
-// group; rows accumulate across windows (bounded by the largest workout); the
-// done window builds the full workout, converges via objects.list by this
-// workout's id, answers {ok, decision, upsert?, item?}; intermediate windows
-// answer {ok:true}; the host publishes all upserts as ONE atomic batch.
+// within an identity, so A,B,A merges into ONE workout); rows accumulate
+// across windows (bounded by the largest workout); done builds the full
+// workout, converges via objects.list by id, answers {ok, decision, upsert?,
+// item?}; intermediate windows answer {ok:true}; ONE atomic batch publish.
 // Legacy one-shot main({fileName,text}) UNCHANGED (whole file, local state,
 // direct objects.upsert, full result with items). No input → ready answer.
 // IDs: "hevy-workout-<digest53>" of the start instant ONLY (metadata excluded
@@ -241,8 +240,9 @@ function streamFeed(S, text, done) {
   S.carry = "";
   return streamFinish(S);
 }
-// The shared finish: phase 1 returns the parse verdict only (counts zero; any
-// problem/fatal is an error, so the host discards the spool); legacy writes.
+// The shared finish: phase 1 returns the parse verdict only (counts carry
+// the staged row count; any problem/fatal discards the spool host-side);
+// legacy writes and converges whole-file.
 function streamFinish(S) {
   var result = { ok: false, connector: SOURCE, error: "", problems: [], counts: null, items: [] };
   var staged = S.mode === "stage";
@@ -252,8 +252,9 @@ function streamFinish(S) {
     fail(result, S.problems.length + " set row(s) cannot be imported", S.problems);
   } else if ((staged ? S.staged : S.rows.length) === 0) fail(result, "the file holds no set rows");
   else if (staged) {
-    result.ok = true;
-    result.counts = { create: 0, update: 0, skip: 0, conflict: 0, failed: 0 };
+    // Host convention: phase-1 counts carry the staged row count; the host
+    // aggregates decision counts itself (connector_import_publish.rs).
+    result = { ok: true, connector: SOURCE, counts: { rows: S.staged } };
   } else {
     var built = buildWorkoutDrafts(S.rows, S.headers, S.fileName);
     if (built.problems.length > 0) {
