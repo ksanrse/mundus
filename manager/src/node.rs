@@ -69,42 +69,56 @@ impl NodeClient {
     }
 
     /// One relayed management call, shared by every operation in `ops.rs`:
-    /// POST `path` with `body` to the local node's loopback control API,
-    /// which relays it to the addressed peer over P2P. The answer is the
-    /// relayed envelope's `data`, or a presentable error message.
+    /// POST `path` with `body`; the answer is the envelope's `data` or an error.
     fn call(&self, path: &str, body: Value) -> Result<Value, String> {
+        let (status, value) = self.exchange(path, Some(body))?;
+        interpret(status, &value)
+    }
+
+    /// One control-API exchange, raw: the HTTP status and the parsed body
+    /// before interpretation (`None` is a GET, `Some` a POST). Interpretation
+    /// is the caller's: coded relay errors here, plain messages in `connectors.rs`.
+    pub(crate) fn exchange(&self, path: &str, body: Option<Value>) -> Result<(u16, Value), String> {
         let lock = self.lock()?;
-        let mut response = self
-            .agent()
-            .post(format!("http://127.0.0.1:{}{path}", lock.http_port))
-            .header("Authorization", format!("Bearer {}", lock.auth_token))
-            .config()
-            // The route answers remote failures with 4xx/5xx and a JSON body
-            // carrying the stable error code; the body is the message, so
-            // error statuses must not be collapsed into a transport error.
-            .http_status_as_error(false)
-            .timeout_global(Some(TIMEOUT))
-            .build()
-            .send_json(body)
-            .map_err(|error| {
-                format!(
-                    "no reply from the local node at 127.0.0.1:{}: {error}",
-                    lock.http_port
-                )
-            })?;
+        let url = format!("http://127.0.0.1:{}{path}", lock.http_port);
+        let authorization = format!("Bearer {}", lock.auth_token);
+        let agent = self.agent();
+        let result = match body {
+            Some(body) => agent
+                .post(url)
+                .header("Authorization", &authorization)
+                .send_json(body),
+            None => agent
+                .get(url)
+                .header("Authorization", &authorization)
+                .call(),
+        };
+        let mut response = result.map_err(|error| {
+            format!(
+                "no reply from the local node at 127.0.0.1:{}: {error}",
+                lock.http_port
+            )
+        })?;
         let status = response.status().as_u16();
         let value: Value = response
             .body_mut()
             .read_json()
             .map_err(|error| format!("the local node's reply is not json: {error}"))?;
-        interpret(status, &value)
+        Ok((status, value))
     }
 
     fn agent(&self) -> &'static ureq::Agent {
-        // One pool for the whole process, as in `engine.rs`: a fresh Agent
-        // per call throws the keep-alive socket away.
+        // One process-wide pool, as in `engine.rs`; it carries the two quirks
+        // every control-API call needs: error statuses answer with the message
+        // in the body, and a wedged node must not hang the asking thread.
         static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-        AGENT.get_or_init(ureq::Agent::new_with_defaults)
+        AGENT.get_or_init(|| {
+            let config = ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .timeout_global(Some(TIMEOUT))
+                .build();
+            ureq::Agent::new_with_config(config)
+        })
     }
 }
 
@@ -282,4 +296,4 @@ mod ops;
 pub use ops::{ask, COMMANDS};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

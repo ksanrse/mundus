@@ -12,10 +12,11 @@ use super::ops::run;
 use super::*;
 
 /// A temp dir that removes itself, so a failed test leaves nothing behind.
-struct TempDir(PathBuf);
+/// Shared with the connector tests (`connectors/tests.rs`).
+pub(crate) struct TempDir(PathBuf);
 
 impl TempDir {
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let unique = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
@@ -26,7 +27,7 @@ impl TempDir {
         Self(dir)
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -38,12 +39,12 @@ impl Drop for TempDir {
 }
 
 /// The token shape `auth::generate_token` mints: 64 hex characters.
-fn token() -> String {
+pub(crate) fn token() -> String {
     "0123456789abcdef".repeat(4)
 }
 
 /// A lock record as the node writes it, with the port and token chosen here.
-fn write_lock(dir: &Path, http_port: u16, auth_token: &str) {
+pub(crate) fn write_lock(dir: &Path, http_port: u16, auth_token: &str) {
     let lock = json!({
         "pid": 42,
         "http_port": http_port,
@@ -209,7 +210,8 @@ fn the_error_code_splits_from_the_message() {
 /// A one-shot loopback HTTP server: captures the one request it receives and
 /// answers a canned status + envelope, so a test asserts the exact path and
 /// body a client method sends. Headless, ephemeral port, `Connection: close`.
-fn serve_once(status: u16, reply: &str) -> (u16, std::sync::mpsc::Receiver<String>) {
+/// Shared with the connector tests (`connectors/tests.rs`).
+pub(crate) fn serve_once(status: u16, reply: &str) -> (u16, std::sync::mpsc::Receiver<String>) {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
     let port = listener.local_addr().expect("local addr").port();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -268,14 +270,16 @@ fn request_complete(received: &[u8]) -> bool {
 
 /// The text with all whitespace removed: ureq pretty-prints the json body, so
 /// a body assertion compares the squashed request.
-fn squashed(text: &str) -> String {
+pub(crate) fn squashed(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
 /// Calls `job` against a one-shot loopback server and returns the captured
 /// request with the answered data, so a wire test asserts the exact route
-/// and body in a few lines.
-fn wire_call(
+/// and body in a few lines. Shared with the connector tests
+/// (`connectors/tests.rs`): the connector client methods take the same
+/// `&NodeClient` and answer the same `Result<Value, String>`.
+pub(crate) fn wire_call(
     reply: &str,
     job: impl FnOnce(&NodeClient) -> Result<Value, String>,
 ) -> (String, Value) {

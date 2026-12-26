@@ -217,3 +217,45 @@ fn the_node_management_commands_reach_the_node_client() {
         );
     }
 }
+
+/// The connector runtime commands (connectors.list / install / run, the
+/// /v1/connectors routes of PR #385) are wired the same way as the node
+/// management ones: the bridge dispatches the module's own command list to
+/// the node client, and every listed command is mapped to a client method in
+/// `connectors.rs`. The list is parsed out of the source, so a command added
+/// to it is checked the moment it is written.
+#[test]
+fn the_connector_commands_reach_the_node_client() {
+    let bridge = include_str!("bridge.rs");
+    let connectors = include_str!("connectors.rs");
+    assert!(
+        bridge.contains("connectors::ask"),
+        "bridge.rs no longer routes connector commands to the connectors module"
+    );
+    assert!(
+        bridge.contains("connectors::COMMANDS"),
+        "bridge.rs no longer dispatches the connectors module's command list"
+    );
+
+    let declared = connectors
+        .find("pub const COMMANDS")
+        .expect("connectors.rs declares the command list");
+    let table = &connectors[declared..];
+    let open = table.find("= &[").expect("COMMANDS is a slice literal");
+    let close = table[open..].find("];").expect("the list literal closes");
+    let commands: Vec<&str> = literals(&table[open..open + close])
+        .into_iter()
+        .map(|(_, _, content)| content)
+        .collect();
+    // Sentinel: an empty or short parse must fail, not pass vacuously.
+    assert!(
+        commands.len() >= 3,
+        "the COMMANDS parse missed entries: {commands:?}"
+    );
+    for command in commands {
+        assert!(
+            connectors.contains(&format!("\"{command}\" =>")),
+            "connectors.rs lists {command} in COMMANDS but run() maps it to no client method"
+        );
+    }
+}
