@@ -320,6 +320,11 @@ impl NativeComponent for ManagerBridge {
             name if crate::node::COMMANDS.contains(&name) => {
                 crate::node::ask(&self.context, &self.state, name, args)
             }
+            // The local connector runtime (/v1/connectors routes, PR #385): the
+            // answer lands in `state.connectorOp` ({command, id?, ok, data|error}).
+            name if crate::connectors::COMMANDS.contains(&name) => {
+                crate::connectors::ask(&self.context, &self.state, name, args)
+            }
 
             // Backups: create, then restore the one the user picked.
             "backups.create" => {

@@ -9,6 +9,7 @@ mod assets;
 mod boot;
 mod bridge;
 mod chrome;
+mod connectors;
 mod data;
 mod engine;
 mod icon;
