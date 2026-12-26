@@ -17,6 +17,9 @@
 #
 # Layout (all per-user; nothing here touches the Desktop Engine profile):
 #   binary  ~/.local/bin/mundus-server
+#   bundle  ~/.local/share/mundus-server/connectors-bundle/  (official connector
+#           packages; MUNDUS_CONNECTORS_BUNDLE_DIR pins it in the unit and the
+#           direct-run start command)
 #   config  ~/.config/mundus/                 (0700; pairing code files live here)
 #   unit    ~/.config/systemd/user/mundus-server.service  (systemd backend)
 #   pid     ~/.local/share/mundus-server/mundus-server.pid (direct-run backend)
@@ -34,6 +37,7 @@ BIN_DEST="$HOME/.local/bin/mundus-server"
 CONFIG_DIR="$HOME/.config/mundus"
 UNIT_DEST="$HOME/.config/systemd/user/$UNIT_NAME"
 DATA_DIR="$HOME/.local/share/mundus-server"
+BUNDLE_DEST="$DATA_DIR/connectors-bundle"
 LOCK_NAME="mundus-server.lock.json"
 PID_FILE="$DATA_DIR/mundus-server.pid"
 LOG_DIR="$DATA_DIR/logs"
@@ -47,6 +51,7 @@ say() { echo "install-linux: $*"; }
 die() { echo "install-linux: $*" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+BUNDLE_SRC="$SCRIPT_DIR/connectors-bundle"
 
 MODE="install"
 PURGE=0
@@ -116,7 +121,8 @@ direct_start() {
   fi
   mkdir -p "$LOG_DIR"
   chmod 700 "$LOG_DIR"
-  nohup "$BIN_DEST" --data-dir "$DATA_DIR" >>"$CONSOLE_LOG" 2>&1 </dev/null &
+  MUNDUS_CONNECTORS_BUNDLE_DIR="$BUNDLE_DEST" \
+    nohup "$BIN_DEST" --data-dir "$DATA_DIR" >>"$CONSOLE_LOG" 2>&1 </dev/null &
   echo $! >"$PID_FILE"
   say "started $BIN_DEST in the background (pid $(cat "$PID_FILE"))"
   say "logs: $LOG_DIR (daily JSON) and $CONSOLE_LOG (console output)"
@@ -156,6 +162,8 @@ do_install() {
   preflight
   [ -f "$SCRIPT_DIR/mundus-server" ] \
     || die "no mundus-server binary next to this script — run it from the extracted tarball directory"
+  [ -f "$BUNDLE_SRC/catalog.json" ] \
+    || die "no connectors-bundle/catalog.json next to this script — the tarball must carry the official connector packages (rebuild with node desktop/scripts/build-server-tarball.mjs)"
   if [ "$USE_SYSTEMD" = 1 ]; then
     [ -f "$SCRIPT_DIR/mundus-server.service" ] \
       || die "no mundus-server.service next to this script — run it from the extracted tarball directory"
@@ -190,6 +198,16 @@ do_install() {
   mv -f -- "$tmp_bin" "$BIN_DEST"
   trap - EXIT
 
+  # Replace the bundled official connector packages: stage beside the
+  # destination, then swap. The server is stopped here, so the brief window
+  # without a bundle has no reader. Payload, like the binary: replaced on
+  # every install/update, removed on uninstall, never user data.
+  local tmp_bundle="$DATA_DIR/.connectors-bundle.new.$$"
+  rm -rf "$tmp_bundle"
+  cp -R "$BUNDLE_SRC" "$tmp_bundle"
+  rm -rf "$BUNDLE_DEST"
+  mv -f -- "$tmp_bundle" "$BUNDLE_DEST"
+
   if [ "$USE_SYSTEMD" = 1 ]; then
     install -m 0644 "$SCRIPT_DIR/mundus-server.service" "$UNIT_DEST"
     if have_user_manager; then
@@ -214,6 +232,7 @@ do_install() {
 
 Installed layout:
   binary  $BIN_DEST
+  bundle  $BUNDLE_DEST  (official connector packages; MUNDUS_CONNECTORS_BUNDLE_DIR pins it)
   config  $CONFIG_DIR
   data    $DATA_DIR  (lock: $LOCK_NAME once running; holds the auth token — do not share)
 EOF
@@ -235,7 +254,7 @@ EOF
           $CONSOLE_LOG  (console output)
 
 Exact commands (work from any directory):
-  start:  nohup "$BIN_DEST" --data-dir "$DATA_DIR" >>"$CONSOLE_LOG" 2>&1 </dev/null & echo \$! >"$PID_FILE"
+  start:  MUNDUS_CONNECTORS_BUNDLE_DIR="$BUNDLE_DEST" nohup "$BIN_DEST" --data-dir "$DATA_DIR" >>"$CONSOLE_LOG" 2>&1 </dev/null & echo \$! >"$PID_FILE"
   stop:   "$BIN_DEST" stop --data-dir "$DATA_DIR" && rm -f "$PID_FILE"
   status: "$BIN_DEST" status
   logs:   tail -f "$CONSOLE_LOG"
@@ -271,6 +290,7 @@ uninstall() {
     direct_stop
   fi
   rm -f "$UNIT_DEST" "$BIN_DEST"
+  rm -rf "$BUNDLE_DEST"
   if [ "$USE_SYSTEMD" = 1 ] && have_user_manager; then
     systemctl --user daemon-reload
     systemctl --user reset-failed "$UNIT_NAME" >/dev/null 2>&1 || true

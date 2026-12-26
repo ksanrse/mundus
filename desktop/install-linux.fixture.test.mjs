@@ -59,6 +59,7 @@ const FIXTURE_TOOLS = [
   "install",
   "mv",
   "rm",
+  "cp",
   "cat",
   "sleep",
   "nohup",
@@ -79,6 +80,30 @@ function makeFixture() {
   const stubCli = path.join(extract, "mundus-server");
   writeFileSync(stubCli, STUB_CLI);
   chmodSync(stubCli, 0o755);
+  // The official connector packages bundle the tarball carries next to the
+  // binary; the installer must place it under the data dir.
+  const bundleSrc = path.join(extract, "connectors-bundle");
+  mkdirSync(path.join(bundleSrc, "dist", "demo"), { recursive: true });
+  writeFileSync(
+    path.join(bundleSrc, "catalog.json"),
+    JSON.stringify({
+      version: 1,
+      connectors: [{ id: "demo", version: "1.2.3", payload: "dist/demo" }],
+    }),
+  );
+  writeFileSync(
+    path.join(bundleSrc, "dist", "demo", "connector.json"),
+    JSON.stringify({
+      id: "demo",
+      name: "Demo",
+      version: "1.2.3",
+      entry: "entry.mjs",
+      entrySha256: "0".repeat(64),
+      permissions: [],
+    }),
+  );
+  writeFileSync(path.join(bundleSrc, "dist", "demo", "entry.mjs"), "export function main() {}\n");
+  writeFileSync(path.join(bundleSrc, "dist", "demo", "integrity.json"), "{}\n");
   for (const tool of FIXTURE_TOOLS) {
     const resolved = spawnSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf8" });
     const target = (resolved.stdout ?? "").trim();
@@ -105,68 +130,88 @@ function alive(pid) {
   }
 }
 
-fixtureTest("fixture: direct-run install/start/status/update/stop/uninstall without systemctl", () => {
-  const fx = makeFixture();
-  const bin = path.join(fx.home, ".local", "bin", "mundus-server");
-  const dataDir = path.join(fx.home, ".local", "share", "mundus-server");
-  const pidFile = path.join(dataDir, "mundus-server.pid");
-  const unitFile = path.join(fx.home, ".config", "systemd", "user", "mundus-server.service");
-  let sleeperPid = 0;
-  try {
-    // install: binary lands, no unit is installed, the output names the
-    // direct-run backend and prints the raw start command.
-    let result = runInstaller(fx);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.ok(existsSync(bin), "binary installed to ~/.local/bin");
-    assert.ok(!existsSync(unitFile), "no systemd unit without systemctl");
-    assert.match(result.stdout, /direct-run backend/);
-    assert.match(result.stdout, /nohup .*--data-dir/);
+fixtureTest(
+  "fixture: direct-run install/start/status/update/stop/uninstall without systemctl",
+  () => {
+    const fx = makeFixture();
+    const bin = path.join(fx.home, ".local", "bin", "mundus-server");
+    const dataDir = path.join(fx.home, ".local", "share", "mundus-server");
+    const pidFile = path.join(dataDir, "mundus-server.pid");
+    const unitFile = path.join(fx.home, ".config", "systemd", "user", "mundus-server.service");
+    let sleeperPid = 0;
+    try {
+      // install: binary lands, the bundle is placed under the data dir, no
+      // unit is installed, the output names the direct-run backend.
+      let result = runInstaller(fx);
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      assert.ok(existsSync(bin), "binary installed to ~/.local/bin");
+      const bundleDir = path.join(dataDir, "connectors-bundle");
+      assert.ok(existsSync(path.join(bundleDir, "catalog.json")), "bundle catalog placed");
+      assert.ok(
+        existsSync(path.join(bundleDir, "dist", "demo", "connector.json")),
+        "bundle dist tree placed",
+      );
+      assert.ok(!existsSync(unitFile), "no systemd unit without systemctl");
+      assert.match(result.stdout, /direct-run backend/);
+      assert.match(result.stdout, /nohup .*--data-dir/);
 
-    // start: background process + pid file.
-    result = runInstaller(fx, ["start"]);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.ok(existsSync(pidFile), "pid file written");
-    sleeperPid = Number(readFileSync(pidFile, "utf8").trim());
-    assert.ok(sleeperPid > 0 && alive(sleeperPid), "server process alive");
+      // start: background process + pid file.
+      result = runInstaller(fx, ["start"]);
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      assert.ok(existsSync(pidFile), "pid file written");
+      sleeperPid = Number(readFileSync(pidFile, "utf8").trim());
+      assert.ok(sleeperPid > 0 && alive(sleeperPid), "server process alive");
 
-    // status: reports the running direct-run server.
-    result = runInstaller(fx, ["status"]);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /running/);
+      // status: reports the running direct-run server.
+      result = runInstaller(fx, ["status"]);
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      assert.match(result.stdout, /running/);
 
-    // update while running: stopped for the swap, restarted on the new binary.
-    result = runInstaller(fx);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(result.stdout, /updated and restarted/);
-    const newPid = Number(readFileSync(pidFile, "utf8").trim());
-    assert.notEqual(newPid, sleeperPid);
-    assert.ok(alive(newPid), "restarted server alive");
-    assert.ok(!alive(sleeperPid), "old server stopped for the swap");
-    sleeperPid = newPid;
+      // update while running: stopped for the swap, restarted on the new
+      // binary, and the bundle is replaced with the new tarball's copy.
+      writeFileSync(
+        path.join(fx.extract, "connectors-bundle", "catalog.json"),
+        JSON.stringify({ mark: "v2" }),
+      );
+      result = runInstaller(fx);
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      assert.match(result.stdout, /updated and restarted/);
+      assert.deepEqual(
+        JSON.parse(readFileSync(path.join(bundleDir, "catalog.json"), "utf8")),
+        { mark: "v2" },
+        "update replaces the bundle with the new tarball's copy",
+      );
+      const newPid = Number(readFileSync(pidFile, "utf8").trim());
+      assert.notEqual(newPid, sleeperPid);
+      assert.ok(alive(newPid), "restarted server alive");
+      assert.ok(!alive(sleeperPid), "old server stopped for the swap");
+      sleeperPid = newPid;
 
-    // stop: graceful via the stub CLI, pid file removed, process gone.
-    result = runInstaller(fx, ["stop"]);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.ok(!existsSync(pidFile), "pid file removed");
-    assert.ok(!alive(sleeperPid), "server stopped");
-    sleeperPid = 0;
+      // stop: graceful via the stub CLI, pid file removed, process gone.
+      result = runInstaller(fx, ["stop"]);
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      assert.ok(!existsSync(pidFile), "pid file removed");
+      assert.ok(!alive(sleeperPid), "server stopped");
+      sleeperPid = 0;
 
-    // uninstall keeps the data dir; --purge removes it.
-    result = runInstaller(fx, ["--uninstall"]);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.ok(!existsSync(bin), "binary removed");
-    assert.ok(existsSync(dataDir), "data preserved without --purge");
-    result = runInstaller(fx, ["--uninstall", "--purge"]);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.ok(!existsSync(dataDir), "data purged with --purge");
-  } finally {
-    if (sleeperPid > 0 && alive(sleeperPid)) {
-      try {
-        process.kill(sleeperPid);
-      } catch {
-        // already gone
+      // uninstall keeps the data dir; the bundle payload goes with the binary.
+      result = runInstaller(fx, ["--uninstall"]);
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      assert.ok(!existsSync(bin), "binary removed");
+      assert.ok(!existsSync(bundleDir), "bundle payload removed on uninstall");
+      assert.ok(existsSync(dataDir), "data preserved without --purge");
+      result = runInstaller(fx, ["--uninstall", "--purge"]);
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      assert.ok(!existsSync(dataDir), "data purged with --purge");
+    } finally {
+      if (sleeperPid > 0 && alive(sleeperPid)) {
+        try {
+          process.kill(sleeperPid);
+        } catch {
+          // already gone
+        }
       }
+      rmSync(fx.root, { recursive: true, force: true });
     }
-    rmSync(fx.root, { recursive: true, force: true });
-  }
-});
+  },
+);

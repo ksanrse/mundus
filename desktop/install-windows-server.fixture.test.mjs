@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
@@ -30,10 +30,63 @@ before(async () => {
   await writeFile(binV1, "fake server binary v1\n");
   const binV2 = path.join(dir, "bin-v2");
   await writeFile(binV2, "fake server binary v2\n");
+  // A minimal checkout root for the zip build: version/BOM inputs, the real
+  // installer and connector build script, and a one-connector catalog with a
+  // valid source manifest. (The real connectors/ tree awaits the conn-catalog
+  // slice's source connector.json manifests, so the real root cannot build a
+  // bundle yet — the fixture proves the packaging contract either way.)
+  const packRoot = path.join(dir, "pack-root");
+  await mkdir(path.join(packRoot, "desktop"), { recursive: true });
+  await mkdir(path.join(packRoot, "runtime", "crates", "engine-base", "src"), { recursive: true });
+  await mkdir(path.join(packRoot, "scripts"), { recursive: true });
+  await mkdir(path.join(packRoot, "connectors", "demo"), { recursive: true });
+  await writeFile(
+    path.join(packRoot, "desktop", "release-versions.json"),
+    JSON.stringify({ win: "1.2.3" }),
+  );
+  await writeFile(
+    path.join(packRoot, "toolchain.json"),
+    JSON.stringify({ node: "24.15.0", rust: "1.100.1" }),
+  );
+  await writeFile(
+    path.join(packRoot, "runtime", "crates", "engine-base", "src", "protocol_version.rs"),
+    'pub const API_VERSION: &str = "1.0.0";\n',
+  );
+  await copyFile(INSTALLER, path.join(packRoot, "desktop", "install-windows-server.ps1"));
+  for (const name of ["build-connectors.mjs", "connector-manifest.mjs"]) {
+    await copyFile(path.join(REPO_ROOT, "scripts", name), path.join(packRoot, "scripts", name));
+  }
+  await writeFile(
+    path.join(packRoot, "connectors", "registry.json"),
+    JSON.stringify({
+      connectors: [
+        {
+          id: "demo",
+          name: "Demo",
+          description: "demo connector",
+          connection: [{ type: "file", label: "file", run: "node entry.mjs" }],
+        },
+      ],
+    }),
+  );
+  await writeFile(
+    path.join(packRoot, "connectors", "demo", "connector.json"),
+    JSON.stringify({
+      id: "demo",
+      name: "Demo package",
+      version: "1.2.3",
+      entry: "entry.mjs",
+      permissions: ["objects.upsert"],
+    }),
+  );
+  await writeFile(
+    path.join(packRoot, "connectors", "demo", "entry.mjs"),
+    "export function main() { return 1; }\n",
+  );
   const previous = process.env.MUNDUS_BUILD_VERSION;
   process.env.MUNDUS_BUILD_VERSION = "1.2.3";
   const pack = (binary, outDir) =>
-    buildServerZip({ root: REPO_ROOT, commit: FAKE_COMMIT, binary, outDir, sourceDateEpoch: 0 });
+    buildServerZip({ root: packRoot, commit: FAKE_COMMIT, binary, outDir, sourceDateEpoch: 0 });
   let zipV1;
   let zipV2;
   try {
@@ -117,6 +170,14 @@ test(
     const run = runInstaller(dirs, ["install", fixture.zipV1]);
     assert.equal(run.status, 0, run.stderr);
     assert.equal(await readFile(binPath(dirs), "utf8"), "fake server binary v1\n");
+    // The official connector packages bundle is placed next to the binary.
+    const bundleDir = path.join(dirs.programs, "connectors-bundle");
+    assert.equal(existsSync(path.join(bundleDir, "catalog.json")), true, "bundle catalog placed");
+    assert.equal(
+      existsSync(path.join(bundleDir, "dist", "demo", "connector.json")),
+      true,
+      "bundle dist tree placed",
+    );
     assert.equal(existsSync(dirs.config), true);
     assert.equal(existsSync(path.join(dirs.data, "logs")), true);
     // No task registration and no CLI calls during a plain install.
@@ -156,6 +217,11 @@ test(
     const decoded = Buffer.from(action[1], "base64").toString("utf16le");
     assert.ok(decoded.includes(binPath(dirs)), "action pins the binary path");
     assert.ok(decoded.includes(`--data-dir '${dirs.data}'`), "action pins the data dir");
+    assert.ok(decoded.includes("MUNDUS_CONNECTORS_BUNDLE_DIR"), "action pins the bundle env var");
+    assert.ok(
+      decoded.includes(path.join(dirs.programs, "connectors-bundle")),
+      "action pins the bundle path",
+    );
   },
 );
 
@@ -180,6 +246,11 @@ test(
     const run = runInstaller(dirs, ["update", fixture.zipV2]);
     assert.equal(run.status, 0, run.stderr);
     assert.equal(await readFile(binPath(dirs), "utf8"), "fake server binary v2\n");
+    assert.equal(
+      existsSync(path.join(dirs.programs, "connectors-bundle", "catalog.json")),
+      true,
+      "bundle survives the update swap",
+    );
     assert.equal(await readFile(path.join(dirs.data, "ark.db"), "utf8"), "db-bytes");
     assert.equal(await readFile(path.join(dirs.data, "mundus-device-id.txt"), "utf8"), "device-1");
   },
@@ -268,6 +339,11 @@ test(
     const keep = runInstaller(dirs, ["uninstall"], registered);
     assert.equal(keep.status, 0, keep.stderr);
     assert.equal(existsSync(binPath(dirs)), false);
+    assert.equal(
+      existsSync(path.join(dirs.programs, "connectors-bundle")),
+      false,
+      "bundle payload removed on uninstall",
+    );
     assert.match(await stubLog(dirs), new RegExp(`/Delete /TN ${TASK}`));
     assert.equal(existsSync(path.join(dirs.data, "ark.db")), true);
     assert.equal(runInstaller(dirs, ["install", fixture.zipV1]).status, 0);

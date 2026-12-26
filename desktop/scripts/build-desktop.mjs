@@ -17,6 +17,7 @@ import { emitReleaseFeeds } from "./release-feeds.mjs";
 import { createReceipt, RELEASE_RECEIPT_FILE, writeReceipt } from "./release-receipt.mjs";
 import { readReleaseVersion } from "./release-version.mjs";
 import { ensureNsis } from "./ensure-nsis.mjs";
+import { BUNDLE_DIR_NAME, stageConnectorsBundle } from "./connectors-bundle.mjs";
 import { env, MANAGER_EXE, SERVER_BINARY_WIN } from "./brand.mjs";
 import { packageMacosDmg } from "./package-macos-dmg.mjs";
 import { runDefenderGate } from "./defender-gate.mjs";
@@ -166,6 +167,20 @@ function stageInstaller(version) {
   const cliDir = path.join(resources, "cli");
   mkdirSync(cliDir, { recursive: true });
   copyFileSync(cliSource, path.join(cliDir, SERVER_BINARY_WIN));
+
+  // The official connector packages ride in the payload too:
+  // resources/connectors-bundle (catalog.json + dist/<id>/), next to the
+  // engine/ and cli/ binaries. installer.nsi needs no change — `File /r` on
+  // resources\* packs the whole tree, and the resources.next swap /
+  // `RMDir /r` cover install, update and uninstall. The independent
+  // connector build fails closed when a connector lacks a valid source
+  // connector.json, and that failure propagates here — never ship a payload
+  // without the trusted packages.
+  stageConnectorsBundle({
+    root: path.resolve(SHELL_ROOT, ".."),
+    bundleDir: path.join(resources, BUNDLE_DIR_NAME),
+    log,
+  });
 
   // KOS-306: fail the build when a shipped exe lacks VERSIONINFO, and never
   // let a .ps1 back into the payload.

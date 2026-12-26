@@ -73,3 +73,15 @@ test("build-desktop stages the product CLI and fails closed when it is missing",
   expect(stage).toContain('path.join(resources, "cli")');
   expect(stage).toContain("SERVER_BINARY_WIN");
 });
+
+test("build-desktop stages the official connector bundle next to the binaries", () => {
+  // The bundle rides at resources/connectors-bundle (catalog.json +
+  // dist/<id>/), a sibling of engine/ and cli/. installer.nsi packs
+  // resources\* wholesale (File /r) and the swap/uninstall cover the whole
+  // tree, so no .nsi change is needed — pin the staging and the shared
+  // helper import instead.
+  const stage = desktopBuild.slice(desktopBuild.indexOf("function stageInstaller"));
+  expect(stage).toContain("stageConnectorsBundle");
+  expect(stage).toContain("path.join(resources, BUNDLE_DIR_NAME)");
+  expect(desktopBuild).toContain('from "./connectors-bundle.mjs"');
+});

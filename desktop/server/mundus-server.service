@@ -20,6 +20,10 @@ Type=simple
 ExecStart=%h/.local/bin/mundus-server
 Environment=MUNDUS_DATA_DIR=%h/.local/share/mundus-server
 Environment=MUNDUS_HEADLESS=1
+# The official connector packages bundle, installed by install-linux.sh next
+# to the data dir; the node resolves MUNDUS_CONNECTORS_BUNDLE_DIR first and
+# falls back to <exe_dir>/connectors-bundle.
+Environment=MUNDUS_CONNECTORS_BUNDLE_DIR=%h/.local/share/mundus-server/connectors-bundle
 UMask=0077
 Restart=on-failure
 RestartSec=5s
