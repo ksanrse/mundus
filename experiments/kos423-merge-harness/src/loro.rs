@@ -126,12 +126,14 @@ pub(crate) fn run() {
     assert_eq!(loaded.get_deep_value().to_json_value(), merged);
     println!(
         concat!(
-            "loro version=1.16.2 bytes={} priority_winner={} text={:?} checklist={} ",
+            "loro version=1.16.2 bytes={} update_bytes={} priority_winner={} ",
+            "text={:?} checklist={} ",
             "deleted_with_updated_project_name=true dangling_project_link=true ",
             "base_revision_readable=true order_converged=true duplicate_import=ok roundtrip=ok ",
             "stale_conflict_token_rejected=true"
         ),
         bytes.len(),
+        ua.len() + ub.len(),
         priority,
         text,
         merged["task_checklist"]
