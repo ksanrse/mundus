@@ -1,23 +1,50 @@
 //! The `mundus` SDK global exposed inside a connector VM.
 //!
 //! The SDK is an allowlist, not a RPC bridge: JS can reach only the
-//! operations in [`SDK_OPERATIONS`], each mapped to one read-only kernel
-//! operation, and every call is additionally checked against the
+//! operations in [`SDK_OPERATIONS`], each mapped to one kernel operation
+//! with an access kind, and every call is additionally checked against the
 //! connector manifest's declared `permissions`. There is no path from JS
 //! to an arbitrary kernel operation, and no filesystem/network/OS access.
+//!
+//! Write operations go through [`HostOps::call_write`]: the host validates
+//! the payload against the domain type schema before dispatch — a
+//! validating host with limited rights, never a raw passthrough. The
+//! connector-facing write shape (documented for package authors):
+//!
+//! ```js
+//! mundus.objects.upsert({
+//!   id: "workout-1",            // required, non-empty string
+//!   typeId: "core.workout",     // required; the host allowlist in this slice
+//!   title: "Morning run",       // optional; defaults to props.activity
+//!   props: { activity, startedAt, durationSec, source, sourceId, ... },
+//!   content: { ... },           // optional, default {}
+//! })
+//! ```
+//!
+//! The host owns the write envelope (type version, createdAt/updatedAt) and
+//! validates `props` against the domain schema — `core.workout` requires
+//! `activity`, `startedAt`, `durationSec`, `source`, `sourceId`.
 
 use serde_json::Value;
 
 use crate::host::HostOps;
 
-/// The SDK allowlist: `(sdk operation, kernel operation)` pairs.
+/// The access kind of one allowlisted SDK operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SdkAccess {
+    Read,
+    Write,
+}
+
+/// The SDK allowlist: `(sdk operation, kernel operation, access)` triples.
 ///
 /// The JS-facing name and the kernel operation name coincide today; the
 /// table exists so the two can diverge deliberately later.
-pub const SDK_OPERATIONS: &[(&str, &str)] = &[
-    ("objects.list", "objects.list"),
-    ("kv.get", "kv.get"),
-    ("time.running", "time.running"),
+pub const SDK_OPERATIONS: &[(&str, &str, SdkAccess)] = &[
+    ("objects.list", "objects.list", SdkAccess::Read),
+    ("kv.get", "kv.get", SdkAccess::Read),
+    ("time.running", "time.running", SdkAccess::Read),
+    ("objects.upsert", "objects.upsert", SdkAccess::Write),
 ];
 
 /// The JS prelude that builds the `mundus` global over the raw dispatch
@@ -30,7 +57,10 @@ globalThis.mundus = (() => {
   const call = (operation, params) =>
     JSON.parse(dispatch(operation, JSON.stringify(params ?? {})));
   return {
-    objects: { list: (params) => call("objects.list", params) },
+    objects: {
+      list: (params) => call("objects.list", params),
+      upsert: (object) => call("objects.upsert", object),
+    },
     kv: { get: (key) => call("kv.get", { key }) },
     time: { running: (params) => call("time.running", params) },
   };
@@ -49,9 +79,9 @@ pub fn dispatch_sdk_call(
     operation: &str,
     params_json: &str,
 ) -> Result<String, String> {
-    let Some(&(_, kernel_operation)) = SDK_OPERATIONS
+    let Some(&(_, kernel_operation, access)) = SDK_OPERATIONS
         .iter()
-        .find(|(sdk_operation, _)| *sdk_operation == operation)
+        .find(|(sdk_operation, _, _)| *sdk_operation == operation)
     else {
         return Err(format!(
             "operation {operation:?} is not in the connector SDK allowlist"
@@ -68,9 +98,11 @@ pub fn dispatch_sdk_call(
         Value::Null => Value::Object(serde_json::Map::new()),
         other => other,
     };
-    let result = host
-        .call(kernel_operation, params)
-        .map_err(|message| format!("host operation {kernel_operation:?} failed: {message}"))?;
+    let result = match access {
+        SdkAccess::Read => host.call(kernel_operation, params),
+        SdkAccess::Write => host.call_write(kernel_operation, params),
+    }
+    .map_err(|message| format!("host operation {kernel_operation:?} failed: {message}"))?;
     serde_json::to_string(&result)
         .map_err(|error| format!("host result for {kernel_operation:?} is not JSON: {error}"))
 }

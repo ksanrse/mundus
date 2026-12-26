@@ -6,14 +6,25 @@
 
 use serde_json::Value;
 
-/// Read-only Engine/kernel operations the connector SDK may call.
+/// Engine/kernel operations the connector SDK may call.
 ///
 /// `operation` is always a kernel operation name from the SDK allowlist
 /// ([`crate::SDK_OPERATIONS`]) — never an arbitrary string from JS.
 pub trait HostOps: Send + Sync {
-    /// Execute one allowlisted operation with its JSON parameter object.
+    /// Execute one allowlisted READ operation with its JSON parameter object.
     ///
     /// The error string is the host's own message; the SDK surfaces it to
     /// the connector as a JS exception.
     fn call(&self, operation: &str, params: Value) -> Result<Value, String>;
+
+    /// Execute one allowlisted WRITE operation with its JSON parameter
+    /// object.
+    ///
+    /// The default refuses: hosts opt into writes deliberately, and the
+    /// implementing host must validate the payload against the domain type
+    /// schema before dispatch — a validating host with limited rights,
+    /// never a raw passthrough.
+    fn call_write(&self, operation: &str, _params: Value) -> Result<Value, String> {
+        Err(format!("host refuses write operation {operation:?}"))
+    }
 }

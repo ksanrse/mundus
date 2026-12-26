@@ -82,6 +82,13 @@ impl HostOps for NodeConnectorHost {
         self.handle
             .block_on(self.mundus_core.call(operation, params))
     }
+
+    fn call_write(&self, operation: &str, params: Value) -> Result<Value, String> {
+        // Writes never reach the kernel raw: the validating host checks the
+        // payload against the domain type schema and owns the write
+        // envelope before dispatch.
+        crate::connector_writes::dispatch_write(&self.mundus_core, &self.handle, operation, params)
+    }
 }
 
 /// The node's connector runtime, rooted at `<data dir>/connectors/`.

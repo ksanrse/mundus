@@ -12,11 +12,16 @@ use serde_json::{json, Value};
 #[derive(Default)]
 struct FakeHost {
     calls: Mutex<Vec<(String, Value)>>,
+    writes: Mutex<Vec<(String, Value)>>,
 }
 
 impl FakeHost {
     fn calls(&self) -> Vec<(String, Value)> {
         self.calls.lock().expect("calls lock").clone()
+    }
+
+    fn writes(&self) -> Vec<(String, Value)> {
+        self.writes.lock().expect("writes lock").clone()
     }
 }
 
@@ -25,6 +30,14 @@ impl HostOps for FakeHost {
         self.calls
             .lock()
             .expect("calls lock")
+            .push((operation.to_owned(), params.clone()));
+        Ok(json!({ "operation": operation, "echo": params }))
+    }
+
+    fn call_write(&self, operation: &str, params: Value) -> Result<Value, String> {
+        self.writes
+            .lock()
+            .expect("writes lock")
             .push((operation.to_owned(), params.clone()));
         Ok(json!({ "operation": operation, "echo": params }))
     }
@@ -121,10 +134,91 @@ fn raw_dispatch_function_is_not_reachable_from_js() {
 
 #[test]
 fn prelude_covers_every_allowlisted_operation() {
-    for (operation, _) in SDK_OPERATIONS {
+    for (operation, _, _) in SDK_OPERATIONS {
         assert!(
             SDK_PRELUDE.contains(operation),
             "SDK_PRELUDE must expose allowlisted operation {operation}"
         );
     }
+}
+
+#[test]
+fn write_operation_with_permission_reaches_the_write_path() {
+    let host = Arc::new(FakeHost::default());
+    let vm = sdk_vm(Arc::clone(&host), &["objects.upsert"]);
+    let json: String = vm
+        .eval(concat!(
+            "JSON.stringify(mundus.objects.upsert({",
+            " id: \"w1\", typeId: \"core.workout\", props: {} }))"
+        ))
+        .expect("sdk write call");
+    let result: Value = serde_json::from_str(&json).expect("result json");
+    assert_eq!(result["operation"], json!("objects.upsert"));
+    assert_eq!(result["echo"]["id"], json!("w1"));
+    assert_eq!(
+        host.writes(),
+        vec![(
+            "objects.upsert".to_owned(),
+            json!({ "id": "w1", "typeId": "core.workout", "props": {} })
+        )],
+        "the write goes through call_write with the kernel operation name"
+    );
+    assert!(host.calls().is_empty(), "writes must not use the read path");
+}
+
+#[test]
+fn write_operation_without_declared_permission_is_refused_before_the_host() {
+    let host = Arc::new(FakeHost::default());
+    let vm = sdk_vm(Arc::clone(&host), &["objects.list"]);
+    let error = vm
+        .eval::<String>(
+            "mundus.objects.upsert({ id: \"w1\", typeId: \"core.workout\", props: {} })",
+        )
+        .expect_err("undeclared write permission must throw");
+    assert!(
+        error.to_string().contains("has not declared permission"),
+        "got: {error}"
+    );
+    assert!(host.calls().is_empty(), "the host must not be called");
+    assert!(host.writes().is_empty(), "the host must not be written to");
+}
+
+#[test]
+fn read_operation_never_reaches_the_write_path() {
+    let host = Arc::new(FakeHost::default());
+    let vm = sdk_vm(Arc::clone(&host), &["objects.list"]);
+    vm.eval::<String>("JSON.stringify(mundus.objects.list({}))")
+        .expect("sdk read call");
+    assert_eq!(host.calls().len(), 1);
+    assert!(
+        host.writes().is_empty(),
+        "reads must not use the write path"
+    );
+}
+
+#[test]
+fn host_that_does_not_opt_into_writes_refuses_them() {
+    struct ReadOnlyHost;
+    impl HostOps for ReadOnlyHost {
+        fn call(&self, operation: &str, _params: Value) -> Result<Value, String> {
+            Ok(json!({ "operation": operation }))
+        }
+        // call_write keeps the fail-closed default.
+    }
+    let vm = ConnectorVm::new(VmLimits::default()).expect("vm");
+    vm.install_sdk(
+        Arc::new(ReadOnlyHost),
+        "demo",
+        &["objects.upsert".to_owned()],
+    )
+    .expect("install sdk");
+    let error = vm
+        .eval::<String>(
+            "mundus.objects.upsert({ id: \"w1\", typeId: \"core.workout\", props: {} })",
+        )
+        .expect_err("a read-only host must refuse writes");
+    assert!(
+        error.to_string().contains("refuses write operation"),
+        "got: {error}"
+    );
 }
