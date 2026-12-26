@@ -1,6 +1,9 @@
-//! Wiring tests: the connector control routes against the real in-process
-//! host (a throwaway data dir per test), the committed hello fixture, and
-//! programmatic packages for the tamper / permission / update cases.
+//! Route-level wiring tests: the connector control routes against the real
+//! in-process host (a throwaway data dir per test), the committed hello
+//! fixture, and programmatic packages for the tamper / permission / update
+//! cases. The runtime-level tests (local contract + the remote-run seam)
+//! live in `connectors_runtime_tests.rs`; the paired end-to-end path
+//! (origin to target over iroh) lives in `tests/remote_connector_run.rs`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

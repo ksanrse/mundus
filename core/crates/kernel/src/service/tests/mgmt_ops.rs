@@ -329,3 +329,87 @@ async fn executor_wraps_the_device_revocation_handlers() {
     .await
     .is_err());
 }
+
+/// A stub connector runtime recording the requests it receives — proves the
+/// executor seam without pulling the JS runtime into the kernel tests.
+#[derive(Clone, Default)]
+struct StubConnectors {
+    calls: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+}
+
+impl crate::service::ConnectorRuntimeHost for StubConnectors {
+    fn run(
+        &self,
+        id: String,
+        version: String,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send>> {
+        let calls = Arc::clone(&self.calls);
+        Box::pin(async move {
+            calls
+                .lock()
+                .expect("calls lock")
+                .push((id.clone(), version.clone()));
+            Ok(json!({ "ran": id, "version": version }))
+        })
+    }
+}
+
+fn connector_params(id: &str, version: &str) -> MgmtParamsWire {
+    MgmtParamsWire {
+        connector_id: Some(id.to_string()),
+        connector_version: Some(version.to_string()),
+        ..MgmtParamsWire::default()
+    }
+}
+
+#[tokio::test]
+async fn executor_delegates_connector_run_to_the_host_wired_runtime() {
+    let fixture = service_fixture();
+    let state = fixture.state.clone();
+    initialize_test_database(&state, fixture.db_path().to_string_lossy().into_owned())
+        .await
+        .expect("initialize service database");
+    let exec = mgmt_executor(Arc::clone(&state));
+
+    // Unwired: the target refuses the operation instead of failing open.
+    let error = exec(
+        "connectors.run".to_string(),
+        connector_params("hello", "0.1.0"),
+    )
+    .await
+    .expect_err("an unwired runtime must refuse");
+    assert!(error.contains("not wired"), "unexpected refusal: {error}");
+
+    // Wired: the host runtime receives exactly the id+version pair and its
+    // result passes through as the response payload.
+    let stub = StubConnectors::default();
+    *state
+        .connectors
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some(Arc::new(stub.clone()));
+    let value = exec(
+        "connectors.run".to_string(),
+        connector_params("hello", "0.1.0"),
+    )
+    .await
+    .expect("the wired runtime executes");
+    assert_eq!(value, json!({ "ran": "hello", "version": "0.1.0" }));
+    assert_eq!(
+        stub.calls.lock().expect("calls lock").as_slice(),
+        &[("hello".to_string(), "0.1.0".to_string())]
+    );
+
+    // The bridge still refuses what the parameter matrix refuses on the
+    // wire, and unknown operations have no binding.
+    assert!(
+        exec("connectors.run".to_string(), MgmtParamsWire::default())
+            .await
+            .is_err()
+    );
+    assert!(exec(
+        "connectors.install".to_string(),
+        connector_params("hello", "0.1.0")
+    )
+    .await
+    .is_err());
+}

@@ -2535,6 +2535,7 @@ dependencies = [
  "hyper-util",
  "kernel",
  "mundus-connectors",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",

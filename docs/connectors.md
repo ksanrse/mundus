@@ -120,3 +120,75 @@ The QuickJS vs Luau comparison that informed the runtime choice — VM memory,
 throughput, peak RAM, JSON round-trip cost and binary size, with methodology
 and limitations — is recorded in
 [docs/experiments/2026-12-26-connector-vm/README.md](experiments/2026-12-26-connector-vm/README.md).
+
+## Remote execution (node selection slice)
+
+A paired node can run a connector **on another paired node** — the «выбор
+ноды» piece of the connectors path. The vertical slice is deliberately
+narrow:
+
+- **Run by id + version of an already-installed package.** The wire
+  operation is `connectors.run` on the existing management channel
+  (`sync.node.op`); its parameters carry only `connector_id` and
+  `connector_version` — two short strings. **No code bytes, no filesystem
+  paths ever cross the P2P channel**, so the management frame limits are
+  not a factor for this operation (an earlier inline-payload design was
+  dropped for exactly this reason).
+- **Install stays local-only.** Installing a package is the human approval
+  act on each node (`POST /v1/connectors/install {path}` on that node's
+  loopback control API). Remote install over P2P is not offered in this
+  slice.
+- **Local routes** (the loopback control API contract, path-addressed only
+  like the `/v1/node/*` routes — no `/v1/rpc` aliases): `GET
+  /v1/connectors` lists what is installed on this node
+  (`{connectors: [{id, version, name}]}`), `POST /v1/connectors/install
+  {path}` installs from a local package directory (a repeat import of the
+  same version is a no-op, a newer version updates in place, an older one
+  is refused), `POST /v1/connectors/run {id, input?}` runs an installed
+  connector locally with `input` passed to its `main(input)` (`undefined`
+  when absent) and answers `{result}`; a load-phase refusal (unknown id,
+  tampered install) is a 400, an undeclared-permission refusal is a 403.
+- **Relay route**: `POST /v1/node/connectors/run {node, id, version}`
+  forwards the run to the addressed paired node over the management
+  channel, same pattern as the other `/v1/node/*` routes.
+
+**Trust model.** A sha256 that arrives inside a package verifies
+*integrity*, never *authorization*. The target therefore runs only what its
+own local install dir (`<data dir>/connectors/<id>/`) already holds: it
+resolves the package locally, re-verifies the entry sha256 against the
+installed manifest on every run, requires the installed version to match
+the requested version exactly, and gates every SDK call against the
+manifest's declared `permissions[]` before the call reaches the host. The
+fail-closed matrix, all covered by tests
+(`runtime/crates/mundus-node/tests/remote_connector_run.rs`):
+
+| Situation | Result |
+| --- | --- |
+| stranger / unknown / revoked target | refused at the origin precheck (`peer_offline` / `unauthorized`), no frame sent |
+| id not installed on the target (even with a valid self-consistent hash on the origin) | refused (`target_error`, detail «not installed»), installs untouched |
+| requested version ≠ installed version | refused (detail «version mismatch») |
+| tampered installed package | refused at run time (detail «integrity mismatch») |
+| SDK call without a declared permission | refused before the host (detail «has not declared permission») |
+| repeat run | re-executes in a fresh VM and answers again |
+
+The target's refusal detail rides back next to the stable error code (an
+additive `message` field on the management result), so the origin and the
+control routes can say *why* instead of a bare `target_error`.
+
+**The seam.** The kernel stays free of the JavaScript runtime:
+`kernel::service::ConnectorRuntimeHost` is a host-provided callback trait
+the management executor delegates `connectors.run` to; `mundus-node`
+implements it over `mundus-connectors` (`NodeConnectorsRuntime` in
+`runtime/crates/mundus-node/src/connectors.rs`) and wires it into the
+service at node bring-up. The
+same runtime serves the local control routes, and one `NodeConnectorHost`
+bridge carries SDK calls from the VM thread back to the async host. A node
+with no runtime wired refuses the operation. The VM runs on a blocking
+thread (QuickJS VMs are `!Send`).
+
+**Remainders (catalog scale, out of this slice):** remote install of new
+packages (e.g. catalog-signed packages verified against a target-local
+trust allowlist or a signed catalog reference — never self-declared
+hashes), shipping whole packages over P2P, `input` parameters on remote
+runs, a remote connector list operation, asynchronous connector entry
+points, and write operations in the SDK.

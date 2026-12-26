@@ -16,12 +16,15 @@
 //! are refused. Repeat imports of the same version are no-ops and newer
 //! versions update in place ([`ConnectorInstaller::install_or_existing`]).
 //!
-//! The node wiring — the loopback control routes and the [`HostOps`]
-//! implementation over the in-process Mundus Core host — lives in
-//! `mundus-node` (`src/connectors.rs`), which depends on this crate.
+//! The node wiring — the loopback control routes, the [`HostOps`]
+//! implementation over the in-process Mundus Core host, and the host-side
+//! seam behind the kernel's remote `connectors.run` management operation —
+//! lives in `mundus-node` (`src/connectors.rs`), which depends on this crate.
 //!
 //! Deliberately NOT in this crate: network/catalog fetching, write
-//! operations in the SDK, and asynchronous connector entry points.
+//! operations in the SDK, asynchronous connector entry points, and remote
+//! install over P2P (installing stays a local, human-approved act on each
+//! node).
 
 mod error;
 mod host;

@@ -19,6 +19,9 @@
 //!   (optional `bindings`/`range_start`/`range_end`)
 //! - POST `/v1/node/diag/storage`    → `diag.storage`
 //! - POST `/v1/node/diag/conflicts`  → `diag.conflicts`  (requires `object_id`, optional `unit`)
+//! - POST `/v1/node/connectors/run`  → `connectors.run`  (requires `id`+`version` —
+//!   accepted as `id`/`version` or `connector_id`/`connector_version`; run-by-id-and-version
+//!   of a package ALREADY INSTALLED on the target — no code bytes or paths cross P2P)
 //!
 //! Every body carries `"node"` (the target device id) plus the operation's
 //! own fields. The body is a closed contract: unknown top-level fields are
@@ -57,6 +60,7 @@ pub(crate) enum NodeOp {
     DiagSummary,
     DiagStorage,
     DiagConflicts,
+    ConnectorsRun,
 }
 
 /// The loopback paths, one per operation. The wire op each relays to lives in
@@ -74,6 +78,7 @@ pub(crate) const ROUTES: &[(&str, NodeOp)] = &[
     ("/v1/node/diag/summary", NodeOp::DiagSummary),
     ("/v1/node/diag/storage", NodeOp::DiagStorage),
     ("/v1/node/diag/conflicts", NodeOp::DiagConflicts),
+    ("/v1/node/connectors/run", NodeOp::ConnectorsRun),
 ];
 
 /// The parameter bag fields the kernel's closed `MgmtParamsWire` accepts.
@@ -89,6 +94,8 @@ const PARAM_FIELDS: &[&str] = &[
     "range_end",
     "object_id",
     "unit",
+    "connector_id",
+    "connector_version",
 ];
 
 /// The route a path addresses, for the control plane's path dispatch.
@@ -118,6 +125,7 @@ impl NodeOp {
             NodeOp::DiagSummary => "diag.summary",
             NodeOp::DiagStorage => "diag.storage",
             NodeOp::DiagConflicts => "diag.conflicts",
+            NodeOp::ConnectorsRun => "connectors.run",
         }
     }
 
@@ -129,6 +137,17 @@ impl NodeOp {
             NodeOp::Revoke | NodeOp::DeviceDisable => &["device_id"],
             NodeOp::PolicySet => &["policy"],
             NodeOp::DiagConflicts => &["object_id"],
+            NodeOp::ConnectorsRun => &["connector_id", "connector_version"],
+            _ => &[],
+        }
+    }
+
+    /// Body-field aliases this operation accepts on top of the wire names,
+    /// normalized into the parameter bag before the relay. `connectors.run`
+    /// takes the short `id`/`version` pair the local run route uses.
+    fn body_aliases(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            NodeOp::ConnectorsRun => &[("id", "connector_id"), ("version", "connector_version")],
             _ => &[],
         }
     }
@@ -183,8 +202,12 @@ fn build_params(op: NodeOp, body: &Value) -> Result<Value, RouteError> {
             "request body must be a JSON object".to_string(),
         )
     })?;
+    let aliases: Vec<&str> = op.body_aliases().iter().map(|(alias, _)| *alias).collect();
     for key in object.keys() {
-        if key != "node" && !PARAM_FIELDS.contains(&key.as_str()) {
+        if key != "node"
+            && !PARAM_FIELDS.contains(&key.as_str())
+            && !aliases.contains(&key.as_str())
+        {
             return Err((
                 StatusCode::BAD_REQUEST,
                 format!(
@@ -209,6 +232,26 @@ fn build_params(op: NodeOp, body: &Value) -> Result<Value, RouteError> {
             ));
         }
         params.insert((*field).to_string(), value.clone());
+    }
+    // Normalize the operation's body-field aliases into the wire names (the
+    // wire name wins when both are present).
+    for (alias, wire) in op.body_aliases() {
+        if params.contains_key(*wire) {
+            continue;
+        }
+        let Some(value) = object.get(*alias) else {
+            continue;
+        };
+        if value.is_null() {
+            continue;
+        }
+        if !value.is_string() {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("field '{alias}' has the wrong type"),
+            ));
+        }
+        params.insert((*wire).to_string(), value.clone());
     }
     for required in op.required_params() {
         let present = params

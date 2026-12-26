@@ -67,6 +67,7 @@ impl MgmtPendingMap {
                     status: None,
                     payload: None,
                     error: Some("peer_offline".to_string()),
+                    message: Some(format!("target {target} disconnected")),
                 });
             }
         }

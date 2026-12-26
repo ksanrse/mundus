@@ -52,6 +52,16 @@ pub struct MgmtParamsWire {
     /// `diag.conflicts`: optional single merge unit; absent lists every unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<crate::task_merge::TaskMergeUnit>,
+    /// `connectors.run`: the id of the connector installed on the target.
+    /// No code bytes or paths ever cross the management channel — the
+    /// target resolves the package from its own local install dir only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connector_id: Option<String>,
+    /// `connectors.run`: the exact installed version the origin expects
+    /// (semver). The target refuses a mismatch — running what the origin
+    /// did not name is as wrong as running what it did not install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connector_version: Option<String>,
 }
 
 /// The policy payload of `sync.policy.set`, mirroring the local
@@ -103,6 +113,13 @@ pub struct MgmtResultWire {
     pub payload: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The target's own refusal detail next to the stable `error` code, so
+    /// the origin (and the control route mapping it to HTTP) can say why a
+    /// request was refused — an unknown connector id, a version mismatch, an
+    /// integrity failure — instead of a bare `target_error`. Additive: peers
+    /// built before this field ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 #[cfg(test)]
@@ -137,6 +154,8 @@ mod tests {
             range_end: Some("2026-01-31".to_string()),
             object_id: Some("object-1".to_string()),
             unit: Some(crate::task_merge::TaskMergeUnit::Title),
+            connector_id: Some("hello".to_string()),
+            connector_version: Some("0.1.0".to_string()),
         };
         let raw = serde_json::to_string(&params).expect("params serialize");
         assert_eq!(
@@ -195,6 +214,7 @@ mod tests {
                 }),
                 payload: None,
                 error: None,
+                message: None,
             },
         };
         let raw = serialize_message(&ok);
@@ -210,6 +230,7 @@ mod tests {
                 status: None,
                 payload: Some(serde_json::json!({"accepted": true})),
                 error: None,
+                message: None,
             },
         };
         assert_eq!(
@@ -226,6 +247,7 @@ mod tests {
                 status: None,
                 payload: None,
                 error: Some("unauthorized".to_string()),
+                message: None,
             },
         };
         assert_eq!(deserialize_message(&serialize_message(&err)), Some(err));

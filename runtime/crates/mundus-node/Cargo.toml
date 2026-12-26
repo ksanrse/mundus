@@ -21,8 +21,12 @@ domain = { path = "../../../core/crates/domain" }
 # writer, build metadata — shared with the Desktop Engine via engine-base.
 engine-base = { path = "../engine-base" }
 # The connector runtime (isolated QuickJS VMs, SDK allowlist, manifest+sha256
-# install path) hosted on the loopback control plane — src/connectors.rs.
+# install path) this node hosts: the local install/list/run control routes
+# and the host-side execution seam the kernel's management executor
+# delegates remote `connectors.run` to — src/connectors.rs.
 mundus-connectors = { path = "../mundus-connectors" }
+# Semver for the remote-run exact-version check in src/connectors.rs.
+semver.workspace = true
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "macros",
