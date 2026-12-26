@@ -272,6 +272,24 @@ fn squashed(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+/// Calls `job` against a one-shot loopback server and returns the captured
+/// request with the answered data, so a wire test asserts the exact route
+/// and body in a few lines.
+fn wire_call(
+    reply: &str,
+    job: impl FnOnce(&NodeClient) -> Result<Value, String>,
+) -> (String, Value) {
+    let (port, rx) = serve_once(200, reply);
+    let dir = TempDir::new("wire");
+    write_lock(dir.path(), port, &token());
+    let client = NodeClient::new(Some(dir.path().to_path_buf()));
+    let data = job(&client).expect("the relay answers");
+    let request = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the request arrived");
+    (request, data)
+}
+
 #[test]
 fn every_management_command_refuses_an_empty_node_id_before_discovery() {
     let dir = TempDir::new("ops-empty-node");
@@ -304,21 +322,17 @@ fn management_commands_validate_their_arguments_before_discovery() {
         "unexpected: {error}"
     );
 
-    let error = run(
-        "node.policy.set",
-        &json!({ "id": "peer", "name": "work" }),
-        &client,
-    )
-    .expect_err("policy set without a peer");
-    assert!(error.contains("peer_device_id"), "unexpected: {error}");
+    let error = run("node.policy.set", &json!({ "id": "peer" }), &client)
+        .expect_err("policy set without a policy object");
+    assert!(error.contains("policy object"), "unexpected: {error}");
 
     let error = run(
-        "node.policy.get",
-        &json!({ "id": "peer", "peer_device_id": 42 }),
+        "node.policy.set",
+        &json!({ "id": "peer", "policy": 42 }),
         &client,
     )
-    .expect_err("a non-string peer id");
-    assert!(error.contains("peer_device_id"), "unexpected: {error}");
+    .expect_err("a non-object policy");
+    assert!(error.contains("policy object"), "unexpected: {error}");
 
     // Valid arguments pass validation and fail only at discovery: no lock.
     let error =
@@ -339,127 +353,82 @@ fn an_unknown_management_command_is_refused() {
 
 #[test]
 fn a_management_call_posts_its_route_and_body() {
-    let (port, rx) = serve_once(200, "{\"ok\":true,\"data\":{\"accepted\":true}}");
-    let dir = TempDir::new("ops-wire");
-    write_lock(dir.path(), port, &token());
-    let client = NodeClient::new(Some(dir.path().to_path_buf()));
-
-    let data = client.sync_start("peer-device").expect("the relay answers");
+    let (request, data) = wire_call("{\"ok\":true,\"data\":{\"accepted\":true}}", |client| {
+        client.sync_start("peer-device")
+    });
     assert_eq!(data["accepted"], json!(true));
-
-    let request = rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the request arrived");
     assert!(
         request.starts_with("POST /v1/node/sync/start "),
-        "unexpected request line: {request}"
+        "{request}"
     );
-    assert!(
-        squashed(&request).contains("\"node\":\"peer-device\""),
-        "the body must address the target node: {request}"
-    );
-    assert!(
-        request
-            .to_ascii_lowercase()
-            .contains("authorization: bearer "),
-        "the lock's bearer token must be sent: {request}"
-    );
+    let flat = squashed(&request);
+    assert!(flat.contains("\"node\":\"peer-device\""), "{request}");
+    let lowered = request.to_ascii_lowercase();
+    assert!(lowered.contains("authorization: bearer "), "{request}");
 }
 
 #[test]
 fn sync_pause_and_resume_post_their_routes() {
     // Owner directive (verified pos 220): pause/resume keep the management
     // channel up; the routes mirror sync start/stop.
-    let (port, rx) = serve_once(200, "{\"ok\":true,\"data\":{}}");
-    let dir = TempDir::new("ops-pause-wire");
-    write_lock(dir.path(), port, &token());
-    let client = NodeClient::new(Some(dir.path().to_path_buf()));
-
-    client.sync_pause("peer-device").expect("the relay answers");
-    let request = rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the request arrived");
+    let (request, _) = wire_call("{\"ok\":true,\"data\":{}}", |c| c.sync_pause("peer-device"));
     assert!(
         request.starts_with("POST /v1/node/sync/pause "),
-        "unexpected: {request}"
+        "{request}"
     );
-    assert!(
-        squashed(&request).contains("\"node\":\"peer-device\""),
-        "unexpected: {request}"
-    );
+    let flat = squashed(&request);
+    assert!(flat.contains("\"node\":\"peer-device\""), "{request}");
 
-    let (port, rx) = serve_once(200, "{\"ok\":true,\"data\":{}}");
-    let dir = TempDir::new("ops-resume-wire");
-    write_lock(dir.path(), port, &token());
-    let client = NodeClient::new(Some(dir.path().to_path_buf()));
-
-    client
-        .sync_resume("peer-device")
-        .expect("the relay answers");
-    let request = rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the request arrived");
+    let (request, _) = wire_call("{\"ok\":true,\"data\":{}}", |c| {
+        c.sync_resume("peer-device")
+    });
     assert!(
         request.starts_with("POST /v1/node/sync/resume "),
-        "unexpected: {request}"
+        "{request}"
     );
-    assert!(
-        squashed(&request).contains("\"node\":\"peer-device\""),
-        "unexpected: {request}"
-    );
+    let flat = squashed(&request);
+    assert!(flat.contains("\"node\":\"peer-device\""), "{request}");
 }
 
 #[test]
 fn a_revocation_posts_the_device_id() {
-    let (port, rx) = serve_once(200, "{\"ok\":true,\"data\":{}}");
-    let dir = TempDir::new("ops-revoke-wire");
-    write_lock(dir.path(), port, &token());
-    let client = NodeClient::new(Some(dir.path().to_path_buf()));
-
-    client
-        .revoke("peer-device", "dev-2")
-        .expect("the relay answers");
-    let request = rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the request arrived");
-    assert!(
-        request.starts_with("POST /v1/node/revoke "),
-        "unexpected: {request}"
-    );
-    assert!(
-        squashed(&request).contains("\"device_id\":\"dev-2\""),
-        "unexpected: {request}"
-    );
+    let (request, _) = wire_call("{\"ok\":true,\"data\":{}}", |c| {
+        c.revoke("peer-device", "dev-2")
+    });
+    assert!(request.starts_with("POST /v1/node/revoke "), "{request}");
+    let flat = squashed(&request);
+    assert!(flat.contains("\"device_id\":\"dev-2\""), "{request}");
 }
 
 #[test]
-fn a_policy_set_passes_the_fields_through() {
-    let (port, rx) = serve_once(200, "{\"ok\":true,\"data\":{}}");
-    let dir = TempDir::new("ops-policy-wire");
-    write_lock(dir.path(), port, &token());
-    let client = NodeClient::new(Some(dir.path().to_path_buf()));
+fn a_policy_get_posts_only_the_node() {
+    // Reconciled with the node route + kernel (PR #374 deviation #4):
+    // local-profile only, no peer_device_id anywhere in the body.
+    let (request, _) = wire_call("{\"ok\":true,\"data\":{}}", |c| c.policy_get("peer-device"));
+    assert!(
+        request.starts_with("POST /v1/node/policy/get "),
+        "{request}"
+    );
+    let flat = squashed(&request);
+    assert!(flat.contains("\"node\":\"peer-device\""), "{request}");
+    assert!(!flat.contains("peer_device_id"), "{request}");
+}
 
-    client
-        .policy_set(
-            "peer-device",
-            json!({ "peer_device_id": "dev-2", "name": "work" }),
-        )
-        .expect("the relay answers");
-    let request = rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the request arrived");
+#[test]
+fn a_policy_set_posts_the_policy_object() {
+    let policy = json!({ "profile_id": "p1", "name": "work", "active": true });
+    let (request, _) = wire_call("{\"ok\":true,\"data\":{}}", |c| {
+        c.policy_set("peer-device", policy)
+    });
     assert!(
         request.starts_with("POST /v1/node/policy/set "),
-        "unexpected: {request}"
+        "{request}"
     );
-    assert!(
-        squashed(&request).contains("\"peer_device_id\":\"dev-2\""),
-        "unexpected: {request}"
-    );
-    assert!(
-        squashed(&request).contains("\"name\":\"work\""),
-        "unexpected: {request}"
-    );
+    let flat = squashed(&request);
+    assert!(flat.contains("\"node\":\"peer-device\""), "{request}");
+    assert!(flat.contains("\"policy\":{"), "{request}");
+    assert!(flat.contains("\"profile_id\":\"p1\""), "{request}");
+    assert!(!flat.contains("peer_device_id"), "{request}");
 }
 
 #[test]

@@ -11,15 +11,17 @@
 //! - one POST route per operation, hierarchical under `/v1/node`, mirroring
 //!   `/v1/node/status`; every body carries `"node"` (the target device id)
 //!   plus the operation's own fields;
-//! - `sync.policy.set` passes the policy fields through verbatim (the wire
-//!   struct is Ops-Core's), requiring only a non-empty `peer_device_id`;
+//! - `sync.policy.set` sends one `policy` object field (the wire struct is
+//!   Ops-Core's, PR #371); policies are local-profile only — the kernel
+//!   refuses `peer_device_id` by design (closed MgmtParamsWire matrix), so
+//!   remote per-peer policy is out of scope;
 //! - diagnostics are three operations (`diag.summary`, `diag.storage`,
 //!   `diag.conflicts`) where the CLI contract names one `diag` command.
 
 use std::sync::{Arc, Mutex};
 
 use manager_nsh::ComponentContext;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use super::{data_dir, require_node, NodeClient};
 
@@ -86,38 +88,24 @@ impl NodeClient {
         self.call(SYNC_RESUME, json!({ "node": node }))
     }
 
-    /// Family 3, policies: read the target's sync policy, optionally the one
-    /// for a single peer device.
-    pub fn policy_get(&self, node: &str, peer_device_id: Option<&str>) -> Result<Value, String> {
+    /// Family 3, policies: read the target's sync policy. Local-profile only:
+    /// the kernel refuses a `peer_device_id` here (closed MgmtParamsWire
+    /// matrix, PR #371), so the body carries nothing but the target node.
+    pub fn policy_get(&self, node: &str) -> Result<Value, String> {
         require_node(node)?;
-        let mut body = json!({ "node": node });
-        if let Some(peer) = peer_device_id {
-            if peer.trim().is_empty() {
-                return Err("local: a peer device id must not be empty".to_owned());
-            }
-            body["peer_device_id"] = json!(peer);
-        }
-        self.call(POLICY_GET, body)
+        self.call(POLICY_GET, json!({ "node": node }))
     }
 
-    /// Family 3, policies: write the target's sync policy. `params` carries
-    /// `peer_device_id` plus the policy fields, passed through verbatim — the
-    /// wire struct is Ops-Core's and the target validates like the local op.
-    pub fn policy_set(&self, node: &str, params: Value) -> Result<Value, String> {
+    /// Family 3, policies: write the target's sync policy. `policy` is the
+    /// policy object the node route expects (`profile_id`, `name`, `active`,
+    /// optional `rules`); it travels as one `policy` field — the wire struct
+    /// is Ops-Core's and the target validates like the local op.
+    pub fn policy_set(&self, node: &str, policy: Value) -> Result<Value, String> {
         require_node(node)?;
-        let Some(fields) = params.as_object() else {
-            return Err("local: policy set needs an object of policy fields".to_owned());
-        };
-        match fields.get("peer_device_id").and_then(Value::as_str) {
-            Some(peer) if !peer.trim().is_empty() => {}
-            _ => return Err("local: policy set needs a peer_device_id".to_owned()),
+        if !policy.is_object() {
+            return Err("local: policy set needs a policy object".to_owned());
         }
-        let mut body = Map::new();
-        body.insert("node".to_owned(), json!(node));
-        for (key, value) in fields {
-            body.insert(key.clone(), value.clone());
-        }
-        self.call(POLICY_SET, Value::Object(body))
+        self.call(POLICY_SET, json!({ "node": node, "policy": policy }))
     }
 
     /// Family 4, devices: the target's connected-peer list.
@@ -209,8 +197,8 @@ pub(super) fn run(command: &str, args: &Value, client: &NodeClient) -> Result<Va
         "node.sync.stop" => client.sync_stop(&node),
         "node.sync.pause" => client.sync_pause(&node),
         "node.sync.resume" => client.sync_resume(&node),
-        "node.policy.get" => client.policy_get(&node, optional_str(args, "peer_device_id")?),
-        "node.policy.set" => client.policy_set(&node, policy_fields(args)),
+        "node.policy.get" => client.policy_get(&node),
+        "node.policy.set" => client.policy_set(&node, policy_arg(args)),
         "node.peers" => client.peers(&node),
         "node.revoke" => client.revoke(&node, string_arg(args, "device_id")),
         "node.device.disable" => client.device_disable(&node, string_arg(args, "device_id")),
@@ -237,26 +225,8 @@ fn string_arg<'a>(args: &'a Value, key: &str) -> &'a str {
     args.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// An optional string argument: absent or null is `None`; anything present
-/// must be a non-empty string.
-fn optional_str<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(value)) if !value.trim().is_empty() => Ok(Some(value)),
-        Some(_) => Err(format!("local: {key} must be a non-empty string")),
-    }
-}
-
-/// The policy fields a `node.policy.set` press carries, minus the addressing
-/// keys; passed through verbatim because the wire struct is Ops-Core's.
-fn policy_fields(args: &Value) -> Value {
-    let mut fields = Map::new();
-    if let Some(object) = args.as_object() {
-        for (key, value) in object {
-            if !matches!(key.as_str(), "id" | "value" | "node") {
-                fields.insert(key.clone(), value.clone());
-            }
-        }
-    }
-    Value::Object(fields)
+/// The policy object a `node.policy.set` press carries; `Null` when the page
+/// did not send one — the client method turns that into a clear error.
+fn policy_arg(args: &Value) -> Value {
+    args.get("policy").cloned().unwrap_or(Value::Null)
 }
