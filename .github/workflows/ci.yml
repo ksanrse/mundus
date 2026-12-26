@@ -108,13 +108,13 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: node scripts/check-pr-title.mjs "$PR_TITLE"
 
-      # toolchain.json is the single source for the Rust/Node versions —
+      # toolchain.json is the single source for the Rust/Node/bun versions —
       # nightly-release.yml reads the same pins, so CI cannot drift from it.
       - name: Read toolchain pins
         shell: bash
         # String concatenation, not a `${}` template: a dollar expansion
         # inside single quotes trips shellcheck SC2016 under actionlint.
-        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust)' >> "$GITHUB_ENV"
+        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust+"\nBUN_VERSION="+t.bun)' >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -169,6 +169,15 @@ jobs:
 
       # The fast paths still test what they changed: connector changes run the
       # connector node tests (no cargo anywhere), doc changes run the doc scans.
+      # build-connectors transpiles TypeScript connector sources with bun,
+      # which the runner images do not ship, so the connector gate installs
+      # the toolchain.json pin first (the same oven-sh/setup-bun SHA as
+      # nightly-release.yml; the condition matches the Connector tests step).
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: needs.plan.outputs.scope == 'js-connectors'
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
       - name: Connector tests
         if: needs.plan.outputs.scope == 'js-connectors'
         run: |
