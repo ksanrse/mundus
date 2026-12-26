@@ -19,26 +19,36 @@ CLI-обёртки вроде `scripts/hevy-import.mjs` тонкие и импо
 ## In-node entry (entry.js)
 
 Каждый коннектор дополнительно несёт `entry.js` — вариант для выполнения
-внутри QuickJS-VM узла (runtime/crates/mundus-connectors). Контракт:
+внутри QuickJS-VM узла (runtime/crates/mundus-connectors). Контракт
+(сверен с conn-runtime PR #392 и relay-контрактом удалённого запуска):
 
 - один самодостаточный файл без Node API (нет `require`/`process`/`fetch`/
-  `TextEncoder`; в VM нет и модульной системы — поэтому sha256/UTF-8 и ядро
-  сходимости инлайнятся в файл и pinned тестами против `node:crypto`);
-- глобальная `main(input)`; `input` — массив строк-источника или `{rows}`
-  (строки produces чистые модули парсинга: `connectors/hevy/rows.mjs` +
-  `csv.mjs` для Hevy, `connectors/huawei-health/export.mjs` для Huawei Health);
-  парсинг остаётся в этих модулях и переиспользуется Node CLI-путём;
-- чтение только через SDK-глобал `mundus` (`mundus.objects.list`,
-  `mundus.kv.get`, `mundus.time.running`), запись через
-  `mundus.objects.upsert({object})` с объектами формы `core.workout`; каждый
-  вызов проверяется против `permissions[]` манифеста;
+  `TextEncoder`; в VM нет и модульной системы — поэтому хеш id и ядро
+  сходимости инлайнятся в файл и pinned тестами векторами);
+- локальный запуск: глобальная `main(input)` получает `{fileName, text, id?}`
+  — сырой текст файла (CSV для Hevy, JSON экспорта для Huawei Health) плюс
+  необязательный id-seed. Парсинг минимальный, in-entry (CSV split с
+  учётом кавычек / `JSON.parse`); полный пайплайн канонизации (единицы,
+  именованные месяцы, repair причуд файла) остаётся Node CLI-путём —
+  расхождения задокументированы в шапке каждого `entry.js`;
+- удалённый запуск (активация) не передаёт input: `main(undefined)` — или
+  любой input без строкового `text` — возвращает `{status:"ready",
+  connector, version}` без импорта и без вызовов SDK; активация — проверка
+  здоровья, а не импорт;
+- чтение только через SDK-глобал `mundus` (`mundus.objects.list`), запись
+  через `mundus.objects.upsert({id, typeId, title?, props, content?})` —
+  форма PR #392: хост владеет конвертом (typeVersion, createdAt/updatedAt)
+  и валидирует `props` против закрытой схемы `core.workout`
+  (core/crates/domain/src/type/definitions/workout.json); каждый вызов
+  проверяется против `permissions[]` манифеста;
 - сходимость как в `connectors/lib/converge.mjs`: повторный импорт той же
   выгрузки ничего не пишет (skip), изменённые данные обновляются под теми же
-  id, чужие объекты — conflict и не трогаются. id выводятся in-node
-  (sha256 идентичности), поэтому совпадают с Node-путём — никаких дублей
-  между путями;
-- результат `main` — JSON-объект `{ok, connector, error, problems, counts,
-  items}`; проблемы данных сообщаются, а не бросаются.
+  id, чужие объекты — conflict и не трогаются. id детерминированы из
+  идентичности записи компактным in-file хешем (53 бита) и неймспейсятся
+  seed'ом (`<seed>-<digest>`); они ОТЛИЧАЮТСЯ от sha256-id Node-пути —
+  пути не смешивать для одного файла (каждый сходится внутри себя);
+- результат импорта `main` — JSON-объект `{ok, connector, error, problems,
+  counts, items}`; проблемы данных сообщаются, а не бросаются.
 
 Живой API в in-node entry недоступен (в VM нет сети и ключа): live-импорт Hevy
 остаётся Node CLI-путём (`just hevy-import --live`, `HEVY_API_KEY`), а

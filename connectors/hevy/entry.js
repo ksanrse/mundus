@@ -1,153 +1,93 @@
 // Hevy in-node entry: runs inside the node's QuickJS VM
 // (runtime/crates/mundus-connectors). Plain script, no Node APIs — the VM
 // has no require/process/fetch/TextEncoder, and the installer copies ONLY
-// connector.json + this file (install.rs), so the file is self-contained by
-// contract. The sha256/UTF-8 and convergence core mirrors the Node path
-// (node:crypto, connectors/lib/converge.mjs); entry.test.mjs pins ids,
-// Node-path draft parity and repeat-import behavior. No imports: the VM has
-// no module system.
+// connector.json + this file (install.rs), so the file is self-contained.
 //
-// Input (POST /v1/connectors/run {id, input}): Hevy set rows — an array (or
-// {rows}) as produced by connectors/hevy/rows.mjs readSetRows from the CSV
-// export content (via csv.mjs readCsvRecords). Parsing stays in those pure
-// modules, shared by the Node CLI path and any caller; this entry derives
-// ids, groups rows into workouts, builds core.workout drafts, converges and
-// writes. Output: a JSON result object; data problems are reported, not
-// thrown.
+// RUN CONTRACT (local run): main(input) receives {fileName, text, id?} —
+// the raw CSV export text plus an optional id seed. The entry parses the
+// CSV minimally in-entry (quote-aware, mirrors connectors/hevy/csv.mjs — a
+// naive split silently corrupts quoted cells) and reads set rows minimally
+// (mirrors connectors/hevy/rows.mjs). Documented limitations of the
+// in-node slice — the Node CLI path (scripts/hevy-import.mjs) keeps the
+// full pipeline: metric columns only (weight_kg/distance_km; an imperial
+// file is refused, not converted), the named-month date form is not parsed,
+// rpe is not validated, and content carries the raw export rows (header row
+// first) instead of the canonical content.mjs shape.
+//
+// REMOTE RUN (activation) takes NO input: main(undefined) — or any input
+// without a string `text` — returns {status:"ready", connector, version}
+// without importing or calling the SDK. Activation is a health check, not
+// an import; real imports run locally where the data file is.
+//
+// IDS: deterministic per workout identity (title + start timestamp) via a
+// compact built-in 53-bit hash — the 500-line single-file gate cannot fit a
+// sha256 mirror alongside the in-entry parser. Ids therefore DIFFER from
+// the Node CLI path's sha256 ids: do not mix the two paths for the same
+// file (each path converges within itself; content shapes differ too).
+// input.id (non-empty string) namespaces ids ("<seed>-<digest>"); pass a
+// stable seed so repeat imports converge.
+//
+// WRITES go through mundus.objects.upsert({id, typeId, title?, props,
+// content?}) — the connector-facing shape of PR #392
+// (runtime/crates/mundus-node/src/connector_writes.rs). The host owns the
+// envelope (typeVersion, createdAt/updatedAt) and validates props against
+// the closed core.workout schema (domain/src/type/definitions/workout.json);
+// this entry writes exactly that schema's fields. Declared permissions
+// (connector.json): objects.list, objects.upsert — exactly the ops called.
 //
 // The live Hevy API is NOT reachable in-node (no network, no key) — live
-// import remains the Node CLI path (scripts/hevy-import.mjs --live,
-// HEVY_API_KEY); live-shaped test data is a labeled fixture, not an account.
-//
-// SDK calls (declared in connector.json permissions): mundus.objects.list,
-// mundus.objects.upsert ({object} mirrors the kernel op params; the host
-// validates the core.workout shape). objects.snapshot is not in the SDK, so
-// in-node writes carry no expectedSnapshot — the Node CLI path remains the
-// snapshot-protected one.
-//
-// Known divergence, deliberate: the named-month date form
-// ("15 Mar 2024, 07:32") is not parsed in-node — real Hevy CSV exports use
-// ISO-like timestamps. Accepted rows build identical drafts on both paths.
+// import remains the Node CLI path (--live, HEVY_API_KEY); live-shaped test
+// data is a labeled fixture, not an account.
 
 var SOURCE = "hevy";
 var TYPE_ID = "core.workout";
-// Must match core/crates/domain/src/type/definitions/workout.json "version";
-// entry.test.mjs asserts written objects carry exactly that version.
-var TYPE_VERSION = "0.1.0";
-var CONTENT_VERSION = 1;
+// Must equal connector.json "version"; entry.test.mjs asserts the ready
+// response carries exactly it.
+var ENTRY_VERSION = "0.2.0";
 var SEPARATOR = "\u0000";
 
-function utf8Bytes(text) {
-  var bytes = [];
+// Deterministic 53-bit string hash (cyrb53-style, Math.imul-exact in every
+// JS engine). Not cryptographic — it only derives object ids.
+function digestOf(text) {
+  var h1 = 0xdeadbeef;
+  var h2 = 0x41c6ce57;
   for (var i = 0; i < text.length; i += 1) {
-    var code = text.codePointAt(i);
-    if (code > 0xffff) i += 1; // surrogate pair, consumed as one code point
-    if (code >= 0xd800 && code <= 0xdfff) {
-      bytes.push(0xef, 0xbf, 0xbd); // lone surrogate → U+FFFD, as node does
-    } else if (code < 0x80) {
-      bytes.push(code);
-    } else if (code < 0x800) {
-      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-    } else if (code < 0x10000) {
-      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-    } else {
-      bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f));
-      bytes.push(0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-    }
+    var ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
   }
-  return bytes;
-}
-
-function rotr(x, n) {
-  return ((x >>> n) | (x << (32 - n))) >>> 0;
-}
-
-var SHA256_K = [
-  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-];
-
-function sha256Hex(text) {
-  var bytes = utf8Bytes(text);
-  var bitLength = bytes.length * 8;
-  bytes.push(0x80);
-  while (bytes.length % 64 !== 56) bytes.push(0);
-  var hi = Math.floor(bitLength / 0x100000000);
-  var lo = bitLength >>> 0;
-  bytes.push((hi >>> 24) & 0xff, (hi >>> 16) & 0xff, (hi >>> 8) & 0xff, hi & 0xff);
-  bytes.push((lo >>> 24) & 0xff, (lo >>> 16) & 0xff, (lo >>> 8) & 0xff, lo & 0xff);
-  var h = [
-    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-  ];
-  var w = new Array(64);
-  for (var block = 0; block < bytes.length; block += 64) {
-    for (var t = 0; t < 16; t += 1) {
-      var i = block + t * 4;
-      w[t] = ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0;
-    }
-    for (t = 16; t < 64; t += 1) {
-      var s0 = (rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3)) >>> 0;
-      var s1 = (rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10)) >>> 0;
-      w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0;
-    }
-    // v = [a, b, c, d, e, f, g, h]; the round rotation is one array rebuild.
-    var v = [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]];
-    for (t = 0; t < 64; t += 1) {
-      var S1 = (rotr(v[4], 6) ^ rotr(v[4], 11) ^ rotr(v[4], 25)) >>> 0;
-      var ch = ((v[4] & v[5]) ^ (~v[4] & v[6])) >>> 0;
-      var t1 = (v[7] + S1 + ch + SHA256_K[t] + w[t]) >>> 0;
-      var S0 = (rotr(v[0], 2) ^ rotr(v[0], 13) ^ rotr(v[0], 22)) >>> 0;
-      var maj = ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2])) >>> 0;
-      var t2 = (S0 + maj) >>> 0;
-      v = [(t1 + t2) >>> 0, v[0], v[1], v[2], (v[3] + t1) >>> 0, v[4], v[5], v[6]];
-    }
-    for (var j = 0; j < 8; j += 1) h[j] = (h[j] + v[j]) >>> 0;
-  }
-  var out = "";
-  for (var n = 0; n < 8; n += 1) out += h[n].toString(16).padStart(8, "0");
-  return out;
-}
-
-function digestOf(identity) {
-  return sha256Hex(identity).slice(0, 32);
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
 }
 
 function stableStringify(value) {
   if (Array.isArray(value)) return "[" + value.map(stableStringify).join(",") + "]";
   if (value !== null && typeof value === "object") {
-    var keys = Object.keys(value).sort();
-    var parts = [];
-    for (var i = 0; i < keys.length; i += 1) {
-      parts.push(JSON.stringify(keys[i]) + ":" + stableStringify(value[keys[i]]));
-    }
+    var parts = Object.keys(value)
+      .sort()
+      .map(function (key) {
+        return JSON.stringify(key) + ":" + stableStringify(value[key]);
+      });
     return "{" + parts.join(",") + "}";
   }
   return JSON.stringify(value == null ? null : value);
 }
 
-function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 // --- dates (mirrors connectors/hevy/dates.mjs) ---
+// The named-month form ("15 Mar 2024, 07:32") is NOT parsed in-node — a
+// documented limitation; such rows are reported as problems, not guessed.
 
 var INSTANT =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|z|[+-]\d{2}:?\d{2})?)?$/;
 
 function offsetMinutes(raw) {
   if (raw === undefined || raw === "Z" || raw === "z") return 0;
-  var sign = raw.charAt(0) === "-" ? -1 : 1;
   var digits = raw.slice(1).replace(":", "");
   var hours = Number(digits.slice(0, 2));
   var minutes = Number(digits.slice(2, 4));
   if (!isFinite(hours) || !isFinite(minutes) || hours > 23 || minutes > 59) return null;
-  return sign * (hours * 60 + minutes);
+  return (raw.charAt(0) === "-" ? -1 : 1) * (hours * 60 + minutes);
 }
 
 function parseHevyInstant(raw) {
@@ -174,222 +114,285 @@ function parseHevyInstant(raw) {
   return { iso: parsed.toISOString(), ms: parsed.getTime() };
 }
 
-function parseAll(rows, field) {
-  return rows.map(function (row) {
-    return parseHevyInstant(row[field]);
-  });
-}
-
-function minMs(list) {
-  return Math.min.apply(
-    null,
-    list.map(function (value) {
-      return value.ms;
-    }),
-  );
-}
-
-function maxMs(list) {
-  return Math.max.apply(
-    null,
-    list.map(function (value) {
-      return value.ms;
-    }),
-  );
-}
-
-function sum(list) {
-  return list.reduce(function (total, value) {
-    return total + value;
-  }, 0);
-}
-
-// --- units (mirrors connectors/hevy/units.mjs) ---
-
-var KG_PER_LB = 0.45359237;
-var M_PER_MILE = 1609.344;
-
 function round(value, digits) {
   var factor = Math.pow(10, digits);
   return Math.round(value * factor) / factor;
 }
 
-function toKilogram(weight) {
-  if (weight === null) return null;
-  var kg = weight.unit === "lb" ? weight.value * KG_PER_LB : weight.value;
-  return round(kg, 3);
+// --- CSV (minimal RFC 4180 reader, mirrors connectors/hevy/csv.mjs) ---
+
+function parseCsv(text) {
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+  var grid = [[]];
+  var field = "";
+  var quoted = false;
+  for (var i = 0; i < text.length; i += 1) {
+    var ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          quoted = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      quoted = true;
+      continue;
+    }
+    if (ch === ",") {
+      grid[grid.length - 1].push(field);
+      field = "";
+      continue;
+    }
+    if (ch === "\r" || ch === "\n") {
+      if (ch === "\r" && text[i + 1] === "\n") i += 1;
+      grid[grid.length - 1].push(field);
+      field = "";
+      grid.push([]);
+      continue;
+    }
+    field += ch;
+  }
+  if (quoted) return { error: "CSV ends inside a quoted cell" };
+  grid[grid.length - 1].push(field);
+  var records = grid.filter(function (cells) {
+    return !(cells.length === 1 && cells[0].trim() === "");
+  });
+  return { grid: records };
 }
 
-function toMetres(distance) {
-  if (distance === null) return null;
-  var metres = distance.value * 1000;
-  if (distance.unit === "mi") metres = distance.value * M_PER_MILE;
-  else if (distance.unit === "m") metres = distance.value;
-  return round(metres, 2);
+// --- rows (minimal mirror of connectors/hevy/rows.mjs) ---
+// Metric columns only: weight_kg / distance_km. An imperial column
+// (weight_lbs / distance_miles) is refused with a clear problem — unit
+// conversion is a documented limitation of the in-node slice; the Node CLI
+// path converts. Unlike the Node reader, a non-integer set_index is refused
+// here rather than slipping through as undefined.
+
+var REQUIRED_COLUMNS = ["title", "start_time", "end_time", "exercise_title", "set_index"];
+
+function text(value) {
+  return String(value == null ? "" : value).trim();
 }
 
-// --- drafts (mirrors connectors/hevy/workout.mjs + content.mjs) ---
+function parseNumber(raw) {
+  var source = text(raw);
+  if (source === "") return { value: null };
+  var value = Number(source.replace(",", "."));
+  if (!isFinite(value)) return { invalid: source };
+  return { value: value };
+}
+
+function parseInteger(raw) {
+  var parsed = parseNumber(raw);
+  if (parsed.invalid !== undefined) return parsed;
+  if (parsed.value === null) return { value: null };
+  if (Math.floor(parsed.value) !== parsed.value) return { invalid: text(raw) };
+  return { value: parsed.value };
+}
+
+function unitColumn(headers, metric, imperial, label) {
+  var hasMetric = headers.indexOf(metric) !== -1;
+  var hasImperial = headers.indexOf(imperial) !== -1;
+  if (hasMetric && hasImperial) {
+    return { error: "CSV holds both " + metric + " and " + imperial };
+  }
+  if (hasImperial) {
+    var message = "imperial " + label + " (" + imperial + ") not converted in-node; use Node CLI";
+    return { error: message };
+  }
+  return { column: hasMetric ? metric : null };
+}
+
+function readSetRows(csvText) {
+  var parsed = parseCsv(csvText);
+  if (parsed.error) return { error: parsed.error };
+  var grid = parsed.grid;
+  if (grid.length === 0) return { error: "CSV holds no header row" };
+  var headers = grid[0].map(function (header) {
+    return header.trim();
+  });
+  var seen = {};
+  for (var h = 0; h < headers.length; h += 1) {
+    if (headers[h] === "") return { error: "CSV header row holds an empty column name" };
+    if (seen[headers[h]]) return { error: 'CSV header repeats column "' + headers[h] + '"' };
+    seen[headers[h]] = true;
+  }
+  var missing = [];
+  for (var m = 0; m < REQUIRED_COLUMNS.length; m += 1) {
+    if (headers.indexOf(REQUIRED_COLUMNS[m]) === -1) missing.push(REQUIRED_COLUMNS[m]);
+  }
+  if (missing.length > 0) {
+    return { error: "CSV is missing required column(s): " + missing.join(", ") };
+  }
+  var weight = unitColumn(headers, "weight_kg", "weight_lbs", "weight");
+  if (weight.error) return { error: weight.error };
+  var distance = unitColumn(headers, "distance_km", "distance_miles", "distance");
+  if (distance.error) return { error: distance.error };
+  var rows = [];
+  var problems = [];
+  function bad(line, message) {
+    problems.push("record " + line + ": " + message);
+  }
+  for (var r = 1; r < grid.length; r += 1) {
+    var line = r + 1;
+    var cells = grid[r];
+    if (cells.length > headers.length) {
+      return { error: "CSV line " + line + " has more cells than the header has columns" };
+    }
+    var fields = {};
+    for (var c = 0; c < headers.length; c += 1) fields[headers[c]] = cells[c] || "";
+    var start = parseHevyInstant(fields.start_time);
+    if (start === null) {
+      bad(line, 'start_time "' + text(fields.start_time) + '" is not a timestamp');
+      continue;
+    }
+    var exerciseTitle = text(fields.exercise_title);
+    if (exerciseTitle === "") {
+      bad(line, "exercise_title is empty");
+      continue;
+    }
+    var setIndex = parseInteger(fields.set_index);
+    if (setIndex.value === null || setIndex.invalid !== undefined) {
+      bad(line, "set_index is not an integer");
+      continue;
+    }
+    var reps = parseInteger(fields.reps);
+    if (reps.invalid !== undefined) {
+      bad(line, "reps is not an integer");
+      continue;
+    }
+    var heavy = weight.column === null ? { value: null } : parseNumber(fields[weight.column]);
+    if (heavy.invalid !== undefined) {
+      bad(line, weight.column + " is not a number");
+      continue;
+    }
+    if (heavy.value !== null && heavy.value < 0) {
+      bad(line, "negative weight");
+      continue;
+    }
+    var far = distance.column === null ? { value: null } : parseNumber(fields[distance.column]);
+    if (far.invalid !== undefined) {
+      bad(line, distance.column + " is not a number");
+      continue;
+    }
+    var duration = parseNumber(fields.duration_seconds);
+    if (duration.invalid !== undefined) {
+      bad(line, "duration_seconds is not a number");
+      continue;
+    }
+    rows.push({
+      cells: cells,
+      title: text(fields.title),
+      startRaw: text(fields.start_time),
+      endRaw: text(fields.end_time),
+      exerciseTitle: exerciseTitle,
+      setIndex: setIndex.value,
+      weightKg: heavy.value === null ? null : round(heavy.value, 3),
+      reps: reps.value,
+      distanceM: far.value === null ? null : round(far.value * 1000, 2),
+      durationSec: duration.value === null ? null : Math.round(duration.value),
+      start: start,
+    });
+  }
+  return { headers: headers, rows: rows, problems: problems };
+}
+
+// --- drafts (minimal mirror of connectors/hevy/workout.mjs) ---
 
 function identityOf(row) {
   return row.title + SEPARATOR + row.startRaw;
 }
 
-function validRow(row, problems) {
-  if (!isPlainObject(row)) {
-    problems.push("row: not an object");
-    return false;
-  }
-  if (
-    typeof row.startRaw !== "string" ||
-    typeof row.exerciseTitle !== "string" ||
-    row.exerciseTitle === ""
-  ) {
-    problems.push("record " + row.line + ": bad startRaw/exerciseTitle");
-    return false;
-  }
-  return true;
-}
-
-function buildContent(rows, start, end) {
-  var exercises = [];
-  var byTitle = {};
-  for (var i = 0; i < rows.length; i += 1) {
-    var row = rows[i];
-    var exercise = byTitle[row.exerciseTitle];
-    if (exercise === undefined) {
-      exercise = { title: row.exerciseTitle, notes: null, supersetId: null, sets: [] };
-      byTitle[row.exerciseTitle] = exercise;
-      exercises.push(exercise);
-    }
-    if (exercise.notes === null && row.exerciseNotes !== "") exercise.notes = row.exerciseNotes;
-    if (exercise.supersetId === null && row.supersetId !== "") exercise.supersetId = row.supersetId;
-    exercise.sets.push({
-      index: row.setIndex,
-      type: row.setType === "" ? null : row.setType,
-      weight: row.weight,
-      weightKg: toKilogram(row.weight),
-      reps: row.reps,
-      distance: row.distance,
-      distanceM: toMetres(row.distance),
-      durationSec: row.durationSec,
-      rpe: row.rpe,
-    });
-  }
-  var first = rows[0];
-  var weighted = rows.filter(function (r) {
-    return r.weight !== null;
-  })[0];
-  var distanced = rows.filter(function (r) {
-    return r.distance !== null;
-  })[0];
-  var weightUnit = weighted ? weighted.weight.unit : null;
-  var distanceUnit = distanced ? distanced.distance.unit : null;
-  return {
-    hevy: {
-      version: CONTENT_VERSION,
-      workout: {
-        title: first.title === "" ? null : first.title,
-        description: first.description === "" ? null : first.description,
-        startTime: first.startRaw,
-        endTime: first.endRaw === "" ? null : first.endRaw,
-        startedAt: start.iso,
-        endedAt: end === null ? null : end.iso,
-      },
-      units: { weight: weightUnit, distance: distanceUnit },
-      exercises: exercises,
-    },
-  };
-}
-
-function buildWorkoutDrafts(rows) {
+function buildWorkoutDrafts(rows, headers, seed, fileName) {
   var problems = [];
-  var valid = [];
-  for (var i = 0; i < rows.length; i += 1) {
-    if (validRow(rows[i], problems)) valid.push(rows[i]);
-  }
   var groups = {};
   var order = [];
-  for (i = 0; i < valid.length; i += 1) {
-    var identity = identityOf(valid[i]);
+  for (var i = 0; i < rows.length; i += 1) {
+    var identity = identityOf(rows[i]);
     if (groups[identity] === undefined) {
       groups[identity] = [];
       order.push(identity);
     }
-    groups[identity].push(valid[i]);
+    groups[identity].push(rows[i]);
   }
   var drafts = [];
   for (i = 0; i < order.length; i += 1) {
     var ordered = groups[order[i]].slice().sort(function (a, b) {
-      return a.setIndex - b.setIndex || a.line - b.line;
+      return a.setIndex - b.setIndex;
     });
-    var starts = parseAll(ordered, "startRaw");
-    if (starts.indexOf(null) !== -1) {
-      problems.push('workout "' + ordered[0].startRaw + '": start_time is not a timestamp');
-      continue;
-    }
+    var first = ordered[0];
     var multiEnd = ordered.some(function (row) {
-      return row.endRaw !== ordered[0].endRaw;
+      return row.endRaw !== first.endRaw;
     });
     if (multiEnd) {
-      var where = 'workout "' + ordered[0].title + '" at ' + ordered[0].startRaw;
-      problems.push(
-        where +
-          " carries more than one end_time; two workouts share its title and start, so rename one in Hevy",
-      );
+      problems.push('workout "' + first.title + '" at ' + first.startRaw + ": multiple end_times");
       continue;
     }
-    var endTimes = parseAll(ordered, "endRaw").filter(function (value) {
-      return value !== null;
-    });
-    var start = { iso: starts[0].iso, ms: minMs(starts) };
-    var end = endTimes.length === 0 ? null : { iso: endTimes[0].iso, ms: maxMs(endTimes) };
+    var end = parseHevyInstant(first.endRaw);
     if (end === null) {
-      problems.push('workout "' + ordered[0].startRaw + '": end_time is not a timestamp');
+      // A guessed duration would be invented data, so the workout is refused
+      // rather than written with a duration the export never stated.
+      problems.push('workout "' + first.startRaw + '": end_time is not a timestamp');
       continue;
     }
+    var start = first.start;
     var exercises = [];
     var byTitle = {};
-    var meterValues = [];
+    var distanceSum = 0;
+    var hasDistance = false;
     var setDurationSec = 0;
     for (var j = 0; j < ordered.length; j += 1) {
       var row = ordered[j];
       var exercise = byTitle[row.exerciseTitle];
       if (exercise === undefined) {
-        exercise = [row.exerciseTitle, []];
+        exercise = { name: row.exerciseTitle, sets: [] };
         byTitle[row.exerciseTitle] = exercise;
         exercises.push(exercise);
       }
-      exercise[1].push({ weightKg: toKilogram(row.weight), reps: row.reps });
-      var metres = toMetres(row.distance);
-      if (metres !== null) meterValues.push(metres);
+      exercise.sets.push({ weightKg: row.weightKg, reps: row.reps });
+      if (row.distanceM !== null) {
+        distanceSum += row.distanceM;
+        hasDistance = true;
+      }
       setDurationSec += row.durationSec === null ? 0 : row.durationSec;
     }
     var measuredSec = Math.round((end.ms - start.ms) / 1000);
-    var digest = digestOf(identityOf(ordered[0]));
-    var title = ordered[0].title === "" ? "Hevy " + start.iso.slice(0, 10) : ordered[0].title;
-    var distanceM = meterValues.length === 0 ? null : round(sum(meterValues), 2);
-    var propsExercises = exercises.map(function (exercise) {
-      return { name: exercise[0], sets: exercise[1] };
-    });
+    var durationSec = measuredSec > 0 ? measuredSec : setDurationSec;
+    var distanceM = hasDistance ? round(distanceSum, 2) : null;
+    var digest = digestOf(identityOf(first));
+    var objectId = (seed === null ? "hevy-workout-" : seed + "-") + digest;
     var sourceId = SOURCE + ":" + digest;
+    var title = first.title === "" ? "Hevy " + start.iso.slice(0, 10) : first.title;
+    // Content carries the raw export rows (header row first) — nothing the
+    // file said is dropped; the canonical content.mjs shape is Node-path
+    // only (documented limitation).
+    var contentRows = [headers].concat(
+      ordered.map(function (row) {
+        return row.cells;
+      }),
+    );
     drafts.push({
-      label: "record " + ordered[0].line,
-      objectId: "hevy-workout-" + digest,
+      objectId: objectId,
       sourceId: sourceId,
       title: title,
-      createdAt: start.iso,
       props: {
         activity: "strength",
         startedAt: start.iso,
-        durationSec: measuredSec > 0 ? measuredSec : setDurationSec,
+        durationSec: durationSec,
         distanceM: distanceM,
         avgHeartRate: null,
         calories: null,
-        exercises: propsExercises,
+        exercises: exercises,
         source: SOURCE,
         sourceId: sourceId,
       },
-      content: buildContent(ordered, start, end),
+      content: { hevy: { version: 1, fileName: fileName, rows: contentRows } },
     });
   }
   return { drafts: drafts, problems: problems };
@@ -404,13 +407,10 @@ function classifyExisting(existing, draft) {
   }
   var props = existing.propsJson || {};
   if (props.source !== SOURCE) {
-    return {
-      action: "conflict",
-      reason: "id is already an object with source " + String(props.source),
-    };
+    return { action: "conflict", reason: "id belongs to source " + String(props.source) };
   }
   if (props.sourceId !== draft.sourceId) {
-    return { action: "conflict", reason: "id is already an object imported from another export" };
+    return { action: "conflict", reason: "id was imported from another export" };
   }
   var same =
     stableStringify(existing.propsJson) === stableStringify(draft.props) &&
@@ -435,20 +435,17 @@ function runConvergence(drafts) {
     var action = decision.action;
     var reason = decision.reason;
     if (action === "create" || action === "update") {
+      // The host owns the envelope (typeVersion, timestamps) and validates
+      // props against the closed core.workout schema (PR #392).
       var renamed = stored && typeof stored.title === "string" && stored.title !== "";
-      var object = {
-        id: draft.objectId,
-        typeId: TYPE_ID,
-        typeVersion: TYPE_VERSION,
-        title: renamed ? stored.title : draft.title,
-        contentJson: draft.content,
-        propsJson: draft.props,
-        createdAt: stored && stored.createdAt != null ? stored.createdAt : draft.createdAt,
-        updatedAt: new Date().toISOString(),
-        deletedAt: null,
-      };
       try {
-        mundus.objects.upsert({ object: object });
+        mundus.objects.upsert({
+          id: draft.objectId,
+          typeId: TYPE_ID,
+          title: renamed ? stored.title : draft.title,
+          props: draft.props,
+          content: draft.content,
+        });
       } catch (error) {
         action = "failed";
         reason = String(error && error.message ? error.message : error);
@@ -462,10 +459,10 @@ function runConvergence(drafts) {
 
 // --- entry point ---
 
-function inputRows(input) {
-  if (Array.isArray(input)) return input;
-  if (isPlainObject(input) && Array.isArray(input.rows)) return input.rows;
-  return null;
+function ready() {
+  // Remote activation (no input) and any input without a string `text`:
+  // a health/status answer, never an import, no SDK calls.
+  return { status: "ready", connector: SOURCE, version: ENTRY_VERSION };
 }
 
 function fail(result, error, problems) {
@@ -475,17 +472,25 @@ function fail(result, error, problems) {
 }
 
 function main(input) {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return ready();
+  if (typeof input.text !== "string") return ready();
   var result = { ok: false, connector: SOURCE, error: "", problems: [], counts: null, items: [] };
   if (typeof mundus === "undefined" || !mundus || !mundus.objects) {
     return fail(result, "the mundus SDK global is not installed");
   }
-  var rows = inputRows(input);
-  if (rows === null) return fail(result, "no input: pass Hevy set rows as an array or {rows}");
-  var built = buildWorkoutDrafts(rows);
-  if (built.problems.length > 0) {
-    return fail(result, built.problems.length + " set row(s) cannot be imported", built.problems);
+  var fileName = typeof input.fileName === "string" ? input.fileName : null;
+  var seed = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : null;
+  var read = readSetRows(input.text);
+  if (read.error) return fail(result, read.error);
+  if (read.problems.length > 0) {
+    return fail(result, read.problems.length + " set row(s) cannot be imported", read.problems);
   }
-  if (built.drafts.length === 0) return fail(result, "the input holds no workout");
+  if (read.rows.length === 0) return fail(result, "the file holds no set rows");
+  var built = buildWorkoutDrafts(read.rows, read.headers, seed, fileName);
+  if (built.problems.length > 0) {
+    return fail(result, built.problems.length + " workout(s) cannot be imported", built.problems);
+  }
+  if (built.drafts.length === 0) return fail(result, "the file holds no workout");
   var converged = runConvergence(built.drafts);
   result.ok = true;
   result.counts = converged.counts;

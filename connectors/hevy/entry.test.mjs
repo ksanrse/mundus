@@ -1,11 +1,14 @@
-// The in-node hevy entry, exercised end to end: synthetic CSV text parsed by
-// the real pure modules (csv.mjs, rows.mjs), fed to entry.js in a vm sandbox
-// with a permission-enforcing mock of the mundus SDK, workouts written and
-// read back. Parity with the Node path (workout.mjs buildWorkoutDrafts) is
-// asserted directly: same ids, same props, same content.
+// The in-node hevy entry, exercised end to end under the turn-3 contract:
+// main(input) takes {fileName, text, id?} — the raw CSV text — parses it
+// minimally in-entry, and writes through mundus.objects.upsert({id, typeId,
+// title?, props, content?}) into a permission-enforcing mock whose write gate
+// mirrors the PR #392 validating host (type allowlist + the closed
+// core.workout schema from the real workout.json). Remote activation
+// (no input) answers ready without importing. Props parity with the Node
+// path (workout.mjs buildWorkoutDrafts) is asserted for metric ISO input;
+// content intentionally diverges (raw rows in-node, canonical Node-side).
 
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -20,6 +23,7 @@ import {
   makeMockMundus,
   makeStore,
   runMain,
+  validateWriteParams,
 } from "../lib/entry-harness.mjs";
 
 const here = path.resolve(import.meta.dirname);
@@ -31,7 +35,7 @@ const workoutDefinition = JSON.parse(
 );
 
 // Non-empty synthetic export: two workouts, three sets, a quoted cell with a
-// comma, one distance/duration row.
+// comma, one distance/duration row. Metric columns, ISO-like timestamps.
 const CSV = [
   "title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe",
   'Push,2024-03-15 07:32:00,2024-03-15 08:00:00,"Note, with comma",Bench,,elbows tucked,1,normal,80,5,,,',
@@ -39,10 +43,10 @@ const CSV = [
   "Run,2024-03-16 09:00:00,2024-03-16 09:30:00,,Treadmill,,,1,normal,0,1,5.5,1800,",
 ].join("\n");
 
-function rowsFrom(csv) {
+function nodeDrafts(csv = CSV) {
   const parsed = readSetRows(readCsvRecords(csv));
   assert.deepEqual(parsed.problems, []);
-  return parsed.rows;
+  return buildWorkoutDrafts(parsed.rows).drafts;
 }
 
 function harness(permissions = manifest.permissions) {
@@ -51,6 +55,10 @@ function harness(permissions = manifest.permissions) {
   const mock = makeMockMundus({ store, permissions, connectorId: manifest.id, calls });
   const { source, context } = loadEntry(entryPath, mock.mundus);
   return { store, calls, source, context };
+}
+
+function localRun(context, extra = {}) {
+  return runMain(context, { fileName: "workouts.csv", text: CSV, ...extra });
 }
 
 test("connector.json carries the Rust package manifest shape", () => {
@@ -77,53 +85,78 @@ test("permissions declare exactly the SDK ops the entry calls", () => {
   assert.deepEqual(calledSdkOps(source), [...manifest.permissions].sort());
 });
 
-test("synthetic CSV writes workouts and they read back, identical to the Node path", () => {
-  const rows = rowsFrom(CSV);
-  assert.equal(rows.length, 3);
-  const nodeDrafts = buildWorkoutDrafts(rows).drafts;
-  assert.equal(nodeDrafts.length, 2);
+test("remote activation (no input) answers ready without importing", () => {
+  const { store, calls, context } = harness();
+  for (const input of [undefined, null, {}, { fileName: "workouts.csv" }, "text", ["rows"]]) {
+    const result = runMain(context, input);
+    assert.deepEqual(result, {
+      status: "ready",
+      connector: "hevy",
+      version: manifest.version,
+    });
+  }
+  assert.equal(calls.length, 0, "activation must not call the SDK");
+  assert.equal(store.size, 0);
+});
 
+test("a local run parses the raw CSV text in-entry and writes workouts", () => {
+  const drafts = nodeDrafts();
+  assert.equal(drafts.length, 2);
   const { store, context } = harness();
-  const result = runMain(context, rows);
+  const result = localRun(context);
   assert.equal(result.ok, true, result.error);
   assert.deepEqual(result.counts, { create: 2, update: 0, skip: 0, conflict: 0, failed: 0 });
   assert.equal(store.size, 2);
 
-  // Read back what was written, and compare with the Node path's drafts.
-  const expectedIds = ["Push\u00002024-03-15 07:32:00", "Run\u00002024-03-16 09:00:00"].map(
-    (identity) =>
-      "hevy-workout-" + createHash("sha256").update(identity, "utf8").digest("hex").slice(0, 32),
-  );
-  assert.deepEqual([...store.keys()].sort(), [...expectedIds].sort());
-  assert.deepEqual(
-    nodeDrafts.map((draft) => draft.objectId).sort(),
-    [...expectedIds].sort(),
-    "entry ids must match the Node path",
-  );
-  for (const draft of nodeDrafts) {
-    const stored = store.get(draft.objectId);
-    assert.ok(stored, `missing ${draft.objectId}`);
-    assert.match(stored.id, /^hevy-workout-[0-9a-f]{32}$/);
+  for (const draft of drafts) {
+    const stored = [...store.values()].find((object) => object.title === draft.title);
+    assert.ok(stored, `missing workout titled ${draft.title}`);
+    assert.match(stored.id, /^hevy-workout-[0-9a-f]{16}$/);
     assert.equal(stored.typeId, "core.workout");
+    // The host owns the envelope; the mock mirrors it from the real
+    // workout.json, so this pins the entry to the host contract.
     assert.equal(stored.typeVersion, workoutDefinition.version);
-    assert.equal(stored.title, draft.title);
-    assert.deepEqual(stored.propsJson, JSON.parse(JSON.stringify(draft.props)));
-    assert.deepEqual(stored.contentJson, JSON.parse(JSON.stringify(draft.content)));
+    // Props parity with the Node path for metric ISO input: the in-entry
+    // minimal reading must agree with the full pipeline. sourceId is
+    // excluded — its digest differs from the Node path's sha256 (the
+    // documented id divergence); everything else must match exactly.
+    const expectedProps = JSON.parse(JSON.stringify(draft.props));
+    assert.match(stored.propsJson.sourceId, /^hevy:[0-9a-f]{16}$/);
+    expectedProps.sourceId = stored.propsJson.sourceId;
+    assert.deepEqual(stored.propsJson, expectedProps);
   }
-  const push = store.get(nodeDrafts[0].objectId);
+  const push = [...store.values()].find((object) => object.title === "Push");
   assert.equal(push.propsJson.activity, "strength");
   assert.equal(push.propsJson.durationSec, 28 * 60);
   assert.equal(push.propsJson.exercises[0].sets.length, 2);
-  assert.equal(push.contentJson.hevy.workout.description, "Note, with comma");
+  // Content carries the raw export rows (header first) — the quoted cell
+  // with a comma survives the in-entry CSV parser intact.
+  assert.deepEqual(push.contentJson.hevy.rows[0], readCsvRecords(CSV).headers);
+  assert.ok(push.contentJson.hevy.rows[1].includes("Note, with comma"));
+  assert.equal(push.contentJson.hevy.fileName, "workouts.csv");
 });
 
-test("repeat import writes nothing: no duplicates", () => {
-  const rows = rowsFrom(CSV);
+test("the id seed namespaces object ids and repeat imports converge", () => {
+  const { store, context } = harness();
+  const first = localRun(context, { id: "my-file" });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.counts.create, 2);
+  for (const id of store.keys()) assert.match(id, /^my-file-[0-9a-f]{16}$/);
+  const second = localRun(context, { id: "my-file" });
+  assert.deepEqual(second.counts, { create: 0, update: 0, skip: 2, conflict: 0, failed: 0 });
+  assert.equal(store.size, 2);
+  // A different seed namespaces anew — the caller's choice, documented.
+  const third = localRun(context, { id: "other-file" });
+  assert.equal(third.counts.create, 2);
+  assert.equal(store.size, 4);
+});
+
+test("repeat import without a seed writes nothing: no duplicates", () => {
   const { store, calls, context } = harness();
-  runMain(context, rows);
+  localRun(context);
   const upsertsAfterFirst = calls.filter((call) => call.op === "objects.upsert").length;
   assert.equal(upsertsAfterFirst, 2);
-  const second = runMain(context, rows);
+  const second = localRun(context);
   assert.equal(second.ok, true);
   assert.deepEqual(second.counts, { create: 0, update: 0, skip: 2, conflict: 0, failed: 0 });
   assert.equal(calls.filter((call) => call.op === "objects.upsert").length, upsertsAfterFirst);
@@ -132,11 +165,10 @@ test("repeat import writes nothing: no duplicates", () => {
 
 test("changed data updates in place under the same ids", () => {
   const { store, context } = harness();
-  const first = runMain(context, rowsFrom(CSV));
-  assert.equal(first.counts.create, 2);
+  localRun(context);
   const ids = [...store.keys()].sort();
   const changed = CSV.replace("1,normal,80,5,,,", "1,normal,82.5,5,,,");
-  const second = runMain(context, rowsFrom(changed));
+  const second = runMain(context, { fileName: "workouts.csv", text: changed });
   assert.equal(second.ok, true, second.error);
   assert.deepEqual(second.counts, { create: 0, update: 1, skip: 1, conflict: 0, failed: 0 });
   assert.deepEqual([...store.keys()].sort(), ids);
@@ -144,9 +176,8 @@ test("changed data updates in place under the same ids", () => {
 });
 
 test("an undeclared permission is refused with the SDK's stable message", () => {
-  const rows = rowsFrom(CSV);
   const { context } = harness(["objects.list"]);
-  const result = runMain(context, rows);
+  const result = localRun(context);
   assert.equal(result.ok, true);
   assert.equal(result.counts.failed, 2);
   assert.match(result.items[0].reason, /has not declared permission "objects\.upsert"/);
@@ -154,53 +185,84 @@ test("an undeclared permission is refused with the SDK's stable message", () => 
 
 test("bad input is reported, nothing is written", () => {
   const { store, calls, context } = harness();
-  assert.equal(runMain(context, undefined).ok, false);
-  assert.equal(runMain(context, []).ok, false);
-  const badRows = rowsFrom(CSV);
-  badRows[0] = { ...badRows[0], startRaw: "yesterday" };
-  const result = runMain(context, badRows);
-  assert.equal(result.ok, false);
-  assert.ok(result.problems.length > 0);
+  const cases = [
+    ["", /no header row/],
+    ["a,b\n1,2", /missing required column/],
+    [CSV.replace("weight_kg", "weight_lbs"), /not converted in-node/],
+    [CSV.replace("2024-03-15 07:32:00", '"15 Mar 2024, 07:32"'), /cannot be imported/],
+    [CSV.replace("1,normal,80,5,,,", "1,normal,abc,5,,,"), /cannot be imported/],
+  ];
+  for (const [text, pattern] of cases) {
+    const result = runMain(context, { fileName: "bad.csv", text });
+    assert.equal(result.ok, false, `expected refusal for ${pattern}`);
+    assert.match(result.error + " " + (result.problems || []).join(" "), pattern);
+  }
   assert.equal(store.size, 0);
   assert.equal(calls.filter((call) => call.op === "objects.upsert").length, 0);
 });
 
 test("a foreign object at a draft id is a conflict, never taken over", () => {
-  const rows = rowsFrom(CSV);
-  const nodeDrafts = buildWorkoutDrafts(rows).drafts;
   const { store, context } = harness();
-  const target = nodeDrafts[0];
-  store.set(target.objectId, {
-    id: target.objectId,
-    typeId: "core.workout",
-    typeVersion: "0.1.0",
-    title: "mine",
-    propsJson: { source: "manual", sourceId: "manual:1" },
-    contentJson: {},
-    createdAt: "2024-01-01T00:00:00.000Z",
-    updatedAt: "2024-01-01T00:00:00.000Z",
-    deletedAt: null,
-  });
-  const result = runMain(context, rows);
+  localRun(context);
+  const targetId = [...store.keys()].sort()[0];
+  const foreign = { ...store.get(targetId), propsJson: { source: "manual", sourceId: "manual:1" } };
+  store.set(targetId, foreign);
+  const result = localRun(context);
   assert.equal(result.ok, true);
   assert.equal(result.counts.conflict, 1);
-  assert.equal(result.counts.create, 1);
-  assert.equal(store.get(target.objectId).propsJson.source, "manual");
+  assert.equal(result.counts.skip, 1);
+  assert.equal(store.get(targetId).propsJson.source, "manual");
 });
 
-test("the inline sha256 matches node:crypto on vectors", () => {
+test("the mock write gate mirrors the host: schema, allowlist, envelope", () => {
+  const valid = {
+    id: "w1",
+    typeId: "core.workout",
+    props: {
+      activity: "run",
+      startedAt: "2026-01-01T10:00:00.000Z",
+      durationSec: 1800,
+      source: "hevy",
+      sourceId: "hevy:1",
+    },
+  };
+  const stored = validateWriteParams(valid);
+  assert.equal(stored.typeVersion, workoutDefinition.version);
+  assert.equal(stored.title, "run", "title defaults to props.activity");
+  assert.throws(
+    () => validateWriteParams({ ...valid, typeId: "core.note" }),
+    /limited to "core\.workout"/,
+  );
+  assert.throws(
+    () =>
+      validateWriteParams({
+        ...valid,
+        props: { ...valid.props, invented: 1 },
+      }),
+    /schema/,
+    "the closed schema refuses unknown props fields",
+  );
+  assert.throws(
+    () =>
+      validateWriteParams({
+        ...valid,
+        props: { ...valid.props, durationSec: undefined },
+      }),
+    /schema/,
+    "required props fields are enforced",
+  );
+  assert.throws(() => validateWriteParams({ ...valid, id: "" }), /non-empty string/);
+});
+
+test("the inline digest is deterministic (pinned vectors)", () => {
   const { context } = harness();
   const vectors = [
-    "",
-    "abc",
-    "a".repeat(56),
-    "a".repeat(1000),
-    "Привет, мир",
-    "Push\u00002024-03-15 07:32:00",
+    ["", "488bdcb81aee8d83"],
+    ["abc", "7a91f9f91ac18c8d"],
+    ["Push\u00002024-03-15 07:32:00", "42d8a30cff9963e3"],
+    ["Привет, мир", "21dcc05d54b44d04"],
   ];
-  for (const vector of vectors) {
-    const expected = createHash("sha256").update(vector, "utf8").digest("hex");
-    const actual = context.sha256Hex(vector);
-    assert.equal(actual, expected, `vector ${JSON.stringify(vector.slice(0, 20))}`);
+  for (const [input, expected] of vectors) {
+    assert.equal(context.digestOf(input), expected, `vector ${JSON.stringify(input)}`);
   }
 });
