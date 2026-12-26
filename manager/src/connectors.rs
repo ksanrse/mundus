@@ -20,6 +20,14 @@
 //! Answers land in `state.connectorOp` as `{command, id?, node?, ok,
 //! data|error}` (the `connectorsAsk.ts` shape); errors keep the target's
 //! own words, verbatim.
+//!
+//! The streaming import (contract v3) adds `connectors.import.begin`,
+//! `.chunk`, `.finish`, `.cancel` and `.status`: the wire ops live in
+//! `remote.rs`, the chunked sender — UTF-8-safe 256 KiB windows, progress,
+//! cancel, resume — in `connectors/import.rs`. A begin ask carrying `path`
+//! runs the whole session on a background thread (progress lands in
+//! `state.connectorImport`); without `path` the five commands are one-shot
+//! op proxies, so a UI that slices with File.slice can drive them itself.
 
 use std::sync::{Arc, Mutex};
 
@@ -36,7 +44,16 @@ const RUN: &str = "/v1/connectors/run";
 /// The bridge commands this module answers. Listed here once so the bridge's
 /// dispatch and `run`'s mapping below cannot drift apart silently — the
 /// wiring test in `op_names.rs` checks both against this list.
-pub const COMMANDS: &[&str] = &["connectors.list", "connectors.install", "connectors.run"];
+pub const COMMANDS: &[&str] = &[
+    "connectors.list",
+    "connectors.install",
+    "connectors.run",
+    "connectors.import.begin",
+    "connectors.import.chunk",
+    "connectors.import.finish",
+    "connectors.import.cancel",
+    "connectors.import.status",
+];
 
 impl NodeClient {
     /// `GET /v1/connectors`: the connectors installed on the local node.
@@ -102,6 +119,12 @@ fn interpret(status: u16, value: &Value) -> Result<Value, String> {
 /// its own — a call must never stall the window — and land the answer in
 /// the state as `connectorOp` (`{command, id?, node?, ok, data|error}`).
 pub fn ask(context: &ComponentContext, state: &Arc<Mutex<Value>>, command: &str, args: &Value) {
+    // A begin ask carrying the file path runs the whole streaming session
+    // (chunked sender, progress, cancel, resume) instead of a one-shot op.
+    if import::is_session_ask(command, args) {
+        import::ask_session(context, state, args);
+        return;
+    }
     let context = context.clone();
     let state = Arc::clone(state);
     let command = command.to_owned();
@@ -156,6 +179,14 @@ pub(crate) fn run(command: &str, args: &Value, client: &NodeClient) -> Result<Va
             ),
             None => client.connectors_run(string_arg(args, "id"), input_arg(args)),
         },
+        // The streaming import ops (contract v3): one-shot proxies here; a
+        // begin ask carrying `path` never reaches this map — ask() routes it
+        // to the session runner in `import.rs` first.
+        "connectors.import.begin" => import::begin_op(args, client),
+        "connectors.import.chunk" => import::chunk_op(args, client),
+        "connectors.import.finish" => import::finish_op(args, client),
+        "connectors.import.cancel" => import::cancel_op(args, client),
+        "connectors.import.status" => import::status_op(args, client),
         other => Err(format!("unknown connector command: {other}")),
     }
 }
@@ -221,8 +252,15 @@ fn input_arg(args: &Value) -> Value {
     args.get("input").cloned().unwrap_or(Value::Null)
 }
 
+mod import;
 mod remote;
 
+#[cfg(test)]
+mod import_fake;
+#[cfg(test)]
+mod import_session_tests;
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 mod remote_tests;
 #[cfg(test)]
