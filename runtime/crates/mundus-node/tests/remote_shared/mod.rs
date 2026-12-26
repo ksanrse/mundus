@@ -56,6 +56,31 @@ impl TestNode {
         }
     }
 
+    /// A node whose import sessions publish through an explicit batch
+    /// publisher — the seam tests use to mock the kernel's
+    /// `objects.upsert.batch` (PR #412) until the branches merge.
+    pub async fn open_with_batch_publisher(
+        device_id: &str,
+        batch_publisher: Arc<dyn mundus_node::connector_import::BatchPublisher>,
+    ) -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db_path = dir.path().join("ark.db");
+        let host = Arc::new(
+            MundusCoreHost::open(&db_path.to_string_lossy())
+                .await
+                .expect("open node host"),
+        );
+        let runtime =
+            NodeConnectorsRuntime::with_batch_publisher(dir.path(), &host, batch_publisher);
+        host.set_connector_runtime(runtime.clone());
+        Self {
+            dir,
+            host,
+            runtime,
+            device_id: device_id.to_string(),
+        }
+    }
+
     pub fn data_dir(&self) -> &std::path::Path {
         self.dir.path()
     }
@@ -373,4 +398,18 @@ pub fn import_spool_file(node: &TestNode, import_id: &str) -> PathBuf {
     node.data_dir()
         .join("import-spool")
         .join(format!("{import_id}.part"))
+}
+
+/// The target's phase-1 stage spool for one import session.
+pub fn import_stage_file(node: &TestNode, import_id: &str) -> PathBuf {
+    node.data_dir()
+        .join("import-spool")
+        .join(format!("{import_id}.stage.jsonl"))
+}
+
+/// The target's phase-2 publish spool for one import session.
+pub fn import_publish_file(node: &TestNode, import_id: &str) -> PathBuf {
+    node.data_dir()
+        .join("import-spool")
+        .join(format!("{import_id}.publish.jsonl"))
 }

@@ -134,7 +134,7 @@ fn raw_dispatch_function_is_not_reachable_from_js() {
 
 #[test]
 fn prelude_covers_every_allowlisted_operation() {
-    for (operation, _, _) in SDK_OPERATIONS {
+    for (operation, ..) in SDK_OPERATIONS {
         assert!(
             SDK_PRELUDE.contains(operation),
             "SDK_PRELUDE must expose allowlisted operation {operation}"

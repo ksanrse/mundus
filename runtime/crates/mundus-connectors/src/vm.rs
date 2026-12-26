@@ -26,6 +26,15 @@ pub struct VmLimits {
     pub execution_timeout: Duration,
 }
 
+/// SDK exposure options for [`ConnectorVm::install_sdk_with_options`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SdkOptions {
+    /// Expose `mundus.import.stage` in the JS prelude. Import-session VMs
+    /// only: one-shot runs leave `mundus.import` undefined so entries fall
+    /// back to the legacy direct `mundus.objects.upsert`.
+    pub expose_import_stage: bool,
+}
+
 impl Default for VmLimits {
     fn default() -> Self {
         Self {
@@ -74,12 +83,27 @@ impl ConnectorVm {
     }
 
     /// Install the `mundus` SDK global backed by `host`, gated by the
-    /// connector's declared `permissions`.
+    /// connector's declared `permissions`, with default exposure (no import
+    /// staging — the one-shot run shape).
     pub fn install_sdk(
         &self,
         host: Arc<dyn HostOps>,
         connector_id: &str,
         permissions: &[String],
+    ) -> Result<(), ConnectorError> {
+        self.install_sdk_with_options(host, connector_id, permissions, SdkOptions::default())
+    }
+
+    /// Install the `mundus` SDK global backed by `host`, gated by the
+    /// connector's declared `permissions`, with explicit exposure options.
+    /// [`SdkOptions::expose_import_stage`] adds `mundus.import.stage` to the
+    /// prelude — import-session VMs only.
+    pub fn install_sdk_with_options(
+        &self,
+        host: Arc<dyn HostOps>,
+        connector_id: &str,
+        permissions: &[String],
+        options: SdkOptions,
     ) -> Result<(), ConnectorError> {
         let connector_id = connector_id.to_owned();
         let permissions = permissions.to_vec();
@@ -106,6 +130,13 @@ impl ConnectorVm {
             ctx.globals()
                 .set("__mundusDispatch", dispatch.into_value())
                 .map_err(|error| ConnectorError::Vm(format!("sdk global: {error}")))?;
+            if options.expose_import_stage {
+                // Consumed and deleted by the prelude; one-shot runs never
+                // set it, so `mundus.import` stays undefined there.
+                ctx.globals()
+                    .set("__mundusExposeImportStage", true)
+                    .map_err(|error| ConnectorError::Vm(format!("sdk stage flag: {error}")))?;
+            }
             ctx.eval::<(), _>(SDK_PRELUDE)
                 .catch(&ctx)
                 .map_err(|error| ConnectorError::Vm(format!("sdk prelude: {error}")))?;

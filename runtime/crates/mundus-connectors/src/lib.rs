@@ -49,4 +49,4 @@ pub use install::{ConnectorInstaller, InstalledConnector, LoadedConnector};
 pub use integrity::{file_sha256, integrity_digest, sha256_hex};
 pub use manifest::{ConnectorManifest, MANIFEST_FILE_NAME};
 pub use sdk::{dispatch_sdk_call, SdkAccess, SDK_OPERATIONS, SDK_PRELUDE};
-pub use vm::{ConnectorVm, VmLimits};
+pub use vm::{ConnectorVm, SdkOptions, VmLimits};
