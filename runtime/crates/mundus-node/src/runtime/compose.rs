@@ -156,6 +156,21 @@ pub async fn begin(
     let mut lock_guard = LockGuard::new(&config.data_dir);
     lock_guard.clear_stale()?;
 
+    // The bundled official connector packages: verify the shipment
+    // bundle against its catalog digests and pre-install it into the
+    // node data dir before the control plane binds — idempotent (a
+    // repeat bring-up is a no-op, a newer bundled version updates), and
+    // fail-closed per package (a tampered package is refused and logged,
+    // never installed). Dev runs with no bundle skip silently.
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(std::path::Path::to_path_buf));
+    crate::connectors_bundle::preinstall_at_bringup(
+        &config.data_dir,
+        std::env::var_os(crate::connectors_bundle::BUNDLE_ENV_VAR).as_deref(),
+        exe_dir.as_deref(),
+    );
+
     // The connector runtime: local install/list/run routes plus the
     // host-side seam the kernel's management executor delegates remote
     // `connectors.run` to. Wired before sync starts so every session the

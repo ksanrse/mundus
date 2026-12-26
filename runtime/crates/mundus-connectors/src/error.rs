@@ -37,6 +37,18 @@ pub enum ConnectorError {
         candidate: String,
     },
 
+    #[error("connector bundle catalog unreadable at {path}: {source}")]
+    CatalogIo {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+
+    #[error("invalid connector bundle catalog: {0}")]
+    InvalidCatalog(String),
+
+    #[error("connector {id} bundle integrity mismatch: {detail}")]
+    BundleIntegrity { id: String, detail: String },
+
     #[error("connector vm failure: {0}")]
     Vm(String),
 

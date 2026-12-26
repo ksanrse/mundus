@@ -17,6 +17,7 @@
 pub mod config;
 pub mod connector_writes;
 pub mod connectors;
+pub mod connectors_bundle;
 pub mod control;
 pub mod device;
 pub mod dirs;
