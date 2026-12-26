@@ -61,3 +61,15 @@ test("the installer stage requires the manager component", () => {
   expect(stage).toContain("missing manager component");
   expect(stage).not.toContain("component-pins.json");
 });
+
+test("build-desktop stages the product CLI and fails closed when it is missing", () => {
+  // The CLI rides in the payload at resources/cli/mundus-server.exe, built by
+  // build-backend.mjs into .tmp/cli.next. installer.nsi packs the whole
+  // resources tree (File /r), so no .nsi change is needed — pin the staging
+  // and the fail-closed die instead.
+  const stage = desktopBuild.slice(desktopBuild.indexOf("function stageInstaller"));
+  expect(stage).toContain('".tmp", "cli.next"');
+  expect(stage).toContain("missing CLI artifact");
+  expect(stage).toContain('path.join(resources, "cli")');
+  expect(stage).toContain("SERVER_BINARY_WIN");
+});

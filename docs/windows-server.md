@@ -9,6 +9,21 @@ Status: the `mundus-server` bin target, zip packaging, installer, BOM target
 and CI/nightly plumbing are integrated. Release builds fail closed if the
 binary target is absent.
 
+## The CLI inside the Desktop installer
+
+The same `mundus-server.exe` also ships inside the Windows Desktop
+installer: `build-backend.mjs` compiles it with the release identity env
+alongside the Engine, and `build-desktop.mjs` stages it at
+`resources\cli\mundus-server.exe` in the NSIS payload (installed to
+`%LOCALAPPDATA%\Programs\Mundus\resources\cli\mundus-server.exe`). The
+KOS-306 gates (VERSIONINFO + RT_MANIFEST, asserted in `build-desktop.mjs`)
+cover it like every other shipped exe. This is payload shipment only — no
+PATH shim, no Task Scheduler registration, no data dir: the standalone zip
+above remains the supported headless install path, and the desktop payload
+copy exists so Desktop users have the product CLI on disk. The desktop BOM
+is unchanged — the CLI rides inside the existing `mundus-desktop` win
+artifact under the existing `win` key, like the macOS bundle.
+
 ## Layout (all per-user, no admin)
 
 | What | Path | Notes |

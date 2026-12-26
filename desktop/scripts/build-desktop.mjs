@@ -17,7 +17,7 @@ import { emitReleaseFeeds } from "./release-feeds.mjs";
 import { createReceipt, RELEASE_RECEIPT_FILE, writeReceipt } from "./release-receipt.mjs";
 import { readReleaseVersion } from "./release-version.mjs";
 import { ensureNsis } from "./ensure-nsis.mjs";
-import { env, MANAGER_EXE } from "./brand.mjs";
+import { env, MANAGER_EXE, SERVER_BINARY_WIN } from "./brand.mjs";
 import { packageMacosDmg } from "./package-macos-dmg.mjs";
 import { runDefenderGate } from "./defender-gate.mjs";
 import {
@@ -154,12 +154,26 @@ function stageInstaller(version) {
     );
   }
 
+  // The product CLI ships in the payload too: resources/cli/mundus-server.exe,
+  // built by build-backend.mjs into .tmp/cli.next (KOS-349 parity with the
+  // macOS bundle). installer.nsi needs no change — `File /r` on resources\*
+  // packs the whole tree, and the resources.next swap / `RMDir /r` cover
+  // install, update and uninstall. Missing binary fails the build. BOM
+  // unchanged: the CLI rides inside the existing mundus-desktop win artifact
+  // under the existing `win` key, like the macOS bundle.
+  const cliSource = path.join(SHELL_ROOT, ".tmp", "cli.next", SERVER_BINARY_WIN);
+  if (!existsSync(cliSource)) die(`missing CLI artifact: ${cliSource}`);
+  const cliDir = path.join(resources, "cli");
+  mkdirSync(cliDir, { recursive: true });
+  copyFileSync(cliSource, path.join(cliDir, SERVER_BINARY_WIN));
+
   // KOS-306: fail the build when a shipped exe lacks VERSIONINFO, and never
   // let a .ps1 back into the payload.
   assertNoPowerShellPayload(stage);
   for (const [exe, gui] of [
     [path.join(resources, "engine", "mundus-engine.exe"), false],
     [path.join(managerDir, MANAGER_EXE), true],
+    [path.join(cliDir, SERVER_BINARY_WIN), false],
   ]) {
     assertVersionInfo(exe, version);
     assertApplicationManifest(exe, { commonControls: gui });
