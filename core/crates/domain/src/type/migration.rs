@@ -5,10 +5,18 @@
 //! prop shape, so one function — [`migrate`] — brings them forward. It is
 //! idempotent: a second call on a migrated object reports no change.
 //!
-//! Only the types with a recorded rewrite are touched. `core.note` and
-//! `core.person` lose the `extensions` bag (their 0.2.0 schemas forbid it) and
-//! `core.task` only changes its version: links keep pointing at the same
-//! objects, and relation targets are derived from the target's own `type_id`.
+//! Version jumps are author-declared: the author of a new type version lists
+//! the previous versions it supersedes in the definition file's `migratesFrom`
+//! array ([`canonical_version_transitions`]), and this module applies exactly
+//! those transitions — undeclared versions are left untouched rather than
+//! guessed. Prop-shape rewrites (`reshape_props`) keep working from the shape
+//! itself, so a payload that already carries the live version but the old prop
+//! shape is still rewritten.
+//!
+//! `core.note` and `core.person` lose the `extensions` bag (their 0.2.0 schemas
+//! forbid it) and `core.task` only changes its version: links keep pointing at
+//! the same objects, and relation targets are derived from the target's own
+//! `type_id`.
 
 use crate::types::{MundusCoreObject, MundusCoreObjectWrite};
 use serde_json::{Map, Value};
@@ -19,34 +27,69 @@ pub struct MigratedPayload {
     pub props_json: Value,
 }
 
-/// Current version and rewritten props for one object payload.
-///
-/// `None` when the type has no rewrite rule, i.e. the payload must be left
-/// exactly as it is.
+/// Current version and rewritten props for one payload, or `None` when the
+/// payload is already current: its version is neither the live version nor a
+/// previous version the type author declared a transition from, and its prop
+/// shape needs no rewrite.
 pub fn migrate_payload(
     type_id: &str,
+    type_version: &str,
     props_json: &Value,
 ) -> Result<Option<MigratedPayload>, String> {
-    if !has_rewrite(type_id) {
+    let Some(live_version) = crate::r#type::definitions::current_canonical_version(type_id)? else {
+        // Unknown types are left exactly as they are.
         return Ok(None);
-    }
-    let type_version = crate::r#type::definitions::current_canonical_version(type_id)?
-        .ok_or_else(|| format!("no live version is registered for '{type_id}'"))?;
+    };
+    let declared = declared_transition(type_id, type_version, &live_version)?;
     let mut props = props_json
         .as_object()
         .cloned()
         .ok_or_else(|| format!("'{type_id}' props must be a JSON object"))?;
-    reshape_props(type_id, &mut props);
+    let reshaped = reshape_props(type_id, &mut props);
+    if !declared && !reshaped {
+        return Ok(None);
+    }
     Ok(Some(MigratedPayload {
-        type_version,
+        type_version: live_version,
         props_json: Value::Object(props),
     }))
+}
+
+/// Whether `from_version` has an author-declared transition onto `live_version`.
+fn declared_transition(
+    type_id: &str,
+    from_version: &str,
+    live_version: &str,
+) -> Result<bool, String> {
+    Ok(crate::r#type::definitions::canonical_version_transitions()?
+        .iter()
+        .any(|transition| {
+            transition.type_id == type_id
+                && transition.from_version == from_version
+                && transition.to_version == live_version
+        }))
+}
+
+/// Whether a stored payload version may still be read: the live version, or a
+/// previous version whose transition onto it the type author declared. Live
+/// writes stay strict ([`crate::r#type::definitions::is_supported_core_task_version`]);
+/// this gate is for reading history written by older engines.
+pub fn is_readable_stored_version(type_id: &str, version: &str) -> bool {
+    let Ok(Some(live_version)) = crate::r#type::definitions::current_canonical_version(type_id)
+    else {
+        return false;
+    };
+    if version == live_version {
+        return true;
+    }
+    declared_transition(type_id, version, &live_version).unwrap_or(false)
 }
 
 /// Rewrite a stored or freshly decoded object in place. Returns whether
 /// anything changed, so a caller can skip a row that is already current.
 pub fn migrate(object: &mut MundusCoreObject) -> Result<bool, String> {
-    let Some(payload) = migrate_payload(&object.type_id, &object.props_json)? else {
+    let Some(payload) = migrate_payload(&object.type_id, &object.type_version, &object.props_json)?
+    else {
         return Ok(false);
     };
     if object.type_version == payload.type_version && object.props_json == payload.props_json {
@@ -60,7 +103,8 @@ pub fn migrate(object: &mut MundusCoreObject) -> Result<bool, String> {
 /// Rewrite an inbound object write in place, before its type is resolved and
 /// its props are validated. Returns whether anything changed.
 pub fn migrate_write(object: &mut MundusCoreObjectWrite) -> Result<bool, String> {
-    let Some(payload) = migrate_payload(&object.type_id, &object.props_json)? else {
+    let version = object.type_version.as_deref().unwrap_or_default();
+    let Some(payload) = migrate_payload(&object.type_id, version, &object.props_json)? else {
         return Ok(false);
     };
     if object.type_version.as_deref() == Some(payload.type_version.as_str())
@@ -71,12 +115,6 @@ pub fn migrate_write(object: &mut MundusCoreObjectWrite) -> Result<bool, String>
     object.type_version = Some(payload.type_version);
     object.props_json = payload.props_json;
     Ok(true)
-}
-
-/// Types with a props rewrite. Every other `core.*` type is left alone: its
-/// version and props already describe the live contract.
-fn has_rewrite(type_id: &str) -> bool {
-    matches!(type_id, "core.note" | "core.person" | "core.task")
 }
 
 fn reshape_props(type_id: &str, props: &mut Map<String, Value>) -> bool {
@@ -121,161 +159,5 @@ fn reshape_props(type_id: &str, props: &mut Map<String, Value>) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{migrate, migrate_write};
-    use crate::types::{MundusCoreObject, MundusCoreObjectWrite};
-    use serde_json::{json, Value};
-
-    fn object(type_id: &str, type_version: &str, props: Value) -> MundusCoreObject {
-        MundusCoreObject {
-            id: "object-1".into(),
-            type_id: type_id.into(),
-            type_version: type_version.into(),
-            title: "Object".into(),
-            content_json: json!({"type": "doc", "content": []}),
-            props_json: props,
-            created_at: "2026-01-01T00:00:00.000Z".into(),
-            updated_at: "2026-01-01T00:00:00.000Z".into(),
-            deleted_at: None,
-        }
-    }
-
-    fn voice() -> Value {
-        json!({"durationMs": 1200, "peaks": [0.1, 0.4], "data": "AAAA"})
-    }
-
-    #[test]
-    fn note_migration_moves_the_journal_mark_and_the_voice_out_of_extensions() {
-        let mut journal = object(
-            "core.note",
-            "0.1.0",
-            json!({"description": null, "extensions": {"entry_kind": "journal", "voice": voice()}}),
-        );
-        assert!(migrate(&mut journal).expect("journal migrates"));
-        assert_eq!(journal.type_version, "0.2.0");
-        assert_eq!(
-            journal.props_json,
-            json!({"description": null, "kind": "journal", "voice": voice()})
-        );
-
-        let mut plain = object(
-            "core.note",
-            "0.1.0",
-            json!({"description": "text", "extensions": {"entry_kind": "note"}}),
-        );
-        assert!(migrate(&mut plain).expect("note migrates"));
-        assert_eq!(
-            plain.props_json,
-            json!({"description": "text", "kind": "note", "voice": null})
-        );
-    }
-
-    #[test]
-    fn note_migration_rewrites_the_old_shape_even_when_the_version_is_current() {
-        // Atlas can set `typeVersion: 0.2.0` while the props still carry the
-        // 0.1.0 `extensions` bag.
-        let mut drifted = object(
-            "core.note",
-            "0.2.0",
-            json!({"description": null, "extensions": {"entry_kind": "journal"}}),
-        );
-        assert!(migrate(&mut drifted).expect("drifted note migrates"));
-        assert_eq!(
-            drifted.props_json,
-            json!({"description": null, "kind": "journal", "voice": null})
-        );
-    }
-
-    #[test]
-    fn migration_is_idempotent() {
-        let mut note = object(
-            "core.note",
-            "0.1.0",
-            json!({"description": null, "extensions": {"entry_kind": "journal", "voice": voice()}}),
-        );
-        assert!(migrate(&mut note).expect("note migrates"));
-        let migrated = note.clone();
-        assert!(!migrate(&mut note).expect("second call is a no-op"));
-        assert_eq!(note, migrated);
-    }
-
-    #[test]
-    fn migration_keeps_a_present_kind_and_drops_a_stale_extensions_bag() {
-        let mut note = object(
-            "core.note",
-            "0.2.0",
-            json!({"description": null, "kind": "note", "voice": voice(), "extensions": {}}),
-        );
-        assert!(migrate(&mut note).expect("note migrates"));
-        assert_eq!(
-            note.props_json,
-            json!({"description": null, "kind": "note", "voice": voice()})
-        );
-    }
-
-    #[test]
-    fn person_migration_only_drops_extensions() {
-        let mut person = object(
-            "core.person",
-            "0.1.0",
-            json!({
-                "firstName": "Джон", "lastName": "Доу", "patronymic": null,
-                "birthDate": null, "extensions": {"phone": "+1"}
-            }),
-        );
-        assert!(migrate(&mut person).expect("person migrates"));
-        assert_eq!(person.type_version, "0.2.0");
-        assert_eq!(
-            person.props_json,
-            json!({
-                "firstName": "Джон", "lastName": "Доу", "patronymic": null, "birthDate": null
-            })
-        );
-        assert!(!migrate(&mut person).expect("second call is a no-op"));
-    }
-
-    #[test]
-    fn task_migration_only_changes_the_version() {
-        let props = json!({"state": {"kind": "open", "at": null}, "extensions": {}});
-        let mut task = object("core.task", "0.1.0", props.clone());
-        assert!(migrate(&mut task).expect("task migrates"));
-        assert_eq!(task.type_version, "0.2.0");
-        assert_eq!(task.props_json, props, "task props keep their extensions");
-        assert!(!migrate(&mut task).expect("second call is a no-op"));
-    }
-
-    #[test]
-    fn types_without_a_rewrite_rule_are_untouched() {
-        let props = json!({"color": null, "extensions": {"a": 1}});
-        let mut tag = object("core.tag", "0.0.0-legacy", props.clone());
-        assert!(!migrate(&mut tag).expect("tag is not migrated"));
-        assert_eq!(tag.type_version, "0.0.0-legacy");
-        assert_eq!(tag.props_json, props);
-
-        let mut custom = object("com.example.custom", "0.1.0", json!({}));
-        assert!(!migrate(&mut custom).expect("application types are not migrated"));
-        assert_eq!(custom.type_version, "0.1.0");
-    }
-
-    #[test]
-    fn write_migration_rewrites_the_payload_before_resolution() {
-        let mut write = MundusCoreObjectWrite {
-            id: "object-1".into(),
-            type_id: "core.note".into(),
-            type_version: Some("0.1.0".into()),
-            title: "Note".into(),
-            content_json: json!({"type": "doc", "content": []}),
-            props_json: json!({"description": null, "extensions": {"entry_kind": "journal"}}),
-            created_at: "2026-01-01T00:00:00.000Z".into(),
-            updated_at: "2026-01-01T00:00:00.000Z".into(),
-            deleted_at: None,
-        };
-        assert!(migrate_write(&mut write).expect("write migrates"));
-        assert_eq!(write.type_version.as_deref(), Some("0.2.0"));
-        assert_eq!(
-            write.props_json,
-            json!({"description": null, "kind": "journal", "voice": null})
-        );
-        assert!(!migrate_write(&mut write).expect("second call is a no-op"));
-    }
-}
+#[path = "migration/tests.rs"]
+mod tests;

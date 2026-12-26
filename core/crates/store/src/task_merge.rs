@@ -126,21 +126,38 @@ pub fn read_journal_page(
             },
         )
         .map_err(storage_error)?;
-    let entries = rows
-        .map(|row| {
-            let (position, record_kind, record_id) = row.map_err(storage_error)?;
-            let record = match record_kind.as_str() {
-                "operation" => read_operation(connection, &record_id)?,
-                "bootstrap" => read_bootstrap(connection, &record_id)?,
-                _ => {
-                    return Err(TaskMergeStoreError::Invalid(
-                        "task_merge_journal_record_kind_invalid".into(),
-                    ));
-                }
-            };
-            Ok(TaskMergeJournalEntry { position, record })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    // Each entry is read on its own: one unreadable record (a corrupt digest,
+    // a snapshot whose type version no engine accepts) is skipped and logged
+    // instead of failing the whole page, so a single bad bootstrap cannot
+    // block every other entry behind it. The wire format tolerates the
+    // resulting position gaps (see validate_batch on the inbound side).
+    let mut entries = Vec::new();
+    let mut skipped = 0usize;
+    for row in rows {
+        let (position, record_kind, record_id) = row.map_err(storage_error)?;
+        let record = match record_kind.as_str() {
+            "operation" => read_operation(connection, &record_id),
+            "bootstrap" => read_bootstrap(connection, &record_id),
+            _ => Err(TaskMergeStoreError::Invalid(
+                "task_merge_journal_record_kind_invalid".into(),
+            )),
+        };
+        match record {
+            Ok(record) => entries.push(TaskMergeJournalEntry { position, record }),
+            Err(error) => {
+                skipped += 1;
+                eprintln!(
+                    "[task_merge] skipping unreadable journal entry position={position} \\
+                     kind={record_kind} id={record_id}: {error}"
+                );
+            }
+        }
+    }
+    if entries.is_empty() && skipped > 0 {
+        return Err(TaskMergeStoreError::Invalid(format!(
+            "task_merge_journal_page_unreadable: {skipped} entries skipped"
+        )));
+    }
     Ok(TaskMergeJournalPage {
         through_position,
         entries,

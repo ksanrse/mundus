@@ -73,6 +73,13 @@ pub fn init_schema(connection: &Connection) -> Result<(), String> {
     // type, after publishing a verified copy of the database to `backups/`.
     crate::canonical_migrations::core_objects::migrate_core_objects(connection)
         .map_err(|error| format!("core object migration during init_schema failed: {error}"))?;
+    // Task-merge bootstrap snapshots are immutable journal records the object
+    // pass never reached; rewrite them onto the live type version the same
+    // way so journal reads keep verifying.
+    crate::canonical_migrations::task_merge_bootstraps::migrate_task_merge_bootstraps(connection)
+        .map_err(|error| {
+        format!("task merge bootstrap migration during init_schema failed: {error}")
+    })?;
     Ok(())
 }
 
