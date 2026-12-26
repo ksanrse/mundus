@@ -50,10 +50,12 @@ pub(crate) async fn handle_start_sync(
         .map_err(|error| error.to_string())?;
     let storage = Arc::new(SqliteStorageBackend::with_db_handle(db_handle.clone()));
     storage.set_device_id(&device_id)?;
+    let enable_automerge_sync = automerge_sync_enabled_from_env();
 
-    let server = Arc::new(SyncServer::new(
-        storage.clone() as Arc<dyn SyncRuntimeStorage>
-    ));
+    let server = Arc::new(
+        SyncServer::new(storage.clone() as Arc<dyn SyncRuntimeStorage>)
+            .with_automerge_sync(enable_automerge_sync),
+    );
     server.set_auth_secret(auth_secret.clone()).await;
 
     // Wire server callbacks -> event stream
@@ -164,6 +166,7 @@ pub(crate) async fn handle_start_sync(
             transport,
         );
         wire_sync_session_events(state, &sync_session).await;
+        sync_session.set_automerge_sync_enabled(enable_automerge_sync);
         sync_session.start().await?;
         Some(sync_session)
     } else if transport_choice == TransportChoice::Iroh {
@@ -226,6 +229,7 @@ pub(crate) async fn handle_start_sync(
             iroh_transport.clone(),
         )?;
         wire_sync_session_events(state, &sync_session).await;
+        sync_session.set_automerge_sync_enabled(enable_automerge_sync);
         // Only a `connect_with_pairing_code` start is a pairing intent
         // (`pairing_connect`); boot restores replay the stored ticket for an
         // already-paired endpoint, whose Hello passes on the stored key —
@@ -298,6 +302,7 @@ pub(crate) async fn handle_start_sync(
         own_addresses: own_addresses.clone(),
         auth_secret: auth_secret.clone(),
         relay: relay.clone(),
+        enable_automerge_sync,
     };
     for peer in known_peers {
         if peer.device_id == device_id || removed_peer_ids.iter().any(|id| id == &peer.device_id) {
@@ -453,6 +458,7 @@ pub(crate) async fn handle_start_sync(
                             own_addresses: own,
                             auth_secret,
                             relay,
+                            enable_automerge_sync,
                         },
                         peer_rec,
                     )

@@ -16,6 +16,7 @@ use ::net::relay::{RelayConfig, RelayTransport};
 pub(super) use std::time::Duration;
 
 mod am_delivery;
+pub(crate) use am_delivery::automerge_sync_enabled_from_env;
 mod lifecycle;
 pub(crate) mod mgmt;
 mod registry_exchange;

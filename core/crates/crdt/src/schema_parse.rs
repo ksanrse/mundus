@@ -58,6 +58,24 @@ pub fn parse_sync_policy(
         });
     }
 
+    if type_id == "blocklist_obj" || type_id.ends_with(".blocklist_obj") {
+        let verified = obj
+            .get("verified")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || obj
+                .get("allowlisted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        if !verified {
+            return Err(ContractError::SyncPolicyBlocked {
+                type_id: type_id.to_string(),
+                reason: "blocklist_obj requires explicit verified/allowlisted syncPolicy"
+                    .to_string(),
+            });
+        }
+    }
+
     let include: Vec<String> = obj
         .get("include")
         .and_then(Value::as_array)

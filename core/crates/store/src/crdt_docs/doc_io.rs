@@ -175,7 +175,9 @@ pub fn save_doc_in_tx(
     )?;
 
     let version_entity_type = match key.family {
-        crdt::SyncFamily::Object => "object",
+        crdt::SyncFamily::Object | crdt::SyncFamily::Legacy | crdt::SyncFamily::TaskMerge => {
+            "object"
+        }
         _ => key.entity_type.as_str(),
     };
     crate::sync_versions::bump_sync_version_vector(

@@ -29,6 +29,9 @@ fn map_crdt_failure(failure: TransactionFailure<CrdtStoreError>) -> DbError {
             CrdtStoreError::StaleConflictDigest { .. } | CrdtStoreError::TaskMergeActive(_) => {
                 DbError::Conflict(err.to_string())
             }
+            CrdtStoreError::Contract(crdt::ContractError::SyncPolicyBlocked { .. }) => {
+                DbError::Permission(err.to_string())
+            }
             CrdtStoreError::DocNotFound(_)
             | CrdtStoreError::ObjectNotFound(_)
             | CrdtStoreError::Contract(_)

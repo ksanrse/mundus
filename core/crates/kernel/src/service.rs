@@ -59,6 +59,8 @@ mod connector_runtime;
 mod definitions;
 mod runtime;
 mod sync;
+#[cfg(test)]
+pub(crate) use self::sync::automerge_sync_enabled_from_env;
 
 #[cfg(test)]
 mod tests;

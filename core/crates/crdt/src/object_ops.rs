@@ -235,6 +235,11 @@ pub fn apply_doc_mutation(
                 }
             }
         }
+        CrdtMutation::SetUsageProp { .. } => {
+            return Err(ContractError::InvalidMutation(
+                "SetUsageProp is only valid for sequenced usage adapters".to_string(),
+            ));
+        }
     }
     Ok(())
 }

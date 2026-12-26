@@ -20,6 +20,25 @@ pub fn enroll_object_in_tx(
     local_device_id: &str,
     updated_at: &str,
 ) -> Result<bool, CrdtStoreError> {
+    if key.family == SyncFamily::Sequenced {
+        let payload = super::sequenced::load_sequenced_payload(conn, key)?;
+        let reg = adapter.registration();
+        let doc_bytes = adapter.seed(&payload, local_device_id)?;
+        let actor_hex = actor_hex_for_device(local_device_id);
+        save_doc_in_tx(
+            conn,
+            key,
+            &actor_hex,
+            &doc_bytes,
+            None,
+            &reg.type_version,
+            &reg.schema_hash,
+            local_device_id,
+            updated_at,
+        )?;
+        return Ok(true);
+    }
+
     let obj = crate::objects::get_object(conn, &key.entity_id)
         .map_err(CrdtStoreError::Sql)?
         .ok_or_else(|| CrdtStoreError::ObjectNotFound(key.entity_id.clone()))?;
@@ -179,6 +198,11 @@ pub(crate) fn project_to_tables_in_tx(
     doc_bytes: &[u8],
     updated_at: &str,
 ) -> Result<(), CrdtStoreError> {
+    if key.family == SyncFamily::Sequenced {
+        return super::sequenced::project_sequenced_in_tx(
+            conn, adapter, key, doc_bytes, updated_at,
+        );
+    }
     let mut payload = adapter.project(doc_bytes, &key.entity_id)?;
     if !adapter.field_exclusions().is_empty() {
         if let Some(existing) =

@@ -95,6 +95,24 @@ pub fn register_builtin_adapters_in_tx(
     Ok(registered)
 }
 
+/// Registers Phase 3 sequenced usage adapters (`usage_day`, `usage_session`,
+/// `usage_event`) idempotently into `crdt_type_adapters`.
+pub fn register_usage_adapters_in_tx(
+    conn: &Connection,
+    status: &str,
+) -> Result<Vec<AdapterRegistration>, CrdtStoreError> {
+    let day = crdt::UsageDayAdapter::new();
+    let session = crdt::UsageSessionAdapter::new();
+    let event = crdt::UsageEventAdapter::new();
+    let adapters: [&dyn CrdtTypeAdapter; 3] = [&day, &session, &event];
+    let mut registered = Vec::with_capacity(adapters.len());
+    for adapter in adapters {
+        register_type_adapter_in_tx(conn, adapter, status)?;
+        registered.push(adapter.registration().clone());
+    }
+    Ok(registered)
+}
+
 /// Resolves a runtime `TypeRegistration` from `object_types` (and
 /// `object_type_versions` / `object_type_aliases` when present) and builds a
 /// `CrdtTypeAdapter`, enforcing the `syncPolicy` security gate.
@@ -126,6 +144,13 @@ pub fn resolve_runtime_adapter(
         .get(type_id)
         .cloned()
         .unwrap_or_else(|| type_id.to_string());
+
+    match resolved_id.as_str() {
+        crdt::USAGE_DAY_TYPE_ID => return Ok(Box::new(crdt::UsageDayAdapter::new())),
+        crdt::USAGE_SESSION_TYPE_ID => return Ok(Box::new(crdt::UsageSessionAdapter::new())),
+        crdt::USAGE_EVENT_TYPE_ID => return Ok(Box::new(crdt::UsageEventAdapter::new())),
+        _ => {}
+    }
 
     let reg = load_runtime_type_registration(conn, &resolved_id)?;
     if reg.type_id == "core.task" {

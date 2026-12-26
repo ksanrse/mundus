@@ -158,6 +158,11 @@ pub enum CrdtMutation {
         name: String,
         value: Value,
     },
+    SetUsageProp {
+        name: String,
+        value: Value,
+        hlc: String,
+    },
     SetContent(Value),
     SetUpdatedAt(String),
     SetDeletedAt(Option<String>),

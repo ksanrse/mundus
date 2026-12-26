@@ -2,6 +2,17 @@ use super::*;
 use ::domain::sync_storage::AmChangesFrame;
 use std::sync::atomic::Ordering;
 
+pub(crate) fn automerge_sync_enabled_from_env() -> bool {
+    std::env::var("MUNDUS_AUTOMERGE_SYNC")
+        .ok()
+        .is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+}
+
 impl SyncSession {
     pub fn set_automerge_sync_enabled(&self, enabled: bool) {
         self.enable_automerge_sync.store(enabled, Ordering::Relaxed);
@@ -184,7 +195,7 @@ impl SyncSession {
                     Ok(true) => {
                         if let Err(error) = self.pump_am_changes(from_device_id).await {
                             eprintln!(
-                                "{TAG} am_changes follow-up pump failed for {from_device_id}: {error}"
+                                "{TAG} am_changes follow-up failed for {from_device_id}: {error}"
                             );
                         }
                     }

@@ -4,12 +4,15 @@ pub mod inbound;
 pub mod outbound;
 pub mod progress;
 pub mod quarantine;
+mod sequenced;
 pub mod sweep;
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests;
 #[cfg(all(test, feature = "test-support"))]
 mod tests_phase2;
+#[cfg(all(test, feature = "test-support"))]
+mod tests_phase3;
 #[cfg(all(test, feature = "test-support"))]
 mod tests_td11_15;
 #[cfg(all(test, feature = "test-support"))]
@@ -31,7 +34,7 @@ pub use progress::{
 };
 pub use quarantine::{
     quarantine_in_tx, register_builtin_adapters_in_tx, register_type_adapter_in_tx,
-    resolve_runtime_adapter,
+    register_usage_adapters_in_tx, resolve_runtime_adapter,
 };
 pub use sweep::{
     sweep_references_in_tx, AbsenceRepresentation, LocalAbsenceMark, LocalAbsentStatus,
