@@ -1,5 +1,26 @@
 import type { ActivityPeriod, ManagerState, SyncPolicyRule } from "./state";
 
+/** One rule of the remote policy wire document (`node.policy.set`): the
+ * kernel's `SyncPolicyRuleWire`, snake_case, `deny_unknown_fields` — the
+ * get answer names the same fields camelCase, so the page translates. */
+export type RemotePolicyRule = {
+  resource_kind: string;
+  resource_id: string;
+  mode: string;
+  filter: Record<string, unknown>;
+};
+
+/** The policy document a `node.policy.set` press carries: the kernel's
+ * `MgmtPolicySetWire`. `expected_revision` is the optimistic-concurrency
+ * token — read from the target's `node.policy.get` answer before saving. */
+export type RemotePolicy = {
+  profile_id: string;
+  name: string;
+  active: boolean;
+  expected_revision?: number;
+  rules?: RemotePolicyRule[];
+};
+
 /**
  * A press, as the pages hand it to the app: the operation's name and the few
  * typed fields one carries. `nsh` seeds the page from these two globals when a
@@ -52,6 +73,15 @@ export type CommandArgs = {
   active?: boolean;
   expectedRevision?: number | null;
   rules?: SyncPolicyRule[];
+  /** The peer device a `node.revoke` / `node.device.disable` press acts on
+   * (the wire's `device_id` field). */
+  device_id?: string;
+  /** The policy document a `node.policy.set` press carries (wire names). */
+  policy?: RemotePolicy;
+  /** The server-local dist path a `connectors.install` press installs from. */
+  path?: string;
+  /** The sample input a `connectors.run` press executes with. */
+  input?: Record<string, unknown>;
 };
 
 export type Command = (name: string, args?: CommandArgs) => void;

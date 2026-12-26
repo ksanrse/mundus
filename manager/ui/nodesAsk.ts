@@ -1,30 +1,36 @@
 /**
  * The Nodes sections' asking machinery: one relayed `node.*` ask in flight at
- * a time, answers matched to asks, honest timeouts.
+ * a time, answers matched to asks, honest timeouts, control asks with
+ * follow-up reads.
  *
- * Why one at a time: the bridge lands every answer in a single slot
- * (`state.nodeStatus` for `node.status`, `state.nodeOp` for the management
- * commands of PR #370), so two asks in flight would overwrite each other's
- * answers before the page read them. The slots also carry no request nonce,
- * so an answer is told apart from the slot's previous content by comparing
- * what the slot held when the ask went out (the baseline) with what it holds
- * now — a `node.status` answer always differs (it carries a fresh
- * `request_id`); an identical management answer is indistinguishable from
- * no answer, and the deadline path labels what it shows honestly («stale»)
- * instead of pretending it is fresh.
- *
- * Everything here is driven from the page's effect through `syncNodes`,
- * untracked, so the machinery's own signals never re-subscribe the effect.
+ * One at a time because the bridge lands every answer in a single slot
+ * (`state.nodeStatus` / `state.nodeOp`); the slots carry no nonce, so an
+ * answer is told apart from the slot's previous content by the baseline
+ * captured when the ask went out — an identical management answer reads as
+ * no answer, and the deadline labels what it shows honestly («stale»).
+ * Control asks jump the queue ahead of reads; an ok answer enqueues the read
+ * that shows its effect (FOLLOW_UP); a refresh never drops a queued control.
+ * Driven from the page's effect through `syncNodes`, untracked.
  */
 import { signal } from "nsh";
 import type { ManagerState, NodeOpAnswer, NodeStatusAnswer } from "./state";
+import type { RemotePolicy } from "./commands";
+import { effectiveTarget, remotesOf } from "./nodesFormat";
 
-/** One relayed ask: the bridge command and the node it addresses. */
-export type NodeAsk = { command: string; node: string };
+/** One relayed ask: the command, the node, and the operation's own fields
+ * (the peer device for revoke/disable, the policy document for policy.set).
+ * `quiet` follow-up reads keep the previous answer on screen until the new
+ * one files, so a control's feedback row never unmounts mid-refresh. */
+export type NodeAsk = {
+  command: string;
+  node: string;
+  deviceId?: string;
+  policy?: RemotePolicy;
+  quiet?: boolean;
+};
 
-/** What the page shows for one ask. `stale` means the deadline passed and
- * the slot still held the pre-ask content for this exact ask: the data is
- * the last genuine answer, labeled as not fresh. */
+/** What the page shows for one ask; `stale` = the deadline passed and the
+ * slot still held the pre-ask content (the last genuine answer, labeled). */
 export type NodeAnswer =
   | { state: "loading" }
   | { state: "ok"; data: unknown }
@@ -32,69 +38,93 @@ export type NodeAnswer =
   | { state: "timeout" }
   | { state: "stale"; data?: unknown; message?: string };
 
-/** A relayed answer crosses two machines; the kernel bounds its own wait at
- * 10s and the manager's client at 30s, so 20s catches every genuine answer
- * while keeping a command the bridge does not dispatch yet (PR #370 in
- * flight) from hanging the queue forever. */
+/** 20s catches every genuine relayed answer (kernel wait 10s, client 30s). */
 const ASK_TIMEOUT_MS = 20_000;
-/** The auto-refresh interval the brief asks for. A tick that finds the queue
- * busy is skipped rather than piled on. */
+/** The auto-refresh interval; a busy tick is skipped. */
 const AUTO_REFRESH_MS = 30_000;
+
+/** User-press commands: a refresh never drops them from the queue. */
+const CONTROL_COMMANDS = new Set([
+  "node.sync.pause",
+  "node.sync.resume",
+  "node.policy.set",
+  "node.revoke",
+  "node.device.disable",
+]);
+
+/** The read that shows a control's effect once its ok answer lands. */
+const FOLLOW_UP: Record<string, string> = {
+  "node.sync.pause": "node.status",
+  "node.sync.resume": "node.status",
+  "node.policy.set": "node.policy.get",
+  "node.revoke": "node.peers",
+  "node.device.disable": "node.peers",
+};
 
 const answers = signal<Record<string, NodeAnswer>>({});
 const queue = signal<NodeAsk[]>([]);
 const active = signal<NodeAsk | null>(null);
 const diagTarget = signal("");
 
-let send: ((command: string, node: string) => void) | null = null;
+let send: ((ask: NodeAsk) => void) | null = null;
 let lastState: ManagerState | null = null;
 let signature = "";
 let activeBaseline = "";
 let askTimer: ReturnType<typeof setTimeout> | null = null;
 let autoTimer: ReturnType<typeof setTimeout> | null = null;
+/** Filing order per answer key, so the page can show the latest of several
+ * control answers for one node. */
+const filedSeq = new Map<string, number>();
+let seqCounter = 0;
 
-const keyOf = (command: string, node: string) => `${command} ${node}`;
+const keyOf = (command: string, node: string, deviceId?: string) =>
+  `${command} ${node}${deviceId ? ` ${deviceId}` : ""}`;
+const askKey = (ask: NodeAsk) => keyOf(ask.command, ask.node, ask.deviceId);
 
-/** The answer the page last filed for one ask, if any. */
-export function answerFor(command: string, node: string): NodeAnswer | undefined {
-  return answers()[keyOf(command, node)];
+/** The answer filed for one ask, if any. */
+export function answerFor(
+  command: string,
+  node: string,
+  deviceId?: string,
+): NodeAnswer | undefined {
+  return answers()[keyOf(command, node, deviceId)];
 }
 
-/** The ask waiting for an answer right now — the probe answers through it. */
+/** The latest filed answer among `commands` for one node (reads `answers`
+ * so JSX stays subscribed). */
+export function latestAnswer(
+  commands: string[],
+  node: string,
+  deviceId?: string,
+): { command: string; answer: NodeAnswer } | undefined {
+  const all = answers();
+  let best: { command: string; answer: NodeAnswer } | undefined;
+  let bestSeq = -1;
+  for (const command of commands) {
+    const key = keyOf(command, node, deviceId);
+    const seq = filedSeq.get(key) ?? -1;
+    if (seq > bestSeq && all[key]) {
+      bestSeq = seq;
+      best = { command, answer: all[key] };
+    }
+  }
+  return best;
+}
+
+/** The ask in flight — the probe answers through it. */
 export function activeAsk(): NodeAsk | null {
   return active();
 }
-
-/** Whether a refresh cycle is still running (an auto tick skips then). */
-export function nodesBusy(): boolean {
-  return active() !== null || queue().length > 0;
-}
-
-/** The paired remotes the local node knows, from the Engine's sync snapshot —
- * the only in-scope source that enumerates them (see the module doc of
- * `pages/nodes.tsx` for why `node.peers` cannot). */
-export function remotesOf(state: ManagerState) {
-  const local = state.registry?.localDeviceId ?? "";
-  return (state.sync?.peers ?? []).filter((peer) => peer.id && peer.id !== local);
-}
-
-/** The node the diagnostics section reads: the picked one, else the first
- * paired remote. */
+/** The node the target sections read: the picked one, else the first remote. */
 export function effectiveDiagTarget(state: ManagerState): string {
-  const picked = diagTarget();
-  const remotes = remotesOf(state);
-  if (picked && remotes.some((peer) => peer.id === picked)) return picked;
-  return remotes[0]?.id ?? "";
+  return effectiveTarget(state, diagTarget());
 }
-
-/** Wire the dispatch the asks go out through. Idempotent: called on every
- * mount of the sections. */
-export function initNodes(sendFn: (command: string, node: string) => void) {
+/** Wire the dispatch the asks go out through. Idempotent per mount. */
+export function initNodes(sendFn: (ask: NodeAsk) => void) {
   send = sendFn;
   if (autoTimer === null) scheduleAuto();
 }
-
-/** Drop everything in flight; filed answers stay as the cache. */
+/** Drop everything in flight; filed answers stay cached. */
 export function disposeNodes() {
   if (askTimer !== null) {
     clearTimeout(askTimer);
@@ -108,33 +138,38 @@ export function disposeNodes() {
   queue.set([]);
 }
 
-/** Pick the node the diagnostics section reads; re-asks around it. */
+/** Pick the node the target sections read; re-asks around it. */
 export function setDiagTarget(node: string) {
   if (diagTarget() === node) return;
   diagTarget.set(node);
   if (lastState) refreshNodes(lastState);
 }
 
-/** Re-ask everything: the manual button and the auto tick both land here. */
+/** Enqueue a user-press control ask ahead of pending reads. */
+export function enqueueControl(ask: NodeAsk) {
+  answers.set({ ...answers(), [askKey(ask)]: { state: "loading" } });
+  queue.set([ask, ...queue()]);
+  pump();
+}
+
+/** Re-ask everything; queued control asks survive the rebuild. */
 export function refreshNodes(state: ManagerState) {
   lastState = state;
   signature = signatureOf(state);
   const current = active();
-  const asks = buildAsks(state).filter(
-    (ask) => !current || keyOf(ask.command, ask.node) !== keyOf(current.command, current.node),
-  );
-  queue.set(asks);
+  const kept = queue().filter((ask) => CONTROL_COMMANDS.has(ask.command));
+  const reads = buildAsks(state).filter((ask) => {
+    if (current && askKey(ask) === askKey(current)) return false;
+    return !kept.some((keptAsk) => askKey(keptAsk) === askKey(ask));
+  });
+  queue.set([...kept, ...reads]);
   const next = { ...answers() };
-  for (const ask of asks) next[keyOf(ask.command, ask.node)] = { state: "loading" };
+  for (const ask of reads) next[askKey(ask)] = { state: "loading" };
   answers.set(next);
   pump();
 }
 
-/**
- * The page's effect feeds every state push here (untracked): file whatever
- * answer arrived for the ask in flight, and re-ask when the set of paired
- * remotes or the diagnostics target changed.
- */
+/** The page's effect feeds every state push here (untracked). */
 export function syncNodes(state: ManagerState) {
   lastState = state;
   fileArrival(state);
@@ -144,7 +179,8 @@ export function syncNodes(state: ManagerState) {
 function scheduleAuto() {
   autoTimer = setTimeout(() => {
     autoTimer = null;
-    if (lastState && !nodesBusy()) refreshNodes(lastState);
+    const busy = active() !== null || queue().length > 0;
+    if (lastState && !busy) refreshNodes(lastState);
     scheduleAuto();
   }, AUTO_REFRESH_MS);
 }
@@ -163,6 +199,7 @@ function buildAsks(state: ManagerState): NodeAsk[] {
   }
   const target = effectiveDiagTarget(state);
   if (target) {
+    asks.push({ command: "node.policy.get", node: target });
     asks.push({ command: "node.diag.summary", node: target });
     asks.push({ command: "node.diag.storage", node: target });
   }
@@ -179,19 +216,31 @@ function slotMatches(slot: NodeStatusAnswer | NodeOpAnswer, ask: NodeAsk): boole
   return ask.command === "node.status" || (slot as NodeOpAnswer).command === ask.command;
 }
 
-/** File the answer the in-flight ask was waiting for, when the slot moved
- * since the ask went out. */
+/** File the arrived answer; an ok control answer enqueues its follow-up. */
 function fileArrival(state: ManagerState) {
   const current = active();
   if (!current) return;
   const slot = slotOf(state, current.command);
   if (!slot || !slotMatches(slot, current)) return;
   if (JSON.stringify(slot) === activeBaseline) return;
-  file(keyOf(current.command, current.node), slot);
+  file(askKey(current), slot);
+  if (slot.ok) enqueueFollowUp(current);
   resolveActive();
 }
 
+function enqueueFollowUp(ask: NodeAsk) {
+  const command = FOLLOW_UP[ask.command];
+  if (!command) return;
+  const followUp: NodeAsk = { command, node: ask.node, quiet: true };
+  const key = askKey(followUp);
+  const current = active();
+  if (current && askKey(current) === key) return;
+  if (queue().some((queued) => askKey(queued) === key)) return;
+  queue.set([followUp, ...queue()]);
+}
+
 function file(key: string, slot: NodeStatusAnswer | NodeOpAnswer) {
+  filedSeq.set(key, ++seqCounter);
   answers.set({
     ...answers(),
     [key]: slot.ok
@@ -209,15 +258,14 @@ function resolveActive() {
   pump();
 }
 
-/** The deadline: a late answer still files; a slot that never moved shows
- * what it holds labeled as not fresh; a slot that never held this ask at all
- * is an honest «no answer». */
+/** The deadline: late answers still file; unmoved slots read «stale». */
 function onAskTimeout() {
   askTimer = null;
   const current = active();
   if (!current) return;
-  const key = keyOf(current.command, current.node);
+  const key = askKey(current);
   const slot = lastState ? slotOf(lastState, current.command) : undefined;
+  filedSeq.set(key, ++seqCounter);
   if (slot && slotMatches(slot, current)) {
     if (JSON.stringify(slot) !== activeBaseline) {
       file(key, slot);
@@ -236,8 +284,7 @@ function onAskTimeout() {
   pump();
 }
 
-/** Issue the next queued ask, capturing the slot's current content as the
- * baseline an arrival is detected against. */
+/** Issue the next queued ask, capturing the slot baseline. */
 function pump() {
   if (active() !== null) return;
   const pending = queue();
@@ -247,40 +294,7 @@ function pump() {
   active.set(ask);
   const slot = lastState ? slotOf(lastState, ask.command) : undefined;
   activeBaseline = JSON.stringify(slot ?? null);
-  answers.set({ ...answers(), [keyOf(ask.command, ask.node)]: { state: "loading" } });
-  send?.(ask.command, ask.node);
+  if (!ask.quiet) answers.set({ ...answers(), [askKey(ask)]: { state: "loading" } });
+  send?.(ask);
   askTimer = setTimeout(onAskTimeout, ASK_TIMEOUT_MS);
-}
-
-/**
- * The local node's control-API reachability, read off the `node.status`
- * answers for the paired remotes: the interpret() messages name the local
- * node when discovery or the loopback call failed, and name the peer when
- * the relay itself failed — so the answers double as the local probe.
- * `unknown` when there is nothing to probe with.
- */
-export function localNodeReachability(state: ManagerState): "up" | "down" | "checking" | "unknown" {
-  const remotes = remotesOf(state);
-  if (!remotes.length) return "unknown";
-  let sawAnswer = false;
-  let sawLoading = false;
-  for (const peer of remotes) {
-    const answer = answerFor("node.status", peer.id);
-    if (!answer) continue;
-    if (answer.state === "loading") {
-      sawLoading = true;
-      continue;
-    }
-    if (answer.state === "timeout") continue;
-    sawAnswer = true;
-    const message = answer.state === "ok" ? "" : (answer.message ?? "");
-    if (
-      message.includes("the local node is not running") ||
-      message.includes("no reply from the local node")
-    ) {
-      return "down";
-    }
-  }
-  if (sawAnswer) return "up";
-  return sawLoading ? "checking" : "unknown";
 }

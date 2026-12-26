@@ -8,18 +8,20 @@ import {
   disposeNodes,
   effectiveDiagTarget,
   initNodes,
-  localNodeReachability,
   refreshNodes,
-  remotesOf,
   setDiagTarget,
   syncNodes,
 } from "../nodesAsk";
-import type { NodeAnswer } from "../nodesAsk";
-import { dataRows, diagStateLine, dotTone, peersLine, reachLine, statusLine } from "../nodesFormat";
+import { localNodeReachability, reachLine, remotesOf } from "../nodesFormat";
+import { NodeDevicesSection } from "./nodeDevices";
+import { DiagCard } from "./nodeDiag";
+import { NodePolicySection } from "./nodePolicy";
+import { PeerRows } from "./nodePeers";
 
 /**
  * The «Узлы» sections: the local node card, the paired remotes with their
- * relayed status, and diagnostics — all through the existing `node.*` commands.
+ * relayed status and sync controls, the target's devices and policy, and
+ * diagnostics — all through the existing `node.*` commands.
  *
  * Why these are sections of the Devices page and not a page of their own: a
  * route the sidebar can open is registered in the bridge's ROUTES list
@@ -29,24 +31,29 @@ import { dataRows, diagStateLine, dotTone, peersLine, reachLine, statusLine } fr
  * one-line bridge change plus moving this component into `renderPage`.
  *
  * Why the paired remotes are enumerated from the Engine's sync snapshot and
- * not from `node.peers`: the management contract (PRs #370/#371, fixed by the
- * sibling workers) addresses `node.peers` at a REMOTE target — it answers
- * that target's own peer list, and the kernel refuses the local node as a
- * target (`bad_request`) for every management op, `node.status` included.
- * The local node's own peer list reaches the pages only as
- * `state.sync.peers`. What `node.peers` still gives, per remote, is that
- * remote's own view — shown under each peer as «Его список узлов».
+ * not from `node.peers`: the management contract addresses `node.peers` at a
+ * REMOTE target — it answers that target's own peer list, and the kernel
+ * refuses the local node as a target (`bad_request`) for every management
+ * op, `node.status` included. The local node's own peer list reaches the
+ * pages only as `state.sync.peers`.
  *
- * `node.peers` and `node.diag.*` are dispatched by the bridge only from
- * PR #370 (in flight at this base); until it lands the asks time out and the
- * sections say so honestly. `node.status` works today for remote targets.
+ * Sync controls offer PAUSE and RESUME only — never STOP (it tears down the
+ * transport and the management channel dies with it) and never START (the
+ * kernel refuses a stopped target: no stored start params; start works only
+ * as a restart of a running target, which this UI does not offer).
  *
  * Every read of changing state is a function called inside JSX — a component
  * body runs once here, and only JSX expressions re-evaluate.
  */
 export function NodesSections(props: PageProps) {
   const state = () => props.state();
-  initNodes((command, node) => props.onCommand(command, { id: node }));
+  initNodes((ask) =>
+    props.onCommand(ask.command, {
+      id: ask.node,
+      ...(ask.deviceId ? { device_id: ask.deviceId } : {}),
+      ...(ask.policy ? { policy: ask.policy } : {}),
+    }),
+  );
   cleanup(() => disposeNodes());
   // Every state push feeds the asking machinery; untracked, so the
   // machinery's own signals never re-subscribe this effect.
@@ -56,7 +63,7 @@ export function NodesSections(props: PageProps) {
   });
 
   const remotes = () => remotesOf(state());
-  const reach = () => localNodeReachability(state());
+  const reach = () => localNodeReachability(state(), answerFor);
   const target = () => effectiveDiagTarget(state());
   const targetName = () => remotes().find((peer) => peer.id === target())?.name ?? target();
   const localId = () => state().registry?.localDeviceId ?? "";
@@ -168,6 +175,23 @@ export function NodesSections(props: PageProps) {
             </Card>
           </View>
 
+          {target() ? (
+            <>
+              <NodeDevicesSection
+                colors={props.colors}
+                target={target()}
+                targetName={targetName()}
+                peersAnswer={answerFor("node.peers", target())}
+              />
+              <NodePolicySection
+                colors={props.colors}
+                target={target()}
+                targetName={targetName()}
+                getAnswer={answerFor("node.policy.get", target())}
+              />
+            </>
+          ) : null}
+
           <View>
             <SectionLabel colors={props.colors}>
               {target() ? `Диагностика · ${targetName()}` : "Диагностика"}
@@ -183,7 +207,8 @@ export function NodesSections(props: PageProps) {
                       marginBottom: 8,
                     }}
                   >
-                    Нажмите строку узла выше, чтобы выбрать его для диагностики.
+                    Нажмите строку узла выше, чтобы выбрать его для устройств, политики и
+                    диагностики.
                   </Text>
                 ) : null}
                 <DiagCard
@@ -212,75 +237,5 @@ export function NodesSections(props: PageProps) {
         </>
       )}
     </>
-  );
-}
-
-/** One paired remote: its relayed status row (pressing it selects the node
- * for diagnostics) and the row with the remote's own peer list. A component,
- * so the list map keys it the way the kit's rows are keyed. */
-function PeerRows(props: {
-  colors: PageProps["colors"];
-  peer: { id: string; name: string };
-  status: NodeAnswer | undefined;
-  seen: NodeAnswer | undefined;
-  selected: boolean;
-  last: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <>
-      <CardRow
-        colors={props.colors}
-        title={props.peer.name}
-        subtitle={statusLine(props.status, props.peer.name)}
-        onPress={props.onSelect}
-        right={
-          <View class="flex-row items-center gap-2">
-            {props.selected ? (
-              <Text style={{ fontSize: 12, color: props.colors.accent }}>диагностика</Text>
-            ) : null}
-            <StatusDot colors={props.colors} tone={dotTone(props.status)} />
-          </View>
-        }
-        last={false}
-      />
-      <CardRow
-        colors={props.colors}
-        title="Его список узлов"
-        subtitle={peersLine(props.seen)}
-        last={props.last}
-      />
-    </>
-  );
-}
-
-/** One diagnostics read: its state line, then the answer's own fields as
- * rows — the diag payload shapes belong to the in-flight ops contract, so
- * they are rendered defensively, never assumed. Everything reactive is read
- * inside JSX, the way the pages' pattern requires. */
-function DiagCard(props: {
-  colors: PageProps["colors"];
-  title: string;
-  answer: NodeAnswer | undefined;
-}) {
-  const rows = () => (props.answer?.state === "ok" ? dataRows(props.answer.data) : []);
-  return (
-    <Card colors={props.colors}>
-      <CardRow
-        colors={props.colors}
-        title={props.title}
-        subtitle={diagStateLine(props.answer)}
-        last={rows().length === 0}
-      />
-      {rows().map((row, index) => (
-        <CardRow
-          key={`${row.label}-${index}`}
-          colors={props.colors}
-          title={row.label}
-          subtitle={row.value}
-          last={index === rows().length - 1}
-        />
-      ))}
-    </Card>
   );
 }
