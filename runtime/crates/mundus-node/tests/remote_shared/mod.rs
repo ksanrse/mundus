@@ -65,23 +65,45 @@ impl TestNode {
     }
 
     pub async fn start_sync(&self) {
-        let port = free_port();
-        self.call(
-            "sync.start",
-            json!({
-                "space_id": "conn-relay-test",
-                "device_id": self.device_id,
-                "device_name": self.device_id,
-                "port": port,
-                "use_iroh": true,
-                "bind": "loopback",
-                "discovery_enabled": false,
-                "pairing_connect": false,
-                "auth_secret": MGMT_SECRET,
-            }),
-        )
-        .await
-        .expect("start iroh sync with the mgmt secret");
+        self.try_start_sync()
+            .await
+            .expect("start iroh sync with the mgmt secret");
+    }
+
+    /// Ephemeral-port race: free_port() releases the port before sync.start
+    /// binds it, and under parallel test load another process can grab it
+    /// first (os error 10048, "address already in use"). Retry with a fresh
+    /// port a few times before giving up.
+    async fn try_start_sync(&self) -> Result<(), String> {
+        let mut last_error = String::new();
+        for _ in 0..5 {
+            let port = free_port();
+            let result = self
+                .call(
+                    "sync.start",
+                    json!({
+                        "space_id": "conn-relay-test",
+                        "device_id": self.device_id,
+                        "device_name": self.device_id,
+                        "port": port,
+                        "use_iroh": true,
+                        "bind": "loopback",
+                        "discovery_enabled": false,
+                        "pairing_connect": false,
+                        "auth_secret": MGMT_SECRET,
+                    }),
+                )
+                .await;
+            match result {
+                Ok(_) => return Ok(()),
+                Err(message) if message.contains("Failed to bind") || message.contains("10048") => {
+                    last_error = message;
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                }
+                Err(message) => return Err(message),
+            }
+        }
+        Err(format!("port bind retries exhausted: {last_error}"))
     }
 
     pub async fn ticket(&self) -> String {
@@ -243,4 +265,112 @@ pub async fn pair(a: &TestNode, b: &TestNode) {
 pub fn preinstall_official_package(node: &TestNode) -> Result<Value, String> {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hello");
     node.runtime.install(&fixture)
+}
+
+// ---------------------------------------------------------------------------
+// Streaming-import (contract v3) helpers
+// ---------------------------------------------------------------------------
+
+/// A streaming entry that writes one `core.workout` per completed row
+/// through the permission-gated SDK write op and answers the import
+/// result on the done window. The parse carry lives in VM globals, so a
+/// row split across two windows parses exactly once.
+pub const IMPORTER_ENTRY: &str = r#"var carry = "";
+var rows = 0;
+function main(input) {
+  var s = input.stream;
+  carry += s.text;
+  var lines = carry.split("\n");
+  carry = lines.pop();
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (line.length === 0) { continue; }
+    var cols = line.split(",");
+    rows += 1;
+    mundus.objects.upsert({
+      id: "w-" + rows,
+      typeId: "core.workout",
+      props: {
+        activity: cols[0],
+        startedAt: cols[1],
+        durationSec: Number(cols[2]),
+        source: "stream-import",
+        sourceId: "w-" + rows,
+      },
+    });
+  }
+  if (s.done) {
+    carry = "";
+    return { ok: true, counts: { rows: rows }, items: [] };
+  }
+  return { ok: true, seq: s.seq };
+}
+"#;
+
+/// A measuring entry: counts rows and bytes in VM globals across windows
+/// without SDK calls — keeps the multi-MiB e2e fast while proving the
+/// windowed feed, the carry and the done result.
+pub const MEASURE_ENTRY: &str = r#"var carry = "";
+var rows = 0;
+var bytes = 0;
+function main(input) {
+  var s = input.stream;
+  bytes += s.text.length;
+  carry += s.text;
+  var lines = carry.split("\n");
+  carry = lines.pop();
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].length > 0) { rows += 1; }
+  }
+  if (s.done) {
+    if (carry.length > 0) { rows += 1; carry = ""; }
+    return { ok: true, counts: { rows: rows, bytes: bytes }, items: [] };
+  }
+  return { ok: true, seq: s.seq };
+}
+"#;
+
+/// Slice `text` into windows of at most `size` bytes at UTF-8 character
+/// boundaries — what the manager does with File.slice per chunk (never a
+/// whole-file read). Windows may be smaller than the 256 KiB maximum.
+pub fn windows(text: &str, size: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < text.len() {
+        let mut end = (start + size).min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        out.push(text[start..end].to_string());
+        start = end;
+    }
+    out
+}
+
+pub fn import_begin_params(id: &str, version: &str, file_name: &str, total_bytes: usize) -> Value {
+    json!({
+        "connector_id": id,
+        "connector_version": version,
+        "file_name": file_name,
+        "total_bytes": total_bytes,
+    })
+}
+
+pub fn import_chunk_params(import_id: &str, seq: usize, text: &str) -> Value {
+    json!({
+        "import_id": import_id,
+        "seq": seq,
+        "text": text,
+    })
+}
+
+pub fn import_session_params(import_id: &str) -> Value {
+    json!({ "import_id": import_id })
+}
+
+/// The target's temp spool file for one import session.
+pub fn import_spool_file(node: &TestNode, import_id: &str) -> PathBuf {
+    node.data_dir()
+        .join("import-spool")
+        .join(format!("{import_id}.part"))
 }

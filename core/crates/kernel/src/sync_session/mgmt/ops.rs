@@ -33,6 +33,11 @@ pub(crate) const MGMT_OPERATIONS: &[&str] = &[
     "diag.storage",
     "diag.conflicts",
     "connectors.run",
+    "connectors.import.begin",
+    "connectors.import.chunk",
+    "connectors.import.finish",
+    "connectors.import.cancel",
+    "connectors.import.status",
 ];
 
 /// Test-only fault injection: accepted only under `MUNDUS_MGMT_TEST_OPS=1`,
@@ -72,6 +77,16 @@ fn accepted_params(operation: &str) -> &'static [&'static str] {
         "diag.summary" => &["bindings", "range_start", "range_end"],
         "diag.conflicts" => &["object_id", "unit"],
         "connectors.run" => &["connector_id", "connector_version", "input"],
+        "connectors.import.begin" => &[
+            "connector_id",
+            "connector_version",
+            "file_name",
+            "total_bytes",
+        ],
+        "connectors.import.chunk" => &["import_id", "seq", "text"],
+        "connectors.import.finish" | "connectors.import.cancel" | "connectors.import.status" => {
+            &["import_id"]
+        }
         _ => &[],
     }
 }
@@ -84,6 +99,16 @@ fn required_params(operation: &str) -> &'static [&'static str] {
         "sync.pair.decline" | "devices.disable" => &["device_id"],
         "diag.conflicts" => &["object_id"],
         "connectors.run" => &["connector_id", "connector_version"],
+        "connectors.import.begin" => &[
+            "connector_id",
+            "connector_version",
+            "file_name",
+            "total_bytes",
+        ],
+        "connectors.import.chunk" => &["import_id", "seq", "text"],
+        "connectors.import.finish" | "connectors.import.cancel" | "connectors.import.status" => {
+            &["import_id"]
+        }
         _ => &[],
     }
 }
@@ -103,6 +128,11 @@ pub(crate) fn validate_mgmt_params(operation: &str, params: &MgmtParamsWire) -> 
         ("connector_id", params.connector_id.is_some()),
         ("connector_version", params.connector_version.is_some()),
         ("input", params.input.is_some()),
+        ("import_id", params.import_id.is_some()),
+        ("seq", params.seq.is_some()),
+        ("text", params.text.is_some()),
+        ("file_name", params.file_name.is_some()),
+        ("total_bytes", params.total_bytes.is_some()),
     ];
     for (field, is_present) in present {
         if *is_present && !accepted_params(operation).contains(field) {
@@ -152,6 +182,30 @@ pub(crate) fn validate_mgmt_params(operation: &str, params: &MgmtParamsWire) -> 
     if let Some(input) = params.input.as_ref() {
         if accepted_params(operation).contains(&"input") {
             ::domain::sync_contracts::wire::validate_connector_run_input(input)?;
+        }
+    }
+    // Streaming import (contract v3): data-only windows with a file-name
+    // label and byte counters. The same validators run on the origin (fail
+    // fast) and the target (authoritative gate); the host seam re-checks
+    // them as defense in depth.
+    if let Some(file_name) = params.file_name.as_deref() {
+        if accepted_params(operation).contains(&"file_name") {
+            ::domain::sync_contracts::wire::validate_import_file_name(file_name)?;
+        }
+    }
+    if let Some(total_bytes) = params.total_bytes {
+        if accepted_params(operation).contains(&"total_bytes") {
+            ::domain::sync_contracts::wire::validate_import_total_bytes(total_bytes)?;
+        }
+    }
+    if let Some(text) = params.text.as_deref() {
+        if accepted_params(operation).contains(&"text") {
+            ::domain::sync_contracts::wire::validate_import_chunk_text(text)?;
+        }
+    }
+    if let Some(import_id) = params.import_id.as_deref() {
+        if accepted_params(operation).contains(&"import_id") {
+            ::domain::sync_contracts::wire::validate_import_id(import_id)?;
         }
     }
     Ok(())

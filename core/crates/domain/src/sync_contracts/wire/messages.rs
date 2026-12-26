@@ -22,6 +22,12 @@ pub const PING_INTERVAL_MS: u64 = 15_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type")]
+// The wire enum is inherently heterogeneous: the management variants carry
+// the closed parameter/result bags, which grew with the connector contracts
+// (v2 input, v3 streaming import). Boxing `params` would ripple through the
+// executor callback signature and every dispatch layer for a low-frequency
+// control channel, so the size difference is accepted deliberately.
+#[allow(clippy::large_enum_variant)]
 pub enum LanSyncMessage {
     #[serde(rename = "hello")]
     Hello {

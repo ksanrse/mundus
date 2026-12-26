@@ -78,24 +78,47 @@ pub(crate) fn route_for_path(path: &str) -> Option<ConnectorsOp> {
 ///
 /// [`HostOps::call`] is sync — the connector VM thread blocks on it — while
 /// [`MundusCoreHost::call`] is async. The VM runs on a `spawn_blocking`
-/// thread, where `Handle::block_on` only parks that thread while the node
-/// runtime's workers execute the kernel operation.
-struct NodeConnectorHost {
-    mundus_core: Arc<MundusCoreHost>,
+/// thread (or a persisted import-session thread), where `Handle::block_on`
+/// only parks that thread while the node runtime's workers execute the
+/// kernel operation.
+///
+/// The host reference is weak and upgraded per call: a persisted streaming
+/// import VM must not pin the host (the runtime holds the host weakly on
+/// purpose so the host's unique-ownership shutdown stays reachable); a
+/// one-shot run still pins the host through `run_vm`'s own strong
+/// reference for its duration.
+pub(crate) struct NodeConnectorHost {
+    mundus_core: Weak<MundusCoreHost>,
     handle: tokio::runtime::Handle,
+}
+
+impl NodeConnectorHost {
+    pub(crate) fn new(mundus_core: &Arc<MundusCoreHost>, handle: tokio::runtime::Handle) -> Self {
+        Self {
+            mundus_core: Arc::downgrade(mundus_core),
+            handle,
+        }
+    }
+
+    fn host(&self) -> Result<Arc<MundusCoreHost>, String> {
+        self.mundus_core
+            .upgrade()
+            .ok_or_else(|| "node host is shut down".to_string())
+    }
 }
 
 impl HostOps for NodeConnectorHost {
     fn call(&self, operation: &str, params: Value) -> Result<Value, String> {
-        self.handle
-            .block_on(self.mundus_core.call(operation, params))
+        let host = self.host()?;
+        self.handle.block_on(host.call(operation, params))
     }
 
     fn call_write(&self, operation: &str, params: Value) -> Result<Value, String> {
         // Writes never reach the kernel raw: the validating host checks the
         // payload against the domain type schema and owns the write
         // envelope before dispatch.
-        crate::connector_writes::dispatch_write(&self.mundus_core, &self.handle, operation, params)
+        let host = self.host()?;
+        crate::connector_writes::dispatch_write(&host, &self.handle, operation, params)
     }
 }
 
@@ -110,13 +133,24 @@ impl HostOps for NodeConnectorHost {
 pub struct NodeConnectorsRuntime {
     pub(crate) installer: ConnectorInstaller,
     pub(crate) host: Weak<MundusCoreHost>,
+    /// The streaming-import session manager (contract v3): spool files,
+    /// seq idempotency, TTL, cancel/status and the persisted per-session
+    /// VMs. Lives as long as this runtime — the kernel service holds the
+    /// runtime from bring-up, so import sessions survive across requests.
+    pub(crate) imports: Arc<crate::connector_import::ImportSessionManager>,
 }
 
 impl NodeConnectorsRuntime {
     /// The runtime for a node data dir, bridging SDK calls to `host`.
     pub fn new(data_dir: &Path, host: &Arc<MundusCoreHost>) -> Arc<Self> {
+        let installer = ConnectorInstaller::new(data_dir);
         Arc::new(Self {
-            installer: ConnectorInstaller::new(data_dir),
+            imports: Arc::new(crate::connector_import::ImportSessionManager::new(
+                data_dir,
+                installer.clone(),
+                host,
+            )),
+            installer,
             host: Arc::downgrade(host),
         })
     }
@@ -252,7 +286,36 @@ pub(crate) async fn run_vm(
     expected_version: Option<&str>,
     input: Option<Value>,
 ) -> Result<Value, String> {
-    let loaded = load_installed(&installer, id)?;
+    let loaded = load_for_version(&installer, id, expected_version)?;
+    let entry_source = loaded.entry_source.clone();
+    let manifest = loaded.manifest.clone();
+    let handle = tokio::runtime::Handle::current();
+    // The VM is !Send and confined to its thread: create, wire and run it
+    // on this one blocking thread, bridging SDK calls back to the async
+    // host through NodeConnectorHost.
+    tokio::task::spawn_blocking(move || {
+        let vm = ConnectorVm::new(VmLimits::default()).map_err(|error| error.to_string())?;
+        let host = NodeConnectorHost::new(&host, handle);
+        vm.install_sdk(Arc::new(host), &manifest.id, &manifest.permissions)
+            .map_err(|error| error.to_string())?;
+        vm.run_connector(&entry_source, input.as_ref())
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| format!("connector task failed: {error}"))?
+}
+
+/// Load an installed connector for a run or an import begin, re-verifying
+/// its integrity and — when `expected_version` is given (the remote
+/// contract) — requiring an exact semver match against the installed
+/// manifest. Shared by the one-shot run path and the streaming-import
+/// session begin so both gate the package identically.
+pub(crate) fn load_for_version(
+    installer: &ConnectorInstaller,
+    id: &str,
+    expected_version: Option<&str>,
+) -> Result<LoadedConnector, String> {
+    let loaded = load_installed(installer, id)?;
     if let Some(expected) = expected_version {
         let installed = loaded
             .manifest
@@ -266,25 +329,7 @@ pub(crate) async fn run_vm(
             ));
         }
     }
-    let entry_source = loaded.entry_source.clone();
-    let manifest = loaded.manifest.clone();
-    let handle = tokio::runtime::Handle::current();
-    // The VM is !Send and confined to its thread: create, wire and run it
-    // on this one blocking thread, bridging SDK calls back to the async
-    // host through NodeConnectorHost.
-    tokio::task::spawn_blocking(move || {
-        let vm = ConnectorVm::new(VmLimits::default()).map_err(|error| error.to_string())?;
-        let host = NodeConnectorHost {
-            mundus_core: host,
-            handle,
-        };
-        vm.install_sdk(Arc::new(host), &manifest.id, &manifest.permissions)
-            .map_err(|error| error.to_string())?;
-        vm.run_connector(&entry_source, input.as_ref())
-            .map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| format!("connector task failed: {error}"))?
+    Ok(loaded)
 }
 
 /// Load an installed connector with the id validated first: the id is

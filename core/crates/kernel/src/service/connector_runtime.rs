@@ -10,13 +10,15 @@
 //! checks the requested version against the installed manifest and runs
 //! it in an isolated VM.
 //!
-//! The seam is deliberately narrow: one operation, run-by-id-and-version
-//! of an already-installed package, with an optional DATA input relayed
-//! verbatim to the entry's `main(input)`. No code bytes, paths or install
+//! The seam is deliberately narrow: run-by-id-and-version of an
+//! already-installed package, with an optional DATA input relayed verbatim
+//! to the entry's `main(input)`, plus the streaming-import family
+//! (`connectors.import.*`, contract v3) that feeds one persisted VM per
+//! import session with data windows. No code bytes, paths or install
 //! requests ever cross this trait — remote install is a local-only,
-//! human-approved act on each node in this slice. The input is validated
-//! against the wire contract (shape + 1 MiB text limit) before it reaches
-//! the host; the host re-checks it as defense in depth.
+//! human-approved act on each node in this slice. All inputs are validated
+//! against the wire contract before they reach the host; the host
+//! re-checks them as defense in depth.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -47,4 +49,76 @@ pub trait ConnectorRuntimeHost: Send + Sync {
         version: String,
         input: Option<Value>,
     ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>;
+
+    /// `connectors.import.begin`: open a streaming import session for the
+    /// connector `id` installed on this node at exactly `version`.
+    ///
+    /// `file_name` is a label (never a path) and `total_bytes` the declared
+    /// size, capped at the target's disk spool cap. The implementation
+    /// resolves the package from this node's own install dir, re-verifies
+    /// its integrity, requires the exact version match, arms the manifest
+    /// permission gate pre-host (exactly like [`ConnectorRuntimeHost::run`])
+    /// and answers `{importId, windowBytes}`. The default refuses —
+    /// fail-closed for hosts without streaming-import support.
+    fn import_begin(
+        &self,
+        id: String,
+        version: String,
+        file_name: String,
+        total_bytes: u64,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        let _ = (id, version, file_name, total_bytes);
+        Box::pin(async { Err(IMPORT_UNSUPPORTED.to_string()) })
+    }
+
+    /// `connectors.import.chunk`: apply one data window `{seq, text}` to
+    /// the session. Acks are idempotent per seq — re-sending an applied
+    /// seq is a no-op; a seq ahead of the session's next expected seq is
+    /// refused (the manager re-sends from `import.status`'s `nextSeq`).
+    /// Answers `{ack, receivedBytes}`. The default refuses (fail-closed).
+    fn import_chunk(
+        &self,
+        import_id: String,
+        seq: u64,
+        text: String,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        let _ = (import_id, seq, text);
+        Box::pin(async { Err(IMPORT_UNSUPPORTED.to_string()) })
+    }
+
+    /// `connectors.import.finish`: make the final `done:true` window call
+    /// and answer the entry's own result. The temp spool is cleaned and
+    /// the session VM dropped. The default refuses (fail-closed).
+    fn import_finish(
+        &self,
+        import_id: String,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        let _ = import_id;
+        Box::pin(async { Err(IMPORT_UNSUPPORTED.to_string()) })
+    }
+
+    /// `connectors.import.cancel`: abort the session, drop its VM and
+    /// delete the temp spool; answers `{cancelled: true}`. The default
+    /// refuses (fail-closed).
+    fn import_cancel(
+        &self,
+        import_id: String,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        let _ = import_id;
+        Box::pin(async { Err(IMPORT_UNSUPPORTED.to_string()) })
+    }
+
+    /// `connectors.import.status`: answer `{state, receivedBytes, nextSeq}`
+    /// so a manager can resume after a disconnect from `nextSeq` (idempotent
+    /// acks make the re-send safe). The default refuses (fail-closed).
+    fn import_status(
+        &self,
+        import_id: String,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
+        let _ = import_id;
+        Box::pin(async { Err(IMPORT_UNSUPPORTED.to_string()) })
+    }
 }
+
+/// The refusal detail every default import method answers with.
+const IMPORT_UNSUPPORTED: &str = "streaming import is not supported on this node";
