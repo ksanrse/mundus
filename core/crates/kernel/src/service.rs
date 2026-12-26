@@ -66,8 +66,8 @@ mod tests;
 use self::admission::{AdmissionPermit, RequestAdmission};
 pub use self::connector_runtime::ConnectorRuntimeHost;
 pub(crate) use self::definitions::{
-    DataVolumeScope, ObjectWriteSnapshot, Request, StartSyncParams, SyncPolicyRuleInput,
-    SyncRuntime, SyncStartParams,
+    DataVolumeScope, ObjectUpsertEnvelope, ObjectWriteSnapshot, Request, StartSyncParams,
+    SyncPolicyRuleInput, SyncRuntime, SyncStartParams,
 };
 use self::runtime::handle_request;
 // The runtime::system handlers reach the sync handlers through the shared

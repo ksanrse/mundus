@@ -111,6 +111,12 @@ pub(in crate::db::command) struct LocalObjectUpsertTask {
     pub reply: oneshot::Sender<Result<::store::object_mutation::ObjectUpsertOutcome, DbError>>,
 }
 
+pub(in crate::db::command) struct LocalObjectUpsertBatchTask {
+    pub batch: ::store::object_upsert_batch::LocalObjectUpsertBatch,
+    pub principal: String,
+    pub reply: oneshot::Sender<Result<Vec<::store::object_mutation::ObjectUpsertOutcome>, DbError>>,
+}
+
 pub(in crate::db::command) struct LocalObjectDeleteTask {
     pub write: ::store::object_mutation::LocalObjectDelete,
     pub principal: String,
@@ -342,6 +348,36 @@ impl WriterTask for LocalObjectUpsertTask {
                     &principal,
                     operation_id.as_deref(),
                 )
+            })
+            .map_err(map_store_application_transaction_failure);
+        settle(result, reply, on_error)
+    }
+
+    fn cancel_before_start(self: Box<Self>) {
+        let _ = self.reply.send(Err(DbError::CancelledBeforeStart));
+    }
+
+    fn receiver_closed(&self) -> bool {
+        self.reply.is_closed()
+    }
+}
+
+impl WriterTask for LocalObjectUpsertBatchTask {
+    fn run(
+        self: Box<Self>,
+        writer: &mut SqliteWriter,
+        on_error: &mut dyn FnMut(&DbError),
+    ) -> (Result<(), DbError>, Publish) {
+        let Self {
+            batch,
+            principal,
+            reply,
+        } = *self;
+        let result = writer
+            .write_with_capabilities(|capabilities| {
+                capabilities
+                    .objects()
+                    .apply_local_object_upsert_batch(batch, &principal)
             })
             .map_err(map_store_application_transaction_failure);
         settle(result, reply, on_error)

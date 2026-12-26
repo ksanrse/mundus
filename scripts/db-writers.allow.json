@@ -107,6 +107,11 @@
       "count": 4
     },
     {
+      "path": "core/crates/store/src/object_upsert_batch.rs",
+      "category": "SQLite mutation API",
+      "count": 1
+    },
+    {
       "path": "core/crates/store/src/object_write_receipts.rs",
       "category": "SQLite mutation API",
       "count": 1

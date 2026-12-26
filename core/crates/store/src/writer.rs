@@ -125,6 +125,23 @@ impl ObjectWrites<'_, '_> {
             operation_id,
         )
     }
+
+    /// Every envelope of the batch in the one transaction this capability
+    /// already owns — all-or-nothing, error names the envelope index and id.
+    pub fn apply_local_object_upsert_batch(
+        &mut self,
+        batch: crate::object_upsert_batch::LocalObjectUpsertBatch,
+        principal: &str,
+    ) -> Result<
+        Vec<crate::object_mutation::ObjectUpsertOutcome>,
+        crate::object_upsert_batch::ObjectUpsertBatchError,
+    > {
+        crate::object_upsert_batch::apply_local_object_upsert_batch_in(
+            self.transaction,
+            batch,
+            principal,
+        )
+    }
 }
 
 /// The single SQLite connection used by Mundus Core's production writer.

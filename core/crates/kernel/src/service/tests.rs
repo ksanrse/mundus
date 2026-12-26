@@ -158,6 +158,7 @@ mod local_writes;
 mod mgmt_import_ops;
 mod mgmt_ops;
 mod object_revision_compat;
+mod object_upsert_batch;
 mod object_validation;
 mod object_write_snapshot;
 mod operation_names;

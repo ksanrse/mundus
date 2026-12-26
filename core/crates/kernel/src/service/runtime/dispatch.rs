@@ -116,6 +116,9 @@ pub(crate) async fn handle_request(
         } => {
             objects::upsert_object(state, object, expected_snapshot, operation_id, device_id).await
         }
+        Request::UpsertObjectsBatch { objects } => {
+            objects::upsert_objects_batch(state, objects).await
+        }
         Request::DeleteObject {
             id,
             expected_snapshot,

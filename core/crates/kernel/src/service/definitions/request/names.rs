@@ -31,6 +31,7 @@ pub(crate) const OPERATION_NAMES: &[&str] = &[
     "objects.conflicts",
     "objects.merge",
     "objects.upsert",
+    "objects.upsert.batch",
     "objects.delete",
     "types.list",
     "types.get",

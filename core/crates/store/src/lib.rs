@@ -8,6 +8,7 @@ pub mod load_all;
 pub mod object_link_mutation;
 pub mod object_mutation;
 pub mod object_types;
+pub mod object_upsert_batch;
 pub mod object_write;
 pub mod object_write_receipts;
 pub mod objects;
