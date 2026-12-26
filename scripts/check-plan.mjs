@@ -88,6 +88,9 @@ function classify(file) {
   // so scripts/build-connectors*.mjs stays in the fast class; dependency
   // manifests under connectors/ still fail closed via pathClass.
   if (pathClass(path) === "js-connectors") return CONNECTOR_CHECKS;
+  // A release pin bump (chore: release vX.Y.Z) only moves the version pin file;
+  // BOM/version/plan tests and formatting validate it without compiling Rust.
+  if (pathClass(path) === "release-pin") return ["release-bom", "format"];
   if (isFullInfluence(path)) return "full";
   if (isDocumentation(path)) return DOC_CHECKS;
   if (ASSET_EXTENSIONS.test(path)) return [];

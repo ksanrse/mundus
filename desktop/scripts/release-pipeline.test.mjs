@@ -345,3 +345,21 @@ test("every job that runs a just recipe installs just", async () => {
   }
   assert.ok(checked > 0, "expected at least one job to run a just recipe");
 });
+
+test("release job reuses smoke installer when HEAD == plan.sha and falls back to just build", async () => {
+  const nightly = await readFile(
+    path.join(scripts, "..", "..", ".github", "workflows", "nightly-release.yml"),
+    "utf8",
+  );
+  const smoke = await readFile(
+    path.join(scripts, "..", "..", ".github", "workflows", "installer-smoke.yml"),
+    "utf8",
+  );
+  assert.match(smoke, /name: mundus-engine-manifest/);
+  const releaseBlock = nightly.split("release-mac:")[0].split(/^  release:$/m)[1];
+  assert.ok(releaseBlock, "release job exists");
+  assert.match(releaseBlock, /reuse_smoke=/);
+  assert.match(releaseBlock, /node desktop\/scripts\/release-finalize-reused\.mjs/);
+  assert.match(releaseBlock, /steps\.classify\.outputs\.reuse_smoke != 'true'/);
+  assert.match(releaseBlock, /run: just build/);
+});
