@@ -22,7 +22,13 @@ pub fn migrate_inbound_object_entity(entity: &SyncEntity) -> Result<SyncEntity, 
     let Some(props) = entity.data.get("propsJson") else {
         return Ok(entity.clone());
     };
-    let Some(payload) = domain::r#type::migration::migrate_payload(type_id, props)? else {
+    let type_version = entity
+        .data
+        .get("typeVersion")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let Some(payload) = domain::r#type::migration::migrate_payload(type_id, type_version, props)?
+    else {
         return Ok(entity.clone());
     };
     let mut migrated = entity.clone();

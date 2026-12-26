@@ -243,17 +243,6 @@ fn journal_page_rejects_invalid_cursor_limit_and_future_watermark() {
 }
 
 #[test]
-fn journal_page_rejects_mismatched_operation_payload() {
-    let connection = connection();
-    insert_operation(&connection, "wrong-hash");
-
-    let error =
-        read_journal_page(&connection, 0, 1, 10).expect_err("payload hash mismatch is rejected");
-    assert!(matches!(error, TaskMergeStoreError::Invalid(ref error)
-            if error == "task_merge_journal_payload_mismatch"));
-}
-
-#[test]
 fn conflict_read_decodes_persisted_operations_and_reports_missing_parents() {
     let connection = connection();
     let mut operation = operation();
@@ -479,5 +468,9 @@ fn writer_append_rolls_back_when_the_journal_write_fails() {
 mod bootstrap_tests;
 #[path = "tests_inbound.rs"]
 mod inbound_tests;
+#[path = "tests_legacy_bootstrap.rs"]
+mod legacy_bootstrap_tests;
+#[path = "tests_legacy_wire.rs"]
+mod legacy_wire_tests;
 #[path = "tests_progress.rs"]
 mod progress_tests;

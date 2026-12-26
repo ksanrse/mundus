@@ -145,7 +145,7 @@ fn apply(connection: &Connection, pending: &[MundusCoreObject]) -> Result<(), St
 
 /// Copy the live database into `backups/` before the first row is rewritten.
 /// `Ok(None)` means there is nothing to copy: an in-memory database.
-fn backup_before_migration(connection: &Connection) -> Result<Option<String>, String> {
+pub(crate) fn backup_before_migration(connection: &Connection) -> Result<Option<String>, String> {
     let Some(db_path) = database_path(connection)? else {
         return Ok(None);
     };
