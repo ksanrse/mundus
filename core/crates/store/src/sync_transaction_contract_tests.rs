@@ -106,5 +106,7 @@ fn count(connection: &Connection, sql: &str, id: &str) -> i64 {
 mod core_task_write;
 #[path = "sync_transaction_contract_tests/inbound_apply.rs"]
 mod inbound_apply;
+#[path = "sync_transaction_contract_tests/inbox_pending_replay.rs"]
+mod inbox_pending_replay;
 #[path = "sync_transaction_contract_tests/inbox_recovery.rs"]
 mod inbox_recovery;
