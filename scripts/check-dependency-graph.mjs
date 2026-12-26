@@ -9,10 +9,11 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const GRAPH = {
   domain: [],
-  store: ["domain"],
+  crdt: ["domain"],
+  store: ["crdt", "domain"],
   sync: ["domain"],
   net: ["domain"],
-  kernel: ["domain", "net", "store", "sync"],
+  kernel: ["crdt", "domain", "net", "store", "sync"],
 };
 const DESKTOP_ONLY_IROH_FEATURES = ["fast-apple-datapath", "metrics", "portmapper"];
 
