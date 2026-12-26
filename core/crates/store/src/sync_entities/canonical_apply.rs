@@ -1,7 +1,7 @@
 use domain::hlc::HLC;
-use domain::types::{MundusCoreObjectWrite, ObjectLink, SyncEntity};
+use domain::types::{MundusCoreObject, MundusCoreObjectWrite, ObjectLink, SyncEntity};
 use rusqlite::{params, Connection};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::InboundObjectRevision;
 
@@ -31,6 +31,67 @@ pub fn migrate_inbound_object_entity(entity: &SyncEntity) -> Result<SyncEntity, 
         .insert("typeVersion".into(), Value::String(payload.type_version));
     migrated.data.insert("propsJson".into(), payload.props_json);
     Ok(migrated)
+}
+
+/// Prop fields a verified legacy soft-delete note may carry: the 0.2.0
+/// `kind`/`voice`/`description` plus the old field names found on legacy
+/// deleted notes (`__untitledTitle`, `mobilePlainText`, `source`,
+/// `mobileType`). Anything else means the payload is not a known legacy
+/// shape and keeps the strict validation.
+const LEGACY_SOFT_DELETE_NOTE_PROPS: &[&str] = &[
+    "kind",
+    "voice",
+    "description",
+    "__untitledTitle",
+    "mobilePlainText",
+    "source",
+    "mobileType",
+];
+
+/// Whether an inbound object entity is a verified legacy soft-delete note:
+/// `core.note`, a well-formed `deletedAt` marker, and only known legacy prop
+/// fields. Such payloads froze the prop (and sometimes content) shape of
+/// their time, so strict validation rejected the deletion on every sync
+/// cycle. The exception is ingress-only — local writes never come through
+/// here — and note-only; every other type and every malformed marker keeps
+/// the full strict validation.
+fn is_legacy_soft_delete_note(data: &Map<String, Value>) -> bool {
+    if data.get("typeId").and_then(Value::as_str) != Some("core.note") {
+        return false;
+    }
+    let Some(deleted_at) = data.get("deletedAt").and_then(Value::as_str) else {
+        return false;
+    };
+    if chrono::DateTime::parse_from_rfc3339(deleted_at).is_err() {
+        return false;
+    }
+    let Some(props) = data.get("propsJson").and_then(Value::as_object) else {
+        return false;
+    };
+    props
+        .keys()
+        .all(|key| LEGACY_SOFT_DELETE_NOTE_PROPS.contains(&key.as_str()))
+}
+
+/// Prepare a verified legacy soft-delete note without strict props/content
+/// validation. Identity resolution is identical to `prepare_object`; the
+/// registration is deliberately not passed to `prepare_resolved_object`,
+/// whose canonical validation is what rejected these deletions. The object
+/// keeps its `deleted_at` marker and payload data, and the caller applies it
+/// through the ordinary soft-delete snapshot flow (sync version `deleted=0`,
+/// no tombstone), exactly like the device that produced the payload.
+fn prepare_legacy_soft_delete_note(
+    connection: &Connection,
+    input: MundusCoreObjectWrite,
+) -> Result<MundusCoreObject, domain::r#type::CanonicalIngressError> {
+    let requested_version = input.type_version.clone();
+    let (canonical_type_id, resolved_version) = crate::type_registry::resolve_object_type_identity(
+        connection,
+        &input.type_id,
+        requested_version.as_deref(),
+    )
+    .map_err(|_| domain::r#type::CanonicalIngressError::invalid("unknown_type_or_version"))?;
+    domain::r#type::prepare_resolved_object(input, &canonical_type_id, &resolved_version, None)
 }
 
 pub fn apply_canonical_object_entity(
@@ -89,8 +150,13 @@ pub fn apply_canonical_object_entity(
             .iter()
             .any(|registration| registration.type_id == input.type_id)
         {
-            crate::object_write::prepare_object(connection, input)
-                .map_err(|error| error.to_string())?
+            if is_legacy_soft_delete_note(&data) {
+                prepare_legacy_soft_delete_note(connection, input)
+                    .map_err(|error| error.to_string())?
+            } else {
+                crate::object_write::prepare_object(connection, input)
+                    .map_err(|error| error.to_string())?
+            }
         } else {
             // Preserve the wire version for generic Phase 2 objects.
             input.with_type_version(
