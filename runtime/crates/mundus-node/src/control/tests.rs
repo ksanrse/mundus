@@ -1,4 +1,5 @@
 use super::{authenticated, route_checked, route_for, route_for_operation, Route};
+use crate::connectors::ConnectorsOp;
 use crate::node_ops::NodeOp;
 use hyper::{HeaderMap, Method};
 
@@ -78,6 +79,39 @@ fn node_management_routes_are_post_only_and_path_addressed() {
     // No /v1/rpc aliases: the operations stay path-addressed only.
     assert_eq!(route_for_operation("sync.node.op"), Route::NotFound);
     assert_eq!(route_for_operation("diag.summary"), Route::NotFound);
+}
+
+/// The connector runtime routes: list is GET, install and run are POST, and
+/// — like the node-management routes — they stay path-addressed only (no
+/// /v1/rpc aliases).
+#[test]
+fn connector_routes_are_method_checked_and_path_addressed() {
+    assert_eq!(
+        route_for(Method::GET, "/v1/connectors"),
+        Route::Connectors(ConnectorsOp::List)
+    );
+    assert_eq!(
+        route_for(Method::POST, "/v1/connectors"),
+        Route::MethodNotAllowed
+    );
+    assert_eq!(
+        route_for(Method::POST, "/v1/connectors/install"),
+        Route::Connectors(ConnectorsOp::Install)
+    );
+    assert_eq!(
+        route_for(Method::GET, "/v1/connectors/install"),
+        Route::MethodNotAllowed
+    );
+    assert_eq!(
+        route_for(Method::POST, "/v1/connectors/run"),
+        Route::Connectors(ConnectorsOp::Run)
+    );
+    assert_eq!(
+        route_for(Method::GET, "/v1/connectors/run"),
+        Route::MethodNotAllowed
+    );
+    assert_eq!(route_for_operation("connectors.run"), Route::NotFound);
+    assert_eq!(route_for_operation("connectors.list"), Route::NotFound);
 }
 
 /// Regression: `/v1/rpc` dispatch must apply the same method allowlist as

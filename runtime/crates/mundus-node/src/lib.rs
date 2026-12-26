@@ -4,7 +4,8 @@
 //! in-process [`host`] over `kernel::service::MundusCoreService`, device
 //! identity ([`device`]), sync startup ([`sync`]), the on-disk state files
 //! ([`lock`]), the loopback HTTP control plane ([`control`], [`routes`],
-//! [`node_ops`]), the pairing-state pump ([`pump`]) and the node lifecycle
+//! [`node_ops`]), the connector runtime routes ([`connectors`]), the
+//! pairing-state pump ([`pump`]) and the node lifecycle
 //! ([`runtime::run_config`]).
 //!
 //! Binary roots compose a [`profile::NodeProfile`] and delegate the run path
@@ -14,6 +15,7 @@
 //! file names, same wire shapes, same exit codes.
 
 pub mod config;
+pub mod connectors;
 pub mod control;
 pub mod device;
 pub mod dirs;
