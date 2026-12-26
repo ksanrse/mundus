@@ -16,6 +16,12 @@
 //! are refused. Repeat imports of the same version are no-ops and newer
 //! versions update in place ([`ConnectorInstaller::install_or_existing`]).
 //!
+//! Shipments carry the official packages as a bundle (`catalog.json` +
+//! `dist/<id>/`); [`ConnectorInstaller::preinstall_bundled`] verifies the
+//! bundle against the catalog digests and each `entrySha256` at node
+//! bring-up and pre-installs what passes — idempotent, fail-closed per
+//! package, and never downgrading a newer manual install.
+//!
 //! The node wiring — the loopback control routes, the [`HostOps`]
 //! implementation over the in-process Mundus Core host, and the host-side
 //! seam behind the kernel's remote `connectors.run` management operation —
@@ -26,6 +32,8 @@
 //! install over P2P (installing stays a local, human-approved act on each
 //! node).
 
+mod bundle;
+mod bundle_verify;
 mod error;
 mod host;
 mod install;
@@ -34,10 +42,11 @@ mod manifest;
 mod sdk;
 mod vm;
 
+pub use bundle::{BundleOutcome, BundlePackageReport, BundleReport, CATALOG_FILE_NAME};
 pub use error::ConnectorError;
 pub use host::HostOps;
 pub use install::{ConnectorInstaller, InstalledConnector, LoadedConnector};
-pub use integrity::{file_sha256, sha256_hex};
+pub use integrity::{file_sha256, integrity_digest, sha256_hex};
 pub use manifest::{ConnectorManifest, MANIFEST_FILE_NAME};
 pub use sdk::{dispatch_sdk_call, SDK_OPERATIONS, SDK_PRELUDE};
 pub use vm::{ConnectorVm, VmLimits};
