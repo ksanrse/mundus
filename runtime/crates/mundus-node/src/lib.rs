@@ -29,6 +29,7 @@ pub mod logging;
 pub mod node_ops;
 pub mod profile;
 pub mod pump;
+pub mod remote_connector_run;
 pub mod routes;
 pub mod runtime;
 pub mod shutdown;

@@ -18,29 +18,30 @@
 //!   the installed manifest's `permissions[]`
 //!
 //! Run input contract (orchestrator-fixed): a local run relays the
-//! UI-supplied `{fileName, text, id?}` verbatim — raw file content as text,
+//! UI-supplied `{fileName, text}` verbatim — raw file content as text,
 //! entries parse minimally in-entry (full canonicalization stays with the
-//! Node CLI path). With no input — the remote-activation relay contract —
-//! `main` receives `undefined` and answers a ready/status response instead
-//! of importing; real imports run locally where the data file is.
+//! Node CLI path). With no input `main` receives `undefined` and answers a
+//! ready/status response instead of importing.
 //!
-//! Remote execution (the node-selection slice): the kernel management
-//! executor delegates `connectors.run` to [`NodeConnectorsRuntime`] through
-//! [`kernel::service::ConnectorRuntimeHost`], relayed by
-//! `POST /v1/node/connectors/run {node, id, version}` (see `node_ops`). The
-//! wire params carry only `{connector_id, connector_version}` — no code
-//! bytes or paths cross P2P — and the target resolves the package from its
-//! own local install dir, re-verifies the sha256 on every run and requires
-//! an exact version match. Installing remains a local, human-approved act;
-//! a self-declared hash is integrity, never authorization.
+//! Remote execution (the node-selection slice, contract v2): the kernel
+//! management executor delegates `connectors.run` to [`NodeConnectorsRuntime`]
+//! through [`kernel::service::ConnectorRuntimeHost`] — the impl lives in
+//! [`crate::remote_connector_run`] — relayed by
+//! `POST /v1/node/connectors/run {node, id, version, input?}` (see
+//! `node_ops`). The wire params carry `{connector_id, connector_version}`
+//! plus an optional DATA input `{fileName, text}` relayed verbatim to the
+//! entry's `main(input)` — no code bytes or paths cross P2P — and the
+//! target resolves the package from its own local install dir, re-verifies
+//! the sha256 on every run and requires an exact version match. Without
+//! input the remote run is an activation/availability check (`main` receives
+//! `undefined`), never an import. Installing remains a local, human-approved
+//! act; a self-declared hash is integrity, never authorization.
 //!
 //! Execution: the QuickJS VM is `!Send` and confined to its thread, so runs
 //! happen on a `spawn_blocking` thread while SDK calls bridge back to the
 //! async host through [`NodeConnectorHost`].
 
-use std::future::Future;
 use std::path::Path;
-use std::pin::Pin;
 use std::sync::{Arc, Weak};
 
 use hyper::StatusCode;
@@ -107,8 +108,8 @@ impl HostOps for NodeConnectorHost {
 /// the host — a strong reference would cycle host → service → runtime →
 /// host and prevent the host's unique-ownership shutdown.
 pub struct NodeConnectorsRuntime {
-    installer: ConnectorInstaller,
-    host: Weak<MundusCoreHost>,
+    pub(crate) installer: ConnectorInstaller,
+    pub(crate) host: Weak<MundusCoreHost>,
 }
 
 impl NodeConnectorsRuntime {
@@ -150,26 +151,6 @@ impl NodeConnectorsRuntime {
             .ok_or_else(|| "node host is shut down".to_string())?;
         let input = if input.is_null() { None } else { Some(input) };
         run_vm(self.installer.clone(), host, id, None, input).await
-    }
-}
-
-/// The kernel management-executor seam: remote `connectors.run` names the
-/// exact installed version the origin expects; a mismatch is refused rather
-/// than silently running a different version than the one named.
-impl kernel::service::ConnectorRuntimeHost for NodeConnectorsRuntime {
-    fn run(
-        &self,
-        id: String,
-        version: String,
-    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
-        let installer = self.installer.clone();
-        let host = self.host.clone();
-        Box::pin(async move {
-            let host = host
-                .upgrade()
-                .ok_or_else(|| "node host is shut down".to_string())?;
-            run_vm(installer, host, &id, Some(&version), None).await
-        })
     }
 }
 
@@ -264,7 +245,7 @@ async fn run(
 /// re-verifies the entry sha256 before every run, so a tampered local
 /// package is refused here, and the VM gates every SDK call against the
 /// manifest's declared `permissions` before it reaches the host.
-async fn run_vm(
+pub(crate) async fn run_vm(
     installer: ConnectorInstaller,
     host: Arc<MundusCoreHost>,
     id: &str,

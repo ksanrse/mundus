@@ -20,8 +20,10 @@
 //! - POST `/v1/node/diag/storage`    → `diag.storage`
 //! - POST `/v1/node/diag/conflicts`  → `diag.conflicts`  (requires `object_id`, optional `unit`)
 //! - POST `/v1/node/connectors/run`  → `connectors.run`  (requires `id`+`version` —
-//!   accepted as `id`/`version` or `connector_id`/`connector_version`; run-by-id-and-version
-//!   of a package ALREADY INSTALLED on the target — no code bytes or paths cross P2P)
+//!   accepted as `id`/`version` or `connector_id`/`connector_version`; optional
+//!   data `input {fileName, text}` relayed verbatim to the target entry's
+//!   `main(input)`; run-by-id-and-version of a package ALREADY INSTALLED on
+//!   the target — no code bytes or paths cross P2P)
 //!
 //! Every body carries `"node"` (the target device id) plus the operation's
 //! own fields. The body is a closed contract: unknown top-level fields are
@@ -96,6 +98,7 @@ const PARAM_FIELDS: &[&str] = &[
     "unit",
     "connector_id",
     "connector_version",
+    "input",
 ];
 
 /// The route a path addresses, for the control plane's path dispatch.
@@ -265,6 +268,15 @@ fn build_params(op: NodeOp, body: &Value) -> Result<Value, RouteError> {
     if op == NodeOp::PolicySet {
         validate_policy(params.get("policy"))?;
     }
+    if op == NodeOp::ConnectorsRun {
+        // Fail fast on the origin: a malformed or over-limit data input is a
+        // client 400 here, before any frame is sent. The kernel's parameter
+        // matrix enforces the same rules authoritatively on the target.
+        if let Some(input) = params.get("input") {
+            domain::sync_contracts::wire::validate_connector_run_input(input)
+                .map_err(|message| (StatusCode::BAD_REQUEST, message))?;
+        }
+    }
     Ok(Value::Object(params))
 }
 
@@ -274,6 +286,7 @@ fn field_type_ok(field: &str, value: &Value) -> bool {
     match field {
         "bindings" => value.is_array(),
         "policy" => value.is_object(),
+        "input" => value.is_object(),
         _ => value.is_string(),
     }
 }

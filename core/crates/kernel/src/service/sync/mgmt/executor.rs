@@ -58,8 +58,9 @@ async fn execute_management_operation(
 /// `connectors.run`: delegate to the host-wired connector runtime — the
 /// kernel stays free of the JS runtime (see `service::connector_runtime`).
 /// The runtime resolves the package from this node's own local install
-/// dir, re-verifies its integrity and checks the version match; a node
-/// with no runtime wired refuses the operation.
+/// dir, re-verifies its integrity, checks the version match and relays the
+/// optional data input verbatim to the entry's `main(input)`; a node with
+/// no runtime wired refuses the operation.
 async fn run_connector(
     state: &Arc<ServiceState>,
     params: &MgmtParamsWire,
@@ -82,7 +83,7 @@ async fn run_connector(
     let Some(runtime) = runtime else {
         return Err("connector runtime is not wired on this node".to_string());
     };
-    runtime.run(id, version).await
+    runtime.run(id, version, params.input.clone()).await
 }
 
 fn required_device_id(params: &MgmtParamsWire) -> Result<String, String> {

@@ -19,11 +19,14 @@ fn secret_iroh_params(device_id: &str, name: &str) -> StartSyncParams {
     }
 }
 
+/// One recorded run request: the id, the version and the optional data input.
+type RecordedCall = (String, String, Option<Value>);
+
 /// A stub connector runtime: answers runs, refuses the id `ghost` the way
 /// the real runtime refuses an uninstalled connector.
 #[derive(Clone, Default)]
 struct StubConnectors {
-    calls: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    calls: Arc<std::sync::Mutex<Vec<RecordedCall>>>,
 }
 
 impl crate::service::ConnectorRuntimeHost for StubConnectors {
@@ -31,13 +34,14 @@ impl crate::service::ConnectorRuntimeHost for StubConnectors {
         &self,
         id: String,
         version: String,
+        input: Option<Value>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send>> {
         let calls = Arc::clone(&self.calls);
         Box::pin(async move {
             calls
                 .lock()
                 .expect("calls lock")
-                .push((id.clone(), version.clone()));
+                .push((id.clone(), version.clone(), input));
             if id == "ghost" {
                 return Err("connector \"ghost\" is not installed".to_string());
             }
@@ -139,7 +143,7 @@ async fn remote_connector_run_executes_on_the_target_and_repeats() {
     );
     assert_eq!(
         stub.calls.lock().expect("calls lock").as_slice(),
-        &[("hello".to_string(), "0.1.0".to_string())]
+        &[("hello".to_string(), "0.1.0".to_string(), None)]
     );
 
     // A repeat run re-executes (a fresh request id, not the idempotency
@@ -217,8 +221,69 @@ async fn remote_connector_run_refusals_fail_closed() {
     // None of the refusals reached the target's runtime.
     assert_eq!(
         stub.calls.lock().expect("calls lock").as_slice(),
-        &[("ghost".to_string(), "0.1.0".to_string())]
+        &[("ghost".to_string(), "0.1.0".to_string(), None)]
     );
+
+    handle_request(&state_a, Request::StopSync).await.unwrap();
+    handle_request(&state_b, Request::StopSync).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn remote_connector_run_relays_input_verbatim_and_refuses_over_limit() {
+    let (fixture_a, fixture_b, stub) = paired_with_stub().await;
+    let state_a = fixture_a.state.clone();
+    let state_b = fixture_b.state.clone();
+
+    let run_with = |input: Value| Request::NodeOp {
+        node: "device-b".to_string(),
+        op: "connectors.run".to_string(),
+        params: MgmtParamsWire {
+            input: Some(input),
+            ..run_params("hello", "0.1.0")
+        },
+    };
+
+    // A well-formed data input crosses the channel and reaches the target's
+    // runtime verbatim — data text only, relayed exactly as sent.
+    let input = json!({ "fileName": "workouts.csv", "text": "activity,durationSec\nrun,1500\n" });
+    let answered = handle_request(&state_a, run_with(input.clone()))
+        .await
+        .expect("run envelope");
+    assert_eq!(answered["ok"], json!(true), "{answered}");
+    assert_eq!(
+        stub.calls.lock().expect("calls lock").as_slice(),
+        &[("hello".to_string(), "0.1.0".to_string(), Some(input))]
+    );
+
+    // Over the 1 MiB text limit the origin refuses fail-fast with
+    // bad_request — no frame is sent, the target's runtime never sees it.
+    let over_limit = json!({
+        "fileName": "big.csv",
+        "text": "x".repeat(
+            ::domain::sync_contracts::wire::CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES + 1
+        )
+    });
+    let refused = handle_request(&state_a, run_with(over_limit))
+        .await
+        .expect("over-limit envelope");
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    assert_eq!(refused["error"], json!("bad_request"), "{refused}");
+    assert!(
+        refused["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("1 MiB limit")),
+        "the refusal names the limit: {refused}"
+    );
+
+    // A malformed input shape is refused the same way.
+    let malformed = handle_request(&state_a, run_with(json!({"fileName": "a.csv", "text": 42})))
+        .await
+        .expect("malformed envelope");
+    assert_eq!(malformed["ok"], json!(false), "{malformed}");
+    assert_eq!(malformed["error"], json!("bad_request"), "{malformed}");
+
+    // None of the refusals reached the target's runtime.
+    assert_eq!(stub.calls.lock().expect("calls lock").len(), 1);
 
     handle_request(&state_a, Request::StopSync).await.unwrap();
     handle_request(&state_b, Request::StopSync).await.unwrap();
