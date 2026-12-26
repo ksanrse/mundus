@@ -7,15 +7,17 @@ old version dirs are cleaned up. The implementation lives in
 `runtime/src/install_cleanup.rs` (startup pass) and
 `runtime/src/engine_versions/` (the installer's post-install prune).
 
-## Startup pass: dry-run by default, deletion by explicit opt-in
+## Startup pass: deletion default-ON, opt-out by config
 
 At every Engine startup (under the singleton, after the temp sweep) the
 install the running exe belongs to is scanned and **one summary line is
-written to the Engine log** listing what would be cleaned. **Nothing is
-deleted by default.** Deletion happens only when the environment variable
-`MUNDUS_CLEANUP_OLD_VERSIONS=1` is set — the behavior is auditable in the
-log first and reversible by config. `MUNDUS_CLEANUP_GRACE_DAYS` overrides
-the default 7-day grace period (whole days).
+written to the Engine log** listing what was cleaned. **Deletion is the
+default**, behind the safety checks below (current + one rollback kept,
+grace period, process/lock checks, tombstone rename guard, pointer
+disagreement fail-closed). `MUNDUS_CLEANUP_OLD_VERSIONS=0` **opts out**:
+the pass then only classifies and reports, deleting nothing. Any other
+value (or unset) keeps deletion enabled. `MUNDUS_CLEANUP_GRACE_DAYS`
+overrides the default 7-day grace period (whole days).
 
 A dev build launched from `target/` matches no install layout and never
 scans anything.
@@ -49,7 +51,7 @@ An OLD dir is deleted only when all of these hold:
 
 ## Preservation guarantees
 
-Never touched, in dry-run and opted-in modes alike:
+Never touched, whether deletion is enabled or opted out:
 
 - the profile/data dir (`%APPDATA%\Mundus`), `ark.db` and every other
   database, and the `backups/` directories;
@@ -69,20 +71,7 @@ available — both still delete unconditionally, but only as part of an
 explicit install or an explicit CLI invocation. The startup pass formerly
 called `engine_versions::prune_self_install()`, which deleted superseded
 dirs unconditionally at every boot; that call was replaced by the
-`install_cleanup` pass and the function was removed, so no version dir is
-deleted at startup without the explicit opt-in.
-
-## Policy decision pending (owner final review)
-
-Two default policies are on the table; the code currently implements
-option A and switching to option B is a one-line change in
-`CleanupOptions::from_env`:
-
-- **A — opt-in (current):** startup is dry-run; deletion only with
-  `MUNDUS_CLEANUP_OLD_VERSIONS=1`. Auditable and reversible by config,
-  but old dirs accumulate until someone opts in.
-- **B — default-ON:** deletion at every startup behind the same safety
-  checks (current + one rollback kept, grace period, process/lock
-  checks, tombstone rename guard). Matches the "trash cleans itself"
-  directive, but deletion becomes the default rather than an explicit
-  choice.
+`install_cleanup` pass and the function was removed. The startup pass now
+deletes by default behind its stricter safety checks (grace period,
+process/lock checks, pointer fail-closed) and can be opted out with
+`MUNDUS_CLEANUP_OLD_VERSIONS=0`.

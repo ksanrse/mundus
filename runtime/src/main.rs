@@ -491,11 +491,11 @@ async fn setup() -> Result<SetupState, DynError> {
         }
     }
 
-    // Safe cleanup of confirmed-outdated `versions/<v>` dirs — DRY-RUN by
-    // default (one summary line in the log); deletion only behind the
-    // explicit opt-in MUNDUS_CLEANUP_OLD_VERSIONS=1. Current + one rollback
-    // version, the profile, databases, backups and running processes are
-    // never touched; a dev build launched from target/ never matches the
+    // Safe cleanup of confirmed-outdated `versions/<v>` dirs — deletion is
+    // DEFAULT-ON behind the safety checks (one summary line in the log);
+    // MUNDUS_CLEANUP_OLD_VERSIONS=0 opts out to dry-run only. Current + one
+    // rollback version, the profile, databases, backups and running processes
+    // are never touched; a dev build launched from target/ never matches the
     // install layout and scans nothing. Runs under the singleton, after the
     // temp sweep. Replaces the former unconditional engine_versions
     // startup prune (function removed) — see docs/engine-version-cleanup.md.
