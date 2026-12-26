@@ -6,8 +6,10 @@
  * Honesty rules: a loading ask says so, a timeout says the node did not
  * answer in 20 s, an error carries the node's own words, and a success shows
  * the run's REAL result — the imported/updated/skipped counts when the
- * connector's answer carries them, the raw JSON when it does not. Nothing is
- * ever presented as an import that did not happen.
+ * connector's answer carries them, an entry-level refusal in the entry's own
+ * words, a remote activation's ready/status response as a status line, and
+ * the raw JSON when none of those apply. Nothing is ever presented as an
+ * import that did not happen.
  */
 import type { ConnectorAnswer } from "./connectorsAsk";
 
@@ -48,6 +50,21 @@ export function runLine(answer: ConnectorAnswer): string {
   const data = answer.data as Record<string, unknown> | null;
   if (data && typeof data === "object" && data.ok === false) {
     return String(data.error ?? "запуск отклонён");
+  }
+  const result = data && typeof data === "object" ? data.result : undefined;
+  if (result && typeof result === "object") {
+    const entry = result as Record<string, unknown>;
+    // An entry-level refusal inside the result (the entry parsed the raw
+    // input and declined), in the entry's own words.
+    if (entry.ok === false) return String(entry.error ?? "запуск отклонён");
+    // A remote activation's ready/status response (no input crosses P2P —
+    // the activation is a health/permission check, not an import).
+    if (typeof entry.status === "string") {
+      const who = [entry.connector, entry.version]
+        .filter((value) => typeof value === "string")
+        .join(" v");
+      return `Статус: ${entry.status}${who ? ` · ${who}` : ""}`;
+    }
   }
   const counts = countsOf(data);
   if (counts) {

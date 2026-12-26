@@ -1,15 +1,18 @@
 /**
  * The run controls of one connector card, split from the section shell to
  * keep every file small: the node pills, the LOCAL import rows (a real
- * picked export file — never a sample), the REMOTE activation rows (id +
- * exact version only — no input, no path, no code crosses to a remote node),
- * and the result row that shows the run's real answer.
+ * picked export file, sent raw — never a sample), the REMOTE activation rows
+ * (id + exact version only — no input, no path, no code crosses to a remote
+ * node), and the result row that shows the run's real answer.
  *
  * Honesty labels, per the review:
  * - local vs remote execution is named on every row;
  * - a remote run says the package comes from the target's OWN store and that
  *   file input is not supported on a remote run in this slice (PR #387);
- * - a bad export file is refused here with its own words, before any ask;
+ * - the run input is the orchestrator-fixed `{fileName, text, id?}` raw
+ *   contract: the UI sends the file's raw text and never pre-parses, so a
+ *   bad export file's parse failure comes back in the run answer and the
+ *   result row shows it in the entry's own words;
  * - Hevy's API-key state is shown as it is — without a key the live check is
  *   impossible, and the CSV import says it does not need one.
  *
@@ -88,13 +91,9 @@ export function LocalImportRows(props: {
     try {
       const file = await pickConnectorFile(id());
       if (!file) return; // the user cancelled
-      // Refuse a bad export file here, with its own words, before it is
-      // stored — the import button stays disabled and no ask ever goes out.
-      const built = fileInput(id(), file);
-      if (!built.ok) {
-        pickErrors.set({ ...pickErrors(), [id()]: built.error });
-        return;
-      }
+      // Raw content only — the entry parses in-entry (the fixed
+      // {fileName, text, id?} contract), so nothing is refused here; a bad
+      // file's parse failure comes back in the run answer.
       pickedFiles.set({ ...pickedFiles(), [id()]: file });
       pickErrors.set({ ...pickErrors(), [id()]: "" });
     } catch (cause) {
@@ -107,12 +106,7 @@ export function LocalImportRows(props: {
   const importFile = () => {
     const file = picked();
     if (!file) return;
-    const built = fileInput(id(), file);
-    if (!built.ok) {
-      pickErrors.set({ ...pickErrors(), [id()]: built.error });
-      return;
-    }
-    runConnector(id(), built.input);
+    runConnector(id(), fileInput(file));
   };
   return (
     <>

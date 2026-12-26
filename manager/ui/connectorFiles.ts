@@ -7,13 +7,23 @@
  * probe) substitutes a fake and no native dialog is ever opened off a
  * desktop. The production default is `Picker.pickFiles` from `nsh`.
  *
- * The input object a run carries is the UI-side half of the connector
- * entry's contract (`main(input)` in the node's QuickJS VM, PR #385): the
- * bridge refuses a non-object input, so a picked file travels under a named
- * key — raw text for a CSV export, the parsed document for a JSON export
- * (a file that does not parse is refused here, honestly, before any ask).
- * The exact key names are listed in `INPUT_KEY` and flagged in the PR for
- * the connectors-runtime worker to match on the entry side.
+ * RUN INPUT CONTRACT (orchestrator-fixed, turn 4): a local run's `main(input)`
+ * receives `{fileName, text, id?}` — the RAW file content as text (CSV text
+ * for hevy, export JSON text for huawei-health) plus an optional `id` seed.
+ * Entries parse minimally in-entry (CSV split / JSON.parse are small); full
+ * canonicalization (units, named-month dates) remains a documented limitation
+ * of the in-node slice — the Node CLI path keeps the full pipeline. The UI
+ * therefore sends raw text and never pre-parses: a bad export file's parse
+ * failure comes back in the run answer and the result row shows it honestly.
+ *
+ * The `id` seed makes object ids deterministic so a repeat import converges
+ * (upsert, no duplicates — the conn-runtime PR #392 E2E pins `input.id` as
+ * the derivation source). The UI seeds it with the picked file's name: stable
+ * across repeat imports of the same file, which is the convergence case.
+ * Deriving per-row object ids from the seed is the entry's job.
+ *
+ * A remote activation carries NO input at all (the PR #387 relay route takes
+ * none) — see `connectorsAsk.ts`.
  */
 import { Picker } from "nsh";
 
@@ -26,13 +36,8 @@ export type PickFilters = { name: string; extensions: string[] }[];
 /** The picker behind the section: the system's, or a test's fake. */
 export type ConnectorFilePicker = (filters: PickFilters) => Promise<PickedInput | null>;
 
-/** The input key a connector's run reads its file under. */
-const INPUT_KEY: Record<string, string> = {
-  hevy: "csv",
-  "huawei-health": "export",
-};
-
-/** Connectors whose picked file is a JSON document, parsed here. */
+/** Connectors whose picked file is a JSON document (picker filter + label
+ * only — the UI never parses it; the entry does). */
 const JSON_FILE = new Set(["huawei-health"]);
 
 /** Whether the connector's picked file is a JSON document. */
@@ -61,29 +66,15 @@ export function setConnectorFilePicker(next: ConnectorFilePicker | null) {
 /** Open the system's picker for one file of the connector's kind. */
 export function pickConnectorFile(id: string): Promise<PickedInput | null> {
   return impl(
-    JSON_FILE.has(id)
+    isJsonFile(id)
       ? [{ name: "JSON", extensions: ["json"] }]
       : [{ name: "CSV", extensions: ["csv"] }],
   );
 }
 
-/** The run input a picked file becomes for `id`: the parsed document for a
- * JSON export, the raw text otherwise. A JSON file that does not parse is
- * refused with an honest message — no ask goes out. */
-export function fileInput(
-  id: string,
-  picked: PickedInput,
-): { ok: true; input: Record<string, unknown> } | { ok: false; error: string } {
-  const key = INPUT_KEY[id] ?? "content";
-  if (JSON_FILE.has(id)) {
-    try {
-      return { ok: true, input: { fileName: picked.name, [key]: JSON.parse(picked.text) } };
-    } catch {
-      return {
-        ok: false,
-        error: `Файл «${picked.name}» не разобрался как JSON — проверьте, что это файл экспорта`,
-      };
-    }
-  }
-  return { ok: true, input: { fileName: picked.name, [key]: picked.text } };
+/** The run input a picked file becomes: the raw content as text plus the
+ * file name, seeded with the name for deterministic object ids (repeat
+ * import of the same file converges). Raw — the entry parses in-entry. */
+export function fileInput(picked: PickedInput): Record<string, unknown> {
+  return { fileName: picked.name, text: picked.text, id: picked.name };
 }

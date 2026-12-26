@@ -7,13 +7,15 @@
  * nowhere and the section says so honestly (timeouts), exactly like the node
  * ops did before PR #370.
  *
- * A run targets the LOCAL node (`{id, input?}` — a picked file's real
- * content) or, per the conn-bridge2 extension of the same command, a paired
- * REMOTE node (`{id, node, version}` — node set + version required, relayed
- * to `POST /v1/node/connectors/run {node, id, version}` from PR #387; no
- * input and no path ever cross to a remote). The answer envelope may echo
- * the node; the machinery matches it when present and keys the filed answer
- * by command + connector + node either way.
+ * A run targets the LOCAL node (`{id, input?}` — the orchestrator-fixed
+ * `{fileName, text, id?}` raw file content, parsed in-entry) or, per the
+ * conn-bridge2 extension of the same command, a paired REMOTE node
+ * (`{id, node, version}` — node set + version required, relayed to
+ * `POST /v1/node/connectors/run {node, id, version}` from PR #387; NO input
+ * ever crosses to a remote — the activation is a health/permission check,
+ * and the entry answers a ready/status response). The answer envelope may
+ * echo the node; the machinery matches it when present and keys the filed
+ * answer by command + connector + node either way.
  *
  * Same discipline as `nodesAsk.ts`: one ask in flight (single answer slot,
  * no nonce), arrivals detected against the slot's content at issue time,
@@ -98,9 +100,10 @@ export function installConnector(id: string, path: string) {
   enqueue({ command: "connectors.install", path, forId: id });
 }
 
-/** Run an installed connector: on the local node with a real input, or on a
- * paired remote by exact id+version (no input, no path — the relay route of
- * PR #387 takes none). */
+/** Run an installed connector: on the local node with the raw file input
+ * (`{fileName, text, id?}` — the entry parses in-entry), or on a paired
+ * remote by exact id+version with NO input (the relay route of PR #387 takes
+ * none; the entry answers a ready/status response). */
 export function runConnector(
   id: string,
   input?: Record<string, unknown>,

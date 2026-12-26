@@ -38,14 +38,19 @@ test("a local CSV import carries the picked file's real content and shows the re
   await app.press("Выбрать CSV");
   await app.waitFor("Файл: workouts.csv");
   await app.press("Импортировать >> nth=0");
-  // The exact command line proves the input is the picked file's keys — no
-  // sample flag anywhere.
-  await app.waitFor("text:probe-cmd: #2 connectors.run hevy input:csv+fileName");
+  // The exact command line proves the input is the fixed raw contract —
+  // {fileName, text, id?} with the file name as the deterministic seed —
+  // and no sample flag anywhere.
+  await app.waitFor(
+    "text:probe-cmd: #2 connectors.run hevy input:fileName+id+text seed=workouts.csv",
+  );
   await app.press("probe-ok");
   await app.waitFor(COUNTS);
   // Repeat import with the same file: a new ask goes out and its answer lands.
   await app.press("Импортировать >> nth=0");
-  await app.waitFor("text:probe-cmd: #3 connectors.run hevy input:csv+fileName");
+  await app.waitFor(
+    "text:probe-cmd: #3 connectors.run hevy input:fileName+id+text seed=workouts.csv",
+  );
   await app.press("probe-ok-2");
   await app.waitFor(COUNTS_2);
 });
@@ -61,23 +66,31 @@ test("an import with no file picked is refused, and nothing is sent", async () =
   await app.waitFor("text:probe-cmd: #1 connectors.list");
 });
 
-test("a Huawei export file that is not JSON is refused honestly and sends nothing; a real one imports", async () => {
+test("a bad export file goes out as raw text and the entry's parse failure shows honestly; a real file imports", async () => {
   const app = await open("./connectorRuntime.probe.tsx");
   await app.setViewport(1024, 700);
   await app.waitFor("text:probe-cmd: #1 connectors.list");
   await app.press("probe-ok");
   await app.press("probe-file-bad-json");
   await app.press("Выбрать JSON");
-  await app.waitFor("Файл «broken.json» не разобрался как JSON — проверьте, что это файл экспорта");
-  await expect(app.press("Импортировать >> nth=1")).rejects.toMatchObject({
-    code: "ERR_NSH_TEST_DISABLED",
-  });
-  await app.waitFor("text:probe-cmd: #1 connectors.list");
+  // Raw content only — the UI never pre-parses (the entry does), so the
+  // file is accepted and sent as text…
+  await app.waitFor("Файл: broken.json");
+  await app.press("Импортировать >> nth=1");
+  await app.waitFor(
+    "text:probe-cmd: #2 connectors.run huawei-health input:fileName+id+text seed=broken.json",
+  );
+  // …and the entry's parse failure comes back in the run answer, shown in
+  // the entry's own words.
+  await app.press("probe-entry-error");
+  await app.waitFor("text:the local node answered HTTP 500: entry: input.text is not valid JSON");
   await app.press("probe-file-json");
   await app.press("Выбрать JSON");
   await app.waitFor("Файл: motion path detail data.json");
   await app.press("Импортировать >> nth=1");
-  await app.waitFor("text:probe-cmd: #2 connectors.run huawei-health input:export+fileName");
+  await app.waitFor(
+    "text:probe-cmd: #3 connectors.run huawei-health input:fileName+id+text seed=motion path detail data.json",
+  );
   await app.press("probe-ok");
   await app.waitFor(COUNTS);
 });
@@ -101,6 +114,9 @@ test("a remote activation relays node + exact version only — no input, no path
   await app.type("Версия Hevy", "2.0.0");
   await app.press("Активировать");
   await app.waitFor("text:probe-cmd: #3 connectors.run hevy node=desktop version=2.0.0");
+  // A remote activation answers a ready/status response, not an import.
+  await app.press("probe-ready");
+  await app.waitFor("Статус: ready · hevy v2.0.0");
 });
 
 test("a remote refusal shows the node's own error words", async () => {

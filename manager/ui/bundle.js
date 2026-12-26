@@ -3910,13 +3910,15 @@ function scalar(value) {
 * nowhere and the section says so honestly (timeouts), exactly like the node
 * ops did before PR #370.
 *
-* A run targets the LOCAL node (`{id, input?}` — a picked file's real
-* content) or, per the conn-bridge2 extension of the same command, a paired
-* REMOTE node (`{id, node, version}` — node set + version required, relayed
-* to `POST /v1/node/connectors/run {node, id, version}` from PR #387; no
-* input and no path ever cross to a remote). The answer envelope may echo
-* the node; the machinery matches it when present and keys the filed answer
-* by command + connector + node either way.
+* A run targets the LOCAL node (`{id, input?}` — the orchestrator-fixed
+* `{fileName, text, id?}` raw file content, parsed in-entry) or, per the
+* conn-bridge2 extension of the same command, a paired REMOTE node
+* (`{id, node, version}` — node set + version required, relayed to
+* `POST /v1/node/connectors/run {node, id, version}` from PR #387; NO input
+* ever crosses to a remote — the activation is a health/permission check,
+* and the entry answers a ready/status response). The answer envelope may
+* echo the node; the machinery matches it when present and keys the filed
+* answer by command + connector + node either way.
 *
 * Same discipline as `nodesAsk.ts`: one ask in flight (single answer slot,
 * no nonce), arrivals detected against the slot's content at issue time,
@@ -3966,9 +3968,10 @@ function installConnector(id, path) {
 		forId: id
 	});
 }
-/** Run an installed connector: on the local node with a real input, or on a
-* paired remote by exact id+version (no input, no path — the relay route of
-* PR #387 takes none). */
+/** Run an installed connector: on the local node with the raw file input
+* (`{fileName, text, id?}` — the entry parses in-entry), or on a paired
+* remote by exact id+version with NO input (the relay route of PR #387 takes
+* none; the entry answers a ready/status response). */
 function runConnector(id, input, target) {
 	enqueue({
 		command: "connectors.run",
@@ -4090,20 +4093,26 @@ function pump$1() {
 * probe) substitutes a fake and no native dialog is ever opened off a
 * desktop. The production default is `Picker.pickFiles` from `nsh`.
 *
-* The input object a run carries is the UI-side half of the connector
-* entry's contract (`main(input)` in the node's QuickJS VM, PR #385): the
-* bridge refuses a non-object input, so a picked file travels under a named
-* key — raw text for a CSV export, the parsed document for a JSON export
-* (a file that does not parse is refused here, honestly, before any ask).
-* The exact key names are listed in `INPUT_KEY` and flagged in the PR for
-* the connectors-runtime worker to match on the entry side.
+* RUN INPUT CONTRACT (orchestrator-fixed, turn 4): a local run's `main(input)`
+* receives `{fileName, text, id?}` — the RAW file content as text (CSV text
+* for hevy, export JSON text for huawei-health) plus an optional `id` seed.
+* Entries parse minimally in-entry (CSV split / JSON.parse are small); full
+* canonicalization (units, named-month dates) remains a documented limitation
+* of the in-node slice — the Node CLI path keeps the full pipeline. The UI
+* therefore sends raw text and never pre-parses: a bad export file's parse
+* failure comes back in the run answer and the result row shows it honestly.
+*
+* The `id` seed makes object ids deterministic so a repeat import converges
+* (upsert, no duplicates — the conn-runtime PR #392 E2E pins `input.id` as
+* the derivation source). The UI seeds it with the picked file's name: stable
+* across repeat imports of the same file, which is the convergence case.
+* Deriving per-row object ids from the seed is the entry's job.
+*
+* A remote activation carries NO input at all (the PR #387 relay route takes
+* none) — see `connectorsAsk.ts`.
 */
-/** The input key a connector's run reads its file under. */
-const INPUT_KEY = {
-	hevy: "csv",
-	"huawei-health": "export"
-};
-/** Connectors whose picked file is a JSON document, parsed here. */
+/** Connectors whose picked file is a JSON document (picker filter + label
+* only — the UI never parses it; the entry does). */
 const JSON_FILE = /* @__PURE__ */ new Set(["huawei-health"]);
 /** Whether the connector's picked file is a JSON document. */
 function isJsonFile(id) {
@@ -4124,7 +4133,7 @@ const systemPick = async (filters) => {
 let impl = systemPick;
 /** Open the system's picker for one file of the connector's kind. */
 function pickConnectorFile(id) {
-	return impl(JSON_FILE.has(id) ? [{
+	return impl(isJsonFile(id) ? [{
 		name: "JSON",
 		extensions: ["json"]
 	}] : [{
@@ -4132,31 +4141,14 @@ function pickConnectorFile(id) {
 		extensions: ["csv"]
 	}]);
 }
-/** The run input a picked file becomes for `id`: the parsed document for a
-* JSON export, the raw text otherwise. A JSON file that does not parse is
-* refused with an honest message — no ask goes out. */
-function fileInput(id, picked) {
-	const key = INPUT_KEY[id] ?? "content";
-	if (JSON_FILE.has(id)) try {
-		return {
-			ok: true,
-			input: {
-				fileName: picked.name,
-				[key]: JSON.parse(picked.text)
-			}
-		};
-	} catch {
-		return {
-			ok: false,
-			error: `Файл «${picked.name}» не разобрался как JSON — проверьте, что это файл экспорта`
-		};
-	}
+/** The run input a picked file becomes: the raw content as text plus the
+* file name, seeded with the name for deterministic object ids (repeat
+* import of the same file converges). Raw — the entry parses in-entry. */
+function fileInput(picked) {
 	return {
-		ok: true,
-		input: {
-			fileName: picked.name,
-			[key]: picked.text
-		}
+		fileName: picked.name,
+		text: picked.text,
+		id: picked.name
 	};
 }
 
@@ -4204,6 +4196,15 @@ function runLine(answer) {
 	if (answer.state === "stale") return `Нет свежего ответа · ${answer.message ?? "запуск"}`;
 	const data = answer.data;
 	if (data && typeof data === "object" && data.ok === false) return String(data.error ?? "запуск отклонён");
+	const result = data && typeof data === "object" ? data.result : void 0;
+	if (result && typeof result === "object") {
+		const entry = result;
+		if (entry.ok === false) return String(entry.error ?? "запуск отклонён");
+		if (typeof entry.status === "string") {
+			const who = [entry.connector, entry.version].filter((value) => typeof value === "string").join(" v");
+			return `Статус: ${entry.status}${who ? ` · ${who}` : ""}`;
+		}
+	}
 	const counts = countsOf(data);
 	if (counts) {
 		const parts = [];
@@ -4242,15 +4243,18 @@ function shortJson(value) {
 /**
 * The run controls of one connector card, split from the section shell to
 * keep every file small: the node pills, the LOCAL import rows (a real
-* picked export file — never a sample), the REMOTE activation rows (id +
-* exact version only — no input, no path, no code crosses to a remote node),
-* and the result row that shows the run's real answer.
+* picked export file, sent raw — never a sample), the REMOTE activation rows
+* (id + exact version only — no input, no path, no code crosses to a remote
+* node), and the result row that shows the run's real answer.
 *
 * Honesty labels, per the review:
 * - local vs remote execution is named on every row;
 * - a remote run says the package comes from the target's OWN store and that
 *   file input is not supported on a remote run in this slice (PR #387);
-* - a bad export file is refused here with its own words, before any ask;
+* - the run input is the orchestrator-fixed `{fileName, text, id?}` raw
+*   contract: the UI sends the file's raw text and never pre-parses, so a
+*   bad export file's parse failure comes back in the run answer and the
+*   result row shows it in the entry's own words;
 * - Hevy's API-key state is shown as it is — without a key the live check is
 *   impossible, and the CSV import says it does not need one.
 *
@@ -4319,14 +4323,6 @@ function LocalImportRows(props) {
 		try {
 			const file = await pickConnectorFile(id());
 			if (!file) return;
-			const built = fileInput(id(), file);
-			if (!built.ok) {
-				pickErrors.set({
-					...pickErrors(),
-					[id()]: built.error
-				});
-				return;
-			}
 			pickedFiles.set({
 				...pickedFiles(),
 				[id()]: file
@@ -4345,15 +4341,7 @@ function LocalImportRows(props) {
 	const importFile = () => {
 		const file = picked();
 		if (!file) return;
-		const built = fileInput(id(), file);
-		if (!built.ok) {
-			pickErrors.set({
-				...pickErrors(),
-				[id()]: built.error
-			});
-			return;
-		}
-		runConnector(id(), built.input);
+		runConnector(id(), fileInput(file));
 	};
 	return [
 		component(CardRow, {
