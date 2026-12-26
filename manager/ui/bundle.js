@@ -3768,6 +3768,19 @@ var connectors = [{
 		"hint": "Экспорт из Hevy (одна строка на подход) импортируется командой.",
 		"run": "just hevy-import --csv <файл>"
 	}]
+}, {
+	"id": "huawei-health",
+	"name": "Huawei Health",
+	"description": "Тренировки из экспорта Huawei Health в core.workout через Engine.",
+	"icon": "pulse",
+	"sync": ["in"],
+	"homepage": "https://play.google.com/store/apps/details?id=com.huawei.health",
+	"connection": [{
+		"type": "file",
+		"label": "JSON-экспорт",
+		"hint": "Файл «motion path detail data.json» из ZIP-экспорта данных Huawei Health (запрашивается в приложении). Импортируется командой. Живого подключения нет: публичного API у Huawei Health нет.",
+		"run": "node connectors/huawei-health/cli.mjs --export <файл>"
+	}]
 }];
 
 //#endregion
