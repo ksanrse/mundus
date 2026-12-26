@@ -71,7 +71,7 @@ fn accepted_params(operation: &str) -> &'static [&'static str] {
         "sync.pair.decline" | "devices.disable" => &["device_id"],
         "diag.summary" => &["bindings", "range_start", "range_end"],
         "diag.conflicts" => &["object_id", "unit"],
-        "connectors.run" => &["connector_id", "connector_version"],
+        "connectors.run" => &["connector_id", "connector_version", "input"],
         _ => &[],
     }
 }
@@ -102,6 +102,7 @@ pub(crate) fn validate_mgmt_params(operation: &str, params: &MgmtParamsWire) -> 
         ("unit", params.unit.is_some()),
         ("connector_id", params.connector_id.is_some()),
         ("connector_version", params.connector_version.is_some()),
+        ("input", params.input.is_some()),
     ];
     for (field, is_present) in present {
         if *is_present && !accepted_params(operation).contains(field) {
@@ -142,6 +143,15 @@ pub(crate) fn validate_mgmt_params(operation: &str, params: &MgmtParamsWire) -> 
             && (connector_version.is_empty() || connector_version.len() > 64)
         {
             return Err("invalid connector_version: empty or over 64 characters".to_string());
+        }
+    }
+    // The optional run input is data relayed verbatim to the entry's main —
+    // shape and the 1 MiB text limit are enforced here on both sides of the
+    // channel (origin fail fast, target authoritative) so an oversized or
+    // malformed payload never reaches the host runtime.
+    if let Some(input) = params.input.as_ref() {
+        if accepted_params(operation).contains(&"input") {
+            ::domain::sync_contracts::wire::validate_connector_run_input(input)?;
         }
     }
     Ok(())

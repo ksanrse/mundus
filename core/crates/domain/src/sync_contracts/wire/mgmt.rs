@@ -62,6 +62,47 @@ pub struct MgmtParamsWire {
     /// did not name is as wrong as running what it did not install.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connector_version: Option<String>,
+    /// `connectors.run`: optional data input relayed verbatim to the
+    /// entry's `main(input)` on the target — data text only, never code
+    /// bytes or filesystem paths. Shape `{fileName, text}`; without it the
+    /// run is an activation/availability check (`main` receives
+    /// `undefined`). Validated by [`validate_connector_run_input`] on both
+    /// sides of the channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<Value>,
+}
+
+/// The maximum UTF-8 byte length of `connectors.run` input `text` (1 MiB).
+/// Sized to stay inside the management channel's frame budget while still
+/// carrying a real import file; larger input is refused with a clear error
+/// on the origin (fail fast, before the frame is sent) and again on the
+/// target (authoritative gate).
+pub const CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES: usize = 1024 * 1024;
+
+/// Validate the optional `connectors.run` data input. The input is DATA
+/// relayed verbatim to `main(input)`, so extra fields pass through
+/// untouched; the gate enforces only what the contract mandates: an object
+/// with a non-empty string `fileName` and a string `text` within
+/// [`CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES`] (measured in UTF-8 bytes).
+pub fn validate_connector_run_input(input: &Value) -> Result<(), String> {
+    let object = input
+        .as_object()
+        .ok_or_else(|| "connectors.run input must be an object {fileName, text}".to_string())?;
+    match object.get("fileName").and_then(Value::as_str) {
+        Some(name) if !name.trim().is_empty() => {}
+        _ => return Err("connectors.run input.fileName must be a non-empty string".to_string()),
+    }
+    let Some(text) = object.get("text").and_then(Value::as_str) else {
+        return Err("connectors.run input.text must be a string".to_string());
+    };
+    if text.len() > CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES {
+        return Err(format!(
+            "connectors.run input.text is {} bytes, over the 1 MiB limit ({} bytes)",
+            text.len(),
+            CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES
+        ));
+    }
+    Ok(())
 }
 
 /// The policy payload of `sync.policy.set`, mirroring the local
@@ -156,6 +197,7 @@ mod tests {
             unit: Some(crate::task_merge::TaskMergeUnit::Title),
             connector_id: Some("hello".to_string()),
             connector_version: Some("0.1.0".to_string()),
+            input: Some(serde_json::json!({"fileName": "a.csv", "text": "x"})),
         };
         let raw = serde_json::to_string(&params).expect("params serialize");
         assert_eq!(
@@ -171,6 +213,44 @@ mod tests {
                    \"operation\":\"status\",\"params\":{\"smuggled\":true},\
                    \"deadline_ms\":1}";
         assert_eq!(deserialize_message(raw), None);
+    }
+
+    #[test]
+    fn connector_run_input_validation_enforces_shape_and_the_text_limit() {
+        // The contract shape passes, extra data fields relay verbatim.
+        assert!(validate_connector_run_input(&serde_json::json!({
+            "fileName": "workouts.csv",
+            "text": "activity,durationSec\nrun,1500\n",
+            "extra": "data passes through"
+        }))
+        .is_ok());
+        // Exactly at the limit passes; one byte over is refused clearly.
+        let at_limit = "x".repeat(CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES);
+        assert!(validate_connector_run_input(&serde_json::json!({
+            "fileName": "big.csv",
+            "text": at_limit
+        }))
+        .is_ok());
+        let over_limit = "x".repeat(CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES + 1);
+        let error = validate_connector_run_input(&serde_json::json!({
+            "fileName": "big.csv",
+            "text": over_limit
+        }))
+        .expect_err("over-limit text refused");
+        assert!(error.contains("1 MiB limit"), "{error}");
+        // Malformed shapes are refused.
+        for bad in [
+            serde_json::json!("not-an-object"),
+            serde_json::json!({"text": "x"}),
+            serde_json::json!({"fileName": "", "text": "x"}),
+            serde_json::json!({"fileName": "a.csv"}),
+            serde_json::json!({"fileName": "a.csv", "text": 42}),
+        ] {
+            assert!(
+                validate_connector_run_input(&bad).is_err(),
+                "{bad} must be refused"
+            );
+        }
     }
 
     #[test]

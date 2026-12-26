@@ -128,3 +128,78 @@ fn non_object_bodies_are_refused() {
         .expect_err("array body refused");
     assert_eq!(error.0, StatusCode::BAD_REQUEST);
 }
+
+#[test]
+fn connectors_run_relays_data_input_verbatim() {
+    let params = build_params(
+        NodeOp::ConnectorsRun,
+        &body(json!({
+            "node": "b",
+            "id": "importer",
+            "version": "1.0.0",
+            "input": { "fileName": "workouts.csv", "text": "run,1500" }
+        })),
+    )
+    .expect("connectors.run params build");
+    assert_eq!(params["connector_id"], "importer");
+    assert_eq!(params["connector_version"], "1.0.0");
+    assert_eq!(
+        params["input"],
+        json!({ "fileName": "workouts.csv", "text": "run,1500" }),
+        "the data input passes through verbatim"
+    );
+    // Without input the activation/availability shape still builds.
+    let bare = build_params(
+        NodeOp::ConnectorsRun,
+        &body(json!({ "node": "b", "id": "importer", "version": "1.0.0" })),
+    )
+    .expect("bare connectors.run params build");
+    assert!(bare.get("input").is_none());
+}
+
+#[test]
+fn connectors_run_input_shape_and_limit_are_enforced_at_the_route() {
+    // A non-object input is a wrong-type client error.
+    let error = build_params(
+        NodeOp::ConnectorsRun,
+        &body(json!({
+            "node": "b", "id": "importer", "version": "1.0.0", "input": "text"
+        })),
+    )
+    .expect_err("non-object input refused");
+    assert_eq!(error.0, StatusCode::BAD_REQUEST);
+    // Malformed shapes are refused with a clear message before any relay.
+    for bad in [
+        json!({ "text": "x" }),
+        json!({ "fileName": "", "text": "x" }),
+        json!({ "fileName": "a.csv" }),
+        json!({ "fileName": "a.csv", "text": 42 }),
+    ] {
+        let error = build_params(
+            NodeOp::ConnectorsRun,
+            &body(json!({
+                "node": "b", "id": "importer", "version": "1.0.0", "input": bad
+            })),
+        )
+        .expect_err("malformed input refused");
+        assert_eq!(error.0, StatusCode::BAD_REQUEST);
+        assert!(error.1.contains("connectors.run input"), "{}", error.1);
+    }
+    // Over the 1 MiB text limit the origin refuses fail-fast, naming the
+    // limit — no oversized frame is ever sent.
+    let over_limit = json!({
+        "node": "b",
+        "id": "importer",
+        "version": "1.0.0",
+        "input": {
+            "fileName": "big.csv",
+            "text": "x".repeat(
+                domain::sync_contracts::wire::CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES + 1
+            )
+        }
+    });
+    let error = build_params(NodeOp::ConnectorsRun, &body(over_limit))
+        .expect_err("over-limit input refused");
+    assert_eq!(error.0, StatusCode::BAD_REQUEST);
+    assert!(error.1.contains("1 MiB limit"), "{}", error.1);
+}

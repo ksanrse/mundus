@@ -155,7 +155,7 @@ async fn remote_run_requires_the_exact_installed_version() {
     // substituted with what happens to be installed.
     let mismatch = node
         .runtime
-        .run("echo".to_string(), "0.2.0".to_string())
+        .run("echo".to_string(), "0.2.0".to_string(), None)
         .await
         .expect_err("version mismatch must refuse");
     assert!(
@@ -164,7 +164,7 @@ async fn remote_run_requires_the_exact_installed_version() {
     );
     let not_semver = node
         .runtime
-        .run("echo".to_string(), "latest".to_string())
+        .run("echo".to_string(), "latest".to_string(), None)
         .await
         .expect_err("a non-semver request must refuse");
     assert!(not_semver.contains("not semver"), "{not_semver}");
@@ -172,7 +172,7 @@ async fn remote_run_requires_the_exact_installed_version() {
     // The exact installed version runs.
     let ok = node
         .runtime
-        .run("echo".to_string(), "0.1.0".to_string())
+        .run("echo".to_string(), "0.1.0".to_string(), None)
         .await
         .expect("exact version runs");
     assert!(
@@ -203,7 +203,7 @@ async fn remote_run_of_package_unknown_to_the_target_is_refused_and_installs_unt
 
     let refusal = node
         .runtime
-        .run("ghost".to_string(), "0.1.0".to_string())
+        .run("ghost".to_string(), "0.1.0".to_string(), None)
         .await
         .expect_err("an uninstalled package must be refused");
     assert!(
@@ -265,7 +265,7 @@ async fn tampered_installed_package_is_refused_at_run_time() {
     );
     let remote = node
         .runtime
-        .run("echo".to_string(), "0.1.0".to_string())
+        .run("echo".to_string(), "0.1.0".to_string(), None)
         .await
         .expect_err("tampered package must refuse remotely too");
     assert!(

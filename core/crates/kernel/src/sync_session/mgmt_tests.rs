@@ -347,3 +347,60 @@ fn parameter_matrix_enforces_the_connector_run_contract() {
     };
     assert!(validate_mgmt_params("connectors.run", &empty_version).is_err());
 }
+
+#[test]
+fn parameter_matrix_enforces_the_connector_run_input_contract() {
+    let base = || MgmtParamsWire {
+        connector_id: Some("hello".to_string()),
+        connector_version: Some("0.1.0".to_string()),
+        ..MgmtParamsWire::default()
+    };
+    // A well-formed data input is accepted on connectors.run...
+    let with_input = MgmtParamsWire {
+        input: Some(serde_json::json!({"fileName": "a.csv", "text": "x"})),
+        ..base()
+    };
+    assert!(validate_mgmt_params("connectors.run", &with_input).is_ok());
+    // ...and refused on every other operation.
+    assert!(validate_mgmt_params("status", &with_input).is_err());
+    assert!(validate_mgmt_params("sync.peers", &with_input).is_err());
+    // Malformed shapes fail as bad_request on both sides of the channel.
+    for bad in [
+        serde_json::json!("not-an-object"),
+        serde_json::json!({"text": "x"}),
+        serde_json::json!({"fileName": "", "text": "x"}),
+        serde_json::json!({"fileName": "a.csv"}),
+        serde_json::json!({"fileName": "a.csv", "text": 42}),
+    ] {
+        let params = MgmtParamsWire {
+            input: Some(bad.clone()),
+            ..base()
+        };
+        assert!(
+            validate_mgmt_params("connectors.run", &params).is_err(),
+            "input {bad} must be refused"
+        );
+    }
+    // The 1 MiB text limit: exactly at the limit passes, one byte over is
+    // refused with a clear message naming the limit.
+    let at_limit = MgmtParamsWire {
+        input: Some(serde_json::json!({
+            "fileName": "big.csv",
+            "text": "x".repeat(::domain::sync_contracts::wire::CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES)
+        })),
+        ..base()
+    };
+    assert!(validate_mgmt_params("connectors.run", &at_limit).is_ok());
+    let over_limit = MgmtParamsWire {
+        input: Some(serde_json::json!({
+            "fileName": "big.csv",
+            "text": "x".repeat(
+                ::domain::sync_contracts::wire::CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES + 1
+            )
+        })),
+        ..base()
+    };
+    let error =
+        validate_mgmt_params("connectors.run", &over_limit).expect_err("over-limit input refused");
+    assert!(error.contains("1 MiB limit"), "{error}");
+}

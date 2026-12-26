@@ -330,11 +330,14 @@ async fn executor_wraps_the_device_revocation_handlers() {
     .is_err());
 }
 
+/// One recorded run request: the id, the version and the optional data input.
+type RecordedCall = (String, String, Option<Value>);
+
 /// A stub connector runtime recording the requests it receives — proves the
 /// executor seam without pulling the JS runtime into the kernel tests.
 #[derive(Clone, Default)]
 struct StubConnectors {
-    calls: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    calls: Arc<std::sync::Mutex<Vec<RecordedCall>>>,
 }
 
 impl crate::service::ConnectorRuntimeHost for StubConnectors {
@@ -342,13 +345,14 @@ impl crate::service::ConnectorRuntimeHost for StubConnectors {
         &self,
         id: String,
         version: String,
+        input: Option<Value>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send>> {
         let calls = Arc::clone(&self.calls);
         Box::pin(async move {
             calls
                 .lock()
                 .expect("calls lock")
-                .push((id.clone(), version.clone()));
+                .push((id.clone(), version.clone(), input));
             Ok(json!({ "ran": id, "version": version }))
         })
     }
@@ -396,7 +400,27 @@ async fn executor_delegates_connector_run_to_the_host_wired_runtime() {
     assert_eq!(value, json!({ "ran": "hello", "version": "0.1.0" }));
     assert_eq!(
         stub.calls.lock().expect("calls lock").as_slice(),
-        &[("hello".to_string(), "0.1.0".to_string())]
+        &[("hello".to_string(), "0.1.0".to_string(), None)]
+    );
+
+    // The optional data input is forwarded to the host runtime verbatim.
+    let input = json!({ "fileName": "workouts.csv", "text": "run,1500" });
+    let value = exec(
+        "connectors.run".to_string(),
+        MgmtParamsWire {
+            input: Some(input.clone()),
+            ..connector_params("hello", "0.1.0")
+        },
+    )
+    .await
+    .expect("the wired runtime executes with input");
+    assert_eq!(value, json!({ "ran": "hello", "version": "0.1.0" }));
+    assert_eq!(
+        stub.calls.lock().expect("calls lock").as_slice(),
+        &[
+            ("hello".to_string(), "0.1.0".to_string(), None),
+            ("hello".to_string(), "0.1.0".to_string(), Some(input))
+        ]
     );
 
     // The bridge still refuses what the parameter matrix refuses on the
