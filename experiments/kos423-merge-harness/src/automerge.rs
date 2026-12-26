@@ -1,6 +1,6 @@
 use crate::{checklist_ids, cortex_fixture, proposal_matches};
 use automerge::{
-    transaction::Transactable, AutoCommit, ObjId, ObjType, ReadDoc, ScalarValue, ROOT,
+    transaction::Transactable, AutoCommit, Change, ObjId, ObjType, ReadDoc, ScalarValue, ROOT,
 };
 
 fn auto_seed() -> (AutoCommit, ObjId, ObjId, ObjId, ObjId, ObjId) {
@@ -53,6 +53,10 @@ fn auto_seed() -> (AutoCommit, ObjId, ObjId, ObjId, ObjId, ObjId) {
 
 pub(crate) fn run() {
     let (mut base, _task, props, checklist, content, project) = auto_seed();
+    // Addendum measurement (a): Automerge BLOB size for the fixture-shaped object
+    // vs the canonical JSON bytes of the same fixture.
+    let blob_bytes = base.save().len();
+    let canonical_json_bytes = serde_json::to_vec(&cortex_fixture()).unwrap().len();
     let base_heads = base.get_heads();
     let mut a = base.fork();
     let mut b = base.fork();
@@ -155,13 +159,94 @@ pub(crate) fn run() {
             "automerge version={} bytes={} priority_variants={} title_variants={} text={:?} ",
             "checklist_len={} deleted_with_updated_project_name=true dangling_project_link=true ",
             "base_revision_readable=true order_converged=true duplicate_merge=ok roundtrip=ok ",
-            "stale_conflict_token_rejected=true"
+            "stale_conflict_token_rejected=true blob_bytes={} canonical_json_bytes={}"
         ),
         "0.12.0",
         bytes.len(),
         priority_conflicts,
         title_conflicts,
         merged_text,
-        loaded.length(&checklist)
+        loaded.length(&checklist),
+        blob_bytes,
+        canonical_json_bytes
+    );
+    causal_transport_probe();
+}
+
+/// Addendum measurement (b): what it costs to carry Automerge `changes` over the
+/// existing iroh transport. In 0.12 `apply_changes` does not reject out-of-order
+/// changes: they wait in the document's internal change queue and apply once
+/// their deps arrive, and `save()` persists the orphans (retain_orphans=true by
+/// default). This probe measures that behavior, so the remaining app-level sync
+/// code is dependency negotiation (have_deps/head exchange), not buffering.
+fn causal_transport_probe() {
+    let (mut base, _task, props, ..) = auto_seed();
+    let base_heads = base.get_heads();
+
+    let mut a = base.fork();
+    a.put(&props, "priority", "high").unwrap();
+    a.commit();
+    let changes_a = a.get_changes(&base_heads);
+
+    let mut b = a.fork();
+    b.put(&props, "priority", "urgent").unwrap();
+    b.commit();
+    let changes_b = b.get_changes(&a.get_heads());
+    assert_eq!(changes_a.len(), 1);
+    assert_eq!(changes_b.len(), 1);
+
+    // Transport payload = raw change bytes, shippable over the existing iroh link.
+    let wire: Vec<Vec<u8>> = changes_a
+        .iter()
+        .chain(changes_b.iter())
+        .map(|c| c.raw_bytes().to_vec())
+        .collect();
+    let wire_bytes: usize = wire.iter().map(Vec::len).sum();
+
+    // Out-of-order delivery: B depends on A. 0.12 queues B instead of failing.
+    let mut receiver = base.fork();
+    let change_b = Change::from_bytes(wire[1].clone()).unwrap();
+    receiver.apply_changes([change_b]).unwrap();
+    assert_eq!(
+        receiver.get_heads(),
+        base_heads,
+        "B waits in the internal queue, not applied yet"
+    );
+    // When A arrives, the queued B applies too: no app-level buffer needed.
+    let change_a = Change::from_bytes(wire[0].clone()).unwrap();
+    receiver.apply_changes([change_a]).unwrap();
+    assert_eq!(receiver.get_heads(), b.get_heads());
+    assert_eq!(
+        receiver
+            .get(&props, "priority")
+            .unwrap()
+            .unwrap()
+            .0
+            .as_str(),
+        Some("urgent")
+    );
+
+    // The orphan queue survives a save/load restart (retain_orphans=true default).
+    let mut restarted = base.fork();
+    restarted
+        .apply_changes([Change::from_bytes(wire[1].clone()).unwrap()])
+        .unwrap();
+    let saved = restarted.save();
+    let mut loaded = AutoCommit::load(&saved).unwrap();
+    loaded
+        .apply_changes([Change::from_bytes(wire[0].clone()).unwrap()])
+        .unwrap();
+    assert_eq!(
+        loaded.get_heads(),
+        b.get_heads(),
+        "queued orphan survived save/load"
+    );
+
+    println!(
+        concat!(
+            "automerge transport: wire_bytes={} out_of_order=queued_internally ",
+            "app_buffer_lines=0 orphan_survives_save_load=true converged=true"
+        ),
+        wire_bytes
     );
 }
