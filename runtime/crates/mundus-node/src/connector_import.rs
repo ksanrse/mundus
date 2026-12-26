@@ -1,5 +1,5 @@
-//! Streaming-import session manager (contract v3) — the target side of
-//! `connectors.import.*`.
+//! Streaming-import session manager (contract v4, variant B) — the target
+//! side of `connectors.import.*`.
 //!
 //! One import session per `importId`, opened by `begin` against a package
 //! ALREADY INSTALLED on this node (run-by-id-and-version: integrity
@@ -8,8 +8,18 @@
 //! spool file (the 512 MiB cap bounds the spool, not memory) and fed to
 //! ONE persisted QuickJS VM per session — see [`crate::connector_import_vm`]
 //! for the windowed VM feed and the fixed Host→VM call shape
-//! `main({stream:{seq, text, done, fileName, totalBytes}})`. The final
-//! `finish` call carries `done:true` and answers the entry's own result.
+//! `main({stream:{seq, text, done, fileName, totalBytes}})`.
+//!
+//! Variant B splits the import into two phases. Phase 1 (stream windows):
+//! the entry parses rows incrementally and stages per-row records
+//! `{seq, identityKey, payload}` through `mundus.import.stage` into the
+//! session's stage spool ([`stage`]) — VM memory stays O(carry + one row).
+//! Phase 2 (at `finish`, host-side, outside the VM call): the host groups
+//! the staged records by `identityKey` and drives the same VM with group
+//! windows, then publishes the resolved upserts with ONE atomic
+//! `objects.upsert.batch` call ([`publish`]). An entry that never stages
+//! keeps the legacy path: its direct `mundus.objects.upsert` writes happen
+//! during the windows and `finish` answers its done result verbatim.
 //!
 //! Data only crosses the channel: window text, a file-name label and byte
 //! counters — never code bytes or filesystem paths. Limits (enforced on
@@ -18,9 +28,10 @@
 //! and a bound on concurrent receiving sessions so a paired origin cannot
 //! exhaust threads/VMs. Acks are idempotent per seq (a re-send is a
 //! no-op); a seq ahead of `nextSeq` is refused so the manager resends
-//! from `status`'s `nextSeq`. The temp spool is cleaned on finish, cancel,
-//! TTL sweep and VM failure. Manifest permissions are armed at begin
-//! (pre-host, exactly like a run) and gate every SDK call in every window.
+//! from `status`'s `nextSeq`. The temp spools (`.part`, `.stage.jsonl`,
+//! `.publish.jsonl`) are cleaned on finish, cancel, TTL sweep and VM
+//! failure. Manifest permissions are armed at begin (pre-host, exactly
+//! like a run) and gate every SDK call in every window.
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
@@ -40,9 +51,19 @@ use domain::sync_contracts::wire::{
     validate_import_total_bytes, CONNECTOR_IMPORT_SESSION_TTL_SECS, CONNECTOR_IMPORT_WINDOW_BYTES,
 };
 
-use crate::connector_import_vm::{vm_thread, WindowRequest};
+use crate::connector_import_vm::{feed_window, vm_thread, VmCall};
 use crate::connectors::load_for_version;
 use crate::host::MundusCoreHost;
+
+use stage::ImportStageSink;
+
+#[path = "connector_import_publish.rs"]
+mod publish;
+#[path = "connector_import_stage.rs"]
+pub(crate) mod stage;
+
+pub use publish::BatchPublisher;
+pub(crate) use publish::KernelBatchPublisher;
 
 /// The bound on concurrent RECEIVING import sessions per node — a
 /// host-side safety bound so a paired origin cannot spawn unbounded VM
@@ -69,7 +90,7 @@ impl SessionState {
 
 /// The mutable session bookkeeping, behind its own lock so status reads
 /// never wait on a window feed.
-struct SessionMeta {
+pub(crate) struct SessionMeta {
     state: SessionState,
     received_bytes: u64,
     next_seq: u64,
@@ -77,19 +98,25 @@ struct SessionMeta {
 }
 
 /// One import session.
-struct ImportSession {
-    meta: Mutex<SessionMeta>,
-    spool_path: PathBuf,
-    spool: Mutex<File>,
-    /// The window channel to the persisted VM thread; `None` once the
+pub(crate) struct ImportSession {
+    pub(crate) meta: Mutex<SessionMeta>,
+    pub(crate) spool_path: PathBuf,
+    pub(crate) spool: Mutex<File>,
+    /// The phase-1 stage spool: per-row records appended by the session
+    /// VM's `mundus.import.stage` calls, read back by phase 2 at finish.
+    pub(crate) stage_sink: Arc<ImportStageSink>,
+    /// The phase-2 publish spool: one line per group outcome, published
+    /// with one atomic batch call after all groups.
+    pub(crate) publish_path: PathBuf,
+    /// The call channel to the persisted VM thread; `None` once the
     /// session is finished, cancelled or swept (dropping the sender ends
     /// the thread).
-    vm_tx: Mutex<Option<std::sync::mpsc::Sender<WindowRequest>>>,
+    pub(crate) vm_tx: Mutex<Option<std::sync::mpsc::Sender<VmCall>>>,
     /// Serializes the ops that mutate the session (chunk/finish/cancel) so
     /// seq bookkeeping stays consistent under concurrent requests.
-    op_lock: AsyncMutex<()>,
-    file_name: String,
-    total_bytes: u64,
+    pub(crate) op_lock: AsyncMutex<()>,
+    pub(crate) file_name: String,
+    pub(crate) total_bytes: u64,
 }
 
 /// The target-side import session manager, owned by
@@ -100,6 +127,9 @@ pub(crate) struct ImportSessionManager {
     installer: ConnectorInstaller,
     host: Weak<MundusCoreHost>,
     ttl: Duration,
+    /// The atomic batch publish seam — the real kernel call in production,
+    /// a mock in tests until the kernel branch merges.
+    batch_publisher: Arc<dyn BatchPublisher>,
     sessions: Mutex<HashMap<String, Arc<ImportSession>>>,
     next_id: AtomicU64,
 }
@@ -126,11 +156,46 @@ impl ImportSessionManager {
         host: &Arc<MundusCoreHost>,
         ttl: Duration,
     ) -> Self {
+        Self::with_ttl_and_batch_publisher(
+            data_dir,
+            installer,
+            host,
+            ttl,
+            Arc::new(KernelBatchPublisher),
+        )
+    }
+
+    /// The manager with an explicit batch publisher — the seam tests use to
+    /// mock the kernel's `objects.upsert.batch` until the kernel branch
+    /// merges; production wiring uses [`ImportSessionManager::new`].
+    pub(crate) fn with_batch_publisher(
+        data_dir: &Path,
+        installer: ConnectorInstaller,
+        host: &Arc<MundusCoreHost>,
+        batch_publisher: Arc<dyn BatchPublisher>,
+    ) -> Self {
+        Self::with_ttl_and_batch_publisher(
+            data_dir,
+            installer,
+            host,
+            Duration::from_secs(CONNECTOR_IMPORT_SESSION_TTL_SECS),
+            batch_publisher,
+        )
+    }
+
+    fn with_ttl_and_batch_publisher(
+        data_dir: &Path,
+        installer: ConnectorInstaller,
+        host: &Arc<MundusCoreHost>,
+        ttl: Duration,
+        batch_publisher: Arc<dyn BatchPublisher>,
+    ) -> Self {
         Self {
             data_dir: data_dir.to_path_buf(),
             installer,
             host: Arc::downgrade(host),
             ttl,
+            batch_publisher,
             sessions: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(0),
         }
@@ -158,10 +223,13 @@ impl ImportSessionManager {
             .ok_or_else(|| format!("import session {import_id:?} is not found"))
     }
 
-    /// Drop the VM thread and delete the temp spool of one session.
+    /// Drop the VM thread and delete ALL of the session's temp spools
+    /// (`.part`, `.stage.jsonl`, `.publish.jsonl`).
     fn cleanup_session(session: &ImportSession) {
         session.vm_tx.lock().expect("vm lock").take();
         let _ = std::fs::remove_file(&session.spool_path);
+        let _ = std::fs::remove_file(session.stage_sink.path());
+        let _ = std::fs::remove_file(&session.publish_path);
     }
 
     fn remove_session(&self, import_id: &str, session: &Arc<ImportSession>) {
@@ -173,7 +241,7 @@ impl ImportSessionManager {
     }
 
     /// Lazy TTL sweep: sessions idle longer than the TTL lose their VM
-    /// thread and temp spool. Runs at the start of every op, so no
+    /// thread and temp spools. Runs at the start of every op, so no
     /// background task is needed.
     fn sweep_expired(&self) {
         let expired: Vec<Arc<ImportSession>> = {
@@ -244,11 +312,15 @@ impl ImportSessionManager {
             .create_new(true)
             .open(&spool_path)
             .map_err(|error| format!("import spool file: {error}"))?;
+        let stage_sink = Arc::new(ImportStageSink::new(
+            spool_dir.join(format!("{import_id}.stage.jsonl")),
+        ));
+        let publish_path = spool_dir.join(format!("{import_id}.publish.jsonl"));
 
         // One persisted QuickJS VM per importId, on its own thread (the VM
         // is !Send). The thread evaluates the entry once and answers the
         // init result so begin refuses a broken entry up front.
-        let (tx, rx) = std::sync::mpsc::channel::<WindowRequest>();
+        let (tx, rx) = std::sync::mpsc::channel::<VmCall>();
         let (init_tx, init_rx) = oneshot::channel();
         let entry_source = loaded.entry_source.clone();
         let manifest = loaded.manifest.clone();
@@ -256,7 +328,18 @@ impl ImportSessionManager {
         // The thread takes the host WEAKLY — an active session must not pin
         // the host's unique-ownership shutdown.
         let weak_host = Arc::downgrade(&host);
-        thread::spawn(move || vm_thread(entry_source, manifest, weak_host, handle, rx, init_tx));
+        let thread_sink = Arc::clone(&stage_sink);
+        thread::spawn(move || {
+            vm_thread(
+                entry_source,
+                manifest,
+                weak_host,
+                handle,
+                thread_sink,
+                rx,
+                init_tx,
+            )
+        });
         match init_rx.await {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
@@ -280,6 +363,8 @@ impl ImportSessionManager {
             }),
             spool_path,
             spool: Mutex::new(spool),
+            stage_sink,
+            publish_path,
             vm_tx: Mutex::new(Some(tx)),
             op_lock: AsyncMutex::new(()),
             file_name,
@@ -293,42 +378,6 @@ impl ImportSessionManager {
             "importId": import_id,
             "windowBytes": CONNECTOR_IMPORT_WINDOW_BYTES,
         }))
-    }
-
-    /// Feed one window to the session's persisted VM and await the entry's
-    /// answer for that window.
-    async fn feed_window(
-        &self,
-        import_id: &str,
-        session: &Arc<ImportSession>,
-        seq: u64,
-        text: String,
-        done: bool,
-    ) -> Result<Value, String> {
-        let (reply_tx, reply_rx) = oneshot::channel();
-        let request = WindowRequest {
-            seq,
-            text,
-            done,
-            file_name: session.file_name.clone(),
-            total_bytes: session.total_bytes,
-            reply: reply_tx,
-        };
-        let sent = session
-            .vm_tx
-            .lock()
-            .expect("vm lock")
-            .as_ref()
-            .map(|tx| tx.send(request));
-        match sent {
-            Some(Ok(())) => {}
-            _ => {
-                return Err(format!("import session {import_id:?} VM is not running"));
-            }
-        }
-        reply_rx
-            .await
-            .map_err(|_| format!("import session {import_id:?} VM thread dropped the reply"))?
     }
 
     /// `connectors.import.chunk`: apply one data window. Idempotent per
@@ -382,10 +431,7 @@ impl ImportSessionManager {
                 .and_then(|()| spool.flush())
                 .map_err(|error| format!("import spool write failed: {error}"))?;
         }
-        if let Err(message) = self
-            .feed_window(&import_id, &session, seq, text.clone(), false)
-            .await
-        {
+        if let Err(message) = feed_window(&session, &import_id, seq, text.clone(), false).await {
             self.remove_session(&import_id, &session);
             return Err(message);
         }
@@ -396,62 +442,17 @@ impl ImportSessionManager {
         Ok(json!({ "ack": seq, "receivedBytes": meta.received_bytes }))
     }
 
-    /// `connectors.import.finish`: the final `done:true` window call;
-    /// answers the entry's own result. The spool is cleaned and the VM
-    /// dropped; the record stays (state `finished`) until the TTL so
-    /// `status` can still answer. A finish whose received bytes do not
-    /// equal the declared totalBytes is a truncated transfer: refused
-    /// fail-closed like a failed window feed (VM dropped, spool deleted,
-    /// record removed), so a partial file is never published as complete.
+    /// `connectors.import.finish`: the Unit-1 truncation gate, the final
+    /// `done:true` window call, then phase 2 + the atomic publish — or the
+    /// legacy verbatim answer when the entry never staged. Implemented in
+    /// [`publish`] to keep this file under the size gate; the session record
+    /// stays (state `finished`) until the TTL so `status` can still answer.
     pub(crate) async fn finish(&self, import_id: String) -> Result<Value, String> {
-        validate_import_id(&import_id)?;
-        self.sweep_expired();
-        let session = self.session(&import_id)?;
-        let _guard = session.op_lock.lock().await;
-        let seq = {
-            let meta = session.meta.lock().expect("meta lock");
-            match meta.state {
-                SessionState::Receiving => {}
-                other => {
-                    return Err(format!(
-                        "import session {import_id:?} is already {}",
-                        other.as_str()
-                    ))
-                }
-            }
-            if meta.received_bytes != session.total_bytes {
-                // Equality is the right check: chunk refuses anything beyond
-                // total_bytes, so received can only ever be short here.
-                let received = meta.received_bytes;
-                let declared = session.total_bytes;
-                drop(meta);
-                self.remove_session(&import_id, &session);
-                return Err(format!(
-                    "import session {import_id:?} truncated: received {received} \
-                     of {declared} declared bytes"
-                ));
-            }
-            meta.next_seq
-        };
-        let result = match self
-            .feed_window(&import_id, &session, seq, String::new(), true)
-            .await
-        {
-            Ok(value) => value,
-            Err(message) => {
-                self.remove_session(&import_id, &session);
-                return Err(message);
-            }
-        };
-        Self::cleanup_session(&session);
-        let mut meta = session.meta.lock().expect("meta lock");
-        meta.state = SessionState::Finished;
-        meta.last_activity = Instant::now();
-        Ok(result)
+        publish::finish(self, import_id).await
     }
 
     /// `connectors.import.cancel`: abort the session, drop the VM and
-    /// delete the spool; answers `{cancelled: true}`.
+    /// delete every spool; answers `{cancelled: true}`.
     pub(crate) async fn cancel(&self, import_id: String) -> Result<Value, String> {
         validate_import_id(&import_id)?;
         self.sweep_expired();

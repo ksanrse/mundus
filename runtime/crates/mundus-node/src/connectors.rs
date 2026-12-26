@@ -48,6 +48,8 @@ use hyper::StatusCode;
 use mundus_connectors::{ConnectorInstaller, ConnectorVm, HostOps, LoadedConnector, VmLimits};
 use serde_json::{json, Value};
 
+use crate::connector_import::stage::ImportStageSink;
+use crate::connector_import::BatchPublisher;
 use crate::host::MundusCoreHost;
 use crate::routes::{internal, string_field, RouteError};
 
@@ -90,6 +92,10 @@ pub(crate) fn route_for_path(path: &str) -> Option<ConnectorsOp> {
 pub(crate) struct NodeConnectorHost {
     mundus_core: Weak<MundusCoreHost>,
     handle: tokio::runtime::Handle,
+    /// The import session's stage spool — `Some` only for the persisted VM
+    /// of a streaming-import session; one-shot runs have no stage sink and
+    /// `mundus.import.stage` is not even exposed in their prelude.
+    stage_sink: Option<Arc<ImportStageSink>>,
 }
 
 impl NodeConnectorHost {
@@ -97,6 +103,21 @@ impl NodeConnectorHost {
         Self {
             mundus_core: Arc::downgrade(mundus_core),
             handle,
+            stage_sink: None,
+        }
+    }
+
+    /// The host bridge of a streaming-import session VM: `mundus.import.stage`
+    /// appends per-row records to the session's stage spool.
+    pub(crate) fn with_import_stage(
+        mundus_core: &Arc<MundusCoreHost>,
+        handle: tokio::runtime::Handle,
+        stage_sink: Arc<ImportStageSink>,
+    ) -> Self {
+        Self {
+            mundus_core: Arc::downgrade(mundus_core),
+            handle,
+            stage_sink: Some(stage_sink),
         }
     }
 
@@ -119,6 +140,18 @@ impl HostOps for NodeConnectorHost {
         // envelope before dispatch.
         let host = self.host()?;
         crate::connector_writes::dispatch_write(&host, &self.handle, operation, params)
+    }
+
+    fn call_import_stage(&self, operation: &str, params: Value) -> Result<Value, String> {
+        // Staging is a host-side spool append, NOT a store write: the sync
+        // version does not move. Records are domain-validated at publish
+        // time, when the host builds the batch envelopes.
+        let sink = self.stage_sink.as_ref().ok_or_else(|| {
+            format!("operation {operation:?} is only available inside an import session")
+        })?;
+        let records = crate::connector_import::stage::records_from_params(&params)?;
+        let staged = sink.append_records(&records)?;
+        Ok(json!({ "ok": true, "staged": staged }))
     }
 }
 
@@ -150,6 +183,30 @@ impl NodeConnectorsRuntime {
                 installer.clone(),
                 host,
             )),
+            installer,
+            host: Arc::downgrade(host),
+        })
+    }
+
+    /// The runtime with an explicit batch publisher — the seam tests use to
+    /// mock the kernel's `objects.upsert.batch` (implemented on the parallel
+    /// kernel branch) until the branches merge; production wiring uses
+    /// [`NodeConnectorsRuntime::new`].
+    pub fn with_batch_publisher(
+        data_dir: &Path,
+        host: &Arc<MundusCoreHost>,
+        batch_publisher: Arc<dyn BatchPublisher>,
+    ) -> Arc<Self> {
+        let installer = ConnectorInstaller::new(data_dir);
+        Arc::new(Self {
+            imports: Arc::new(
+                crate::connector_import::ImportSessionManager::with_batch_publisher(
+                    data_dir,
+                    installer.clone(),
+                    host,
+                    batch_publisher,
+                ),
+            ),
             installer,
             host: Arc::downgrade(host),
         })

@@ -10,11 +10,18 @@ use crate::connector_writes::support::{
 };
 use domain::sync_contracts::wire::CONNECTOR_IMPORT_TOTAL_BYTES_CAP;
 
-/// The finish all-or-nothing gate's tests live in their own file (the
-/// file-size rule): `finish_tests` below is a child module, so `use super::*`
-/// there sees every helper in this file.
+// Test files live apart (the file-size rule); each is a child module, so
+// `use super::*` there sees every helper in this file.
 #[path = "connector_import_finish_tests.rs"]
 mod finish_tests;
+#[path = "connector_import_publish_answer_tests.rs"]
+mod publish_answer_tests;
+#[path = "connector_import_publish_support.rs"]
+mod publish_support;
+#[path = "connector_import_publish_tests.rs"]
+mod publish_tests;
+#[path = "connector_import_stage_tests.rs"]
+mod stage_tests;
 
 /// A streaming entry: keeps the parse carry in VM globals across windows,
 /// upserts one `core.workout` per completed row through the

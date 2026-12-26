@@ -7,11 +7,18 @@
 
 mod remote_shared;
 
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+
+use mundus_node::connector_import::BatchPublisher;
+use mundus_node::host::MundusCoreHost;
 use remote_shared::{
-    import_begin_params, import_chunk_params, import_session_params, import_spool_file, pair,
-    windows, write_fixture_package, TestNode, MEASURE_ENTRY,
+    import_begin_params, import_chunk_params, import_publish_file, import_session_params,
+    import_spool_file, import_stage_file, pair, windows, write_fixture_package, TestNode,
+    MEASURE_ENTRY,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn streaming_import_refusals_fail_closed() {
@@ -304,6 +311,176 @@ async fn streaming_import_cancel_and_resume_from_status() {
         json!(10),
         "the resumed import counts every row exactly once: {finished}"
     );
+
+    node_a.shutdown().await;
+    node_b.shutdown().await;
+}
+
+/// The mock batch publisher on the target: records every call's wire
+/// elements and answers per the kernel contract (PR #412).
+#[derive(Default)]
+struct MockBatchPublisher {
+    calls: Mutex<Vec<Vec<Value>>>,
+}
+
+impl BatchPublisher for MockBatchPublisher {
+    fn publish_batch<'a>(
+        &'a self,
+        _host: &'a Arc<MundusCoreHost>,
+        objects: Vec<Value>,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>> {
+        Box::pin(async move {
+            let applied = objects.len() as u64;
+            self.calls.lock().expect("calls lock").push(objects);
+            Ok(json!({ "ok": true, "applied": applied }))
+        })
+    }
+}
+
+/// A staging entry (variant B): phase 1 stages one record per row, phase 2
+/// builds one upsert per identity group on the group's done window.
+const STAGING_ENTRY: &str = r#"var carry = "";
+var rowSeq = 0;
+var groupRows = [];
+function main(input) {
+  if (input.stream) {
+    var s = input.stream;
+    carry += s.text;
+    var lines = carry.split("\n");
+    carry = lines.pop();
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (line.length === 0) { continue; }
+      var cols = line.split(",");
+      mundus.import.stage({
+        seq: rowSeq,
+        identityKey: cols[0] + "|" + cols[1],
+        payload: { activity: cols[0], startedAt: cols[1], durationSec: Number(cols[2]) },
+      });
+      rowSeq += 1;
+    }
+    if (s.done) {
+      carry = "";
+      return { ok: true, counts: { rows: rowSeq } };
+    }
+    return { ok: true, seq: s.seq };
+  }
+  if (input.group) {
+    var g = input.group;
+    groupRows = groupRows.concat(g.rows);
+    if (!g.done) { return { ok: true }; }
+    var first = groupRows[0];
+    var total = 0;
+    for (var i = 0; i < groupRows.length; i++) { total += groupRows[i].durationSec; }
+    var id = "w-" + g.identityKey.replace(/[^a-z0-9]/gi, "-");
+    var item = { id: id, identityKey: g.identityKey, rows: groupRows.length };
+    groupRows = [];
+    return {
+      ok: true,
+      decision: "create",
+      upsert: {
+        id: id,
+        typeId: "core.workout",
+        title: first.activity,
+        props: {
+          activity: first.activity,
+          startedAt: first.startedAt,
+          durationSec: total,
+          source: "remote-stage-test",
+          sourceId: id,
+        },
+      },
+      item: item,
+    };
+  }
+  return { ok: false };
+}
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn staged_import_publishes_one_atomic_batch_at_finish_over_the_wire() {
+    let node_a = TestNode::open("device-a").await;
+    let publisher = Arc::new(MockBatchPublisher::default());
+    let node_b = TestNode::open_with_batch_publisher("device-b", publisher.clone()).await;
+    let package = write_fixture_package(
+        &node_b,
+        "stager",
+        "1.0.0",
+        STAGING_ENTRY,
+        &["objects.upsert"],
+    );
+    node_b
+        .runtime
+        .install(&package)
+        .expect("install stager on B");
+    pair(&node_a, &node_b).await;
+
+    let text = "run,2026-03-01T10:00:00.000Z,100\nswim,2026-03-02T08:00:00.000Z,200\n";
+    let begun = node_a
+        .node_op(
+            &node_b,
+            "connectors.import.begin",
+            import_begin_params("stager", "1.0.0", "w.csv", text.len()),
+        )
+        .await;
+    assert_eq!(begun["ok"], json!(true), "{begun}");
+    let import_id = begun["payload"]["importId"]
+        .as_str()
+        .expect("import id")
+        .to_string();
+
+    let chunked = node_a
+        .node_op(
+            &node_b,
+            "connectors.import.chunk",
+            import_chunk_params(&import_id, 0, text),
+        )
+        .await;
+    assert_eq!(chunked["ok"], json!(true), "{chunked}");
+    // The stage spool exists on the target while receiving; nothing has
+    // published yet.
+    assert!(import_stage_file(&node_b, &import_id).exists());
+    assert!(publisher.calls.lock().expect("calls lock").is_empty());
+
+    let finished = node_a
+        .node_op(
+            &node_b,
+            "connectors.import.finish",
+            import_session_params(&import_id),
+        )
+        .await;
+    assert_eq!(finished["ok"], json!(true), "{finished}");
+    let payload = &finished["payload"];
+    assert_eq!(payload["ok"], json!(true), "{payload}");
+    assert_eq!(payload["counts"]["rows"], json!(2), "{payload}");
+    assert_eq!(payload["counts"]["created"], json!(2), "{payload}");
+    assert_eq!(payload["applied"], json!(2), "{payload}");
+    assert_eq!(payload["totalItems"], json!(2), "{payload}");
+
+    // ONE atomic batch call on the target, both objects, wire shape
+    // {"object": <envelope>} per element.
+    let calls = publisher.calls.lock().expect("calls lock").clone();
+    assert_eq!(calls.len(), 1, "exactly one batch publish: {calls:?}");
+    assert_eq!(calls[0].len(), 2);
+    assert_eq!(
+        calls[0][0]["object"]["propsJson"]["activity"],
+        json!("run"),
+        "{calls:?}"
+    );
+    assert_eq!(
+        calls[0][0]["object"]["propsJson"]["durationSec"],
+        json!(100)
+    );
+    assert_eq!(
+        calls[0][1]["object"]["propsJson"]["activity"],
+        json!("swim"),
+        "{calls:?}"
+    );
+
+    // Every spool file is cleaned on the target after the finish.
+    assert!(!import_spool_file(&node_b, &import_id).exists());
+    assert!(!import_stage_file(&node_b, &import_id).exists());
+    assert!(!import_publish_file(&node_b, &import_id).exists());
 
     node_a.shutdown().await;
     node_b.shutdown().await;

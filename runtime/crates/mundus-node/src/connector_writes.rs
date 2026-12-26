@@ -42,8 +42,10 @@ pub(crate) fn dispatch_write(
 
 /// Validate the connector-facing write and build the kernel write envelope.
 /// The host owns `typeVersion` and the timestamps; the connector supplies
-/// only the domain payload.
-fn validated_workout_write(params: &Value) -> Result<Value, String> {
+/// only the domain payload. Shared by the single-write dispatch and the
+/// streaming-import publish path, which builds every batch envelope exactly
+/// this way before the one atomic `objects.upsert.batch` call.
+pub(crate) fn validated_workout_write(params: &Value) -> Result<Value, String> {
     let object = params
         .as_object()
         .ok_or_else(|| "write params must be a JSON object".to_string())?;
