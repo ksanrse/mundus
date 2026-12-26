@@ -167,6 +167,62 @@ pub(super) async fn upsert_object(
     Ok(json!(true))
 }
 
+/// `objects.upsert.batch`. Every envelope is validated and applied exactly
+/// like a single `objects.upsert` write, but all of them share one
+/// caller-owned Store transaction: any failure rolls the whole batch back
+/// and the error names the envelope index and object id. Envelopes apply in
+/// order, so a repeated object id lands sequentially and the last one wins.
+/// `core.task` writes keep their single-upsert task path and are refused by
+/// the shared store validation. Answers `{ok: true, applied: N}`.
+pub(super) async fn upsert_objects_batch(
+    state: &Arc<ServiceState>,
+    objects: Vec<crate::service::ObjectUpsertEnvelope>,
+) -> Result<Value, String> {
+    if objects.is_empty() {
+        return Ok(json!({ "ok": true, "applied": 0 }));
+    }
+    let applied = objects.len();
+    let items = objects
+        .into_iter()
+        .map(
+            |envelope| ::store::object_upsert_batch::LocalObjectUpsertBatchItem {
+                write: ::store::object_mutation::LocalObjectUpsert {
+                    object: envelope.object,
+                    expected_snapshot: envelope.expected_snapshot,
+                    device_id: local_write_device_id(envelope.device_id),
+                },
+                operation_id: envelope.operation_id,
+            },
+        )
+        .collect::<Vec<_>>();
+    let outcomes = get_db_handle(state)?
+        .submit_local_object_upsert_batch(
+            db::CommandContext::engine(),
+            ::store::object_upsert_batch::LocalObjectUpsertBatch { items },
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    for outcome in outcomes {
+        if outcome.replayed {
+            continue;
+        }
+        let object_id = outcome.value.id.clone();
+        let object_type_id = outcome.value.type_id.clone();
+        maybe_broadcast_local_change(state, outcome.value.entity).await;
+        emit_event(json!({
+            "event": "object_upserted",
+            "id": object_id,
+            "type_id": object_type_id,
+        }));
+        emit_event(crate::events::objects_changed(
+            &object_id,
+            Some(&object_type_id),
+            "upsert",
+        ));
+    }
+    Ok(json!({ "ok": true, "applied": applied }))
+}
+
 pub(super) async fn delete_object(
     state: &Arc<ServiceState>,
     id: String,

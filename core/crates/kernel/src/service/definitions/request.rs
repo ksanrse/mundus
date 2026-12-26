@@ -87,6 +87,9 @@ impl Request {
 mod names;
 #[cfg(test)]
 pub(crate) use names::{OPERATION_ALIASES, OPERATION_NAMES};
+#[path = "request/upsert_batch.rs"]
+mod upsert_batch;
+pub(crate) use upsert_batch::ObjectUpsertEnvelope;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
@@ -243,6 +246,14 @@ pub(crate) enum Request {
         #[serde(default)]
         device_id: Option<String>,
     },
+    /// Many objects, one transaction: an importer that publishes a whole
+    /// file cannot pay a commit per object. Each envelope is the single
+    /// `objects.upsert` shape and is validated exactly like one; the batch
+    /// is all-or-nothing and a failure names the envelope index and object
+    /// id. `core.task` writes keep their single-upsert task path and are
+    /// refused here. Answers `{ok: true, applied: N}`.
+    #[serde(rename = "objects.upsert.batch")]
+    UpsertObjectsBatch { objects: Vec<ObjectUpsertEnvelope> },
     #[serde(rename = "objects.delete")]
     DeleteObject {
         id: String,

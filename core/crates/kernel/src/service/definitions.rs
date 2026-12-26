@@ -81,7 +81,7 @@ pub(crate) use request::reject_unknown_parameters;
 pub(crate) use request::OPERATION_ALIASES;
 #[cfg(test)]
 pub(crate) use request::OPERATION_NAMES;
-pub(crate) use request::{DataVolumeScope, Request, SyncPolicyRuleInput};
+pub(crate) use request::{DataVolumeScope, ObjectUpsertEnvelope, Request, SyncPolicyRuleInput};
 
 #[path = "definitions/start_sync.rs"]
 mod start_sync;
