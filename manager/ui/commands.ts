@@ -92,6 +92,16 @@ export type CommandArgs = {
   node?: string;
   /** The exact package version a remote `connectors.run` press activates. */
   version?: string;
+  /** The streaming import session (contract v3 import.* ops). */
+  importId?: string;
+  /** The chunk sequence number (contract v3 `connectors.import.chunk`). */
+  seq?: number;
+  /** The whole file size in bytes (contract v3 `connectors.import.begin`). */
+  totalBytes?: number;
+  /** The picked file's name (contract v3 `connectors.import.begin`). */
+  fileName?: string;
+  /** One chunk's text (contract v3 `connectors.import.chunk`). */
+  text?: string;
 };
 
 export type Command = (name: string, args?: CommandArgs) => void;

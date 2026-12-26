@@ -3927,6 +3927,14 @@ function scalar(value) {
 * Same discipline as `nodesAsk.ts`: one ask in flight (single answer slot,
 * no nonce), arrivals detected against the slot's content at issue time,
 * honest timeout/stale labels. An install ok enqueues a list refresh.
+*
+* CONTRACT v3 (streaming import, owner command): the additive ops
+* `connectors.import.begin/chunk/finish/cancel/status` ride the same
+* machinery — the streaming controller (`connectorStream.ts`) drives them
+* one ask at a time through `askAndWait`, which resolves with the filed
+* answer via the listener registry below. DEPENDENCY, flagged in the PR:
+* the manager/src bridge ops for import.* (conn-bridge2, parallel slice)
+* are not on this branch yet; the UI sends the fixed wire shapes regardless.
 */
 const ASK_TIMEOUT_MS$1 = 2e4;
 const answers$1 = signal({});
@@ -3946,16 +3954,61 @@ function connectorAnswerFor(command, forId, node) {
 function activeConnectorAsk() {
 	return active$1();
 }
+const listeners = /* @__PURE__ */ new Map();
+/** Subscribe to the terminal answer filed under `key`; returns the
+* unsubscribe. Listeners hear ok, error, timeout and stale — never the
+* intermediate «loading». */
+function subscribeAnswer(key, listener) {
+	let set = listeners.get(key);
+	if (!set) listeners.set(key, set = /* @__PURE__ */ new Set());
+	set.add(listener);
+	return () => {
+		set.delete(listener);
+	};
+}
+function notify(key, answer) {
+	const set = listeners.get(key);
+	if (!set) return;
+	for (const listener of [...set]) listener(answer);
+}
+/** Filing recency per answer key — the result row uses it to show the
+* newest of a one-shot run answer and a streaming finish answer. */
+const recency = /* @__PURE__ */ new Map();
+let recencySeq = 0;
+function markFiled(key) {
+	recency.set(key, ++recencySeq);
+}
+/** How recently the answer under this key was filed (0 = never). */
+function answerRecency(command, forId, node) {
+	return recency.get(keyOf$1(command, forId, node)) ?? 0;
+}
+/** Enqueue one ask and resolve with its filed terminal answer — the
+* streaming controller's building block (begin/chunk/finish/cancel/status). */
+function askAndWait(ask) {
+	return new Promise((resolve) => {
+		const unsubscribe = subscribeAnswer(askKey$1(ask), (answer) => {
+			unsubscribe();
+			resolve(answer);
+		});
+		enqueue(ask);
+	});
+}
 /** Wire the dispatch. Idempotent per mount. */
 function initConnectors(sendFn) {
 	send$1 = sendFn;
 }
-/** Drop everything in flight; filed answers stay as the cache. */
+/** Drop everything in flight; filed answers stay as the cache. A pending
+* `askAndWait` resolves with an honest error instead of hanging. */
 function disposeConnectors() {
 	if (askTimer$1 !== null) {
 		clearTimeout(askTimer$1);
 		askTimer$1 = null;
 	}
+	const current = active$1();
+	if (current) notify(askKey$1(current), {
+		state: "error",
+		message: "раздел закрыт"
+	});
 	active$1.set(null);
 	queue$1.set([]);
 }
@@ -4012,10 +4065,9 @@ function fileArrival$1(state) {
 }
 function slotMatches$1(slot, ask) {
 	if (slot.command !== ask.command) return false;
-	if (ask.command === "connectors.run") {
-		if (slot.id && ask.id && slot.id !== ask.id) return false;
-		if (ask.node && slot.node && slot.node !== ask.node) return false;
-	}
+	if (ask.command === "connectors.run" && slot.id && ask.id && slot.id !== ask.id) return false;
+	if (ask.node && slot.node && slot.node !== ask.node) return false;
+	if (ask.importId && slot.importId && slot.importId !== ask.importId) return false;
 	return true;
 }
 function enqueueFollowUps(ask) {
@@ -4025,16 +4077,19 @@ function enqueueFollowUps(ask) {
 	queue$1.set([...queue$1(), followUp]);
 }
 function file$1(key, slot) {
+	const answer = slot.ok ? {
+		state: "ok",
+		data: slot.data
+	} : {
+		state: "error",
+		message: slot.error ?? "unknown control error"
+	};
 	answers$1.set({
 		...answers$1(),
-		[key]: slot.ok ? {
-			state: "ok",
-			data: slot.data
-		} : {
-			state: "error",
-			message: slot.error ?? "unknown control error"
-		}
+		[key]: answer
 	});
+	markFiled(key);
+	notify(key, answer);
 }
 function resolveActive$1() {
 	if (askTimer$1 !== null) {
@@ -4052,22 +4107,22 @@ function onAskTimeout$1() {
 	if (!current) return;
 	const key = askKey$1(current);
 	const slot = lastState$1?.connectorOp;
-	if (slot && slotMatches$1(slot, current)) {
-		if (JSON.stringify(slot) !== activeBaseline$1) file$1(key, slot);
-		else answers$1.set({
+	if (slot && slotMatches$1(slot, current) && JSON.stringify(slot) !== activeBaseline$1) file$1(key, slot);
+	else {
+		const answer = slot && slotMatches$1(slot, current) ? slot.ok ? {
+			state: "stale",
+			data: slot.data
+		} : {
+			state: "stale",
+			message: slot.error ?? "unknown control error"
+		} : { state: "timeout" };
+		answers$1.set({
 			...answers$1(),
-			[key]: slot.ok ? {
-				state: "stale",
-				data: slot.data
-			} : {
-				state: "stale",
-				message: slot.error ?? "unknown control error"
-			}
+			[key]: answer
 		});
-	} else answers$1.set({
-		...answers$1(),
-		[key]: { state: "timeout" }
-	});
+		markFiled(key);
+		notify(key, answer);
+	}
 	active$1.set(null);
 	pump$1();
 }
@@ -4090,32 +4145,25 @@ function pump$1() {
 //#endregion
 //#region connectorFiles.ts
 /**
-* The file a connector run eats, picked with the system's own picker and read
-* here in the UI — no sample input anywhere: a run either carries a real
-* file's content or does not happen.
+* The file a connector run eats, picked with the system's own picker.
+* CONTRACT v3 (streaming import): the picker NEVER reads the whole file —
+* it hands back a handle whose windows are read on demand through
+* `File.slice` (`readWindow`), so a 500 MiB export never buffers in the UI.
+* The one-shot path (small files, backward compat) reads through
+* `readAll`, itself a single `File.slice` read — `file.text()` whole-file is
+* never called anywhere.
 *
 * The picker sits behind `setConnectorFilePicker` so a headless test (or a
 * probe) substitutes a fake and no native dialog is ever opened off a
 * desktop. The production default is `Picker.pickFiles` from `nsh`.
 *
-* RUN INPUT CONTRACT v2 (orchestrator-fixed, reviewer-mandated): a local
-* run's `main(input)` receives `{fileName, text}` ONLY — the raw file content
-* as text (CSV text for hevy, export JSON text for huawei-health). The `id`
-* field is REMOVED from the contract everywhere: entries derive object ids
-* from the record's own identity digest ("hevy-workout-<digest>",
-* "huawei-health-workout-<digest>"), so a repeat import or an overlapping
-* export converges with no duplicates, and a rename cannot fork them.
-* `fileName` travels as METADATA only. Entries parse minimally in-entry
-* (CSV split / JSON.parse are small); full canonicalization (units,
-* named-month dates) remains a documented limitation of the in-node slice —
-* the Node CLI path keeps the full pipeline. The UI therefore sends raw text
-* and never pre-parses: a bad export file's parse failure comes back in the
-* run answer and the result row shows it honestly.
-*
-* A remote run carries the same `{fileName, text}` verbatim (contract v2
-* shape `{id, node, version, input?}`), data text only, 1 MiB at most — see
-* `pages/connectorRunState.ts` for the limit and `pages/connectorRemote.tsx`
-* for the rows.
+* RUN INPUT CONTRACT v2 (unchanged): a run's `main(input)` receives
+* `{fileName, text}` ONLY — raw file content as text, `fileName` as metadata;
+* entries derive object ids from the record's identity digest. The UI sends
+* raw text and never pre-parses: a bad export file's parse failure comes
+* back in the run answer and the result row shows it honestly. A streaming
+* import (contract v3) sends the same text window by window — see
+* `connectorStream.ts`.
 */
 /** Connectors whose picked file is a JSON document (picker filter + label
 * only — the UI never parses it; the entry does). */
@@ -4131,13 +4179,17 @@ const systemPick = async (filters) => {
 	}))[0];
 	if (!first) return null;
 	if (first.status !== "read" || !first.file) throw new Error(`Файл «${first.name}» слишком большой — выберите файл поменьше`);
+	const file = first.file;
 	return {
 		name: first.name,
-		text: await first.file.text()
+		size: first.size,
+		readWindow: async (offset, length) => new Uint8Array(await file.slice(offset, offset + length).arrayBuffer()),
+		readAll: () => file.slice(0, file.size).text()
 	};
 };
 let impl = systemPick;
-/** Open the system's picker for one file of the connector's kind. */
+/** Open the system's picker for one file of the connector's kind. The file
+* is NOT read here — only its handle is returned. */
 function pickConnectorFile(id) {
 	return impl(isJsonFile(id) ? [{
 		name: "JSON",
@@ -4147,15 +4199,20 @@ function pickConnectorFile(id) {
 		extensions: ["csv"]
 	}]);
 }
-/** The run input a picked file becomes: the raw content as text plus the
-* file name as metadata — `{fileName, text}` ONLY (contract v2: no `id`;
-* entries derive object ids from the record's identity digest). Raw — the
-* entry parses in-entry. */
-function fileInput(picked) {
+/** The run input a file's content becomes: `{fileName, text}` ONLY
+* (contract v2 — no `id`; entries derive object ids from the record's
+* identity digest). Raw — the entry parses in-entry. */
+function fileInput(fileName, text) {
 	return {
-		fileName: picked.name,
-		text: picked.text
+		fileName,
+		text
 	};
+}
+/** A byte count as a short human string («512 Б», «12,5 КБ», «1,2 МБ»). */
+function formatBytes(bytes) {
+	if (bytes < 1024) return `${bytes} Б`;
+	if (bytes < 1048576) return `${(bytes / 1024).toFixed(1).replace(".", ",")} КБ`;
+	return `${(bytes / 1048576).toFixed(1).replace(".", ",")} МБ`;
 }
 
 //#endregion
@@ -4253,32 +4310,29 @@ function shortJson(value) {
 * (connectorRun.tsx) and the remote rows (connectorRemote.tsx) share one
 * picked file and one error line instead of drifting apart.
 *
-* CONTRACT v2 (orchestrator-fixed): the run input is `{fileName, text}`
-* ONLY — the `id` field is removed everywhere; entries derive object ids
-* from the record's own identity digest, and `fileName` travels as metadata
-* only. A remote run carries the same `{fileName, text}` verbatim, with a
-* 1 MiB limit on the text — refused here with a clear error before anything
-* is sent.
+* CONTRACT v2 (run input): `{fileName, text}` ONLY — the `id` field is
+* removed everywhere; entries derive object ids from the record's identity
+* digest, and `fileName` travels as metadata only.
+*
+* CONTRACT v3 (streaming import): the picked file is an unread handle
+* (`PickedFile`) read through `File.slice` windows — see `connectorFiles.ts`
+* and `connectorStream.ts`. Size routing lives in the remote rows: up to
+* 1 MiB one-shot (backward compat), over 1 MiB streaming, over 512 MiB
+* refused.
 */
 /** The node each connector card runs on: `""` is the local node, else a
 * paired remote's device id. */
 const nodePick = signal({});
 /** The file picked per connector (shared by the local and the remote rows). */
 const pickedFiles = signal({});
-/** The honest refusal of a picked file (picker failure, size limit). */
+/** The honest refusal of a picked file (picker failure, size cap). */
 const pickErrors = signal({});
 /** The version draft per connector (a remote run); absent means the prefill
 * — the version the local list reported. */
 const versionDrafts = signal({});
-/** The relay contract's limit on the text a remote run carries: 1 MiB. */
-const REMOTE_TEXT_LIMIT_BYTES = 1048576;
-/** The honest refusal of a file too large for a remote run, else `null`. */
-function remoteTextRefusal(file) {
-	return new TextEncoder().encode(file.text).length > 1048576 ? `Файл «${file.name}» слишком большой для удалённого запуска: лимит 1 МБ` : null;
-}
 /** Pick a file for a connector through the (possibly faked) picker and store
-* it; a picker failure lands in the card's error line, honestly. Raw content
-* only — the entry parses in-entry, so nothing is refused here. */
+* its handle; a picker failure lands in the card's error line, honestly. The
+* file is NOT read here — windows are read on demand at send time. */
 async function pickFileFor(id) {
 	try {
 		const file = await pickConnectorFile(id);
@@ -4352,10 +4406,11 @@ function LocalImportRows(props) {
 	const runAns = () => connectorAnswerFor("connectors.run", id(), "");
 	const busy = () => activeConnectorAsk() !== null || runAns()?.state === "loading";
 	const json = () => isJsonFile(id());
-	const importFile = () => {
+	const importFile = async () => {
 		const file = picked();
 		if (!file) return;
-		runConnector(id(), fileInput(file));
+		const text = await file.readAll();
+		runConnector(id(), fileInput(file.name, text));
 	};
 	return [
 		component(CardRow, {
@@ -4418,16 +4473,21 @@ function LocalImportRows(props) {
 		})
 	];
 }
-/** The result row of one card: the run answer of the selected node, else the
-* install answer, else an honest «nothing yet». A ready/status answer (a
-* remote availability check) renders as a status line — never as import
-* counts. */
+/** The result row of one card: the newest of the one-shot run answer and the
+* streaming finish answer for the selected node (filing recency decides),
+* else the install answer, else an honest «nothing yet». A ready/status
+* answer (a remote availability check) renders as a status line — never as
+* import counts. */
 function ResultRow(props) {
 	const runAns = () => connectorAnswerFor("connectors.run", props.id, props.node);
+	const finishAns = () => connectorAnswerFor("connectors.import.finish", props.id, props.node);
 	const installAns = () => connectorAnswerFor("connectors.install", props.id);
 	const line = () => {
-		const run = runAns();
-		if (run) return runLine(run);
+		const runNewer = answerRecency("connectors.run", props.id, props.node) >= answerRecency("connectors.import.finish", props.id, props.node);
+		const preferred = runNewer ? runAns() : finishAns();
+		const fallback = runNewer ? finishAns() : runAns();
+		const chosen = preferred ?? fallback;
+		if (chosen) return runLine(chosen);
 		const install = installAns();
 		if (install) return installLine(install);
 		return "";
@@ -4443,6 +4503,282 @@ function ResultRow(props) {
 		get last() {
 			return props.last;
 		}
+	});
+}
+
+//#endregion
+//#region connectorStream.ts
+/**
+* CONTRACT v3 — STREAMING IMPORT (owner command), the Manager UI side.
+*
+* A remote import over the one-shot limit (1 MiB) streams through the additive
+* wire ops, one HTTP request per chunk, data text only: begin {node, id,
+* version, fileName, totalBytes} -> {importId, windowBytes}; chunk {node,
+* importId, seq, text} -> {ack, receivedBytes}; finish -> entry result;
+* cancel -> {cancelled}; status -> {state, receivedBytes, nextSeq}.
+*
+* The file is read through `File.slice` windows (`readWindow`) — never
+* `file.text()` whole-file — so memory stays bounded by ONE window (256 KiB
+* plus its decoded string), independent of file size, up to the 512 MiB spool
+* cap. Windows split at UTF-8 character boundaries (`safeWindowEnd`); record
+* boundaries inside the text are the entry's job.
+*
+* Progress = receivedBytes/totalBytes from the chunk acks. Cancel stops the
+* loop between chunks. After a disconnect the controller asks `import.status`
+* and re-sends from the target's `nextSeq` (idempotent acks make re-sends
+* safe), showing «возобновлено».
+*
+* DEPENDENCY, flagged in the PR: the manager/src bridge ops for import.*
+* (conn-bridge2, parallel slice) are not on this branch yet; the controller
+* sends the fixed wire shapes regardless and the rows show the refusal.
+*/
+/** The relay contract's per-message window: 256 KiB. */
+const WINDOW_BYTES = 262144;
+/** The target's disk spool cap per import: 512 MiB. */
+const TOTAL_CAP_BYTES = 536870912;
+/** The one-shot path keeps serving files up to this size (backward compat). */
+const ONE_SHOT_LIMIT_BYTES = 1048576;
+/** The live stream state per `${connectorId}@${node}`. */
+const streamStates = signal({});
+/** Cancel requests per stream key; the controller checks between chunks. */
+const cancelFlags = /* @__PURE__ */ new Map();
+const streamKey = (id, node) => `${id}@${node}`;
+function setState(key, patch) {
+	const current = streamStates()[key] ?? {
+		phase: "beginning",
+		receivedBytes: 0,
+		totalBytes: 0,
+		seq: 0,
+		resumed: false
+	};
+	streamStates.set({
+		...streamStates(),
+		[key]: {
+			...current,
+			...patch
+		}
+	});
+}
+/** Progress as a whole percent — floored, capped at 100. Pure. */
+function progressPercent(received, total) {
+	if (total <= 0) return 0;
+	return Math.min(100, Math.floor(received / total * 100));
+}
+/**
+* The largest prefix of `buf` that ends on a UTF-8 character boundary.
+* A window sliced at an arbitrary byte offset can cut a multi-byte
+* character; the trailing partial sequence is left for the next window (the
+* caller advances by the returned end, so no byte is lost or duplicated).
+* Pure — unit-tested without any file.
+*/
+function safeWindowEnd(buf) {
+	const n = buf.length;
+	if (n === 0) return 0;
+	const last = buf[n - 1];
+	if (last < 128) return n;
+	if ((last & 192) !== 128) return n - 1;
+	let lead = n - 1;
+	while (lead > 0 && (buf[lead] & 192) === 128) lead--;
+	const first = buf[lead];
+	if ((first & 192) === 128) return n;
+	return lead + (first < 224 ? 2 : first < 240 ? 3 : 4) <= n ? n : lead;
+}
+/** Read one window of the file as text, split at a UTF-8 character
+* boundary: the window's text and the byte offset the next window starts
+* at. Reads only `[offset, offset+windowBytes)` through `File.slice`. */
+async function readWindow(file, offset, windowBytes) {
+	const buf = await file.readWindow(offset, windowBytes);
+	let end = safeWindowEnd(buf);
+	if (end === 0 && buf.length > 0) end = buf.length;
+	return {
+		text: new TextDecoder().decode(buf.subarray(0, end)),
+		nextOffset: offset + end
+	};
+}
+function answerData(answer) {
+	if (answer.state !== "ok") return null;
+	const data = answer.data;
+	return data && typeof data === "object" ? data : null;
+}
+function answerError(answer) {
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "узел не ответил за 20 с";
+	if (answer.state === "stale") return answer.message ?? "нет свежего ответа";
+	return "передача не удалась";
+}
+/** Start a streaming import of `file` on the remote `node`: begin, then one
+* chunk ask per window (awaiting each ack), then finish. On a chunk failure
+* the controller asks `import.status` and resumes from the target's
+* `nextSeq`; on cancel it stops between chunks. */
+async function startStreamingImport(opts) {
+	const { node, id, version, file } = opts;
+	const key = streamKey(id, node);
+	cancelFlags.set(key, false);
+	if (file.size > 536870912) {
+		setState(key, {
+			phase: "error",
+			totalBytes: file.size,
+			message: "Файл слишком большой: лимит 512 МБ"
+		});
+		return;
+	}
+	setState(key, {
+		phase: "beginning",
+		receivedBytes: 0,
+		totalBytes: file.size,
+		seq: 0,
+		resumed: false,
+		importId: void 0,
+		message: void 0
+	});
+	const begin = await askAndWait({
+		command: "connectors.import.begin",
+		node,
+		id,
+		version,
+		fileName: file.name,
+		totalBytes: file.size,
+		forId: id
+	});
+	const beginData = answerData(begin);
+	const importId = typeof beginData?.importId === "string" ? beginData.importId : "";
+	if (!importId) {
+		setState(key, {
+			phase: "error",
+			message: answerError(begin)
+		});
+		return;
+	}
+	const answeredWindow = typeof beginData?.windowBytes === "number" ? beginData.windowBytes : WINDOW_BYTES;
+	const windowBytes = Math.max(4, Math.min(answeredWindow, WINDOW_BYTES));
+	setState(key, {
+		phase: "sending",
+		importId
+	});
+	if (cancelFlags.get(key)) {
+		await askAndWait({
+			command: "connectors.import.cancel",
+			node,
+			importId,
+			forId: id
+		});
+		setState(key, {
+			phase: "cancelled",
+			message: "отменено"
+		});
+		return;
+	}
+	const offsets = [0];
+	let seq = 0;
+	let offset = 0;
+	let receivedBytes = 0;
+	while (offset < file.size) {
+		if (cancelFlags.get(key)) {
+			setState(key, {
+				phase: "cancelled",
+				message: "отменено"
+			});
+			return;
+		}
+		const { text, nextOffset } = await readWindow(file, offset, windowBytes);
+		offsets[seq + 1] = nextOffset;
+		const ack = await askAndWait({
+			command: "connectors.import.chunk",
+			node,
+			importId,
+			seq,
+			text,
+			forId: id
+		});
+		const ackData = answerData(ack);
+		if (!ackData) {
+			const statusData = answerData(await askAndWait({
+				command: "connectors.import.status",
+				node,
+				importId,
+				forId: id
+			}));
+			const nextSeq = typeof statusData?.nextSeq === "number" ? statusData.nextSeq : -1;
+			if (nextSeq >= 0 && nextSeq <= seq + 1) {
+				seq = nextSeq;
+				offset = offsets[seq] ?? offset;
+				receivedBytes = typeof statusData?.receivedBytes === "number" ? statusData.receivedBytes : receivedBytes;
+				setState(key, {
+					phase: "sending",
+					seq,
+					receivedBytes,
+					resumed: true,
+					message: "возобновлено"
+				});
+				continue;
+			}
+			setState(key, {
+				phase: "error",
+				message: answerError(ack)
+			});
+			return;
+		}
+		receivedBytes = typeof ackData.receivedBytes === "number" ? ackData.receivedBytes : receivedBytes;
+		seq += 1;
+		offset = offsets[seq];
+		setState(key, {
+			phase: "sending",
+			seq,
+			receivedBytes
+		});
+	}
+	if (cancelFlags.get(key)) {
+		setState(key, {
+			phase: "cancelled",
+			message: "отменено"
+		});
+		return;
+	}
+	setState(key, { phase: "finishing" });
+	const finish = await askAndWait({
+		command: "connectors.import.finish",
+		node,
+		importId,
+		forId: id
+	});
+	if (!answerData(finish)) {
+		setState(key, {
+			phase: "error",
+			message: answerError(finish)
+		});
+		return;
+	}
+	setState(key, {
+		phase: "done",
+		receivedBytes: file.size,
+		seq,
+		message: "завершено"
+	});
+}
+/** Cancel the stream for `${id}@${node}`: the controller stops between
+* chunks and the target drops the session (its spool is cleaned). */
+async function cancelStreamingImport(opts) {
+	const { node, id, importId } = opts;
+	const key = streamKey(id, node);
+	cancelFlags.set(key, true);
+	if (!importId) {
+		setState(key, {
+			phase: "cancelled",
+			message: "отменено"
+		});
+		return;
+	}
+	setState(key, { message: "отменяем…" });
+	const answer = await askAndWait({
+		command: "connectors.import.cancel",
+		node,
+		importId,
+		forId: id
+	});
+	const data = answerData(answer);
+	setState(key, {
+		phase: data?.cancelled === true ? "cancelled" : "error",
+		message: data?.cancelled === true ? "отменено" : answerError(answer)
 	});
 }
 
@@ -4465,14 +4801,13 @@ function RemoteActivateRows(props) {
 			version: exact()
 		});
 	};
-	const importOnNode = () => {
+	const importOnNode = async () => {
 		const file = picked();
 		if (!file || !exact()) return;
-		const refusal = remoteTextRefusal(file);
-		if (refusal) {
+		if (file.size > 536870912) {
 			pickErrors.set({
 				...pickErrors(),
-				[id()]: refusal
+				[id()]: "Файл слишком большой: лимит 512 МБ"
 			});
 			return;
 		}
@@ -4480,7 +4815,17 @@ function RemoteActivateRows(props) {
 			...pickErrors(),
 			[id()]: ""
 		});
-		runConnector(id(), fileInput(file), {
+		if (file.size > 1048576) {
+			await startStreamingImport({
+				node: props.node,
+				id: id(),
+				version: exact(),
+				file
+			});
+			return;
+		}
+		const text = await file.readAll();
+		runConnector(id(), fileInput(file.name, text), {
 			node: props.node,
 			version: exact()
 		});
@@ -4491,7 +4836,7 @@ function RemoteActivateRows(props) {
 			get title() {
 				return `Запуск на узле «${props.nodeName}»`;
 			},
-			subtitle: "Пакет берётся из собственного хранилища узла, версия должна совпасть точно; по P2P передаётся только текст данных (лимит 1 МБ), никогда код или пути.",
+			subtitle: "Пакет берётся из собственного хранилища узла, версия должна совпасть точно; по P2P передаётся только текст данных, никогда код или пути.",
 			last: false
 		}),
 		component(CardRow, {
@@ -4543,7 +4888,7 @@ function RemoteActivateRows(props) {
 			get title() {
 				return json() ? "JSON-экспорт" : "CSV-экспорт";
 			},
-			subtitle: "файл для импорта на узел — передаётся текстом (лимит 1 МБ)",
+			subtitle: "файл для импорта на узел; большие файлы передаются потоково (окно 256 КБ)",
 			last: false,
 			get right() {
 				return component(PillButton, {
@@ -4571,7 +4916,7 @@ function RemoteActivateRows(props) {
 			colors,
 			title: "Импорт на узел",
 			get subtitle() {
-				return picked() ? `Файл: ${picked().name}` : "сначала выберите файл";
+				return picked() ? `Файл: ${picked().name} · ${formatBytes(picked().size)}` : "сначала выберите файл";
 			},
 			last: false,
 			get right() {
@@ -4585,8 +4930,99 @@ function RemoteActivateRows(props) {
 					onPress: importOnNode
 				});
 			}
+		}),
+		component(StreamProgressRow, {
+			colors,
+			get id() {
+				return props.id;
+			},
+			get node() {
+				return props.node;
+			}
 		})
 	];
+}
+/** The streaming progress row of one card: a bar fed by the chunk acks'
+* receivedBytes/totalBytes, the percent and byte counts, «возобновлено»
+* after a resume, and a cancel button while the transfer is live. Rendered
+* only while a stream state exists for this card and node. */
+function StreamProgressRow(props) {
+	const colors = props.colors;
+	const state = () => streamStates()[streamKey(props.id, props.node)];
+	const percent = () => progressPercent(state()?.receivedBytes ?? 0, state()?.totalBytes ?? 0);
+	const active = () => {
+		const phase = state()?.phase;
+		return phase === "beginning" || phase === "sending" || phase === "finishing";
+	};
+	const subtitle = () => {
+		const s = state();
+		if (!s) return "";
+		if (s.phase === "error") return s.message ?? "ошибка передачи";
+		if (s.phase === "cancelled") return s.message ?? "отменено";
+		if (s.phase === "done") return `завершено · ${formatBytes(s.totalBytes)}`;
+		if (s.phase === "beginning") return "начинаем передачу…";
+		if (s.phase === "finishing") return "завершаем…";
+		const base = `${percent()}% · ${formatBytes(s.receivedBytes)} из ${formatBytes(s.totalBytes)}`;
+		return s.resumed ? `${base} · возобновлено` : base;
+	};
+	const cancel = () => {
+		const s = state();
+		cancelStreamingImport({
+			node: props.node,
+			id: props.id,
+			importId: s?.importId
+		});
+	};
+	return [() => state() ? (() => {
+		const __nsh_hv1 = element("view");
+		bindProp(__nsh_hv1, "style", () => ({
+			paddingLeft: 16,
+			paddingRight: 16,
+			paddingTop: 8,
+			paddingBottom: 8,
+			borderBottomWidth: 1,
+			borderColor: colors.border
+		}));
+		const __nsh_hv2 = element("view");
+		bindProp(__nsh_hv2, "style", () => ({
+			height: 6,
+			borderRadius: 3,
+			backgroundColor: colors.raised,
+			overflow: "hidden"
+		}));
+		const __nsh_hv3 = element("view");
+		bindProp(__nsh_hv3, "style", () => ({
+			width: `${percent()}%`,
+			height: 6,
+			borderRadius: 3,
+			backgroundColor: colors.accent
+		}));
+		append(__nsh_hv2, __nsh_hv3);
+		const __nsh_hv4 = element("view");
+		prop(__nsh_hv4, "class", "flex-row items-center");
+		prop(__nsh_hv4, "style", {
+			marginTop: 6,
+			gap: 8
+		});
+		const __nsh_hv5 = element("text");
+		bindProp(__nsh_hv5, "style", () => ({
+			fontSize: 12,
+			lineHeight: 16,
+			color: colors.muted,
+			flex: 1
+		}));
+		insert(__nsh_hv5, () => subtitle());
+		append(__nsh_hv4, __nsh_hv5);
+		insert(__nsh_hv4, () => active() ? component(PillButton, {
+			colors,
+			tone: "danger",
+			label: "Отменить",
+			onPress: cancel
+		}) : null);
+		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv1, __nsh_hv4);
+		return __nsh_hv1;
+	})() : null];
 }
 
 //#endregion
@@ -4650,11 +5086,14 @@ const HAS_API_KEY = new Set(connectors.filter((entry) => (entry.connection ?? []
 *   entries derive object ids from the record's identity digest); the result
 *   row shows the answer's real counts. No sample input exists anywhere in
 *   this section.
-* - REMOTE (contract v2): a no-input run is an AVAILABILITY CHECK
+* - REMOTE (contract v2 + v3): a no-input run is an AVAILABILITY CHECK
 *   («проверка доступности») — never presented as an import; a with-input run
-*   is a real import on the target, relaying the file's `{fileName, text}`
-*   verbatim (data text only, 1 MiB at most, never code or paths). The
-*   package always comes from the target's OWN store, exact version.
+*   up to 1 MiB is a one-shot import on the target; over 1 MiB it is a
+*   STREAMING import (contract v3: begin/chunk/finish/cancel/status, the file
+*   read in `File.slice` windows of at most 256 KiB, progress from the chunk
+*   acks, cancel, resume from the target's nextSeq) — data text only, never
+*   code or paths, 512 MiB spool cap. The package always comes from the
+*   target's OWN store, exact version.
 * - INSTALL: only a dev-repo path — packaged apps get connectors pre-installed
 *   by the bundle, so the dist-path rows are labeled dev-repository-only, not
 *   the primary path.
@@ -4676,7 +5115,12 @@ function ConnectorRuntimeSection(props) {
 		...ask.path ? { path: ask.path } : {},
 		...ask.input ? { input: ask.input } : {},
 		...ask.node ? { node: ask.node } : {},
-		...ask.version ? { version: ask.version } : {}
+		...ask.version ? { version: ask.version } : {},
+		...ask.importId ? { importId: ask.importId } : {},
+		...ask.seq !== void 0 ? { seq: ask.seq } : {},
+		...ask.totalBytes !== void 0 ? { totalBytes: ask.totalBytes } : {},
+		...ask.fileName ? { fileName: ask.fileName } : {},
+		...ask.text !== void 0 ? { text: ask.text } : {}
 	}));
 	cleanup(() => disposeConnectors());
 	effect(() => {
@@ -4698,7 +5142,7 @@ function ConnectorRuntimeSection(props) {
 			color: props.colors.muted,
 			marginBottom: 8
 		}));
-		const __nsh_hv2 = text("Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта; на сопряжённом узле — проверка доступности без ввода или импорт с текстом файла (лимит 1 МБ); код и пути по P2P не передаются никогда.");
+		const __nsh_hv2 = text("Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта; на сопряжённом узле — проверка доступности без ввода или импорт с текстом файла (большие файлы — потоково, окно 256 КБ); код и пути по P2P не передаются никогда.");
 		append(__nsh_hv1, __nsh_hv2);
 		append(__nsh_hv0, __nsh_hv1);
 		insert(__nsh_hv0, component(SectionLabel, {
