@@ -35,23 +35,67 @@ native rebuild and no package manager — only node and bun from
 `toolchain.json`. Per connector of `connectors/registry.json` it runs:
 
 1. manifest lint (shape plus the no-embedded-secrets rules above),
-2. `node --check` on every `.mjs`/`.js` source,
-3. `bun build` transpile for `.ts` sources, only when they appear (fails if
+2. the source package manifest read (below) — fail-closed,
+3. `node --check` on every `.mjs`/`.js` source,
+4. `bun build` transpile for `.ts` sources, only when they appear (fails if
    bun is not on PATH),
-4. the connector's own tests via `node --test`,
-5. the packaging step below.
+5. the connector's own tests via `node --test`,
+6. the packaging step below.
+
+**Two manifests, two jobs.** `connectors/registry.json` is the *store*
+catalog (description/icon/connection for the Manager store UI). The *package
+manifest of record* is `connectors/<id>/connector.json`, carrying `{id, name,
+version (semver), entry, permissions[]}` — the shape the Rust
+`ConnectorManifest` (`runtime/crates/mundus-connectors/src/manifest.rs`)
+parses, minus `entrySha256`, which the build computes. A connector without a
+valid source `connector.json` fails the build closed, with a message naming
+the missing file.
 
 The output goes to `connectors/dist/` (gitignored: sources are committed, dist
 is generated):
 
 | Artifact | Content |
 | --- | --- |
-| `connectors/dist/<id>/` | the runtime payload, `manifest.json` and `integrity.json` (sha256 per payload file plus a digest) |
-| `catalog.json` in the same dist directory | the catalog artifact whose integrity block the runtime install path verifies before installing |
+| `connectors/dist/<id>/` | the runtime payload, `connector.json` (exactly the six Rust fields: `id`, `name`, `version`, `entry`, `entrySha256` of the **built** entry file, `permissions[]`) and `integrity.json` (sha256 per payload file plus a digest) |
+| `catalog.json` in the same dist directory | the catalog artifact: per package the store fields plus `version`, `entry`, `entrySha256`, `permissions[]`, the sha256 `integrity` block (algorithm, per-file digests, digest) and a bundle-root-relative `payload` path (`dist/<id>`) |
+
+The built `connector.json` is validated against the Rust shape before it is
+written — a package the Rust installer would refuse is a build bug and fails
+the build. `SOURCE_DATE_EPOCH` (non-negative integer seconds) pins the
+`builtAt` timestamps so shipment bytes stay reproducible.
 
 Usage: `node scripts/build-connectors.mjs [--root DIR] [--out DIR]
 [--skip-tests] [--connector ID]` (the last is repeatable). Exit codes: `0` the
 catalog built, `1` a connector failed, `2` the command line is wrong.
+
+## Bundled official packages (shipments)
+
+Every shipment carries the official packages so a node receives them with zero
+manual file copying. The layout contract (fixed with the node-side pre-install
+worker):
+
+```text
+<bundle_root>/connectors-bundle/catalog.json     per-package id, version, sha256 digests
+<bundle_root>/connectors-bundle/dist/<id>/...    payload + connector.json + integrity.json
+```
+
+**Resolution at bring-up (node side):** the environment variable
+`MUNDUS_CONNECTORS_BUNDLE_DIR` overrides the bundle root; the default is
+`<exe_dir>/connectors-bundle`. Installers may set the env explicitly — the
+Linux user unit and the Windows server task action pin it.
+
+| Shipment | Bundle placement | Env pin |
+| --- | --- | --- |
+| Linux server tarball (`build-server-tarball.mjs`) | `connectors-bundle/` next to the binary in the tarball; `install-linux.sh` installs it to `~/.local/share/mundus-server/connectors-bundle` | `Environment=MUNDUS_CONNECTORS_BUNDLE_DIR=...` in the installed user unit; the direct-run start command exports it too |
+| Windows server zip (`build-server-zip-windows.mjs`) | `connectors-bundle/` in the zip; `install-windows-server.ps1` installs it to `%LOCALAPPDATA%\Programs\mundus-server\connectors-bundle` next to the exe | pinned in the ONLOGON task action (`$env:MUNDUS_CONNECTORS_BUNDLE_DIR = ...`) |
+| Windows desktop NSIS (`build-desktop.mjs`) | `resources\connectors-bundle\` in the installer payload, sibling of `resources\engine\` and `resources\cli\` (`installer.nsi` packs `resources\*` wholesale) | resolution default / node-side |
+
+All three packagers run the independent connector build themselves
+(`desktop/scripts/connectors-bundle.mjs`) and fail closed when it fails — a
+shipment without the trusted packages is a build bug, never a silent skip.
+At bring-up the node verifies the bundle against the catalog digests and each
+`connector.json` `entrySha256` before installing, exactly like the local
+install path below.
 
 ## The in-node runtime
 
