@@ -6,11 +6,27 @@
 // pattern that keeps secrets out), `node --check` on every .mjs/.js, `bun
 // build` transpile for .ts sources (only when they appear), the connector's
 // tests via `node --test`, then connectors/dist/<id>/ with the runtime
-// payload, manifest.json and integrity.json (sha256 per payload file plus a
+// payload, connector.json and integrity.json (sha256 per payload file plus a
 // digest), and connectors/dist/catalog.json — the catalog artifact whose
 // integrity block the runtime worker's install path verifies before
 // installing. connectors/dist is gitignored: sources are committed, dist is
 // generated.
+//
+// Package manifest contract (the Rust ConnectorManifest in
+// runtime/crates/mundus-connectors/src/manifest.rs is the authority):
+// the source of truth per connector is connectors/<id>/connector.json
+// carrying {id, name, version (semver), entry, permissions[]} —
+// connectors/registry.json remains the STORE catalog (description/icon/
+// connection for the Manager store UI), not the package manifest. The build
+// reads the source manifest, copies/transpiles the payload, computes
+// entrySha256 of the BUILT entry file and writes dist/<id>/connector.json
+// with exactly the six Rust fields. A connector without a valid source
+// manifest, or whose built package would not parse as ConnectorManifest,
+// fails the build closed. catalog.json payload paths are bundle-root
+// relative ("dist/<id>") per the connectors-bundle layout contract:
+// packagers copy dist/* and catalog.json into <bundle>/connectors-bundle/
+// verbatim. SOURCE_DATE_EPOCH (non-negative integer seconds) pins the
+// builtAt timestamps so shipment bytes stay reproducible.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -26,15 +42,18 @@ import {
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { builtAt, manifestShapeProblems, readSourceManifest } from "./connector-manifest.mjs";
 
 const USAGE = `Usage: node scripts/build-connectors.mjs [options]
 Builds every connector of connectors/registry.json into connectors/dist:
-manifest lint, syntax check, TS->JS transpile (bun), tests, sha256 integrity.
+manifest lint, syntax check, TS->JS transpile (bun), tests, sha256 integrity,
+and the Rust-shaped connector.json package manifest per connector.
   --root <dir>       repository root (default: the parent of scripts/)
   --out <dir>        output directory (default: <root>/connectors/dist)
   --skip-tests       do not run the connectors' tests
   --connector <id>   build only this connector (repeatable)
   -h, --help         this text
+Environment: SOURCE_DATE_EPOCH pins the builtAt timestamps (reproducible packs).
 Exit codes: 0 the catalog built, 1 a connector failed, 2 the command line is wrong.`;
 const SOURCE_EXTENSIONS = new Set([".mjs", ".js", ".ts", ".mts"]);
 const CONNECTION_KEYS = new Set(["type", "label", "hint", "keyEnv", "keyFile", "keyHelp", "run"]);
@@ -154,8 +173,14 @@ function lintSources(dir, sources) {
 
 function toolchainOf(root) {
   const toolchain = { node: process.version, bun: null };
-  const version = run("bun", ["--version"], root);
-  if (version.status === 0) toolchain.bun = version.stdout.trim() || null;
+  // bun is only required when a connector carries TypeScript sources; a
+  // missing bun must not fail a plain-.mjs catalog build.
+  try {
+    const version = run("bun", ["--version"], root);
+    if (version.status === 0) toolchain.bun = version.stdout.trim() || null;
+  } catch {
+    toolchain.bun = null;
+  }
   const pins = path.join(root, "toolchain.json");
   if (existsSync(pins)) toolchain.pins = JSON.parse(readFileSync(pins, "utf8"));
   return toolchain;
@@ -185,6 +210,8 @@ function buildConnector(root, outRoot, entry, toolchain, options) {
   if (problems.length > 0) {
     throw new Error(`connector ${id}:\n  ${problems.join("\n  ")}`);
   }
+  // The package manifest of record, fail-closed before anything is built.
+  const source = readSourceManifest(root, id);
 
   const tests = sources.filter((file) => /\.test\.m?(?:js|ts)$/.test(file));
   const runtime = sources.filter((file) => !tests.includes(file));
@@ -228,7 +255,29 @@ function buildConnector(root, outRoot, entry, toolchain, options) {
       copyFileSync(path.join(dir, relative), target);
     }
   }
-  writeFileSync(path.join(payloadDir, "manifest.json"), `${JSON.stringify(entry, null, 2)}\n`);
+
+  // The Rust-shaped package manifest: entrySha256 pins the BUILT entry file.
+  const entryFile = path.join(payloadDir, source.entry);
+  if (!existsSync(entryFile)) {
+    throw new Error(
+      `connector ${id}: entry ${JSON.stringify(source.entry)} is not in the built payload root dist/${id}/`,
+    );
+  }
+  const manifest = {
+    id,
+    name: source.name,
+    version: source.version,
+    entry: source.entry,
+    entrySha256: sha256File(entryFile),
+    permissions: source.permissions ?? [],
+  };
+  const shapeProblems = manifestShapeProblems(manifest, { requireEntrySha256: true });
+  if (shapeProblems.length > 0) {
+    throw new Error(
+      `connector ${id}: the built connector.json would not parse as ConnectorManifest:\n  ${shapeProblems.join("\n  ")}`,
+    );
+  }
+  writeFileSync(path.join(payloadDir, "connector.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
   const files = {};
   for (const relative of listFiles(payloadDir)) {
@@ -244,14 +293,14 @@ function buildConnector(root, outRoot, entry, toolchain, options) {
     .digest("hex");
   const integrity = {
     connector: id,
-    builtAt: new Date().toISOString(),
+    builtAt: builtAt(),
     toolchain,
     algorithm: "sha256",
     files,
     digest,
   };
   writeFileSync(path.join(payloadDir, "integrity.json"), `${JSON.stringify(integrity, null, 2)}\n`);
-  return { entry, id, files, digest, tests: tests.length };
+  return { entry, id, files, digest, tests: tests.length, manifest };
 }
 
 function build(root, outRoot, options) {
@@ -272,14 +321,20 @@ function build(root, outRoot, options) {
   }
   const toolchain = toolchainOf(root);
   const built = entries.map((entry) => buildConnector(root, outRoot, entry, toolchain, options));
+  // Payload paths are bundle-root relative ("dist/<id>") per the
+  // connectors-bundle layout contract: packagers place this catalog at
+  // <bundle>/connectors-bundle/catalog.json next to dist/ verbatim.
   const catalog = {
     version: 1,
-    builtAt: new Date().toISOString(),
+    builtAt: builtAt(),
     toolchain,
-    connectors: built.map(({ entry, id, files, digest }) => ({
+    connectors: built.map(({ entry, id, files, digest, manifest }) => ({
       ...entry,
-      dir: `connectors/${id}`,
-      payload: `connectors/dist/${id}`,
+      version: manifest.version,
+      entry: manifest.entry,
+      entrySha256: manifest.entrySha256,
+      permissions: manifest.permissions,
+      payload: `dist/${id}`,
       integrity: { algorithm: "sha256", digest, files },
     })),
   };

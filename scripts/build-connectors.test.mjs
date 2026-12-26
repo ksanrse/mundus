@@ -1,7 +1,14 @@
-// The build script end to end: the real catalog builds into a throwaway out
-// dir with verifiable hashes, and each refusal path (syntax error, failing
-// test, manifest lint, secret shape, TypeScript without bun) fails closed.
-// Everything runs in a temp dir; no Engine, no network, no repo writes.
+// The build script end to end: a fixture catalog with valid source manifests
+// builds into a throwaway out dir with a Rust-shaped connector.json whose
+// hashes verify against the payload, and every refusal path (missing or
+// invalid source manifest, entry absent from the payload, syntax error,
+// failing test, manifest lint, secret shape, TypeScript without bun) fails
+// closed. Everything runs in a temp dir; no Engine, no network, no repo writes.
+//
+// The REAL catalog currently fails closed: connectors/<id>/connector.json
+// (the package manifest of record) is owned by the conn-catalog slice and has
+// not landed on this base yet. The real-catalog test below asserts that
+// fail-closed error and must flip to success assertions when it lands.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -15,8 +22,12 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const buildScript = path.join(root, "scripts", "build-connectors.mjs");
 
-function runBuild(args) {
-  return spawnSync(process.execPath, [buildScript, ...args], { encoding: "utf8", cwd: root });
+function runBuild(args, env = {}) {
+  return spawnSync(process.execPath, [buildScript, ...args], {
+    encoding: "utf8",
+    cwd: root,
+    env: { ...process.env, ...env },
+  });
 }
 
 function sha256File(file) {
@@ -45,7 +56,7 @@ function fixture(t, entries, files) {
   for (const [name, text] of Object.entries(files)) {
     const full = path.join(dir, "connectors", name);
     mkdirSync(path.dirname(full), { recursive: true });
-    writeFileSync(full, text);
+    writeFileSync(full, typeof text === "string" ? text : JSON.stringify(text, null, 2));
   }
   return dir;
 }
@@ -57,61 +68,170 @@ const entry = (id, connection) => ({
   connection: [connection ?? { type: "file", label: "file", run: "node run.mjs" }],
 });
 
-test("the real catalog builds with hashes that verify against the payload", (t) => {
+/** A valid source manifest for `id`; override fields per test as needed. */
+const sourceManifest = (id, overrides = {}) => ({
+  id,
+  name: `${id} package`,
+  version: "1.2.3",
+  entry: "entry.mjs",
+  permissions: ["objects.upsert"],
+  ...overrides,
+});
+
+/** A fixture root whose one connector builds successfully. */
+function buildableFixture(t, overrides = {}) {
+  const id = "demo";
+  const dir = fixture(t, [entry(id)], {
+    [`${id}/entry.mjs`]: "export function main() { return { ok: true }; }\n",
+    [`${id}/lib.mjs`]: "export const lib = 1;\n",
+    [`${id}/connector.json`]: sourceManifest(id, overrides),
+  });
+  return { dir, id, out: path.join(dir, "dist") };
+}
+
+test("the real catalog fails closed until conn-catalog lands the source manifests", () => {
+  // connectors/<id>/connector.json is the package manifest of record and is
+  // not on this base yet; the build must refuse with a clear message naming
+  // the missing file, never emit a package the Rust installer would refuse.
+  // Flip this test to the success assertions when conn-catalog lands.
   const out = mkdtempSync(path.join(tmpdir(), "build-connectors-out-"));
-  t.after(() => rmSync(out, { recursive: true, force: true }));
-  const result = runBuild(["--out", out]);
+  const result = runBuild(["--out", out, "--skip-tests"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /missing source manifest connectors\/hevy\/connector\.json/);
+  rmSync(out, { recursive: true, force: true });
+});
+
+test("a valid source manifest builds a Rust-shaped package that verifies", (t) => {
+  const { dir, id, out } = buildableFixture(t);
+  const result = runBuild(["--root", dir, "--out", out, "--skip-tests"]);
   assert.equal(result.status, 0, result.stderr);
 
-  const catalog = JSON.parse(readFileSync(path.join(out, "catalog.json"), "utf8"));
-  const registry = JSON.parse(readFileSync(path.join(root, "connectors", "registry.json"), "utf8"));
-  assert.equal(catalog.version, 1);
-  assert.deepEqual(catalog.connectors.map((connector) => connector.id).sort(), [
-    "hevy",
-    "huawei-health",
+  const payloadDir = path.join(out, id);
+  // connector.json carries exactly the six Rust fields, in struct order.
+  const manifestText = readFileSync(path.join(payloadDir, "connector.json"), "utf8");
+  const manifest = JSON.parse(manifestText);
+  assert.deepEqual(Object.keys(manifest), [
+    "id",
+    "name",
+    "version",
+    "entry",
+    "entrySha256",
+    "permissions",
   ]);
-  for (const connector of catalog.connectors) {
-    const payloadDir = path.join(out, connector.id);
-    const integrity = JSON.parse(readFileSync(path.join(payloadDir, "integrity.json"), "utf8"));
-    assert.equal(integrity.algorithm, "sha256");
-    assert.equal(integrity.connector, connector.id);
-    // Every hashed file is really in the payload, with the hashed bytes.
-    for (const [name, hash] of Object.entries(integrity.files)) {
-      assert.equal(sha256File(path.join(payloadDir, name)), hash, name);
-    }
-    assert.equal(integrity.digest, digestOf(integrity.files));
-    assert.deepEqual(connector.integrity, {
-      algorithm: "sha256",
-      digest: integrity.digest,
-      files: integrity.files,
-    });
-    // Tests stay out of the runtime payload; the manifest travels with it.
-    assert.equal(
-      readdirSync(payloadDir).some((name) => name.endsWith(".test.mjs")),
-      false,
-    );
-    assert.deepEqual(
-      JSON.parse(readFileSync(path.join(payloadDir, "manifest.json"), "utf8")),
-      registry.connectors.find((entry) => entry.id === connector.id),
-    );
+  assert.deepEqual(manifest, {
+    id,
+    name: `${id} package`,
+    version: "1.2.3",
+    entry: "entry.mjs",
+    entrySha256: sha256File(path.join(payloadDir, "entry.mjs")),
+    permissions: ["objects.upsert"],
+  });
+  assert.match(manifest.entrySha256, /^[0-9a-f]{64}$/);
+  // The old registry-shaped manifest.json is gone: one manifest authority.
+  assert.equal(readdirSync(payloadDir).includes("manifest.json"), false);
+
+  // integrity.json covers every payload file including connector.json.
+  const integrity = JSON.parse(readFileSync(path.join(payloadDir, "integrity.json"), "utf8"));
+  assert.equal(integrity.algorithm, "sha256");
+  assert.deepEqual(Object.keys(integrity.files).sort(), ["connector.json", "entry.mjs", "lib.mjs"]);
+  for (const [name, hash] of Object.entries(integrity.files)) {
+    assert.equal(sha256File(path.join(payloadDir, name)), hash, name);
   }
+  assert.equal(integrity.digest, digestOf(integrity.files));
+
+  // catalog.json carries id, version, the entry pin and the sha256 digests,
+  // with bundle-root-relative payload paths per the layout contract.
+  const catalog = JSON.parse(readFileSync(path.join(out, "catalog.json"), "utf8"));
+  assert.equal(catalog.version, 1);
+  assert.equal(catalog.connectors.length, 1);
+  const listed = catalog.connectors[0];
+  assert.equal(listed.id, id);
+  assert.equal(listed.version, "1.2.3");
+  assert.equal(listed.entry, "entry.mjs");
+  assert.equal(listed.entrySha256, manifest.entrySha256);
+  assert.deepEqual(listed.permissions, ["objects.upsert"]);
+  assert.equal(listed.payload, `dist/${id}`);
+  assert.deepEqual(listed.integrity, {
+    algorithm: "sha256",
+    digest: integrity.digest,
+    files: integrity.files,
+  });
+  // The store fields ride along for the Manager store UI.
+  assert.equal(listed.description, `${id} connector`);
+});
+
+test("SOURCE_DATE_EPOCH pins the builtAt timestamps", (t) => {
+  const { dir, out } = buildableFixture(t);
+  const result = runBuild(["--root", dir, "--out", out, "--skip-tests"], {
+    SOURCE_DATE_EPOCH: "1700000000",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const catalog = JSON.parse(readFileSync(path.join(out, "catalog.json"), "utf8"));
+  assert.equal(catalog.builtAt, "2023-11-14T22:13:20.000Z");
+  const integrity = JSON.parse(readFileSync(path.join(out, "demo", "integrity.json"), "utf8"));
+  assert.equal(integrity.builtAt, "2023-11-14T22:13:20.000Z");
+  const bad = runBuild(["--root", dir, "--out", out, "--skip-tests"], {
+    SOURCE_DATE_EPOCH: "yesterday",
+  });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /SOURCE_DATE_EPOCH must be a non-negative integer/);
 });
 
 test("--connector builds only the named connector", (t) => {
-  const out = mkdtempSync(path.join(tmpdir(), "build-connectors-out-"));
-  t.after(() => rmSync(out, { recursive: true, force: true }));
-  const result = runBuild(["--out", out, "--connector", "hevy", "--skip-tests"]);
+  const dir = fixture(t, [entry("alpha"), entry("beta")], {
+    "alpha/entry.mjs": "export const a = 1;\n",
+    "alpha/connector.json": sourceManifest("alpha"),
+    "beta/entry.mjs": "export const b = 1;\n",
+    "beta/connector.json": sourceManifest("beta"),
+  });
+  const out = path.join(dir, "dist");
+  const result = runBuild(["--root", dir, "--out", out, "--connector", "alpha", "--skip-tests"]);
   assert.equal(result.status, 0, result.stderr);
   const catalog = JSON.parse(readFileSync(path.join(out, "catalog.json"), "utf8"));
   assert.deepEqual(
     catalog.connectors.map((connector) => connector.id),
-    ["hevy"],
+    ["alpha"],
   );
-  assert.equal(runBuild(["--connector", "nope"]).status, 1);
+  assert.equal(runBuild(["--root", dir, "--connector", "nope"]).status, 1);
+});
+
+test("a connector without a source connector.json fails closed", (t) => {
+  const dir = fixture(t, [entry("demo")], { "demo/entry.mjs": "export const ok = true;\n" });
+  const result = runBuild(["--root", dir, "--out", path.join(dir, "dist"), "--skip-tests"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /missing source manifest connectors\/demo\/connector\.json/);
+  assert.match(result.stderr, /registry\.json is the store catalog/);
+});
+
+test("a source manifest that is not valid ConnectorManifest shape fails closed", (t) => {
+  const cases = [
+    ["a version that is not semver", { version: "1.2" }, /is not semver/],
+    ["an id outside the Rust charset", { id: "Demo" }, /lowercase \[a-z0-9\._-\]/],
+    ["an id that does not match the registry", { id: "other" }, /does not match the registry id/],
+    ["an entry with a path separator", { entry: "sub/entry.mjs" }, /single file name/],
+    ["an empty permission string", { permissions: [""] }, /non-empty strings/],
+    ["permissions that are not an array", { permissions: "objects.upsert" }, /non-empty strings/],
+  ];
+  for (const [label, overrides, expected] of cases) {
+    const { dir, out } = buildableFixture(t, overrides);
+    const result = runBuild(["--root", dir, "--out", out, "--skip-tests"]);
+    assert.equal(result.status, 1, label);
+    assert.match(result.stderr, expected, label);
+  }
+});
+
+test("an entry absent from the built payload root fails closed", (t) => {
+  const { dir, out } = buildableFixture(t, { entry: "nope.mjs" });
+  const result = runBuild(["--root", dir, "--out", out, "--skip-tests"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /not in the built payload root/);
 });
 
 test("a source that fails node --check fails the build", (t) => {
-  const dir = fixture(t, [entry("broken")], { "broken/bad.mjs": "const x = \n" });
+  const dir = fixture(t, [entry("broken")], {
+    "broken/bad.mjs": "const x = \n",
+    "broken/connector.json": sourceManifest("broken", { entry: "bad.mjs" }),
+  });
   const result = runBuild(["--root", dir, "--out", path.join(dir, "dist"), "--skip-tests"]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /bad\.mjs fails node --check/);
@@ -122,6 +242,7 @@ test("a failing connector test fails the build", (t) => {
     "flaky/ok.mjs": "export const ok = true;\n",
     "flaky/ok.test.mjs":
       'import assert from "node:assert/strict";\nimport test from "node:test";\ntest("nope", () => assert.equal(1, 2));\n',
+    "flaky/connector.json": sourceManifest("flaky", { entry: "ok.mjs" }),
   });
   const result = runBuild(["--root", dir, "--out", path.join(dir, "dist")]);
   assert.equal(result.status, 1);
@@ -133,6 +254,7 @@ test("a TypeScript source is transpiled to js in the payload", (t) => {
   assert.equal(bun.status, 0, "bun from toolchain.json must be on PATH");
   const dir = fixture(t, [entry("tsy")], {
     "tsy/module.ts": "export const answer: number = 42;\n",
+    "tsy/connector.json": sourceManifest("tsy", { entry: "module.js" }),
   });
   const out = path.join(dir, "dist");
   const result = runBuild(["--root", dir, "--out", out, "--skip-tests"]);
@@ -140,8 +262,13 @@ test("a TypeScript source is transpiled to js in the payload", (t) => {
   const emitted = readFileSync(path.join(out, "tsy", "module.js"), "utf8");
   assert.match(emitted, /42/);
   assert.doesNotMatch(emitted, /: number/);
+  // The entry pin covers the BUILT file, and the manifest parses as the
+  // Rust shape with the transpiled entry name.
+  const manifest = JSON.parse(readFileSync(path.join(out, "tsy", "connector.json"), "utf8"));
+  assert.equal(manifest.entry, "module.js");
+  assert.equal(manifest.entrySha256, sha256File(path.join(out, "tsy", "module.js")));
   const integrity = JSON.parse(readFileSync(path.join(out, "tsy", "integrity.json"), "utf8"));
-  assert.deepEqual(Object.keys(integrity.files).sort(), ["manifest.json", "module.js"]);
+  assert.deepEqual(Object.keys(integrity.files).sort(), ["connector.json", "module.js"]);
 });
 
 test("an api connection without a keyFile/keyEnv is refused", (t) => {
