@@ -27,7 +27,7 @@ use tokio::task::JoinHandle;
 use domain::sync_contracts::pairing_ticket::parse_pairing_ticket;
 
 use super::background_sync::spawn_background_sync;
-use super::lifecycle::{stop_control, wait_for_shutdown};
+use super::lifecycle::{stop_control, wait_for_shutdown, ShutdownWait};
 use crate::config::{NodeConfig, TRANSPORT};
 use crate::control::{self, ControlState};
 use crate::host::MundusCoreHost;
@@ -53,7 +53,11 @@ pub struct NodeIdentity {
 pub struct NodeHandle {
     state: Arc<ControlState>,
     shutdown_tx: watch::Sender<bool>,
-    control_task: JoinHandle<Result<(), String>>,
+    /// None once the wait consumed the handle to completion: a tokio
+    /// JoinHandle panics when polled again, so stop_control reads a
+    /// missing handle as an already-stopped control plane.
+    control_task: Option<JoinHandle<Result<(), String>>>,
+
     pump_task: JoinHandle<()>,
     sync_task: Option<JoinHandle<()>>,
     lock_guard: LockGuard,
@@ -80,11 +84,27 @@ impl NodeHandle {
         &self.device_name
     }
 
-    /// Wait for the node shutdown signal (the control `admin.shutdown`
-    /// route) or an unexpected control-server exit.
+    /// Wait for the node shutdown signal (the control admin.shutdown
+    /// route) or a control-server exit. When the control task exits first,
+    /// its JoinHandle was polled to Ready and is deliberately NOT put back:
+    /// a tokio JoinHandle panics when polled again, so shutdown() reads the
+    /// missing handle as an already-stopped control plane.
     pub async fn wait(&mut self) -> Result<(), String> {
         let mut shutdown = self.shutdown_tx.subscribe();
-        wait_for_shutdown(&mut shutdown, &mut self.control_task).await
+        let mut task = self
+            .control_task
+            .take()
+            .ok_or_else(|| "control task already consumed".to_string())?;
+        match wait_for_shutdown(&mut shutdown, &mut task).await {
+            ShutdownWait::Signalled(result) => {
+                // Not polled to completion: hand the handle back so
+                // shutdown() can bound-wait it and surface its result.
+                self.control_task = Some(task);
+                result
+            }
+            ShutdownWait::ControlStopped => Ok(()),
+            ShutdownWait::ControlFailed(message) => Err(message),
+        }
     }
 
     /// Full server-order teardown: stop the control plane and pump, bounded
@@ -94,7 +114,7 @@ impl NodeHandle {
     /// unwrapped here, so the root must hold no other clone at this point.
     pub async fn shutdown(mut self, host: Arc<MundusCoreHost>) -> Result<(), String> {
         let _ = self.shutdown_tx.send(true);
-        let control_result = stop_control(&mut self.control_task).await;
+        let control_result = stop_control(self.control_task.as_mut()).await;
         let pump_result = pump::stop(self.pump_task).await;
         if let Some(task) = self.sync_task.take() {
             task.abort();
@@ -130,7 +150,7 @@ impl NodeHandle {
     /// host and the sync lifecycle itself.
     pub async fn stop_control_plane(mut self) -> Result<(), String> {
         let _ = self.shutdown_tx.send(true);
-        let control_result = stop_control(&mut self.control_task).await;
+        let control_result = stop_control(self.control_task.as_mut()).await;
         let pump_result = pump::stop(self.pump_task).await;
         if let Some(task) = self.sync_task.take() {
             task.abort();
@@ -276,7 +296,7 @@ pub async fn begin(
     Ok(NodeHandle {
         state,
         shutdown_tx,
-        control_task,
+        control_task: Some(control_task),
         pump_task,
         sync_task,
         lock_guard,
