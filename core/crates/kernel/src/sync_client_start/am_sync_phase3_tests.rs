@@ -231,8 +231,11 @@ async fn real_core_phase3_usage_day_and_m11_m12_sync_and_blocklist_gate() {
         .unwrap()
         .is_some());
 
+    drop(conn_b);
     client.stop_and_join().await;
     server.stop().await;
+    node_a.shutdown().await;
+    node_b.shutdown().await;
 }
 
 #[test]

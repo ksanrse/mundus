@@ -334,6 +334,8 @@ async fn real_core_phase2_builtins_legacy_and_core_task_sync() {
 
     client.stop_and_join().await;
     server.stop().await;
+    node_a.shutdown().await;
+    node_b.shutdown().await;
 }
 
 #[tokio::test]
@@ -447,4 +449,6 @@ async fn real_core_td8_independent_dbs_corrupt_digest_and_td9_quarantine() {
 
     client.stop_and_join().await;
     server.stop().await;
+    node_a.shutdown().await;
+    node_b.shutdown().await;
 }

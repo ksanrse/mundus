@@ -13,10 +13,27 @@ use tokio::net::TcpListener;
 
 pub(super) struct PeerNode {
     pub(super) db: DbHandle,
-    _owner: DbOwner,
+    owner: DbOwner,
     pub(super) storage: Arc<SqliteStorageBackend>,
     pub(super) secret: ::net::iroh::SecretKey,
     pub(super) device_id: String,
+}
+
+impl PeerNode {
+    pub(super) async fn shutdown(self) {
+        let PeerNode {
+            db,
+            mut owner,
+            storage,
+            ..
+        } = self;
+        drop(storage);
+        drop(db);
+        owner
+            .shutdown(std::time::Instant::now() + Duration::from_secs(5))
+            .await
+            .expect("peer node db shuts down");
+    }
 }
 
 pub(super) async fn open_node(path: &std::path::Path, device_id: &str) -> PeerNode {
@@ -30,7 +47,7 @@ pub(super) async fn open_node(path: &std::path::Path, device_id: &str) -> PeerNo
     storage.set_device_id(device_id).unwrap();
     PeerNode {
         db,
-        _owner: owner,
+        owner,
         storage,
         secret,
         device_id: device_id.to_owned(),
@@ -447,6 +464,8 @@ async fn two_real_instances_sync_pilot_and_custom_type_conflicts_resolve_soft_de
     assert!(pending_after_restart.is_empty());
     client.stop_and_join().await;
     server.stop().await;
+    node_a.shutdown().await;
+    node_b.shutdown().await;
 }
 
 #[tokio::test]
@@ -471,4 +490,6 @@ async fn automerge_sync_disabled_by_default_does_not_exchange_am_docs() {
     assert!(node_b.storage.list_am_doc_heads().await.unwrap().is_empty());
     client.stop_and_join().await;
     server.stop().await;
+    node_a.shutdown().await;
+    node_b.shutdown().await;
 }
