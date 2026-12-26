@@ -176,6 +176,14 @@ A paired node can run a connector **on another paired node** — the «выбо�
 ноды» piece of the connectors path. The vertical slice is deliberately
 narrow:
 
+- **Activation path for bundled-official packages.** Official packages
+  ship bundled with the catalog and are pre-installed at node bring-up;
+  `connectors.run {connector_id, connector_version}` is exactly the
+  «activate trusted local package on chosen node» mechanism over that
+  pre-install — the origin names the id+version, the target resolves and
+  runs what its own bring-up already installed. Covered by
+  `remote_activate_of_preinstalled_official_package_on_fresh_target` in
+  `runtime/crates/mundus-node/tests/remote_connector_run.rs`.
 - **Run by id + version of an already-installed package.** The wire
   operation is `connectors.run` on the existing management channel
   (`sync.node.op`); its parameters carry only `connector_id` and
