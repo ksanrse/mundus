@@ -1,7 +1,9 @@
 //! Preservation-guarantee tests: profile, databases, backups, running
 //! processes, and the fail-closed path without an enumeration backend.
 
-use super::super::{processes, Disposition};
+#[cfg(windows)]
+use super::super::processes;
+use super::super::Disposition;
 use super::{fixture, opted_in, DAY};
 use std::fs;
 
