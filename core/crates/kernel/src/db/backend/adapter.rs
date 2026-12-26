@@ -13,6 +13,8 @@ use ::domain::sync_storage::{
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+#[path = "adapter/am_delivery.rs"]
+mod am_delivery;
 mod authenticated_entities;
 mod peer_identity;
 #[path = "adapter/task_merge.rs"]

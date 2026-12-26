@@ -60,6 +60,7 @@ pub struct DirectClient {
     app_version: Option<String>,
     auth_secret: Option<String>,
     task_merge_bootstrap_v2: bool,
+    automerge_sync_v1: bool,
     stopped: Arc<std::sync::atomic::AtomicBool>,
     authenticated_tx: AuthenticatedTx,
     feed_in_flight: ClientFeedInFlight,
@@ -89,6 +90,7 @@ impl DirectClient {
             own_addresses,
             auth_secret,
             task_merge_bootstrap_v2,
+            automerge_sync_v1,
             platform,
             app_version,
         } = config;
@@ -104,6 +106,7 @@ impl DirectClient {
             app_version,
             auth_secret: normalize_auth_secret(auth_secret),
             task_merge_bootstrap_v2,
+            automerge_sync_v1,
             stopped: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             authenticated_tx: Arc::new(Mutex::new(None)),
             feed_in_flight: Arc::new(Mutex::new(None)),
@@ -114,6 +117,37 @@ impl DirectClient {
             on_registry_events: Arc::new(Mutex::new(None)),
             tasks: Arc::new(std::sync::Mutex::new(Vec::new())),
             callbacks: Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    pub async fn broadcast_am_changes(&self) {
+        let guard = self.authenticated_tx.lock().await;
+        if let Some(session) = guard.as_ref() {
+            if !session.outbound_snapshot.has_been_acknowledged()
+                || !session
+                    .protocol
+                    .capabilities
+                    .contains(&ProtocolCapability::AutomergeSyncV1)
+            {
+                return;
+            }
+            let peer_id = session.peer_id.clone();
+            let tx = session.tx.clone();
+            drop(guard);
+            match crate::am_delivery::prepare_am_outbound_messages(self.storage.as_ref(), &peer_id)
+                .await
+            {
+                Ok(messages) => {
+                    for msg in messages {
+                        if send_msg(&tx, msg).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(error) => {
+                    eprintln!("{TAG} am_changes wake failed: {error}");
+                }
+            }
         }
     }
 

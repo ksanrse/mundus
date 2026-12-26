@@ -17,6 +17,7 @@ doctest = false
 
 [dependencies]
 domain = { path = "../domain" }
+crdt = { path = "../crdt" }
 sync = { path = "../sync" }
 net = { path = "../net", default-features = false }
 store = { path = "../store" }

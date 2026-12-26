@@ -4,6 +4,8 @@ use domain::device_registry::RegistryEvent;
 use domain::sync_storage::SyncRuntimeStorage;
 use domain::types::{PeerRecord, SyncEntity};
 
+#[path = "connected/am_delivery.rs"]
+mod am_delivery;
 #[path = "connected/feed.rs"]
 mod feed;
 #[path = "connected/hello.rs"]

@@ -108,6 +108,7 @@ pub struct SyncSession {
     /// data frames are dropped and outbound data sends are suppressed, but
     /// the transport, peer session and management channel stay alive.
     pub(super) data_plane_paused: AtomicBool,
+    pub(super) enable_automerge_sync: AtomicBool,
     pub(super) incoming_sync: Arc<Mutex<Option<IncomingSyncState>>>,
     pub(super) on_change: Arc<Mutex<Option<OnChangeCallback>>>,
     pub(super) on_peer_connect: Arc<Mutex<Option<OnPeerConnectCallback>>>,

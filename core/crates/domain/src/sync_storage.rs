@@ -6,6 +6,10 @@ use sha2::{Digest, Sha256};
 pub use crate::task_merge::{TaskMergeDeliveryPort, TaskMergePrepareError};
 use crate::PolicyIdentity;
 
+#[path = "sync_storage/am_delivery.rs"]
+mod am_delivery;
+pub use am_delivery::{AmChangesFrame, AmInboundOutcome, AutomergeDeliveryPort};
+
 #[derive(Clone, Debug)]
 pub struct InboxReceiptPolicy {
     pub local_device_id: String,
@@ -89,6 +93,7 @@ pub trait SyncRuntimeStorage:
     + PeerSyncPolicyPort
     + CommittedFeedPort
     + TaskMergeDeliveryPort
+    + AutomergeDeliveryPort
     + crate::replication_storage::AuthenticatedEntityBackend
     + crate::replication_storage::PeerIdentityBackend
 {
@@ -101,6 +106,7 @@ impl<T> SyncRuntimeStorage for T where
         + PeerSyncPolicyPort
         + CommittedFeedPort
         + TaskMergeDeliveryPort
+        + AutomergeDeliveryPort
         + crate::replication_storage::AuthenticatedEntityBackend
         + crate::replication_storage::PeerIdentityBackend
         + ?Sized

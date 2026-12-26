@@ -144,33 +144,59 @@ fn load_runtime_type_registration(
         |row| row.get::<_, i64>(0),
     )? != 0;
 
-    let version_row: Option<(String, String, String, String)> = if has_versions {
-        conn.query_row(
-            "SELECT content_contract_json, relations_json, sync_policy_json, schema_hash
-             FROM object_type_versions
-             WHERE type_id = ?1 AND version = ?2",
-            params![id, current_version],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?
+    let version_row: Option<(String, String, String, String, String)> = if has_versions {
+        let exact: Option<(String, String, String, String, String)> = conn
+            .query_row(
+                concat!(
+                    "SELECT version, content_contract_json, relations_json, ",
+                    "sync_policy_json, schema_hash ",
+                    "FROM object_type_versions WHERE type_id = ?1 AND version = ?2"
+                ),
+                params![id, current_version],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?;
+        match exact {
+            Some((_, _, _, ref sp, _)) if sp.trim() == "{}" || sp.trim().is_empty() => conn
+                .query_row(
+                    concat!(
+                        "SELECT version, content_contract_json, relations_json, ",
+                        "sync_policy_json, schema_hash ",
+                        "FROM object_type_versions ",
+                        "WHERE type_id = ?1 AND sync_policy_json != '{}' ",
+                        "AND sync_policy_json != '' ORDER BY created_at DESC LIMIT 1"
+                    ),
+                    params![id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+                .optional()?
+                .or(exact),
+            other => other,
+        }
     } else {
         None
     };
 
-    let (content_contract_json, relations_json, sync_policy_json, schema_hash) =
+    let (version, content_contract_json, relations_json, sync_policy_json, schema_hash) =
         if let Some(v) = version_row {
             v
         } else {
             let mut hasher = Sha256::new();
             hasher.update(schema_json.as_bytes());
             let hash = format!("sha256:{:x}", hasher.finalize());
-            ("{}".to_string(), "[]".to_string(), "{}".to_string(), hash)
+            (
+                current_version,
+                "{}".to_string(),
+                "[]".to_string(),
+                "{}".to_string(),
+                hash,
+            )
         };
 
     Ok(TypeRegistration {
         type_id: id,
         name,
-        version: current_version,
+        version,
         owner_kind: if system_locked != 0 {
             "core".to_string()
         } else {

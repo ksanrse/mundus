@@ -192,3 +192,45 @@ pub fn record_inbound_in_tx(
     }
     Ok(())
 }
+
+/// Reconciles `crdt_outbound_progress` against the peer's advertised heads in
+/// `am_hello`: if any locally confirmed head is missing from `remote_heads`,
+/// shrinks `confirmed_heads` to the intersection so the next outbound pump
+/// resends the missing history (bootstrap / gap recovery).
+pub fn reconcile_peer_heads_in_tx(
+    conn: &Connection,
+    peer_device_id: &str,
+    key: &DocKey,
+    remote_heads: &[String],
+    updated_at: &str,
+) -> Result<(), CrdtStoreError> {
+    let current = confirmed_heads(conn, peer_device_id, key)?;
+    if current.is_empty() {
+        return Ok(());
+    }
+    let remote_set: HashSet<&str> = remote_heads.iter().map(String::as_str).collect();
+    if current.iter().all(|h| remote_set.contains(h.as_str())) {
+        return Ok(());
+    }
+    let retained: Vec<String> = current
+        .into_iter()
+        .filter(|h| remote_set.contains(h.as_str()))
+        .collect();
+    let retained_json = serde_json::to_string(&retained)
+        .map_err(|e| CrdtStoreError::Codec(format!("heads serialize: {e}")))?;
+    let family = family_as_str(key.family);
+    conn.execute(
+        "UPDATE crdt_outbound_progress
+         SET confirmed_heads_json = ?5, updated_at = ?6
+         WHERE peer_device_id = ?1 AND family = ?2 AND entity_type = ?3 AND entity_id = ?4",
+        params![
+            peer_device_id,
+            family,
+            key.entity_type,
+            key.entity_id,
+            retained_json,
+            updated_at,
+        ],
+    )?;
+    Ok(())
+}

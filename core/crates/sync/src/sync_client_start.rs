@@ -35,6 +35,7 @@ impl DirectClient {
         let own_addresses = self.own_addresses.clone();
         let auth_secret = self.auth_secret.clone();
         let task_merge_bootstrap_v2 = self.task_merge_bootstrap_v2;
+        let automerge_sync_v1 = self.automerge_sync_v1;
         let platform = self.platform.clone();
         let app_version = self.app_version.clone();
         let connector = self.connector.clone();
@@ -55,6 +56,7 @@ impl DirectClient {
             own_addresses,
             auth_secret,
             task_merge_bootstrap_v2,
+            automerge_sync_v1,
             platform,
             app_version,
             connector,

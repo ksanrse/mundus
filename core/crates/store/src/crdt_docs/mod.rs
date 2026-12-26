@@ -17,11 +17,16 @@ use crdt::{ContractError, DocKey, SyncFamily};
 use domain::sync_contracts::wire::AmChangeChunk;
 use serde::{Deserialize, Serialize};
 
-pub use doc_io::{decode_heads_b64, encode_heads_b64, load_doc, save_doc_in_tx, StoredCrdtDoc};
+pub use doc_io::{
+    decode_heads_b64, encode_heads_b64, list_docs, load_doc, save_doc_in_tx, StoredCrdtDoc,
+};
 pub use enroll::{apply_crdt_mutation_in_tx, enroll_object_in_tx};
 pub use inbound::{apply_inbound_am_changes_in_tx, InboundApplyOutcome};
 pub use outbound::{prepare_outbound_batches, OutboundBatch};
-pub use progress::{advance_confirmed_heads_in_tx, confirmed_heads, record_inbound_in_tx};
+pub use progress::{
+    advance_confirmed_heads_in_tx, confirmed_heads, reconcile_peer_heads_in_tx,
+    record_inbound_in_tx,
+};
 pub use quarantine::{quarantine_in_tx, register_type_adapter_in_tx, resolve_runtime_adapter};
 pub use sweep::{
     sweep_references_in_tx, AbsenceRepresentation, LocalAbsenceMark, LocalAbsentStatus,

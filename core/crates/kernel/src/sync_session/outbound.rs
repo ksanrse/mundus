@@ -79,7 +79,7 @@ impl SyncSession {
             }
             None => (None, None),
         };
-        let offer = if self.transport.session().is_some() {
+        let mut offer = if self.transport.session().is_some() {
             ProtocolOffer::current_with_registry_history(true)
                 .with_task_merge_bootstrap_v2()
                 .with_mgmt_v1()
@@ -87,6 +87,9 @@ impl SyncSession {
         } else {
             ProtocolOffer::current(self.auth_secret.is_some())
         };
+        if self.is_automerge_sync_enabled() {
+            offer = offer.with_automerge_sync_v1();
+        }
         let negotiation_hmac =
             self.auth_secret
                 .as_deref()
@@ -214,6 +217,12 @@ impl SyncSession {
 
         if let Err(error) = self.pump_task_merge_batch(peer_device_id).await {
             eprintln!("{TAG} task merge backfill failed for {peer_device_id}: {error}");
+        }
+        if let Err(error) = self.send_am_hello(peer_device_id).await {
+            eprintln!("{TAG} am_hello backfill failed for {peer_device_id}: {error}");
+        }
+        if let Err(error) = self.pump_am_changes(peer_device_id).await {
+            eprintln!("{TAG} am_changes backfill failed for {peer_device_id}: {error}");
         }
     }
 

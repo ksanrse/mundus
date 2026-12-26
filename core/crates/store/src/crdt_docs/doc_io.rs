@@ -174,9 +174,13 @@ pub fn save_doc_in_tx(
         ],
     )?;
 
+    let version_entity_type = match key.family {
+        crdt::SyncFamily::Object => "object",
+        _ => key.entity_type.as_str(),
+    };
     crate::sync_versions::bump_sync_version_vector(
         conn,
-        &key.entity_type,
+        version_entity_type,
         &key.entity_id,
         local_device_id,
         false,
@@ -184,4 +188,59 @@ pub fn save_doc_in_tx(
     .map_err(CrdtStoreError::Sql)?;
 
     Ok(heads)
+}
+
+pub fn list_docs(conn: &Connection) -> Result<Vec<StoredCrdtDoc>, CrdtStoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT family, entity_type, entity_id, actor_hex, doc_bytes, heads_json,
+                type_version, schema_hash, updated_at
+         FROM crdt_docs
+         ORDER BY family, entity_type, entity_id",
+    )?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Vec<u8>>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, String>(6)?,
+                row.get::<_, String>(7)?,
+                row.get::<_, String>(8)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut out = Vec::with_capacity(rows.len());
+    for (
+        family_raw,
+        entity_type,
+        entity_id,
+        actor_hex,
+        doc_bytes,
+        heads_json,
+        type_version,
+        schema_hash,
+        updated_at,
+    ) in rows
+    {
+        let heads: Vec<String> = serde_json::from_str(&heads_json)
+            .map_err(|e| CrdtStoreError::Codec(format!("invalid heads_json: {e}")))?;
+        out.push(StoredCrdtDoc {
+            key: DocKey {
+                family: parse_family(&family_raw)?,
+                entity_type,
+                entity_id,
+            },
+            actor_hex,
+            doc_bytes,
+            heads,
+            type_version,
+            schema_hash,
+            updated_at,
+        });
+    }
+    Ok(out)
 }

@@ -215,6 +215,7 @@ pub struct SyncServer {
     own_addresses: Arc<RwLock<Vec<String>>>,
     auth_secret: Arc<RwLock<Option<String>>>,
     task_merge_bootstrap_v2: bool,
+    enable_automerge_sync: bool,
     peers: Arc<Mutex<HashMap<usize, PeerState>>>,
     known_peer_records: Arc<Mutex<Vec<PeerRecord>>>,
     shutdown_tx: Arc<Mutex<Option<mpsc::Sender<()>>>>,

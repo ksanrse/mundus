@@ -5,6 +5,8 @@ use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::Instant;
 use tokio::sync::oneshot;
 
+#[path = "actor/task/crdt_docs.rs"]
+mod crdt_docs_task;
 mod maintenance;
 #[path = "actor/task/registry_events.rs"]
 mod registry_events_task;
@@ -25,6 +27,10 @@ pub(in crate::db::command) use task_merge_progress::{
 };
 #[path = "actor/task/task_merge_batch.rs"]
 mod task_merge_batch_task;
+pub(in crate::db::command) use crdt_docs_task::{
+    AcknowledgeAmOutboundTask, ApplyAmInboundChangesTask, CrdtEnrollTask, CrdtMutateTask,
+    ReconcileAmHelloTask,
+};
 pub(in crate::db::command) use task::task_merge_append::AppendTaskMergeOperationTask;
 pub(in crate::db::command) use task::InboundEntityTask;
 pub(in crate::db::command) use task::InboxReceiptTask;

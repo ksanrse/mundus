@@ -15,6 +15,7 @@ use ::net::relay::{RelayConfig, RelayTransport};
 // Shared with lifecycle's existing parent-scope imports.
 pub(super) use std::time::Duration;
 
+mod am_delivery;
 mod lifecycle;
 pub(crate) mod mgmt;
 mod registry_exchange;

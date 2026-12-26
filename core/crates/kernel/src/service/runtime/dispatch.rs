@@ -108,6 +108,35 @@ pub(crate) async fn handle_request(
             merge_operation,
             expected_conflict_digest,
         } => objects::task_merge_append(state, merge_operation, expected_conflict_digest).await,
+        Request::CrdtEnroll {
+            object_id,
+            type_id,
+            device_id,
+        } => crdt_objects::crdt_enroll(state, object_id, type_id, device_id).await,
+        Request::CrdtPut {
+            object_id,
+            type_id,
+            mutation,
+            device_id,
+        } => crdt_objects::crdt_put(state, object_id, type_id, mutation, device_id).await,
+        Request::CrdtConflicts { object_id, type_id } => {
+            crdt_objects::crdt_conflicts(state, object_id, type_id).await
+        }
+        Request::CrdtResolve(p) => {
+            crdt_objects::crdt_resolve(
+                state,
+                p.object_id,
+                p.type_id,
+                p.conflict_digest,
+                p.resolution_id,
+                p.intent_id,
+                p.seen_variant_digests,
+                p.choice,
+                p.expected_conflict_digest,
+                p.device_id,
+            )
+            .await
+        }
         Request::UpsertObject {
             object,
             expected_snapshot,

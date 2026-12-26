@@ -1,4 +1,4 @@
-use super::super::{pump_client_committed_feed, TAG};
+use super::super::{pump_client_committed_feed, send_msg, TAG};
 use super::super::{AuthenticatedPeerSession, ClientFeedInFlight, ClientMessageSender};
 use domain::sync_contracts::protocol_negotiation::ProtocolCapability;
 use domain::sync_storage::SyncRuntimeStorage;
@@ -92,6 +92,10 @@ async fn apply(
         .protocol
         .capabilities
         .contains(&ProtocolCapability::PolicyBoundDeliveryV1);
+    let am_supported = session
+        .protocol
+        .capabilities
+        .contains(&ProtocolCapability::AutomergeSyncV1);
     drop(session_guard);
     pump_client_committed_feed(
         storage,
@@ -101,5 +105,16 @@ async fn apply(
         receipt_ack,
         policy_bound,
     )
-    .await
+    .await?;
+    if am_supported {
+        let hello = crate::am_delivery::prepare_am_hello(storage.as_ref()).await?;
+        send_msg(tx, hello).await?;
+        let messages =
+            crate::am_delivery::prepare_am_outbound_messages(storage.as_ref(), peer_device_id)
+                .await?;
+        for msg in messages {
+            send_msg(tx, msg).await?;
+        }
+    }
+    Ok(())
 }
