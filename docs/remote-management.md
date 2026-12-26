@@ -117,18 +117,38 @@ the loopback route and to exit code `4` in the CLI:
   (storage breakdown) and `conflicts` (merge conflicts for `--object-id`, for
   one `--unit` or for every merge unit when no unit is given). The first
   remote refusal aborts the composite with exit `4`.
+- **The space id must match on both sides.** A Hello whose `space_id` differs
+  from the receiving node's is silently dropped — no error frame is answered,
+  so a mismatch looks like a peer that never connects
+  (`core/crates/kernel/src/sync_session/inbound.rs`). The space id resolves
+  from `MUNDUS_SPACE_ID` and defaults to `mundus-default` (`resolve_space_id`
+  in `runtime/crates/mundus-node/src/device.rs`); both sides of a pair must
+  run with the same value. The net-wave2 run below set
+  `MUNDUS_SPACE_ID=net-wave2` on both nodes.
 
 ## Verified results
 
-The runs below are the verification results reported for this branch. The
-local harnesses are committed in `scripts/` and run against isolated temp
-profiles with loopback binds, pairing driven through the shipped CLI; the
-real-network run was manual.
+What was verified, where, and by whom. Three execution environments ran; the
+sanitized evidence for the real-network run is committed in
+[docs/experiments/2026-12-26-net-wave2/](experiments/2026-12-26-net-wave2/README.md).
 
-| Run | Scope | Result |
-| --- | --- | --- |
-| Local headless harnesses (`scripts/headless-acceptance.mjs`, `scripts/headless-acceptance-mgmt.mjs`, `scripts/headless-acceptance-mgmt-ops.mjs`) | 13 + 14 + 14 scenarios: lifecycle, pairing, status relay, all five management families, pause/resume data-plane behavior, policy round-trip, revoke and device disable, fail-closed refusals | PASS, no `MUNDUS_AUTH_SECRET` anywhere, isolated profiles |
-| Real network, PC ↔ rabisu over a tailnet | 27 scenarios across the same command surface on two real machines | PASS, no `MUNDUS_AUTH_SECRET`, isolated profiles |
+| # | Environment | What ran | Result |
+| --- | --- | --- | --- |
+| (a) | Local Windows fixture (development PC) | `scripts/headless-acceptance.mjs` (13 scenarios), `scripts/headless-acceptance-mgmt.mjs` (14), `scripts/headless-acceptance-mgmt-ops.mjs` (14): isolated temp dirs, loopback binds, test device ids, pairing driven through the shipped CLI | PASS, no `MUNDUS_AUTH_SECRET` |
+| (b) | Linux fixture (rabisu, isolated clone) | the same harnesses against an isolated clone with isolated data dirs | PASS |
+| (c) | Real tailnet network, PC ↔ rabisu | 27 scenarios executed 2026-12-26 by the orchestrator between two real machines: isolated data dirs (`.tmp/net-wave2/a` on the PC, `/home/codync/mundus-checks/net-wave2/b` on rabisu), test device ids `device-pc-wave2` and `device-rabisu-wave2`, `MUNDUS_SPACE_ID=net-wave2` on both sides, no `MUNDUS_AUTH_SECRET`. Covered pairing, replication, status both directions, pause/resume with data-plane gating and catch-up, policy get/set with `expected_revision`, peers, diag, fail-closed refusals, reconnect without re-pairing, and device disable | PASS — raw log `.tmp/net-wave2-run.log`, raw results `.tmp/net-wave2/results.json` (gitignored); sanitized copy committed in the experiment directory above |
+
+### Evidence matrix
+
+| Capability | Verified on the real network (c) | Fixture-only (a, b) | Not yet verified |
+| --- | --- | --- | --- |
+| Pairing and replication with no `MUNDUS_AUTH_SECRET` | yes | yes | — |
+| `status`, `sync pause`/`resume`, `policy get`/`set`, `peers`, `diag` via CLI | yes | yes | — |
+| Fail-closed refusals (stranger, revoke of stranger, disabled peer), exit 4 | yes | yes | — |
+| Reconnect after restart without re-pairing | yes | yes | — |
+| Production profiles (real owner data dirs) | — | — | not verified |
+| macOS DMG install | — | — | not verified |
+| Manager UI click-through of the node pages | — | — | not verified |
 
 The kernel-level behavior is additionally covered by the Rust tests in
 `core/crates/kernel/src/sync_session/mgmt_tests.rs`,
