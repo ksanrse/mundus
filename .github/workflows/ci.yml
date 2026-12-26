@@ -20,7 +20,83 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # Path-class plan. The planner classifies the changed paths (scripts/check-plan-paths.mjs)
+  # and emits the gate scope: only a change whose every file shares one fast
+  # class (js-connectors or docs) narrows the scope; mixed or unknown results
+  # stay full and an empty diff is fast — fail-closed. Jobs keep their names and always report
+  # a status; their Rust steps no-op only when `rust` is exactly "false".
+  # Any error in this step leaves scope=full, rust=true, so a broken plan
+  # can never silently skip the Rust gate. A change that touches the
+  # classification machinery itself (the planner scripts or .github/) always
+  # runs the full gate: it must not be able to narrow its own gate.
+  plan:
+    name: Change plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
+      rust: ${{ steps.plan.outputs.rust }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read toolchain pins
+        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node)' >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Classify changed paths
+        id: plan
+        run: |
+          case "${{ github.event_name }}" in
+            pull_request)
+              base="${{ github.event.pull_request.base.sha }}"
+              if git rev-parse --verify --quiet "$base^{commit}" > /dev/null; then
+                git diff --name-only "$base"...HEAD > changed.txt || rm -f changed.txt
+              fi
+              ;;
+            push)
+              before="${{ github.event.before }}"
+              if [[ ! "$before" =~ ^0+$ ]] && git rev-parse --verify --quiet "$before^{commit}" > /dev/null; then
+                git diff --name-only "$before" "${{ github.sha }}" > changed.txt || rm -f changed.txt
+              fi
+              ;;
+          esac
+          scope=full
+          if [[ -f changed.txt ]]; then
+            scope=$(node scripts/check-plan.mjs --files-stdin < changed.txt 2> /dev/null \
+              | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8").trim().split(/\r?\n/).pop()).scope') \
+              || scope=full
+          fi
+          case "$scope" in
+            full | js-connectors | docs | fast) ;;
+            *) scope=full ;;
+          esac
+          rust=true
+          case "$scope" in
+            js-connectors | docs | fast) rust=false ;;
+          esac
+          if [[ -f changed.txt ]] && grep -Eq '^(scripts/check-plan[^/]*\.mjs|\.github/)' changed.txt; then
+            scope=full
+            rust=true
+          fi
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "change plan: scope=$scope rust=$rust event=${{ github.event_name }}"
+
   lint:
+    needs: plan
+    # A status-check function, so a failed plan job cannot leave the required
+    # statuses unreported: the job still runs and its Rust steps fail closed
+    # (needs.plan.outputs.rust is empty, which is not "false").
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -45,6 +121,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install Rust toolchain
+        if: needs.plan.outputs.rust != 'false'
         shell: bash
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
@@ -58,6 +135,7 @@ jobs:
 
       # Two cargo workspaces: the root workspace and the standalone Manager.
       - name: Rustfmt
+        if: needs.plan.outputs.rust != 'false'
         shell: bash
         run: |
           cargo fmt --all -- --check
@@ -69,10 +147,12 @@ jobs:
       # KOS-346: gate on new duplicate dependency versions (deny.toml documents
       # the pre-existing skip list) and on undocumented exact/pre-release pins.
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2
+        if: needs.plan.outputs.rust != 'false'
         with:
           tool: cargo-deny
 
       - name: Dependency bans and pins
+        if: needs.plan.outputs.rust != 'false'
         run: |
           cargo deny check bans
           node scripts/check-dep-pins.mjs
@@ -83,11 +163,28 @@ jobs:
       # Warn-only until the KOS-340 dep cleanup clears the existing advisories;
       # keep the signal visible without gating PRs on sibling-ticket upgrades.
       - name: Advisories (non-blocking)
+        if: needs.plan.outputs.rust != 'false'
         continue-on-error: true
         run: cargo deny check advisories
 
+      # The fast paths still test what they changed: connector changes run the
+      # connector node tests (no cargo anywhere), doc changes run the doc scans.
+      - name: Connector tests
+        if: needs.plan.outputs.scope == 'js-connectors'
+        run: |
+          mkdir -p target
+          node --test "connectors/**/*.test.mjs" scripts/hevy-import.test.mjs
+
+      - name: Doc checks
+        if: needs.plan.outputs.scope == 'docs'
+        run: |
+          node scripts/check-doc-paths.mjs
+          node scripts/check-doc-unicode.mjs
+
   check:
     name: Check (${{ matrix.os }})
+    needs: plan
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       # Windows stays floating: the image holds capacity and an upgrade breaks
@@ -130,13 +227,16 @@ jobs:
       # rustup the same way nightly-release.yml does. Node is set up for
       # test-lib.mjs and build-macos-native.mjs below.
       - name: Read toolchain pins
+        if: needs.plan.outputs.rust != 'false'
         run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust)' >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: needs.plan.outputs.rust != 'false'
         with:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install Rust toolchain
+        if: needs.plan.outputs.rust != 'false'
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
           rustup default "$RUST_VERSION"
@@ -145,7 +245,7 @@ jobs:
       # gpui needs the Metal shader compiler; recent macOS runners no longer
       # ship it by default.
       - name: macOS Metal compiler
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && needs.plan.outputs.rust != 'false'
         run: |
           if ! xcrun --find metal; then
             xcodebuild -downloadComponent MetalToolchain
@@ -154,10 +254,12 @@ jobs:
       # The local gate runs engine tests through cargo-nextest (see
       # runtime/scripts/test-lib.mjs); same install action as the nightly.
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2
+        if: needs.plan.outputs.rust != 'false'
         with:
           tool: cargo-nextest
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        if: needs.plan.outputs.rust != 'false'
         with:
           key: ${{ matrix.os }}
           workspaces: |
@@ -167,11 +269,13 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Verify desktop Mundus Core graph and release target
+        if: needs.plan.outputs.rust != 'false'
         run: |
           node scripts/check-dependency-graph.mjs --profile desktop --target "${{ matrix.mundus_core_target }}"
           cargo check --locked --release -p kernel --features desktop-net --target "${{ matrix.mundus_core_target }}"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: needs.plan.outputs.rust != 'false'
         with:
           name: mundus-core-dependency-graph-desktop-${{ matrix.mundus_core_target }}
           path: target/mundus-core-dependency-graph/desktop-${{ matrix.mundus_core_target }}.json
@@ -180,12 +284,14 @@ jobs:
       # Mirrors the clippy step of the local gate, plus --locked so a
       # lockfile drift cannot reach main.
       - name: Clippy (Engine workspace)
+        if: needs.plan.outputs.rust != 'false'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       # Real codegen+link for every target — clippy only type-checks and
       # nextest only builds test binaries, so without this step the shipped
       # bins' link path is never exercised (KOS-307).
       - name: Build workspace
+        if: needs.plan.outputs.rust != 'false'
         run: cargo build --locked --workspace --all-targets
 
       # `just test-rust` locally: the script builds the engine bins first so
@@ -195,9 +301,11 @@ jobs:
       # (.config/nextest.toml pins the version, timeouts and test groups);
       # a different runner here could pass what the gate fails.
       - name: Engine tests
+        if: needs.plan.outputs.rust != 'false'
         run: node runtime/scripts/test-lib.mjs --workspace
 
       - name: Measure production SQLite commit durability
+        if: needs.plan.outputs.rust != 'false'
         shell: bash
         run: |
           set -o pipefail
@@ -205,6 +313,7 @@ jobs:
             | tee sqlite-commit-durability.log
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: needs.plan.outputs.rust != 'false'
         with:
           name: mundus-core-sqlite-durability-${{ matrix.mundus_core_target }}
           path: sqlite-commit-durability.log
@@ -217,9 +326,11 @@ jobs:
       # is no second profile to keep in sync. This is also the only place the
       # NSH host is built on macOS before a nightly ships it.
       - name: Clippy (Manager)
+        if: needs.plan.outputs.rust != 'false'
         run: cargo clippy --locked --manifest-path manager/Cargo.toml --all-targets -- -D warnings
 
       - name: Test and build Manager
+        if: needs.plan.outputs.rust != 'false'
         run: |
           cargo test --locked --manifest-path manager/Cargo.toml
           cargo build --locked --manifest-path manager/Cargo.toml
@@ -229,6 +340,7 @@ jobs:
       # Manager with MUNDUS_PRODUCT_VERSION — the product path the debug
       # workspace build above does not exercise.
       - name: Build macOS native helpers
+        if: needs.plan.outputs.rust != 'false'
         run: node desktop/scripts/build-macos-native.mjs
 
       # KOS-378: prove the shipped DMG carries a seal macOS accepts. The
@@ -239,7 +351,7 @@ jobs:
       # fixed retroactively; `resign` re-signs it with the release plan and
       # verifies the rebuilt image).
       - name: Verify macOS DMG signature
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && needs.plan.outputs.rust != 'false'
         run: |
           node desktop/scripts/package-macos-dmg.mjs 0.0.0-ci
           # Released-DMG evidence is informational: the download can fail on
@@ -258,6 +370,8 @@ jobs:
 
   mobile-architecture:
     name: ARK graph / Android release
+    needs: plan
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -269,13 +383,16 @@ jobs:
           persist-credentials: false
 
       - name: Read toolchain pins
+        if: needs.plan.outputs.rust != 'false'
         run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust)' >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: needs.plan.outputs.rust != 'false'
         with:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install Android Rust target
+        if: needs.plan.outputs.rust != 'false'
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup default "$RUST_VERSION"
@@ -287,11 +404,13 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Verify mobile Mundus Core graph and release target
+        if: needs.plan.outputs.rust != 'false'
         run: |
           node scripts/check-dependency-graph.mjs --profile mobile --target aarch64-linux-android
           cargo check --locked --release -p engine-mobile --target aarch64-linux-android
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: needs.plan.outputs.rust != 'false'
         with:
           name: mundus-core-dependency-graph-mobile-aarch64-linux-android
           path: target/mundus-core-dependency-graph/mobile-aarch64-linux-android.json
