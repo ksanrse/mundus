@@ -14,6 +14,7 @@ members = [
   "core/crates/net",
   "core/crates/store",
   "core/crates/kernel",
+  "core/crates/crdt",
 ]
 # Pinned sibling component checkouts cloned under desktop/.tmp (local builds)
 # are standalone crates, never workspace members.
@@ -100,3 +101,4 @@ libc = "0.2"
 same-file = "1"
 httpmock = "0.8.3"
 ed25519-dalek = "=3.0.0-rc.0"
+automerge = "=0.12.0"

@@ -1,3 +1,4 @@
+mod crdt_docs;
 mod device_registry;
 mod device_registry_admission;
 mod device_registry_command;
@@ -20,6 +21,11 @@ pub(crate) use ::store::task_object_write::{
 };
 #[cfg(test)]
 pub(crate) use ::store::writer::DeviceEnrollmentOutcome;
+pub(crate) use crdt_docs::{
+    AcknowledgeAmOutboundCommand, ApplyAmInboundChangesCommand, CrdtConflictSetsQuery,
+    CrdtDocHeadsQuery, CrdtEnrollCommand, CrdtMutateCommand, PrepareAmOutboundBatchesQuery,
+    ReconcileAmHelloCommand,
+};
 pub(crate) use device_registry::EnrollPairedDeviceCommand;
 pub(crate) use device_registry_admission::{
     RegistryDeviceEnabledQuery, RegistryPeerAdmissionQuery,

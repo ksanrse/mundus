@@ -82,6 +82,9 @@ impl Request {
 /// each variant is its handler — so the table is checked against the router
 /// rather than used by it: `operation_names_are_lowercase_dotted_and_complete`
 /// fails when the two drift apart.
+#[path = "request/crdt.rs"]
+mod crdt;
+pub(crate) use crdt::CrdtResolveParams;
 #[cfg(test)]
 #[path = "request/names.rs"]
 mod names;
@@ -233,6 +236,34 @@ pub(crate) enum Request {
         #[serde(default, rename = "expectedConflictDigest")]
         expected_conflict_digest: Option<String>,
     },
+    #[serde(rename = "objects.crdt.enroll")]
+    CrdtEnroll {
+        #[serde(rename = "objectId")]
+        object_id: String,
+        #[serde(default, rename = "typeId")]
+        type_id: Option<String>,
+        #[serde(default)]
+        device_id: Option<String>,
+    },
+    #[serde(rename = "objects.crdt.put")]
+    CrdtPut {
+        #[serde(rename = "objectId")]
+        object_id: String,
+        #[serde(default, rename = "typeId")]
+        type_id: Option<String>,
+        mutation: ::crdt::CrdtMutation,
+        #[serde(default)]
+        device_id: Option<String>,
+    },
+    #[serde(rename = "objects.crdt.conflicts")]
+    CrdtConflicts {
+        #[serde(rename = "objectId")]
+        object_id: String,
+        #[serde(default, rename = "typeId")]
+        type_id: Option<String>,
+    },
+    #[serde(rename = "objects.crdt.resolve")]
+    CrdtResolve(CrdtResolveParams),
     #[serde(rename = "objects.upsert")]
     UpsertObject {
         object: MundusCoreObjectWrite,

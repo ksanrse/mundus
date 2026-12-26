@@ -27,6 +27,12 @@ pub fn check_bootstrap(
     bootstrap: &TaskMergeBootstrap,
 ) -> Result<TaskMergeBootstrapCheck, TaskMergeStoreError> {
     let (bootstrap, bootstrap_json, payload_sha256) = canonical_bootstrap(bootstrap.clone())?;
+    if has_crdt_doc(connection, &bootstrap.object.id)? {
+        return Err(TaskMergeStoreError::Invalid(
+            "task_merge_crdt_active".into(),
+        ));
+    }
+
     let stored_hash = connection
         .query_row(
             "SELECT payload_sha256 FROM task_merge_bootstraps WHERE bootstrap_id = ?1",
@@ -193,6 +199,26 @@ pub fn has_bootstrap(
     connection
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM task_merge_bootstraps WHERE object_id = ?1)",
+            [object_id],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(storage_error)
+}
+
+pub fn has_crdt_doc(connection: &Connection, object_id: &str) -> Result<bool, TaskMergeStoreError> {
+    let has_table = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='crdt_docs')",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(storage_error)?;
+    if has_table == 0 {
+        return Ok(false);
+    }
+    connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM crdt_docs WHERE entity_id = ?1)",
             [object_id],
             |row| row.get::<_, bool>(0),
         )

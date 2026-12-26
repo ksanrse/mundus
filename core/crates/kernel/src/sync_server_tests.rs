@@ -146,6 +146,9 @@ pub(crate) mod tests {
     }
 
     #[async_trait::async_trait]
+    impl ::domain::sync_storage::AutomergeDeliveryPort for MemBackend {}
+
+    #[async_trait::async_trait]
     impl ::domain::sync_storage::PeerSyncPolicyPort for MemBackend {
         async fn accepted_policy_identity_for_peer(
             &self,

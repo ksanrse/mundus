@@ -1,3 +1,4 @@
+mod crdt;
 mod device_registry;
 mod objects;
 mod storage;
@@ -22,6 +23,10 @@ pub struct UsageReadCapabilities<'snapshot> {
 }
 
 pub struct TypeRegistryReadCapabilities<'snapshot> {
+    connection: &'snapshot Connection,
+}
+
+pub struct CrdtReadCapabilities<'snapshot> {
     connection: &'snapshot Connection,
 }
 
@@ -99,6 +104,12 @@ impl<'snapshot> ReadCapabilities<'snapshot> {
 
     pub fn task_merge(&self) -> TaskMergeReadCapabilities<'_> {
         TaskMergeReadCapabilities {
+            connection: self.connection,
+        }
+    }
+
+    pub fn crdt(&self) -> CrdtReadCapabilities<'_> {
+        CrdtReadCapabilities {
             connection: self.connection,
         }
     }

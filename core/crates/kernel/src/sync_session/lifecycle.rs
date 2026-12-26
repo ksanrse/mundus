@@ -83,6 +83,7 @@ impl SyncSession {
             mgmt_cache: Mutex::new(MgmtResponseCache::default()),
             mgmt_executor: Mutex::new(None),
             data_plane_paused: std::sync::atomic::AtomicBool::new(false),
+            enable_automerge_sync: std::sync::atomic::AtomicBool::new(false),
             incoming_sync: Arc::new(Mutex::new(None)),
             on_change: Arc::new(Mutex::new(None)),
             on_peer_connect: Arc::new(Mutex::new(None)),
@@ -223,6 +224,9 @@ impl SyncSession {
         for device_id in peer_ids {
             if let Err(error) = self.pump_task_merge_batch(&device_id).await {
                 eprintln!("{TAG} task merge live send failed for {device_id}: {error}");
+            }
+            if let Err(error) = self.pump_am_changes(&device_id).await {
+                eprintln!("{TAG} am_changes live send failed for {device_id}: {error}");
             }
         }
         Ok(())

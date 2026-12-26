@@ -8,6 +8,7 @@ pub(in crate::db::command) mod authenticated_core_task_write;
 mod authenticated_inbound_entity;
 mod committed_feed_progress;
 mod core_task_write;
+mod crdt_docs;
 mod inbound_entity;
 mod inbox_receipt;
 mod iroh_identity;

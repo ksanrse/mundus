@@ -33,6 +33,9 @@ pub fn init_schema_prerequisites(connection: &Connection) -> Result<(), String> 
     connection
         .execute_batch(crate::schema::CREATE_TABLES)
         .map_err(|error| error.to_string())?;
+    connection
+        .execute_batch(crate::schema::CREATE_CRDT_TABLES)
+        .map_err(|error| error.to_string())?;
     crate::schema::migrations::ensure_database_compatibility(connection)?;
     connection
         .execute_batch("SAVEPOINT mundus_core_phase2_init")

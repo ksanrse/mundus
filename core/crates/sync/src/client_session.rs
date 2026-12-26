@@ -32,6 +32,7 @@ pub struct ClientHelloRequest<'a> {
     pub addresses: &'a [String],
     pub auth_secret: Option<&'a str>,
     pub task_merge_bootstrap_v2: bool,
+    pub automerge_sync_v1: bool,
     pub platform: Option<String>,
     pub app_version: Option<String>,
 }
@@ -44,6 +45,7 @@ pub fn build_client_hello(request: ClientHelloRequest<'_>) -> ClientHello {
         addresses,
         auth_secret,
         task_merge_bootstrap_v2,
+        automerge_sync_v1,
         platform,
         app_version,
     } = request;
@@ -58,6 +60,9 @@ pub fn build_client_hello(request: ClientHelloRequest<'_>) -> ClientHello {
     let mut offer = ProtocolOffer::current_with_registry_history(true);
     if task_merge_bootstrap_v2 {
         offer = offer.with_task_merge_bootstrap_v2();
+    }
+    if automerge_sync_v1 {
+        offer = offer.with_automerge_sync_v1();
     }
     let negotiation_hmac = auth_secret
         .zip(auth_nonce.as_deref())
@@ -305,6 +310,7 @@ mod hello_tests {
             addresses: &addresses,
             auth_secret: Some("secret"),
             task_merge_bootstrap_v2: true,
+            automerge_sync_v1: false,
             platform: Some("linux".to_owned()),
             app_version: Some("1.2.3".to_owned()),
         });

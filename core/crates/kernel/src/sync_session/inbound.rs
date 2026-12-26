@@ -103,14 +103,7 @@ impl SyncSession {
                     }
                 }
 
-                let local_offer = if self.transport.session().is_some() {
-                    ProtocolOffer::current_with_registry_history(true)
-                        .with_task_merge_bootstrap_v2()
-                        .with_mgmt_v1()
-                        .with_pairing_negotiation_auth()
-                } else {
-                    ProtocolOffer::current(self.auth_secret.is_some())
-                };
+                let local_offer = self.build_inbound_local_offer();
                 let remote_offer = match ProtocolOffer::new(
                     protocol_version,
                     supported_protocol_versions.as_deref(),
@@ -397,6 +390,11 @@ impl SyncSession {
                     message,
                 )
                 .await;
+            }
+            message @ (LanSyncMessage::AmHello { .. }
+            | LanSyncMessage::AmChanges { .. }
+            | LanSyncMessage::AmAck { .. }) => {
+                self.handle_am_message(&from_device_id, message).await;
             }
             message
             @ (LanSyncMessage::MgmtRequest { .. } | LanSyncMessage::MgmtResponse { .. }) => {

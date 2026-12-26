@@ -102,6 +102,48 @@ impl ConnectedServerSession {
                 )
                 .await
             }
+            LanSyncMessage::AmHello { doc_keys }
+                if self.snapshot_ready() && self.supports(ProtocolCapability::AutomergeSyncV1) =>
+            {
+                self.handle_am_hello(actor, doc_keys, sender).await
+            }
+            LanSyncMessage::AmChanges {
+                doc_key,
+                type_version,
+                schema_hash,
+                base_heads,
+                through_heads,
+                changes,
+                digest,
+                is_last,
+                chunk,
+            } if self.snapshot_ready() && self.supports(ProtocolCapability::AutomergeSyncV1) => {
+                self.apply_am_changes(
+                    actor,
+                    domain::sync_storage::AmChangesFrame {
+                        doc_key,
+                        type_version,
+                        schema_hash,
+                        base_heads,
+                        through_heads,
+                        changes,
+                        digest,
+                        is_last,
+                        chunk,
+                    },
+                    sender,
+                )
+                .await
+            }
+            LanSyncMessage::AmAck {
+                doc_key,
+                through_heads,
+                applied,
+                batch_digest,
+            } if self.snapshot_ready() && self.supports(ProtocolCapability::AutomergeSyncV1) => {
+                self.handle_am_ack(actor, doc_key, through_heads, applied, batch_digest, sender)
+                    .await
+            }
             LanSyncMessage::PeerList { peers } => self.handle_peer_list(actor, peers).await,
             _ => true,
         }

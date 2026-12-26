@@ -1,5 +1,6 @@
 pub mod canonical_migrations;
 pub mod committed_feed;
+pub mod crdt_docs;
 pub mod data_platform;
 pub mod data_volume;
 pub mod database;
@@ -41,8 +42,9 @@ pub mod writer;
 pub mod test_support;
 
 pub use read_capabilities::{
-    ObjectReadCapabilities, ReadCapabilities, SyncReadCapabilities, SystemReadCapabilities,
-    TaskMergeReadCapabilities, TypeRegistryReadCapabilities, UsageReadCapabilities,
+    CrdtReadCapabilities, ObjectReadCapabilities, ReadCapabilities, SyncReadCapabilities,
+    SystemReadCapabilities, TaskMergeReadCapabilities, TypeRegistryReadCapabilities,
+    UsageReadCapabilities,
 };
 
 pub const VERSION_VECTOR_KEY: &str = "lan_sync.version_vector";

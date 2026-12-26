@@ -48,6 +48,9 @@ const ALLOWED = new Map([
   ["experiments/kos423-merge-harness/Cargo.toml::loro", "=1.16.2"],
   ["experiments/kos423-merge-harness/Cargo.toml::yrs", "=0.28.0"],
   ["experiments/kos423-merge-harness/Cargo.toml::serde_json", "=1.0.145"],
+  // Phase 1 CRDT integration (automerge-integration-draft.md): exact pin on
+  // automerge 0.12.0 shared across the workspace so wire/storage assumptions stay aligned.
+  ["Cargo.toml::automerge", "=0.12.0"],
 ]);
 
 // Vendored/upstream trees and generated dirs are not our pins to police.

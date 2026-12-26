@@ -10,10 +10,11 @@ import {
 function metadata(overrides = {}) {
   const graph = {
     domain: [],
-    store: ["domain"],
+    crdt: ["domain"],
+    store: ["crdt", "domain"],
     sync: ["domain"],
     net: ["domain"],
-    kernel: ["domain", "net", "store", "sync"],
+    kernel: ["crdt", "domain", "net", "store", "sync"],
     ...overrides,
   };
   return {

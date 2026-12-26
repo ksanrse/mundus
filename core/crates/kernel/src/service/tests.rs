@@ -388,6 +388,7 @@ fn canonical_task_props() -> Value {
 
 mod canonical_rpc;
 mod change_events;
+mod crdt_ops;
 mod device_registry;
 mod operation_receipts;
 mod sync_policy;

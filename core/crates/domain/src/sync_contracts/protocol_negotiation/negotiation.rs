@@ -10,6 +10,7 @@ const REGISTRY_HISTORY_V1: &str = "registry_history_v1";
 const SELECTIVE_SYNC_POLICY_V1: &str = "selective_sync_policy_v1";
 const POLICY_BOUND_DELIVERY_V1: &str = "policy_bound_delivery_v1";
 const TASK_MERGE_BOOTSTRAP_V2: &str = "task_merge_bootstrap_v2";
+const AUTOMERGE_SYNC_V1: &str = "automerge_sync_v1";
 const MGMT_V1: &str = "mgmt_v1";
 /// Handshake signal (not a `ProtocolCapability`): the sender authenticates
 /// capability negotiation with pairing-derived transport trust — the iroh
@@ -29,6 +30,7 @@ pub enum ProtocolCapability {
     SelectiveSyncPolicyV1,
     PolicyBoundDeliveryV1,
     TaskMergeBootstrapV2,
+    AutomergeSyncV1,
     MgmtV1,
 }
 
@@ -40,6 +42,7 @@ impl ProtocolCapability {
             Self::SelectiveSyncPolicyV1 => SELECTIVE_SYNC_POLICY_V1,
             Self::PolicyBoundDeliveryV1 => POLICY_BOUND_DELIVERY_V1,
             Self::TaskMergeBootstrapV2 => TASK_MERGE_BOOTSTRAP_V2,
+            Self::AutomergeSyncV1 => AUTOMERGE_SYNC_V1,
             Self::MgmtV1 => MGMT_V1,
         }
     }
@@ -51,6 +54,7 @@ impl ProtocolCapability {
             SELECTIVE_SYNC_POLICY_V1 => Some(Self::SelectiveSyncPolicyV1),
             POLICY_BOUND_DELIVERY_V1 => Some(Self::PolicyBoundDeliveryV1),
             TASK_MERGE_BOOTSTRAP_V2 => Some(Self::TaskMergeBootstrapV2),
+            AUTOMERGE_SYNC_V1 => Some(Self::AutomergeSyncV1),
             MGMT_V1 => Some(Self::MgmtV1),
             _ => None,
         }
@@ -98,6 +102,14 @@ impl ProtocolOffer {
     pub fn with_task_merge_bootstrap_v2(mut self) -> Self {
         self.supported_capabilities
             .insert(TASK_MERGE_BOOTSTRAP_V2.to_owned());
+        self
+    }
+
+    /// Opts into the Automerge CRDT sync wire protocol (`am_hello` /
+    /// `am_changes` / `am_ack`). Gated by `capabilities_authenticated`.
+    pub fn with_automerge_sync_v1(mut self) -> Self {
+        self.supported_capabilities
+            .insert(AUTOMERGE_SYNC_V1.to_owned());
         self
     }
 

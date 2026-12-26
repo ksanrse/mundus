@@ -139,6 +139,23 @@ fn task_merge_bootstrap_v2_requires_authenticated_capability_negotiation() {
 }
 
 #[test]
+fn automerge_sync_v1_requires_authenticated_capability_negotiation() {
+    let default = ProtocolOffer::current_with_registry_history(true);
+    assert!(!default.supported_capabilities.contains(AUTOMERGE_SYNC_V1));
+
+    let local = default.with_automerge_sync_v1();
+    let remote = offer(Some(&[1]), &[AUTOMERGE_SYNC_V1]);
+    assert!(!negotiate_protocol(&local, &remote, false)
+        .unwrap()
+        .capabilities
+        .contains(&ProtocolCapability::AutomergeSyncV1));
+    assert!(negotiate_protocol(&local, &remote, true)
+        .unwrap()
+        .capabilities
+        .contains(&ProtocolCapability::AutomergeSyncV1));
+}
+
+#[test]
 fn invalid_and_disjoint_offers_fail_deterministically() {
     assert_eq!(
         ProtocolOffer::new(1, Some(&[]), None),
