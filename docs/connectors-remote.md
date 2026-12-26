@@ -66,6 +66,16 @@ completed import**. UI label: «проверка доступности» (owner
   and authoritatively again on the target; the host runtime seam re-checks
   it as defense in depth. The limit stays inside the management channel's
   frame budget while still carrying a real import file.
+- **HTTP body cap (the tighter bound in practice)**: the node's control
+  plane caps the whole encoded HTTP body at **1 MiB** (`MAX_BODY_BYTES` in
+  `runtime/crates/mundus-node/src/control.rs`), JSON wrapper and string
+  escaping included. The Manager validates the encoded body client-side
+  (`MAX_HTTP_BODY_BYTES` in `manager/src/connectors/remote.rs`) and refuses
+  locally with a clear error before any discovery or frame. The effective
+  one-shot text limit is therefore content-dependent and slightly below
+  1 MiB raw: text of exactly 1 MiB can never fit (the wrapper alone pushes
+  it over) and escaping can inflate a smaller text over the cap. Larger
+  files go through the v3 streaming import below.
 - Shape gate (both sides of the channel): `input` must be an object with a
   non-empty string `fileName` and a string `text`; extra data fields pass
   through verbatim.
@@ -116,6 +126,12 @@ main({stream: {seq, text, done, fileName, totalBytes}})
   (`CONNECTOR_IMPORT_WINDOW_BYTES`); over-window text is refused with a
   clear error — fail-fast `bad_request` at the origin (no frame sent) and
   authoritatively on the target.
+- **HTTP body cap per chunk**: each chunk is a separate HTTP POST whose
+  encoded body must fit the same 1 MiB control-plane cap; the Manager
+  validates it client-side. Windows are sliced at ≤ 256 KiB raw, so
+  ordinary content always fits; content whose JSON escaping inflates a
+  window over the cap (pathological control-character data) is refused
+  with a clear local error instead of a bare 413.
 - **Total**: `totalBytes` capped at 512 MiB
   (`CONNECTOR_IMPORT_TOTAL_BYTES_CAP`) — the target's disk spool cap;
   over-cap is refused at begin. Chunks that would exceed the declared

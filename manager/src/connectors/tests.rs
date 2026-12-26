@@ -224,13 +224,21 @@ fn a_remote_run_input_text_over_one_mib_is_refused_client_side() {
     .expect_err("over the 1 MiB limit");
     assert!(error.contains("1 MiB"), "unexpected: {error}");
 
-    // Exactly 1 MiB passes validation and fails only at discovery.
+    // Exactly 1 MiB of raw text can never fit: the JSON wrapper pushes the
+    // encoded HTTP body over the node's 1 MiB control-plane cap, so the
+    // Manager refuses it locally with the HTTP limit named, not a bare 413.
     let error = run(
         "connectors.run",
         &ask("x".repeat(MAX_INPUT_TEXT_BYTES)),
         &client,
     )
-    .expect_err("at the limit, no lock");
+    .expect_err("at the raw limit the encoded body is already over");
+    assert!(error.contains("HTTP"), "unexpected: {error}");
+
+    // A fitting large text still passes validation and fails only at
+    // discovery.
+    let error = run("connectors.run", &ask("x".repeat(900 * 1024)), &client)
+        .expect_err("fitting size, no lock");
     assert!(error.contains("not running"), "unexpected: {error}");
 }
 

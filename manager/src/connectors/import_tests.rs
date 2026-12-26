@@ -64,6 +64,23 @@ fn import_chunk_over_the_window_cap_is_refused_client_side() {
 }
 
 #[test]
+fn import_chunk_whose_escaped_body_exceeds_the_http_cap_is_refused_client_side() {
+    // A window within the 256 KiB raw cap can still encode over the node's
+    // 1 MiB HTTP body cap when escaping inflates it (a control character
+    // becomes \uXXXX, 6x). The Manager refuses locally, naming the HTTP
+    // limit, instead of letting the node answer a bare 413. No lock
+    // anywhere: the refusal must name the limit, not the lock.
+    let dir = TempDir::new("import-chunk-http-cap");
+    let client = NodeClient::new(Some(dir.path().to_path_buf()));
+    let text = "\u{1}".repeat(MAX_WINDOW_BYTES);
+    let error = client
+        .import_chunk("device-b", "imp-1", 0, &text)
+        .expect_err("the escaped chunk body is over the HTTP cap");
+    assert!(error.contains("HTTP"), "unexpected: {error}");
+    assert!(error.contains("1 MiB"), "unexpected: {error}");
+}
+
+#[test]
 fn import_finish_cancel_and_status_post_their_routes() {
     for (op, route, reply) in [
         (
