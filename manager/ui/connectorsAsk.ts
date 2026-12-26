@@ -3,14 +3,23 @@
  * `connectors.install`, `connectors.run` — the fixed contract the
  * orchestrator published for both workers. The bridge worker owns the
  * dispatch and lands answers in `state.connectorOp` like `nodeOp`
- * ({command, id?, ok, data|error}); until that lands, the calls go nowhere
- * and the section says so honestly (timeouts), exactly like the node ops did
- * before PR #370.
+ * ({command, id?, node?, ok, data|error}); until that lands, the calls go
+ * nowhere and the section says so honestly (timeouts), exactly like the node
+ * ops did before PR #370.
+ *
+ * A run targets the LOCAL node (`{id, input?}` — the orchestrator-fixed
+ * `{fileName, text, id?}` raw file content, parsed in-entry) or, per the
+ * conn-bridge2 extension of the same command, a paired REMOTE node
+ * (`{id, node, version}` — node set + version required, relayed to
+ * `POST /v1/node/connectors/run {node, id, version}` from PR #387; NO input
+ * ever crosses to a remote — the activation is a health/permission check,
+ * and the entry answers a ready/status response). The answer envelope may
+ * echo the node; the machinery matches it when present and keys the filed
+ * answer by command + connector + node either way.
  *
  * Same discipline as `nodesAsk.ts`: one ask in flight (single answer slot,
  * no nonce), arrivals detected against the slot's content at issue time,
- * honest timeout/stale labels. An install ok enqueues its `thenRun` (the
- * «Установить и запустить» chain) and a list refresh.
+ * honest timeout/stale labels. An install ok enqueues a list refresh.
  */
 import { signal } from "nsh";
 import type { ConnectorOpAnswer, ManagerState } from "./state";
@@ -22,8 +31,11 @@ export type ConnectorAsk = {
   id?: string;
   path?: string;
   input?: Record<string, unknown>;
+  /** The target node device id — a remote run only (conn-bridge2 contract). */
+  node?: string;
+  /** The exact package version a remote run activates. */
+  version?: string;
   forId?: string;
-  thenRun?: { id: string; input?: Record<string, unknown> };
 };
 
 export type ConnectorAnswer =
@@ -44,12 +56,17 @@ let lastState: ManagerState | null = null;
 let activeBaseline = "";
 let askTimer: ReturnType<typeof setTimeout> | null = null;
 
-const keyOf = (command: string, forId?: string) => `${command}${forId ? ` ${forId}` : ""}`;
-const askKey = (ask: ConnectorAsk) => keyOf(ask.command, ask.forId ?? ask.id);
+const keyOf = (command: string, forId?: string, node?: string) =>
+  `${command}${forId ? ` ${forId}` : ""}${node ? `@${node}` : ""}`;
+const askKey = (ask: ConnectorAsk) => keyOf(ask.command, ask.forId ?? ask.id, ask.node);
 
 /** The answer filed for one ask, if any. */
-export function connectorAnswerFor(command: string, forId?: string): ConnectorAnswer | undefined {
-  return answers()[keyOf(command, forId)];
+export function connectorAnswerFor(
+  command: string,
+  forId?: string,
+  node?: string,
+): ConnectorAnswer | undefined {
+  return answers()[keyOf(command, forId, node)];
 }
 
 /** The ask in flight — the probe answers through it. */
@@ -77,20 +94,29 @@ export function askConnectorList() {
   enqueue({ command: "connectors.list" });
 }
 
-/** «Установить и запустить»: install from the server-local dist path, then
- * run with the sample input once the install answers ok. */
-export function installAndRun(id: string, path: string, input: Record<string, unknown>) {
-  enqueue({
-    command: "connectors.install",
-    path,
-    forId: id,
-    thenRun: { id, input },
-  });
+/** Install (or update) from a server-local dist path; a list refresh follows
+ * an ok, so the row's run controls appear once the list answers. */
+export function installConnector(id: string, path: string) {
+  enqueue({ command: "connectors.install", path, forId: id });
 }
 
-/** Run an already-installed connector with the sample input. */
-export function runConnector(id: string, input: Record<string, unknown>) {
-  enqueue({ command: "connectors.run", id, input, forId: id });
+/** Run an installed connector: on the local node with the raw file input
+ * (`{fileName, text, id?}` — the entry parses in-entry), or on a paired
+ * remote by exact id+version with NO input (the relay route of PR #387 takes
+ * none; the entry answers a ready/status response). */
+export function runConnector(
+  id: string,
+  input?: Record<string, unknown>,
+  target?: { node?: string; version?: string },
+) {
+  enqueue({
+    command: "connectors.run",
+    id,
+    input,
+    node: target?.node,
+    version: target?.version,
+    forId: id,
+  });
 }
 
 function enqueue(ask: ConnectorAsk) {
@@ -120,27 +146,21 @@ function slotMatches(slot: ConnectorOpAnswer, ask: ConnectorAsk): boolean {
   if (slot.command !== ask.command) return false;
   // A run answer names its connector; an install answer names the installed
   // id, which is not the ask's key — match installs by command alone.
-  if (ask.command === "connectors.run" && slot.id && ask.id) return slot.id === ask.id;
+  if (ask.command === "connectors.run") {
+    if (slot.id && ask.id && slot.id !== ask.id) return false;
+    // A remote run's answer may echo the node; when it does, it must be the
+    // asked one. One ask is in flight at a time, so an answer without the
+    // echo still files against the only ask it can belong to.
+    if (ask.node && slot.node && slot.node !== ask.node) return false;
+  }
   return true;
 }
 
 function enqueueFollowUps(ask: ConnectorAsk) {
-  const next: ConnectorAsk[] = [];
-  if (ask.command === "connectors.install") {
-    if (ask.thenRun) {
-      next.push({
-        command: "connectors.run",
-        id: ask.thenRun.id,
-        input: ask.thenRun.input,
-        forId: ask.thenRun.id,
-      });
-    }
-    next.push({ command: "connectors.list" });
-  }
-  for (const followUp of next) {
-    if (queue().some((queued) => askKey(queued) === askKey(followUp))) continue;
-    queue.set([...queue(), followUp]);
-  }
+  if (ask.command !== "connectors.install") return;
+  const followUp: ConnectorAsk = { command: "connectors.list" };
+  if (queue().some((queued) => askKey(queued) === askKey(followUp))) return;
+  queue.set([...queue(), followUp]);
 }
 
 function file(key: string, slot: ConnectorOpAnswer) {
