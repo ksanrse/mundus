@@ -26,6 +26,7 @@ use tokio::task::JoinSet;
 use crate::config::NodeConfig;
 use crate::host::MundusCoreHost;
 use crate::lock::ServerLockFile;
+use crate::profile::SyncPolicy;
 
 use super::routes;
 
@@ -39,10 +40,15 @@ pub(crate) struct ControlState {
     pub(crate) auth_token: String,
     pub(crate) http_port: u16,
     /// The bind the running sync was started with (auto resolved at boot).
-    pub(crate) boot_bind: kernel::SyncBind,
+    /// `None` until the boot bind is resolved: the desktop profile resolves
+    /// it in its background sync task, after the control plane is already up.
+    pub(crate) boot_bind: Mutex<Option<kernel::SyncBind>>,
     /// Bind the pairing routes escalate to: all interfaces unless the operator
     /// explicitly pinned `--bind loopback` (single-machine/tests).
     pub(crate) pair_bind: kernel::SyncBind,
+    /// The `sync.start` parameter policy of the composing profile (used by
+    /// the test-op sync restart).
+    pub(crate) sync_policy: SyncPolicy,
     pub(crate) shutdown_tx: watch::Sender<bool>,
     pub(crate) lock: Mutex<ServerLockFile>,
     pub(crate) pending_peer_ticket: Mutex<Option<String>>,

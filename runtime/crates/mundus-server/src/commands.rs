@@ -1,7 +1,8 @@
-//! The client subcommands: `status`, `stop` and `pair --code-file`. They
-//! discover the running server through `<data-dir>/mundus-server.lock.json`
-//! and talk to its loopback control API with the bearer token from that
-//! mode-0600 file. No secret ever appears in argv, env or printed output.
+//! The client subcommands: `status`, `stop` and `pair --code-file` (the
+//! `peers` listing lives in [`crate::peers`]). They discover the running
+//! server through `<data-dir>/mundus-server.lock.json` and talk to its
+//! loopback control API with the bearer token from that mode-0600 file. No
+//! secret ever appears in argv, env or printed output.
 //!
 //! Exit codes: 0 success, 3 the server is not running (no lock, or a
 //! confirmed-stale lock — which is then safely removed), 4 the remote peer
@@ -23,6 +24,7 @@ use crate::presence::{self, Presence};
 pub(crate) async fn execute(command: Command) -> Result<ExitCode, String> {
     match command {
         Command::Status(target, node) => status(&target, node.as_deref()).await,
+        Command::Peers(target) => crate::peers::peers(&target).await,
         Command::Stop(target) => stop(&target).await,
         Command::Pair(target, code_file) => pair(&target, &code_file).await,
         Command::Run(_) | Command::Help => {
@@ -65,8 +67,9 @@ fn not_running(
     Ok(ExitCode::from(3))
 }
 
-/// Discover the running server, or report not-running (exit 3).
-fn discover(target: &Target) -> Result<Result<ControlClient, ExitCode>, String> {
+/// Discover the running server, or report not-running (exit 3). Shared with
+/// the `peers` subcommand ([`crate::peers`]).
+pub(crate) fn discover(target: &Target) -> Result<Result<ControlClient, ExitCode>, String> {
     match presence::check(&target.data_dir)? {
         Presence::NotRunning => Ok(Err(not_running(target, None)?)),
         Presence::Stale(lock) => Ok(Err(not_running(target, Some(&lock))?)),

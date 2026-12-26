@@ -26,3 +26,13 @@ test("every Swift helper the build script compiles is in the tree", async () => 
   for (const name of sources)
     assert.equal(existsSync(path.join(repoRoot, "runtime", "native", "macos", name)), true, name);
 });
+
+test("the macOS product build compiles the Engine and the mundus-server CLI", async () => {
+  // The CLI ships inside Mundus.app (package-macos-dmg.mjs stages it into
+  // Contents/MacOS), so build-mac must produce the binary; a missing bin
+  // target fails the cargo build loudly instead of shipping a stale one.
+  const source = await readFile(scriptPath, "utf8");
+  const bins = [...source.matchAll(/"--bin",\s*\n?\s*"([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(bins, ["mundus-engine", "mundus-server"]);
+  assert.match(source, /releaseBuildIdentity\(cortexRoot\)/);
+});

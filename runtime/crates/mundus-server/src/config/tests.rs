@@ -111,6 +111,21 @@ fn status_node_flag_parses_and_is_refused_elsewhere() {
 }
 
 #[test]
+fn peers_parses_with_data_dir_and_refuses_other_flags() {
+    match parse(&args(&["peers", "--data-dir", "/tmp/d"])).expect("peers parses") {
+        Command::Peers(target) => {
+            assert_eq!(target.data_dir.to_str(), Some("/tmp/d"));
+        }
+        other => panic!("expected peers, got {other:?}"),
+    }
+    assert!(parse(&args(&["peers", "--node", "device-b"])).is_err());
+    assert!(parse(&args(&["peers", "--code-file", "/tmp/c"])).is_err());
+    assert!(parse(&args(&["peers", "--test-ops"])).is_err());
+    assert!(parse(&args(&["peers", "--bind", "lan"])).is_err());
+    assert!(parse(&args(&["peers", "extra"])).is_err());
+}
+
+#[test]
 fn pair_requires_code_file_and_rejects_run_flags() {
     assert!(parse(&args(&["pair"])).is_err());
     assert!(parse(&args(&["pair", "--code-file", "/tmp/c", "--test-ops"])).is_err());

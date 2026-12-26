@@ -11,6 +11,7 @@ use tokio::net::TcpListener;
 use crate::config::BindChoice;
 use crate::device;
 use crate::host::MundusCoreHost;
+use crate::profile::{FirewallHook, SyncPolicy};
 
 const KNOWN_PEERS_KEY: &str = "sync.peers";
 const REMOVED_PEERS_KEY: &str = "sync.removed_peers";
@@ -60,17 +61,25 @@ pub(crate) async fn resolve_boot_bind(
     mundus_core: &MundusCoreHost,
     choice: BindChoice,
     device_id: &str,
-    has_stored_ticket: bool,
+    has_peer_ticket: bool,
+    firewall_hook: Option<&FirewallHook>,
 ) -> Result<SyncBind, String> {
     match choice {
         BindChoice::Loopback => Ok(SyncBind::Loopback),
         BindChoice::Lan => Ok(SyncBind::AllInterfaces),
         BindChoice::Auto => {
+            // The desktop profile's privileged hook: a refreshed firewall
+            // allow rule for this exe means the LAN bind is safe unconditionally.
+            if let Some(hook) = firewall_hook {
+                if hook().await {
+                    return Ok(SyncBind::AllInterfaces);
+                }
+            }
             let known = get_sync_kv(mundus_core, KNOWN_PEERS_KEY).await;
             let removed = get_sync_kv(mundus_core, REMOVED_PEERS_KEY).await;
             Ok(boot_bind(
                 has_paired_peers(known.as_deref(), removed.as_deref(), device_id)
-                    || has_stored_ticket,
+                    || has_peer_ticket,
             ))
         }
     }
@@ -133,6 +142,7 @@ pub(crate) async fn start_sync(
     sync_port: u16,
     peer_ticket: Option<String>,
     bind: SyncBind,
+    policy: &SyncPolicy,
 ) -> Result<(), String> {
     // A custom iroh relay comes from the environment, never from argv (a URL
     // can embed credentials). Relay mode otherwise follows the bind inside
@@ -141,6 +151,27 @@ pub(crate) async fn start_sync(
     // The sync shared secret likewise stays out of argv; like the Desktop
     // Engine it is read from the environment when present.
     let auth_secret = engine_base::brand::env("AUTH_SECRET");
+    // The iroh transport selection: the server always selects iroh; the
+    // desktop profile keeps the Engine's MUNDUS_IROH env gate.
+    let use_iroh = if policy.iroh_env_gate {
+        !matches!(
+            engine_base::brand::env("IROH").as_deref(),
+            Some(flag) if flag == "0" || flag.eq_ignore_ascii_case("false")
+        )
+    } else {
+        true
+    };
+    // The legacy relay transport env, read only by profiles that ever used
+    // it (the Desktop Engine): it selects the relay transport when iroh is
+    // gated off. Passing None is identical to omitting the params.
+    let (relay_url, relay_api_key) = if policy.legacy_relay_env {
+        (
+            engine_base::brand::env("RELAY_URL"),
+            engine_base::brand::env("RELAY_API_KEY"),
+        )
+    } else {
+        (None, None)
+    };
     mundus_core
         .call(
             "sync.start",
@@ -151,13 +182,15 @@ pub(crate) async fn start_sync(
                 "app_version": engine_base::build_info::display_version(),
                 "port": sync_port,
                 "seed_addresses": null,
-                "use_iroh": true,
+                "use_iroh": use_iroh,
                 "bind": bind,
-                "discovery_enabled": false,
+                "discovery_enabled": policy.discovery_enabled,
                 "pairing_connect": false,
                 "auth_secret": auth_secret,
                 "iroh_peer_ticket": peer_ticket,
                 "iroh_relay_url": iroh_relay_url,
+                "relay_url": relay_url,
+                "relay_api_key": relay_api_key,
             }),
         )
         .await?;

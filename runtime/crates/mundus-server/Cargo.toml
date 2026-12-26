@@ -31,6 +31,11 @@ tokio = { version = "1", features = [
 ] }
 serde_json.workspace = true
 
+[build-dependencies]
+# Shared with runtime/build.rs and manager/build.rs — one resource script
+# for every shipped exe (KOS-306).
+pe-version-info = { path = "../pe-version-info" }
+
 [dev-dependencies]
 tempfile.workspace = true
 

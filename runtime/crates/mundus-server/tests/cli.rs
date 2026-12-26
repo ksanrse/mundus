@@ -104,6 +104,19 @@ fn lifecycle_status_single_writer_and_stop() {
     assert_eq!(summary["sync"]["transport"], "iroh");
     assert!(summary["sync"]["peers"].is_array());
 
+    // peers: exit 0 with the known-nodes list (empty until something pairs),
+    // each entry carrying a copyable device_id and device name.
+    let peers = run_cli(&["peers", "--data-dir", data]);
+    assert_eq!(
+        peers.status.code(),
+        Some(0),
+        "peers stderr: {}",
+        String::from_utf8_lossy(&peers.stderr)
+    );
+    let listed: serde_json::Value =
+        serde_json::from_slice(&peers.stdout).expect("peers prints JSON");
+    assert!(listed["peers"].is_array());
+
     // Single writer: a second instance on the same dir refuses to start.
     let second = Command::new(BIN)
         .args(["--data-dir", data, "--bind", "loopback"])
@@ -135,6 +148,10 @@ fn lifecycle_status_single_writer_and_stop() {
     // status after stop: exit 3 (not running).
     let status = run_cli(&["status", "--data-dir", data]);
     assert_eq!(status.status.code(), Some(3));
+
+    // peers after stop: exit 3 as well.
+    let peers = run_cli(&["peers", "--data-dir", data]);
+    assert_eq!(peers.status.code(), Some(3));
 }
 
 #[test]
@@ -158,12 +175,15 @@ fn desktop_data_dir_is_refused() {
 }
 
 #[test]
-fn status_and_pair_without_a_running_server() {
+fn client_subcommands_without_a_running_server() {
     let dir = tempfile::tempdir().expect("temp dir");
     let data = dir.path().to_str().expect("utf-8");
 
     let status = run_cli(&["status", "--data-dir", data]);
     assert_eq!(status.status.code(), Some(3));
+
+    let peers = run_cli(&["peers", "--data-dir", data]);
+    assert_eq!(peers.status.code(), Some(3));
 
     let stop = run_cli(&["stop", "--data-dir", data]);
     assert_eq!(stop.status.code(), Some(3));
@@ -214,7 +234,12 @@ fn stale_lock_after_sigkill_is_reported_and_healed() {
 fn help_and_unknown_arguments() {
     let help = run_cli(&["--help"]);
     assert_eq!(help.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&help.stdout).contains("mundus-server"));
+    let printed = String::from_utf8_lossy(&help.stdout);
+    assert!(printed.contains("mundus-server"));
+    // The polished usage documents peers and the exit-code conventions.
+    assert!(printed.contains("peers"), "unexpected help: {printed}");
+    assert!(printed.contains("--node"), "unexpected help: {printed}");
+    assert!(printed.contains("Exit codes"), "unexpected help: {printed}");
 
     let bogus = run_cli(&["--auth-secret", "s"]);
     assert!(!bogus.status.success());
