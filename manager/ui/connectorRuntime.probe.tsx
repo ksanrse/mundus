@@ -187,7 +187,6 @@ function Probe() {
             if (args?.path) parts.push(String(args.path));
             if (args?.input) {
               parts.push(`input:${Object.keys(args.input).sort().join("+")}`);
-              if (args.input.id) parts.push(`seed=${String(args.input.id)}`);
             }
             sent.set(parts.join(" "));
           }}
@@ -225,6 +224,10 @@ function Probe() {
         <ProbeButton
           label="probe-file-bad-json"
           onPress={() => pickContent.set({ name: "broken.json", text: "not json {" })}
+        />
+        <ProbeButton
+          label="probe-file-large"
+          onPress={() => pickContent.set({ name: "huge.csv", text: "x".repeat(1024 * 1024 + 1) })}
         />
       </View>
     </View>

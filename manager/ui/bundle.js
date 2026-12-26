@@ -3910,15 +3910,19 @@ function scalar(value) {
 * nowhere and the section says so honestly (timeouts), exactly like the node
 * ops did before PR #370.
 *
-* A run targets the LOCAL node (`{id, input?}` — the orchestrator-fixed
-* `{fileName, text, id?}` raw file content, parsed in-entry) or, per the
-* conn-bridge2 extension of the same command, a paired REMOTE node
-* (`{id, node, version}` — node set + version required, relayed to
-* `POST /v1/node/connectors/run {node, id, version}` from PR #387; NO input
-* ever crosses to a remote — the activation is a health/permission check,
-* and the entry answers a ready/status response). The answer envelope may
-* echo the node; the machinery matches it when present and keys the filed
-* answer by command + connector + node either way.
+* A run targets the LOCAL node (`{id, input?}` — the contract-v2
+* `{fileName, text}` raw file content, parsed in-entry; no `id` field) or a
+* paired REMOTE node (`{id, node, version, input?}` — node set + version
+* required, relayed to `POST /v1/node/connectors/run` per PR #387 extended by
+* contract v2). A remote run WITHOUT input is an availability check (the entry
+* answers a ready/status response — never an import); WITH input it is a real
+* import on the target, the `{fileName, text}` relayed verbatim, data text
+* only, 1 MiB at most. DEPENDENCY, flagged in the PR: the manager/src envelope
+* relaying a remote `input` (conn-bridge2, in parallel) is not on this branch
+* yet — the base bridge refuses remote input client-side, and the UI sends the
+* contract shape regardless. The answer envelope may echo the node; the
+* machinery matches it when present and keys the filed answer by command +
+* connector + node either way.
 *
 * Same discipline as `nodesAsk.ts`: one ask in flight (single answer slot,
 * no nonce), arrivals detected against the slot's content at issue time,
@@ -3968,10 +3972,11 @@ function installConnector(id, path) {
 		forId: id
 	});
 }
-/** Run an installed connector: on the local node with the raw file input
-* (`{fileName, text, id?}` — the entry parses in-entry), or on a paired
-* remote by exact id+version with NO input (the relay route of PR #387 takes
-* none; the entry answers a ready/status response). */
+/** Run an installed connector: on the local node with the raw `{fileName,
+* text}` input (the entry parses in-entry), or on a paired remote by exact
+* id+version — without input as an availability check, with the file's
+* `{fileName, text}` verbatim as a real import on the target (1 MiB limit,
+* refused in the rows before sending). */
 function runConnector(id, input, target) {
 	enqueue({
 		command: "connectors.run",
@@ -4093,23 +4098,24 @@ function pump$1() {
 * probe) substitutes a fake and no native dialog is ever opened off a
 * desktop. The production default is `Picker.pickFiles` from `nsh`.
 *
-* RUN INPUT CONTRACT (orchestrator-fixed, turn 4): a local run's `main(input)`
-* receives `{fileName, text, id?}` — the RAW file content as text (CSV text
-* for hevy, export JSON text for huawei-health) plus an optional `id` seed.
-* Entries parse minimally in-entry (CSV split / JSON.parse are small); full
-* canonicalization (units, named-month dates) remains a documented limitation
-* of the in-node slice — the Node CLI path keeps the full pipeline. The UI
-* therefore sends raw text and never pre-parses: a bad export file's parse
-* failure comes back in the run answer and the result row shows it honestly.
+* RUN INPUT CONTRACT v2 (orchestrator-fixed, reviewer-mandated): a local
+* run's `main(input)` receives `{fileName, text}` ONLY — the raw file content
+* as text (CSV text for hevy, export JSON text for huawei-health). The `id`
+* field is REMOVED from the contract everywhere: entries derive object ids
+* from the record's own identity digest ("hevy-workout-<digest>",
+* "huawei-health-workout-<digest>"), so a repeat import or an overlapping
+* export converges with no duplicates, and a rename cannot fork them.
+* `fileName` travels as METADATA only. Entries parse minimally in-entry
+* (CSV split / JSON.parse are small); full canonicalization (units,
+* named-month dates) remains a documented limitation of the in-node slice —
+* the Node CLI path keeps the full pipeline. The UI therefore sends raw text
+* and never pre-parses: a bad export file's parse failure comes back in the
+* run answer and the result row shows it honestly.
 *
-* The `id` seed makes object ids deterministic so a repeat import converges
-* (upsert, no duplicates — the conn-runtime PR #392 E2E pins `input.id` as
-* the derivation source). The UI seeds it with the picked file's name: stable
-* across repeat imports of the same file, which is the convergence case.
-* Deriving per-row object ids from the seed is the entry's job.
-*
-* A remote activation carries NO input at all (the PR #387 relay route takes
-* none) — see `connectorsAsk.ts`.
+* A remote run carries the same `{fileName, text}` verbatim (contract v2
+* shape `{id, node, version, input?}`), data text only, 1 MiB at most — see
+* `pages/connectorRunState.ts` for the limit and `pages/connectorRemote.tsx`
+* for the rows.
 */
 /** Connectors whose picked file is a JSON document (picker filter + label
 * only — the UI never parses it; the entry does). */
@@ -4142,13 +4148,13 @@ function pickConnectorFile(id) {
 	}]);
 }
 /** The run input a picked file becomes: the raw content as text plus the
-* file name, seeded with the name for deterministic object ids (repeat
-* import of the same file converges). Raw — the entry parses in-entry. */
+* file name as metadata — `{fileName, text}` ONLY (contract v2: no `id`;
+* entries derive object ids from the record's identity digest). Raw — the
+* entry parses in-entry. */
 function fileInput(picked) {
 	return {
 		fileName: picked.name,
-		text: picked.text,
-		id: picked.name
+		text: picked.text
 	};
 }
 
@@ -4239,36 +4245,62 @@ function shortJson(value) {
 }
 
 //#endregion
-//#region pages/connectorRun.tsx
+//#region pages/connectorRunState.ts
 /**
-* The run controls of one connector card, split from the section shell to
-* keep every file small: the node pills, the LOCAL import rows (a real
-* picked export file, sent raw — never a sample), the REMOTE activation rows
-* (id + exact version only — no input, no path, no code crosses to a remote
-* node), and the result row that shows the run's real answer.
+* The shared run-state of the connector cards: which node each card targets,
+* the file picked per connector, the honest refusal of a bad one, and the
+* version draft of a remote run. Kept in one small module so the local rows
+* (connectorRun.tsx) and the remote rows (connectorRemote.tsx) share one
+* picked file and one error line instead of drifting apart.
 *
-* Honesty labels, per the review:
-* - local vs remote execution is named on every row;
-* - a remote run says the package comes from the target's OWN store and that
-*   file input is not supported on a remote run in this slice (PR #387);
-* - the run input is the orchestrator-fixed `{fileName, text, id?}` raw
-*   contract: the UI sends the file's raw text and never pre-parses, so a
-*   bad export file's parse failure comes back in the run answer and the
-*   result row shows it in the entry's own words;
-* - Hevy's API-key state is shown as it is — without a key the live check is
-*   impossible, and the CSV import says it does not need one.
-*
-* All reactive reads stand in the returned JSX (nsh bodies run once).
+* CONTRACT v2 (orchestrator-fixed): the run input is `{fileName, text}`
+* ONLY — the `id` field is removed everywhere; entries derive object ids
+* from the record's own identity digest, and `fileName` travels as metadata
+* only. A remote run carries the same `{fileName, text}` verbatim, with a
+* 1 MiB limit on the text — refused here with a clear error before anything
+* is sent.
 */
 /** The node each connector card runs on: `""` is the local node, else a
 * paired remote's device id. */
 const nodePick = signal({});
-/** The file picked per connector, and the honest refusal of a bad one. */
+/** The file picked per connector (shared by the local and the remote rows). */
 const pickedFiles = signal({});
+/** The honest refusal of a picked file (picker failure, size limit). */
 const pickErrors = signal({});
-/** The version draft per connector (a remote activation); absent means the
-* prefill — the version the local list reported. */
+/** The version draft per connector (a remote run); absent means the prefill
+* — the version the local list reported. */
 const versionDrafts = signal({});
+/** The relay contract's limit on the text a remote run carries: 1 MiB. */
+const REMOTE_TEXT_LIMIT_BYTES = 1048576;
+/** The honest refusal of a file too large for a remote run, else `null`. */
+function remoteTextRefusal(file) {
+	return new TextEncoder().encode(file.text).length > 1048576 ? `Файл «${file.name}» слишком большой для удалённого запуска: лимит 1 МБ` : null;
+}
+/** Pick a file for a connector through the (possibly faked) picker and store
+* it; a picker failure lands in the card's error line, honestly. Raw content
+* only — the entry parses in-entry, so nothing is refused here. */
+async function pickFileFor(id) {
+	try {
+		const file = await pickConnectorFile(id);
+		if (!file) return;
+		pickedFiles.set({
+			...pickedFiles(),
+			[id]: file
+		});
+		pickErrors.set({
+			...pickErrors(),
+			[id]: ""
+		});
+	} catch (cause) {
+		pickErrors.set({
+			...pickErrors(),
+			[id]: cause instanceof Error ? cause.message : String(cause)
+		});
+	}
+}
+
+//#endregion
+//#region pages/connectorRun.tsx
 /** The node pills of one card: the local node and every paired remote. */
 function NodePills(props) {
 	const picked = () => nodePick()[props.id] ?? "";
@@ -4310,7 +4342,8 @@ function NodePills(props) {
 /** The local run controls of an installed connector: pick the real export
 * file, import it, see the real result. Repeat import works — the button
 * stays live after an answer and re-runs with the same or a newly picked
-* file; what keeps duplicates out is the connector's own state, not the UI. */
+* file; what keeps duplicates out is the entry's identity-digest object ids,
+* not the UI. */
 function LocalImportRows(props) {
 	const colors = props.colors;
 	const id = () => props.id;
@@ -4319,25 +4352,6 @@ function LocalImportRows(props) {
 	const runAns = () => connectorAnswerFor("connectors.run", id(), "");
 	const busy = () => activeConnectorAsk() !== null || runAns()?.state === "loading";
 	const json = () => isJsonFile(id());
-	const pick = async () => {
-		try {
-			const file = await pickConnectorFile(id());
-			if (!file) return;
-			pickedFiles.set({
-				...pickedFiles(),
-				[id()]: file
-			});
-			pickErrors.set({
-				...pickErrors(),
-				[id()]: ""
-			});
-		} catch (cause) {
-			pickErrors.set({
-				...pickErrors(),
-				[id()]: cause instanceof Error ? cause.message : String(cause)
-			});
-		}
-	};
 	const importFile = () => {
 		const file = picked();
 		if (!file) return;
@@ -4363,7 +4377,7 @@ function LocalImportRows(props) {
 					get disabled() {
 						return busy();
 					},
-					onPress: pick
+					onPress: () => pickFileFor(id())
 				});
 			}
 		}),
@@ -4404,79 +4418,10 @@ function LocalImportRows(props) {
 		})
 	];
 }
-/** The remote run controls: the exact version the target node must have
-* installed, and «Активировать» — which relays id+version only. */
-function RemoteActivateRows(props) {
-	const colors = props.colors;
-	const id = () => props.id;
-	const version = () => versionDrafts()[id()] ?? props.installed ?? "";
-	const runAns = () => connectorAnswerFor("connectors.run", id(), props.node);
-	const busy = () => activeConnectorAsk() !== null || runAns()?.state === "loading";
-	const activate = () => {
-		const exact = version().trim();
-		if (!exact) return;
-		runConnector(id(), void 0, {
-			node: props.node,
-			version: exact
-		});
-	};
-	return [
-		component(CardRow, {
-			colors,
-			get title() {
-				return `Запуск на узле «${props.nodeName}»`;
-			},
-			subtitle: "Пакет берётся из собственного хранилища узла, версия должна совпасть точно; код, пути и файлы не передаются. Ввод файла удалённый запуск в этот срез не входит.",
-			last: false
-		}),
-		component(CardRow, {
-			colors,
-			title: "Версия пакета",
-			get subtitle() {
-				return version().trim() ? void 0 : "укажите точную версию, установленную на узле";
-			},
-			last: false,
-			get right() {
-				return (() => {
-					const __nsh_hv1 = element("input");
-					bindProp(__nsh_hv1, "value", () => version());
-					prop(__nsh_hv1, "onChange", (event) => versionDrafts.set({
-						...versionDrafts(),
-						[id()]: typeof event === "string" ? event : event.value ?? ""
-					}));
-					prop(__nsh_hv1, "placeholder", "1.0.0");
-					bindProp(__nsh_hv1, "accessibilityLabel", () => `Версия ${props.name}`);
-					prop(__nsh_hv1, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
-					bindProp(__nsh_hv1, "style", () => ({
-						backgroundColor: colors.input ?? colors.raised,
-						color: colors.foreground,
-						width: 120
-					}));
-					return __nsh_hv1;
-				})();
-			}
-		}),
-		component(CardRow, {
-			colors,
-			title: "Активация на узле",
-			subtitle: "запуск по id и точной версии (relay маршрут PR #387)",
-			last: false,
-			get right() {
-				return component(PillButton, {
-					colors,
-					tone: "accent",
-					label: "Активировать",
-					get disabled() {
-						return busy() || !version().trim();
-					},
-					onPress: activate
-				});
-			}
-		})
-	];
-}
 /** The result row of one card: the run answer of the selected node, else the
-* install answer, else an honest «nothing yet». */
+* install answer, else an honest «nothing yet». A ready/status answer (a
+* remote availability check) renders as a status line — never as import
+* counts. */
 function ResultRow(props) {
 	const runAns = () => connectorAnswerFor("connectors.run", props.id, props.node);
 	const installAns = () => connectorAnswerFor("connectors.install", props.id);
@@ -4499,6 +4444,149 @@ function ResultRow(props) {
 			return props.last;
 		}
 	});
+}
+
+//#endregion
+//#region pages/connectorRemote.tsx
+function RemoteActivateRows(props) {
+	const colors = props.colors;
+	const id = () => props.id;
+	const version = () => versionDrafts()[id()] ?? props.installed ?? "";
+	const picked = () => pickedFiles()[id()];
+	const error = () => pickErrors()[id()] ?? "";
+	const json = () => isJsonFile(id());
+	const runAns = () => connectorAnswerFor("connectors.run", id(), props.node);
+	const busy = () => activeConnectorAsk() !== null || runAns()?.state === "loading";
+	const exact = () => version().trim();
+	const checkAvailability = () => {
+		if (!exact()) return;
+		runConnector(id(), void 0, {
+			node: props.node,
+			version: exact()
+		});
+	};
+	const importOnNode = () => {
+		const file = picked();
+		if (!file || !exact()) return;
+		const refusal = remoteTextRefusal(file);
+		if (refusal) {
+			pickErrors.set({
+				...pickErrors(),
+				[id()]: refusal
+			});
+			return;
+		}
+		pickErrors.set({
+			...pickErrors(),
+			[id()]: ""
+		});
+		runConnector(id(), fileInput(file), {
+			node: props.node,
+			version: exact()
+		});
+	};
+	return [
+		component(CardRow, {
+			colors,
+			get title() {
+				return `Запуск на узле «${props.nodeName}»`;
+			},
+			subtitle: "Пакет берётся из собственного хранилища узла, версия должна совпасть точно; по P2P передаётся только текст данных (лимит 1 МБ), никогда код или пути.",
+			last: false
+		}),
+		component(CardRow, {
+			colors,
+			title: "Версия пакета",
+			get subtitle() {
+				return exact() ? void 0 : "укажите точную версию, установленную на узле";
+			},
+			last: false,
+			get right() {
+				return (() => {
+					const __nsh_hv0 = element("input");
+					bindProp(__nsh_hv0, "value", () => version());
+					prop(__nsh_hv0, "onChange", (event) => versionDrafts.set({
+						...versionDrafts(),
+						[id()]: typeof event === "string" ? event : event.value ?? ""
+					}));
+					prop(__nsh_hv0, "placeholder", "1.0.0");
+					bindProp(__nsh_hv0, "accessibilityLabel", () => `Версия ${props.name}`);
+					prop(__nsh_hv0, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
+					bindProp(__nsh_hv0, "style", () => ({
+						backgroundColor: colors.input ?? colors.raised,
+						color: colors.foreground,
+						width: 120
+					}));
+					return __nsh_hv0;
+				})();
+			}
+		}),
+		component(CardRow, {
+			colors,
+			title: "Проверка доступности",
+			subtitle: "без ввода: проверка доступности и прав на узле — НЕ импорт",
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "neutral",
+					label: "Проверить доступность",
+					get disabled() {
+						return busy() || !exact();
+					},
+					onPress: checkAvailability
+				});
+			}
+		}),
+		component(CardRow, {
+			colors,
+			get title() {
+				return json() ? "JSON-экспорт" : "CSV-экспорт";
+			},
+			subtitle: "файл для импорта на узел — передаётся текстом (лимит 1 МБ)",
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "neutral",
+					get label() {
+						return json() ? "Выбрать JSON" : "Выбрать CSV";
+					},
+					get disabled() {
+						return busy();
+					},
+					onPress: () => pickFileFor(id())
+				});
+			}
+		}),
+		() => error() ? component(CardRow, {
+			colors,
+			title: "Файл не принят",
+			get subtitle() {
+				return error();
+			},
+			last: false
+		}) : null,
+		component(CardRow, {
+			colors,
+			title: "Импорт на узел",
+			get subtitle() {
+				return picked() ? `Файл: ${picked().name}` : "сначала выберите файл";
+			},
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "accent",
+					label: "Импортировать на узел",
+					get disabled() {
+						return busy() || !picked() || !exact();
+					},
+					onPress: importOnNode
+				});
+			}
+		})
+	];
 }
 
 //#endregion
@@ -4558,14 +4646,18 @@ const HAS_API_KEY = new Set(connectors.filter((entry) => (entry.connection ?? []
 * NODE the run happens on — this computer, or a paired remote — and activate.
 *
 * - LOCAL: the run carries a REAL picked export file (Hevy CSV, Huawei Health
-*   JSON) as the input object; the result row shows the answer's real counts.
-*   No sample input exists anywhere in this section. A connector not yet
-*   installed locally installs from a server-local dist path (the repo-local
-*   `connectors/dist/<id>` built by scripts/build-connectors.mjs, or a
-*   clearly labeled dev path).
-* - REMOTE: «Активировать» relays id + exact version only — the target runs
-*   the package from its OWN store (PR #387 relay route); no input, no path,
-*   no code crosses to a remote node, and the rows say so.
+*   JSON) as the raw `{fileName, text}` input (contract v2 — no `id` field;
+*   entries derive object ids from the record's identity digest); the result
+*   row shows the answer's real counts. No sample input exists anywhere in
+*   this section.
+* - REMOTE (contract v2): a no-input run is an AVAILABILITY CHECK
+*   («проверка доступности») — never presented as an import; a with-input run
+*   is a real import on the target, relaying the file's `{fileName, text}`
+*   verbatim (data text only, 1 MiB at most, never code or paths). The
+*   package always comes from the target's OWN store, exact version.
+* - INSTALL: only a dev-repo path — packaged apps get connectors pre-installed
+*   by the bundle, so the dist-path rows are labeled dev-repository-only, not
+*   the primary path.
 *
 * The bridge commands (connectors.list / install / run, the run extended with
 * {node, version} by conn-bridge2) and the /v1/connectors + /v1/node routes
@@ -4606,7 +4698,7 @@ function ConnectorRuntimeSection(props) {
 			color: props.colors.muted,
 			marginBottom: 8
 		}));
-		const __nsh_hv2 = text("Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта, на сопряжённом узле — по id и точной версии из его собственного хранилища; код, пути и файлы на удалённый узел не передаются.");
+		const __nsh_hv2 = text("Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта; на сопряжённом узле — проверка доступности без ввода или импорт с текстом файла (лимит 1 МБ); код и пути по P2P не передаются никогда.");
 		append(__nsh_hv1, __nsh_hv2);
 		append(__nsh_hv0, __nsh_hv1);
 		insert(__nsh_hv0, component(SectionLabel, {
@@ -4776,8 +4868,10 @@ function ConnectorCard(props) {
 		})
 	];
 }
-/** The local install controls of a connector the node does not have yet: a
-* server-local dist path, clearly labeled as this machine's own. */
+/** The local install controls of a connector the node does not have yet.
+* DEV-REPOSITORY ONLY, labeled as such: packaged apps receive connectors
+* pre-installed by the bundle, so this dist path is not the primary path for
+* them — it exists for dev builds out of the repository. */
 function InstallRows(props) {
 	const colors = props.colors;
 	const id = () => props.id;
@@ -4787,8 +4881,8 @@ function InstallRows(props) {
 	const install = () => installConnector(id(), path().trim());
 	return [component(CardRow, {
 		colors,
-		title: "Путь dist",
-		subtitle: "на ЭТОЙ машине: официальную сборку делает scripts/build-connectors.mjs в connectors/dist/<id>; путь правится для локального dev-пакета",
+		title: "Путь dist (dev-репозиторий)",
+		subtitle: "только для dev-сборок из репозитория: scripts/build-connectors.mjs собирает connectors/dist/<id>; в собранном приложении коннекторы предустановлены бандлом",
 		last: false,
 		get right() {
 			return (() => {
@@ -4811,8 +4905,8 @@ function InstallRows(props) {
 		}
 	}), component(CardRow, {
 		colors,
-		title: "Установка на этот компьютер",
-		subtitle: "на удалённый узел установка в этот срез не входит",
+		title: "Установка из dev-репозитория",
+		subtitle: "не основной путь для собранных приложений; на удалённый узел установка не входит",
 		last: false,
 		get right() {
 			return component(PillButton, {

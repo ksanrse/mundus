@@ -7,23 +7,24 @@
  * probe) substitutes a fake and no native dialog is ever opened off a
  * desktop. The production default is `Picker.pickFiles` from `nsh`.
  *
- * RUN INPUT CONTRACT (orchestrator-fixed, turn 4): a local run's `main(input)`
- * receives `{fileName, text, id?}` — the RAW file content as text (CSV text
- * for hevy, export JSON text for huawei-health) plus an optional `id` seed.
- * Entries parse minimally in-entry (CSV split / JSON.parse are small); full
- * canonicalization (units, named-month dates) remains a documented limitation
- * of the in-node slice — the Node CLI path keeps the full pipeline. The UI
- * therefore sends raw text and never pre-parses: a bad export file's parse
- * failure comes back in the run answer and the result row shows it honestly.
+ * RUN INPUT CONTRACT v2 (orchestrator-fixed, reviewer-mandated): a local
+ * run's `main(input)` receives `{fileName, text}` ONLY — the raw file content
+ * as text (CSV text for hevy, export JSON text for huawei-health). The `id`
+ * field is REMOVED from the contract everywhere: entries derive object ids
+ * from the record's own identity digest ("hevy-workout-<digest>",
+ * "huawei-health-workout-<digest>"), so a repeat import or an overlapping
+ * export converges with no duplicates, and a rename cannot fork them.
+ * `fileName` travels as METADATA only. Entries parse minimally in-entry
+ * (CSV split / JSON.parse are small); full canonicalization (units,
+ * named-month dates) remains a documented limitation of the in-node slice —
+ * the Node CLI path keeps the full pipeline. The UI therefore sends raw text
+ * and never pre-parses: a bad export file's parse failure comes back in the
+ * run answer and the result row shows it honestly.
  *
- * The `id` seed makes object ids deterministic so a repeat import converges
- * (upsert, no duplicates — the conn-runtime PR #392 E2E pins `input.id` as
- * the derivation source). The UI seeds it with the picked file's name: stable
- * across repeat imports of the same file, which is the convergence case.
- * Deriving per-row object ids from the seed is the entry's job.
- *
- * A remote activation carries NO input at all (the PR #387 relay route takes
- * none) — see `connectorsAsk.ts`.
+ * A remote run carries the same `{fileName, text}` verbatim (contract v2
+ * shape `{id, node, version, input?}`), data text only, 1 MiB at most — see
+ * `pages/connectorRunState.ts` for the limit and `pages/connectorRemote.tsx`
+ * for the rows.
  */
 import { Picker } from "nsh";
 
@@ -73,8 +74,9 @@ export function pickConnectorFile(id: string): Promise<PickedInput | null> {
 }
 
 /** The run input a picked file becomes: the raw content as text plus the
- * file name, seeded with the name for deterministic object ids (repeat
- * import of the same file converges). Raw — the entry parses in-entry. */
+ * file name as metadata — `{fileName, text}` ONLY (contract v2: no `id`;
+ * entries derive object ids from the record's identity digest). Raw — the
+ * entry parses in-entry. */
 export function fileInput(picked: PickedInput): Record<string, unknown> {
-  return { fileName: picked.name, text: picked.text, id: picked.name };
+  return { fileName: picked.name, text: picked.text };
 }
