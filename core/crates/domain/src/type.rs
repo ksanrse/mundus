@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub mod definitions;
+pub mod ingress_defaults;
 pub mod migration;
 pub mod registry;
 pub mod validation;
@@ -18,8 +19,6 @@ pub fn prepare_resolved_object(
     resolved_version: &str,
     registration: Option<&TypeRegistration>,
 ) -> Result<crate::types::MundusCoreObject, CanonicalIngressError> {
-    use validation::{validate_canonical, CanonicalValidationCode};
-
     let input_type_id = input.type_id.clone();
     if registration.is_some_and(|registration| {
         registration.type_id != canonical_type_id || registration.version != resolved_version
@@ -28,6 +27,7 @@ pub fn prepare_resolved_object(
             "resolved_registration_mismatch",
         ));
     }
+    let mut props_json = input.props_json.clone();
     if let Some(registration) = registration {
         if input_type_id != canonical_type_id {
             return Err(CanonicalIngressError::invalid("legacy_alias_new_write"));
@@ -35,24 +35,31 @@ pub fn prepare_resolved_object(
         if input.type_version.as_deref() != Some(registration.version.as_str()) {
             return Err(CanonicalIngressError::invalid("canonical_version_required"));
         }
-        validate_canonical(registration, &input.props_json, &input.content_json).map_err(
-            |error| CanonicalIngressError {
-                category: match error.code {
-                    CanonicalValidationCode::InvalidField => "invalid_request",
-                    CanonicalValidationCode::InvariantViolation => "definition_invariant",
-                },
-                code: match error.code {
-                    CanonicalValidationCode::InvalidField => "canonical_field",
-                    CanonicalValidationCode::InvariantViolation => "canonical_definition",
-                },
-                pointer: Some(error.pointer),
-            },
-        )?;
+        ingress_defaults::apply_allowed_defaults(canonical_type_id, &mut props_json);
+        validation::validate_canonical(registration, &props_json, &input.content_json)
+            .map_err(ingress_error)?;
     }
 
     let mut object = input.with_type_version(resolved_version.to_owned());
     object.type_id = canonical_type_id.to_owned();
+    object.props_json = props_json;
     Ok(object)
+}
+
+/// Map a canonical validation failure onto the ingress error contract.
+fn ingress_error(error: validation::CanonicalValidationError) -> CanonicalIngressError {
+    use validation::CanonicalValidationCode;
+    CanonicalIngressError {
+        category: match error.code {
+            CanonicalValidationCode::InvalidField => "invalid_request",
+            CanonicalValidationCode::InvariantViolation => "definition_invariant",
+        },
+        code: match error.code {
+            CanonicalValidationCode::InvalidField => "canonical_field",
+            CanonicalValidationCode::InvariantViolation => "canonical_definition",
+        },
+        pointer: Some(error.pointer),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
