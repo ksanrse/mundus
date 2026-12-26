@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readReleaseVersion } from "./release-version.mjs";
 import { compareSemver } from "./release-utils.mjs";
-import { deriveReleaseBom } from "./release-bom.mjs";
+import { deriveReleaseBom, VERSION_CHANNEL } from "./release-bom.mjs";
 import { latestPublishedRelease } from "./release-plan.mjs";
 import { RELEASE_REPOS } from "./release-repos.mjs";
 
@@ -90,9 +90,9 @@ export async function assertVersionIsPublishable({ platform, version, fetchImpl 
   if (!latest) return;
   const order = compareSemver(version, latest);
   // Windows creates a new cortex release and must be strictly newer.
-  // macOS attaches assets to the same product version (KOS-349), so equal
-  // is allowed; only a downgrade fails.
-  if (platform === "mac") {
+  // macOS and the Linux server attach assets to the same product version
+  // (KOS-349), so equal is allowed; only a downgrade fails.
+  if (platform === "mac" || platform === "linux") {
     if (order < 0)
       throw new Error(
         `release version ${version} must be greater than or equal to the latest published ${latest} on ${repo}`,
@@ -125,10 +125,13 @@ export function assertBuildingFromMain(
 }
 
 export async function runReleasePreflight({ platform, local = false, requireCleanSource = true }) {
-  if (platform !== "win" && platform !== "mac") throw new Error(`Unknown platform "${platform}"`);
+  if (platform !== "win" && platform !== "mac" && platform !== "linux")
+    throw new Error(`Unknown platform "${platform}"`);
   // Each channel reads its own pin. A mac preflight never loads the win
-  // version, and the win path below never loads mac.
-  const version = readReleaseVersion({ platform });
+  // version, and the win path below never loads mac. The Linux server reads
+  // the win pin (KOS-233 one-product-one-version, VERSION_CHANNEL in
+  // release-bom.mjs).
+  const version = readReleaseVersion({ platform: VERSION_CHANNEL[platform] ?? platform });
   // Local / CI handoff builds (MUNDUS_RELEASE_LOCAL) may bump the pin on a
   // detached plan.sha without committing — skip the clean-tree gate.
   // Publish also skips it: the build already passed this check, and may have

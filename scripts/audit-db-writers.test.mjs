@@ -42,7 +42,7 @@ pub(crate) mod tests {
 });
 
 test("writer census separates test and debug-only adapters from production", async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "ark-writer-census-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-core-writer-census-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const sourceRoot = path.join(root, "core", "crates", "kernel", "src");
   const productionPath = path.join(sourceRoot, "service", "writer.rs");
@@ -75,7 +75,7 @@ test("writer census separates test and debug-only adapters from production", asy
 });
 
 test("writer census covers the extracted store SQLite owner", async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "ark-writer-census-store-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-core-writer-census-store-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const coreRoot = path.join(root, "core", "crates", "kernel", "src");
   const storeRoot = path.join(root, "core", "crates", "store", "src");
@@ -98,7 +98,7 @@ test("writer census covers the extracted store SQLite owner", async (t) => {
 });
 
 test("writer census classifies standalone tests.rs modules as test code", async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "ark-writer-census-tests-module-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-core-writer-census-tests-module-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const storeRoot = path.join(root, "core", "crates", "store", "src");
   const testModule = path.join(storeRoot, "task_merge", "tests.rs");
@@ -113,7 +113,7 @@ test("writer census classifies standalone tests.rs modules as test code", async 
 });
 
 test("writer census classifies *_tests directory modules as test code", async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "ark-writer-census-tests-directory-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-core-writer-census-tests-directory-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const storeRoot = path.join(root, "core", "crates", "store", "src");
   const fixture = path.join(storeRoot, "core_storage_tests", "fixtures.rs");
@@ -144,7 +144,7 @@ test("allowlist detects both new writer findings and stale counts", () => {
 });
 
 test("an unallowlisted production get_shared_conn fails the census", async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "ark-writer-census-new-escape-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-core-writer-census-new-escape-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const sourceRoot = path.join(root, "core", "crates", "kernel", "src");
   const writer = path.join(sourceRoot, "service", "new_writer.rs");
@@ -160,7 +160,7 @@ test("an unallowlisted production get_shared_conn fails the census", async (t) =
 });
 
 test("transaction-control execute_batch calls are not counted as SQLite writers", async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "ark-writer-census-savepoint-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-core-writer-census-savepoint-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const sourceRoot = path.join(root, "core", "crates", "kernel", "src");
   const writer = path.join(sourceRoot, "service", "page.rs");

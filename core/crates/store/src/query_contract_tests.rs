@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use domain::types::{ArkObject, ObjectType, TrackedApp, UsageEvent, UsageSession};
+use domain::types::{MundusCoreObject, ObjectType, TrackedApp, UsageEvent, UsageSession};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -23,8 +23,8 @@ fn setup_db() -> Connection {
     conn
 }
 
-fn make_object(id: &str, type_id: &str, title: &str) -> ArkObject {
-    ArkObject {
+fn make_object(id: &str, type_id: &str, title: &str) -> MundusCoreObject {
+    MundusCoreObject {
         id: id.to_owned(),
         type_id: type_id.to_owned(),
         type_version: "0.0.0-legacy".to_owned(),
@@ -142,8 +142,13 @@ fn object_summary_queries_skip_body_and_filter_by_type() {
     assert_eq!(book_summaries[0].type_id, "summary_fixture_book_type");
 }
 
-fn make_time_entry(id: &str, started_at: &str, ended_at: Option<&str>, source: &str) -> ArkObject {
-    ArkObject {
+fn make_time_entry(
+    id: &str,
+    started_at: &str,
+    ended_at: Option<&str>,
+    source: &str,
+) -> MundusCoreObject {
+    MundusCoreObject {
         id: id.to_string(),
         type_id: "core.time-entry".to_string(),
         type_version: "0.1.0".to_string(),

@@ -1,17 +1,17 @@
 use crate::object_write::StoredObjectReceipt;
 use domain::object_write::ObjectWriteSnapshot;
-use domain::types::{ArkObject, ArkObjectWrite};
+use domain::types::{MundusCoreObject, MundusCoreObjectWrite};
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct LocalCoreTaskWrite {
-    object: ArkObjectWrite,
+    object: MundusCoreObjectWrite,
     expected_snapshot: Option<ObjectWriteSnapshot>,
     device_id: Option<String>,
 }
 
 impl LocalCoreTaskWrite {
     pub fn new(
-        object: ArkObjectWrite,
+        object: MundusCoreObjectWrite,
         expected_snapshot: Option<ObjectWriteSnapshot>,
         device_id: Option<String>,
     ) -> Self {
@@ -30,14 +30,20 @@ impl LocalCoreTaskWrite {
         &self.object.type_id
     }
 
-    pub fn into_parts(self) -> (ArkObjectWrite, Option<ObjectWriteSnapshot>, Option<String>) {
+    pub fn into_parts(
+        self,
+    ) -> (
+        MundusCoreObjectWrite,
+        Option<ObjectWriteSnapshot>,
+        Option<String>,
+    ) {
         (self.object, self.expected_snapshot, self.device_id)
     }
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LocalCoreTaskWriteCommit {
-    pub object: ArkObject,
+    pub object: MundusCoreObject,
     pub receipt: StoredObjectReceipt,
 }
 

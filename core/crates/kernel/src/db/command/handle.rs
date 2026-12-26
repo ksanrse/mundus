@@ -198,7 +198,7 @@ impl DbOwner {
     #[cfg(test)]
     pub(crate) fn shutdown_blocking(self, deadline: Instant) -> Result<(), DbError> {
         std::thread::Builder::new()
-            .name("ark-test-db-shutdown".into())
+            .name("mundus-core-test-db-shutdown".into())
             .spawn(move || {
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()

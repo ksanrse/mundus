@@ -1,4 +1,4 @@
-use super::{load_version_vector, task_merge, SyncPeerState, SyncSession, TAG};
+use super::{load_version_vector, mgmt, task_merge, SyncPeerState, SyncSession, TAG};
 use crate::types::PeerRecord;
 use ::domain::sync_contracts::protocol_negotiation::{
     negotiate_protocol, verify_hello_auth_hmac, verify_negotiation_offer_hmac, ProtocolCapability,
@@ -21,6 +21,13 @@ impl SyncSession {
                 .await
         {
             eprintln!("{TAG} dropped pre-registry data frame from {from_device_id}");
+            return;
+        }
+        // A paused node freezes its replicated state: data-plane frames are
+        // dropped while every control frame (handshake, registry, ping/pong,
+        // management) keeps flowing, so the management channel survives.
+        if self.data_plane_paused() && ::domain::sync_contracts::wire::is_data_plane_frame(&msg) {
+            eprintln!("{TAG} dropping data-plane frame from {from_device_id} while paused");
             return;
         }
         match msg {
@@ -68,22 +75,39 @@ impl SyncSession {
                     return;
                 }
 
-                if let Some(secret) = self.auth_secret.as_ref() {
-                    let valid = match (auth_nonce.as_deref(), auth_hmac.as_deref()) {
-                        (Some(nonce), Some(hmac)) => {
-                            verify_hello_auth_hmac(secret, &space_id, &device_id, nonce, hmac)
+                // Pairing-derived trust authenticates the Hello on addressed
+                // peer sessions: the iroh connection key matched the binding
+                // persisted for this device id at pairing, and the peer
+                // advertises the pairing-auth signal so both sides compute the
+                // same selection. Everywhere else (relay transport, peers
+                // without the signal) the shared secret stays authoritative.
+                let pairing_authenticated = self
+                    .pairing_negotiation_authenticated(
+                        &device_id,
+                        transport_public_key.as_deref(),
+                        supported_capabilities.as_deref(),
+                    )
+                    .await;
+                if !pairing_authenticated {
+                    if let Some(secret) = self.auth_secret.as_ref() {
+                        let valid = match (auth_nonce.as_deref(), auth_hmac.as_deref()) {
+                            (Some(nonce), Some(hmac)) => {
+                                verify_hello_auth_hmac(secret, &space_id, &device_id, nonce, hmac)
+                            }
+                            _ => false,
+                        };
+                        if !valid {
+                            eprintln!("{TAG} rejecting relay hello with invalid HMAC");
+                            return;
                         }
-                        _ => false,
-                    };
-                    if !valid {
-                        eprintln!("{TAG} rejecting relay hello with invalid HMAC");
-                        return;
                     }
                 }
 
                 let local_offer = if self.transport.session().is_some() {
                     ProtocolOffer::current_with_registry_history(true)
                         .with_task_merge_bootstrap_v2()
+                        .with_mgmt_v1()
+                        .with_pairing_negotiation_auth()
                 } else {
                     ProtocolOffer::current(self.auth_secret.is_some())
                 };
@@ -98,22 +122,23 @@ impl SyncSession {
                         return;
                     }
                 };
-                let offer_authenticated = match (
-                    self.auth_secret.as_deref(),
-                    auth_nonce.as_deref(),
-                    negotiation_hmac.as_deref(),
-                ) {
-                    (Some(secret), Some(nonce), Some(proof)) => verify_negotiation_offer_hmac(
-                        secret,
-                        &space_id,
-                        &device_id,
-                        nonce,
-                        &remote_offer,
-                        proof,
-                    ),
-                    (_, _, Some(_)) => false,
-                    _ => false,
-                };
+                let offer_authenticated = pairing_authenticated
+                    || match (
+                        self.auth_secret.as_deref(),
+                        auth_nonce.as_deref(),
+                        negotiation_hmac.as_deref(),
+                    ) {
+                        (Some(secret), Some(nonce), Some(proof)) => verify_negotiation_offer_hmac(
+                            secret,
+                            &space_id,
+                            &device_id,
+                            nonce,
+                            &remote_offer,
+                            proof,
+                        ),
+                        (_, _, Some(_)) => false,
+                        _ => false,
+                    };
                 if negotiation_hmac.is_some() && !offer_authenticated {
                     self.reject_protocol_offer(
                         &device_id,
@@ -373,6 +398,10 @@ impl SyncSession {
                 )
                 .await;
             }
+            message
+            @ (LanSyncMessage::MgmtRequest { .. } | LanSyncMessage::MgmtResponse { .. }) => {
+                mgmt::handle_message(self, &from_device_id, message).await;
+            }
             LanSyncMessage::LiveChange { entity, .. } => {
                 if !self.is_authenticated_peer(&from_device_id).await {
                     return;
@@ -416,6 +445,9 @@ impl SyncSession {
     }
 
     pub(super) async fn send_local_version_vector(&self) {
+        if self.data_plane_paused() {
+            return;
+        }
         let vector = match load_version_vector(&self.storage).await {
             Ok(vector) => vector,
             Err(error) => {

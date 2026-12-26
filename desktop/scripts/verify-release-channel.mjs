@@ -365,6 +365,13 @@ async function main() {
       console.error(
         `${LOG_PREFIX}   4. That produces an atomic set: installer + ${manifestFile} from the same build.`,
       );
+    } else if (platform === "linux") {
+      console.error(
+        `${LOG_PREFIX}   3. Re-run the Linux server publish for ${tag}: it re-merges platforms.linux into ${manifestFile} and re-uploads its artifacts.`,
+      );
+      console.error(
+        `${LOG_PREFIX}      The Windows installer build does not produce this channel.`,
+      );
     } else {
       console.error(
         `${LOG_PREFIX}   3. Re-run the macOS publish for ${tag}: it re-merges platforms.mac into ${manifestFile} and re-uploads its artifacts.`,

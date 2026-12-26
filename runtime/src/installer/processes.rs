@@ -373,9 +373,6 @@ mod imp {
 mod imp {
     use super::*;
 
-    pub fn kill_by_names(_names: &[&str]) -> Result<KillReport, String> {
-        Ok(KillReport::default())
-    }
     pub fn kill_product_targets() -> Result<KillReport, String> {
         Ok(KillReport::default())
     }

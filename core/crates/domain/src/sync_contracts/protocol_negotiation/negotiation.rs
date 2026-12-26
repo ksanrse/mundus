@@ -10,6 +10,17 @@ const REGISTRY_HISTORY_V1: &str = "registry_history_v1";
 const SELECTIVE_SYNC_POLICY_V1: &str = "selective_sync_policy_v1";
 const POLICY_BOUND_DELIVERY_V1: &str = "policy_bound_delivery_v1";
 const TASK_MERGE_BOOTSTRAP_V2: &str = "task_merge_bootstrap_v2";
+const MGMT_V1: &str = "mgmt_v1";
+/// Handshake signal (not a `ProtocolCapability`): the sender authenticates
+/// capability negotiation with pairing-derived transport trust — the iroh
+/// connection key matched against the device-id binding persisted at pairing
+/// — instead of a shared secret. Advertised only on addressed peer-session
+/// Hellos. A receiver treats the negotiation as pairing-authenticated only
+/// when the peer's offer carries this signal too, so both sides always
+/// compute the same authenticated flag and never disagree about the
+/// negotiated capability set (a build without the signal negotiates exactly
+/// like before). Never selected: `ProtocolCapability::parse` rejects it.
+pub const PAIRING_NEGOTIATION_AUTH_V1: &str = "pairing_negotiation_auth_v1";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ProtocolCapability {
@@ -18,6 +29,7 @@ pub enum ProtocolCapability {
     SelectiveSyncPolicyV1,
     PolicyBoundDeliveryV1,
     TaskMergeBootstrapV2,
+    MgmtV1,
 }
 
 impl ProtocolCapability {
@@ -28,6 +40,7 @@ impl ProtocolCapability {
             Self::SelectiveSyncPolicyV1 => SELECTIVE_SYNC_POLICY_V1,
             Self::PolicyBoundDeliveryV1 => POLICY_BOUND_DELIVERY_V1,
             Self::TaskMergeBootstrapV2 => TASK_MERGE_BOOTSTRAP_V2,
+            Self::MgmtV1 => MGMT_V1,
         }
     }
 
@@ -38,6 +51,7 @@ impl ProtocolCapability {
             SELECTIVE_SYNC_POLICY_V1 => Some(Self::SelectiveSyncPolicyV1),
             POLICY_BOUND_DELIVERY_V1 => Some(Self::PolicyBoundDeliveryV1),
             TASK_MERGE_BOOTSTRAP_V2 => Some(Self::TaskMergeBootstrapV2),
+            MGMT_V1 => Some(Self::MgmtV1),
             _ => None,
         }
     }
@@ -84,6 +98,28 @@ impl ProtocolOffer {
     pub fn with_task_merge_bootstrap_v2(mut self) -> Self {
         self.supported_capabilities
             .insert(TASK_MERGE_BOOTSTRAP_V2.to_owned());
+        self
+    }
+
+    /// Opts into the P2P node-management wire protocol (`mgmt_request` /
+    /// `mgmt_response` frames). Like every capability except registry
+    /// history, `mgmt_v1` is only *selected* when the capability negotiation
+    /// is HMAC-authenticated — see `negotiate_protocol`. The opt-in itself is
+    /// subject to the `MUNDUS_DISABLE_MGMT=1` test gate so acceptance
+    /// scenarios can run a target that refuses management frames; production
+    /// never sets it.
+    pub fn with_mgmt_v1(mut self) -> Self {
+        if std::env::var("MUNDUS_DISABLE_MGMT").ok().as_deref() != Some("1") {
+            self.supported_capabilities.insert(MGMT_V1.to_owned());
+        }
+        self
+    }
+
+    /// Advertises pairing-derived negotiation authentication on an addressed
+    /// peer-session offer. Signalling only — see [`PAIRING_NEGOTIATION_AUTH_V1`].
+    pub fn with_pairing_negotiation_auth(mut self) -> Self {
+        self.supported_capabilities
+            .insert(PAIRING_NEGOTIATION_AUTH_V1.to_owned());
         self
     }
 

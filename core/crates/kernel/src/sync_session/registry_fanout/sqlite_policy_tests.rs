@@ -1,13 +1,22 @@
 use super::sqlite_test_support::*;
 use crate::db::{CommandContext, ObjectReadQuery, SaveLocalSyncProfileCommand};
 use crate::replication_storage::PeerIdentityBackend;
-use crate::types::{ArkObject, SyncEntity};
+use crate::types::{MundusCoreObject, SyncEntity};
 use ::domain::hlc::HLC;
 use ::domain::selective_sync::FilterV1;
 use ::domain::selective_sync::SyncMode;
 use ::domain::sync_policy::SyncProfileRule;
 use ::domain::sync_storage::{PeerProgressPort, SyncEntityMutationPort};
 use std::time::{Duration, Instant};
+
+fn is_data_ready(
+    transport: &crate::iroh_transport::IrohTransport,
+    endpoint: &::net::iroh::EndpointId,
+) -> bool {
+    transport
+        .registry()
+        .is_data_ready_endpoint(&endpoint.to_string())
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn actor_backed_iroh_sync_respects_task_policy_and_backfills_after_widening() {
@@ -50,10 +59,10 @@ async fn actor_backed_iroh_sync_respects_task_policy_and_backfills_after_widenin
     relay_b.start().await.expect("start device B");
 
     wait_until("initial registry admission", || async {
-        transport_a.registry().is_data_ready_endpoint(&endpoint_b)
-            && transport_a.registry().is_data_ready_endpoint(&endpoint_c)
-            && transport_b.registry().is_data_ready_endpoint(&endpoint_a)
-            && transport_c.registry().is_data_ready_endpoint(&endpoint_a)
+        is_data_ready(&transport_a, &endpoint_b)
+            && is_data_ready(&transport_a, &endpoint_c)
+            && is_data_ready(&transport_b, &endpoint_a)
+            && is_data_ready(&transport_c, &endpoint_a)
     })
     .await;
     wait_for_accepted_task_mode(&peer_a, "device-B", 1, SyncMode::None).await;
@@ -105,7 +114,7 @@ async fn actor_backed_iroh_sync_respects_task_policy_and_backfills_after_widenin
     drop(transport_b);
     drop(peer_b);
     wait_until("A observes B disconnect before policy refresh", || async {
-        !transport_a.registry().is_data_ready_endpoint(&endpoint_b)
+        !is_data_ready(&transport_a, &endpoint_b)
     })
     .await;
     peer_b = open_peer(&path_b, "device-B").await;
@@ -116,8 +125,7 @@ async fn actor_backed_iroh_sync_respects_task_policy_and_backfills_after_widenin
         .await
         .expect("reconnect B with its SQLite state");
     wait_until("B registry admission after policy refresh", || async {
-        transport_a.registry().is_data_ready_endpoint(&endpoint_b)
-            && transport_b.registry().is_data_ready_endpoint(&endpoint_a)
+        is_data_ready(&transport_a, &endpoint_b) && is_data_ready(&transport_b, &endpoint_a)
     })
     .await;
     wait_for_accepted_task_mode(&peer_b, "device-A", 2, SyncMode::None).await;
@@ -158,7 +166,7 @@ async fn actor_backed_iroh_sync_respects_task_policy_and_backfills_after_widenin
     drop(transport_b);
     drop(peer_b);
     wait_until("A observes B disconnect before widening", || async {
-        !transport_a.registry().is_data_ready_endpoint(&endpoint_b)
+        !is_data_ready(&transport_a, &endpoint_b)
     })
     .await;
     peer_b = open_peer(&path_b, "device-B").await;
@@ -170,8 +178,7 @@ async fn actor_backed_iroh_sync_respects_task_policy_and_backfills_after_widenin
         .expect("reconnect B with full task policy");
 
     wait_until("B registry admission after widening", || async {
-        transport_a.registry().is_data_ready_endpoint(&endpoint_b)
-            && transport_b.registry().is_data_ready_endpoint(&endpoint_a)
+        is_data_ready(&transport_a, &endpoint_b) && is_data_ready(&transport_b, &endpoint_a)
     })
     .await;
     wait_for_accepted_task_mode(&peer_b, "device-A", 3, SyncMode::Full).await;
@@ -254,7 +261,7 @@ async fn note_title(peer: &ActorPeer, id: &str) -> Option<String> {
         )
         .await
         .expect("read note object");
-    serde_json::from_value::<Option<ArkObject>>(value)
+    serde_json::from_value::<Option<MundusCoreObject>>(value)
         .expect("decode note object")
         .map(|note| note.title)
 }
@@ -269,7 +276,7 @@ fn pending_note_count(database: &std::path::Path, id: &str) -> i64 {
 
 async fn write_note(peer: &ActorPeer, id: &str, title: &str) {
     let hlc = HLC::now(&peer.storage.device_id()).to_string();
-    let object = ArkObject {
+    let object = MundusCoreObject {
         id: id.into(),
         type_id: "core.note".into(),
         type_version: "0.1.0".into(),
@@ -289,7 +296,7 @@ async fn write_note(peer: &ActorPeer, id: &str, title: &str) {
         .expect("serialize note fixture")
         .as_object()
         .cloned()
-        .expect("ArkObject serializes as an object");
+        .expect("MundusCoreObject serializes as an object");
     data.remove("id");
     peer.storage
         .apply_entity(&SyncEntity {
@@ -363,8 +370,7 @@ async fn actor_backed_iroh_note_policy_excludes_expands_and_shrinks_without_dele
         start_policy_relay(&peer_b, "device-B", transport_a.endpoint_addr());
     relay_b.start().await.expect("start device B");
     wait_until("initial note registry admission", || async {
-        transport_a.registry().is_data_ready_endpoint(&endpoint_b)
-            && transport_b.registry().is_data_ready_endpoint(&endpoint_a)
+        is_data_ready(&transport_a, &endpoint_b) && is_data_ready(&transport_b, &endpoint_a)
     })
     .await;
     wait_for_accepted_note_mode(&peer_a, "device-B", 1, SyncMode::None).await;
@@ -388,7 +394,7 @@ async fn actor_backed_iroh_note_policy_excludes_expands_and_shrinks_without_dele
     drop(transport_b);
     drop(peer_b);
     wait_until("A observes B disconnect before widening", || async {
-        !transport_a.registry().is_data_ready_endpoint(&endpoint_b)
+        !is_data_ready(&transport_a, &endpoint_b)
     })
     .await;
     peer_b = open_peer(&path_b, "device-B").await;
@@ -399,8 +405,7 @@ async fn actor_backed_iroh_note_policy_excludes_expands_and_shrinks_without_dele
         .await
         .expect("reconnect B with full note policy");
     wait_until("note policy registry admission after widening", || async {
-        transport_a.registry().is_data_ready_endpoint(&endpoint_b)
-            && transport_b.registry().is_data_ready_endpoint(&endpoint_a)
+        is_data_ready(&transport_a, &endpoint_b) && is_data_ready(&transport_b, &endpoint_a)
     })
     .await;
     wait_for_accepted_note_mode(&peer_a, "device-B", 2, SyncMode::Full).await;
@@ -432,7 +437,7 @@ async fn actor_backed_iroh_note_policy_excludes_expands_and_shrinks_without_dele
     drop(transport_b);
     drop(peer_b);
     wait_until("A observes B disconnect before shrinking", || async {
-        !transport_a.registry().is_data_ready_endpoint(&endpoint_b)
+        !is_data_ready(&transport_a, &endpoint_b)
     })
     .await;
     peer_b = open_peer(&path_b, "device-B").await;
@@ -443,8 +448,7 @@ async fn actor_backed_iroh_note_policy_excludes_expands_and_shrinks_without_dele
         .await
         .expect("reconnect B with excluded note policy");
     wait_until("note policy registry admission after shrinking", || async {
-        transport_a.registry().is_data_ready_endpoint(&endpoint_b)
-            && transport_b.registry().is_data_ready_endpoint(&endpoint_a)
+        is_data_ready(&transport_a, &endpoint_b) && is_data_ready(&transport_b, &endpoint_a)
     })
     .await;
     wait_for_accepted_note_mode(&peer_a, "device-B", 3, SyncMode::None).await;

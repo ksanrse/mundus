@@ -32,12 +32,12 @@ pub fn get_host_device_name() -> String {
     {
         let raw = match hostname::get() {
             Ok(os_string) => os_string.to_string_lossy().to_string(),
-            Err(_) => return "Ark Device".to_string(),
+            Err(_) => return "Mundus Core Device".to_string(),
         };
         let cleaned = strip_dot_local(&raw);
         let trimmed = cleaned.trim();
         if trimmed.is_empty() {
-            "Ark Device".to_string()
+            "Mundus Core Device".to_string()
         } else {
             trimmed.to_string()
         }

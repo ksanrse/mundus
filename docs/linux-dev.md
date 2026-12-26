@@ -1,13 +1,23 @@
 # Linux development: Engine + first-party packages
 
 Verified on Ubuntu 24.04 x86_64. The supported gate builds the Engine (which
-hosts ARK in-process) and exercises the Engine HTTP contract in an
+hosts Mundus Core in-process) and exercises the Engine HTTP contract in an
 isolated `/tmp` root. The whole stack — Engine and the Store catalog gate — is
 on `main`; no feature branch is required.
 
 The Linux packaging path does not ship a desktop shell: the Windows installer
 is the only supported end-user package. Linux development is therefore Engine
 and package-contract development, not Electron/Vue development.
+
+## Headless server delivery
+
+Alongside Engine development, `docs/linux-server.md` defines the standalone
+headless server delivery: the `mundus-server` binary (assumed to be produced
+by `cargo build --release`) packaged as a reproducible tarball with a
+per-user `systemd --user` installer (`desktop/install-linux.sh`), a distinct
+data dir `~/.local/share/mundus-server`, and CI/nightly artifact plumbing.
+Build it with `just build-server` (Linux); the packaging contract tests run
+in `just test-desktop-contracts`.
 
 ## Toolchain
 
@@ -27,7 +37,7 @@ No package manager: the `.mjs` scripts run on `node` and formatting is
 `pkg-config` + `libssl-dev` are required by `openssl-sys` in the Engine.
 `MUNDUS_HEADLESS=1` keeps Engine stubs quiet in tests.
 
-## Engine + ARK
+## Engine + Mundus Core
 
 `kernel` is owned by Cortex and lives under `core/`, without a separate
 Git repository or upstream synchronization. Edit and commit Core changes in
@@ -37,7 +47,7 @@ rejects a nested `core/.git`.
 
 ```text
 cargo build -p engine            # writes target/debug/mundus-engine
-# kernel is a library dependency; the Engine serves ARK in-process —
+# kernel is a library dependency; the Engine serves Mundus Core in-process —
 # no sidecar to build or provision.
 ```
 

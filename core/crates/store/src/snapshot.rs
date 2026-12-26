@@ -2,7 +2,7 @@
 // Snapshot restore
 // ---------------------------------------------------------------------------
 //
-// Atomic restore живой ARK DB из snapshot'а в Store-owned `backups/` директории
+// Atomic restore живой Mundus Core DB из snapshot'а в Store-owned `backups/` директории
 // (sibling директория рядом с ark.db, туда же пишет db_backup scheduler).
 //
 // Гарантии:
@@ -12,7 +12,7 @@
 //     нет TOCTOU на его содержимое между validate и apply;
 //   - до изменения live DB: `PRAGMA integrity_check` staging-копии + сравнение
 //     нормализованного `sqlite_schema` fingerprint'а (+ `user_version`,
-//     `application_id`) с текущей ARK
+//     `application_id`) с текущей Mundus Core
 //     schema;
 //   - apply идёт через SQLite Online Backup API прямо в live `Connection`
 //     (`conn.restore`) под глобальным DB mutex — destination пишется
@@ -293,7 +293,7 @@ fn validate_staged(
         return Ok((
             true,
             false,
-            Some("schema mismatch with live ARK DB".to_string()),
+            Some("schema mismatch with live Mundus Core DB".to_string()),
         ));
     }
     Ok((true, true, None))

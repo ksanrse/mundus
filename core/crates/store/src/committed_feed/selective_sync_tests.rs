@@ -54,7 +54,7 @@ fn narrowing_preserves_local_copy_and_widening_replays_latest_state() {
     crate::type_registry::upsert_object_type(&source, &book_type).unwrap();
     crate::type_registry::upsert_object_type(&receiver, &book_type).unwrap();
 
-    let original = domain::types::ArkObject {
+    let original = domain::types::MundusCoreObject {
         id: "book-1".into(),
         type_id: "book".into(),
         type_version: "0.0.0-legacy".into(),

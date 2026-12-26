@@ -1,5 +1,5 @@
 use domain::object_write::ObjectWriteSnapshot;
-use domain::types::{ArkObject, ObjectLink, SyncEntity};
+use domain::types::{MundusCoreObject, ObjectLink, SyncEntity};
 use rusqlite::Connection;
 
 pub struct SqliteTaskMutationSession<'connection> {
@@ -27,7 +27,7 @@ impl SqliteTaskMutationSession<'_> {
 
     pub(crate) fn persist_task(
         &self,
-        object: &ArkObject,
+        object: &MundusCoreObject,
         links: &[ObjectLink],
     ) -> Result<(), String> {
         self.object_write.persist_object(object, links)
@@ -57,7 +57,7 @@ impl SqliteTaskMutationSession<'_> {
 
     pub(crate) fn commit_local_task_upsert(
         &self,
-        object: &ArkObject,
+        object: &MundusCoreObject,
         links: &[ObjectLink],
         device_id: &str,
         expected_snapshot: Option<&ObjectWriteSnapshot>,
@@ -93,12 +93,12 @@ use serde::Serialize;
 use serde_json::json;
 pub enum InboundTaskMutation<'a> {
     CanonicalFullSnapshot {
-        object: &'a ArkObject,
+        object: &'a MundusCoreObject,
         links: &'a [ObjectLink],
         source_hlc: &'a str,
     },
     CanonicalEntitySnapshot {
-        object: &'a ArkObject,
+        object: &'a MundusCoreObject,
         links: &'a [ObjectLink],
         source_hlc: &'a str,
     },
@@ -161,7 +161,7 @@ pub fn apply_inbound_task_mutation(
     Ok(InboundTaskMutationOutcome::Applied)
 }
 
-fn validate_task(object: &ArkObject) -> Result<(), String> {
+fn validate_task(object: &MundusCoreObject) -> Result<(), String> {
     if object.type_id != "core.task"
         || !domain::r#type::definitions::is_supported_core_task_version(&object.type_version)
     {
@@ -192,7 +192,7 @@ pub struct TaskDeleteCommit {
 
 pub fn apply_task_upsert(
     session: &SqliteTaskMutationSession<'_>,
-    object: &ArkObject,
+    object: &MundusCoreObject,
     links: &[ObjectLink],
     device_id: &str,
     expected_snapshot: Option<&ObjectWriteSnapshot>,

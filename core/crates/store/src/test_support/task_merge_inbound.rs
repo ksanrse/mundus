@@ -1,12 +1,12 @@
 use std::path::Path;
 
 use domain::task_merge_sync::TaskMergeJournalEntry;
-use domain::types::{ArkObject, ObjectLink};
+use domain::types::{MundusCoreObject, ObjectLink};
 use rusqlite::OptionalExtension;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskMergeInboundState {
-    pub object: Option<ArkObject>,
+    pub object: Option<MundusCoreObject>,
     pub links: Vec<ObjectLink>,
     pub operation_count: i64,
     pub bootstrap_count: i64,
@@ -30,7 +30,7 @@ impl TaskMergeInboundFixture {
         Ok(Self { connection })
     }
 
-    pub fn seed_object(&self, object: &ArkObject) -> Result<(), String> {
+    pub fn seed_object(&self, object: &MundusCoreObject) -> Result<(), String> {
         crate::objects::upsert_object_compat(&self.connection, object)
     }
 

@@ -1,17 +1,18 @@
 //! Pruning of `<engine_root>/versions/<v>` install dirs — the rule
-//! itself lives in [`prune`]; this module only hosts the two runners that
+//! itself lives in [`prune`]; this module only hosts the runners that
 //! share it:
 //!
 //!   * `mundus-engine prune-versions` — one-shot CLI mode for direct
 //!     invocation (the installer itself calls [`prune_at`] in-process after
 //!     switching `current.json`, so the selection rule is never
-//!     duplicated;
-//!   * [`prune_self_install`] — the startup pass `setup()` runs once the
-//!     singleton is held, cleaning what existing users already accumulated.
+//!     duplicated).
 //!
-//! Both derive the engine root from the running exe's own path
+//! The CLI derives the engine root from the running exe's own path
 //! (`<root>/versions/<v>/mundus-engine.exe`), so a dev build launched from
-//! `target/` can never prune anything.
+//! `target/` can never prune anything. The unconditional startup pass
+//! (`prune_self_install`) was removed: startup cleanup of version dirs is
+//! now the dry-run-first, opt-in `install_cleanup` pass (see
+//! `docs/engine-version-cleanup.md`).
 
 mod prune;
 
@@ -53,21 +54,6 @@ pub fn run_if_prune_versions(args: &[String]) -> Option<ExitCode> {
             ExitCode::FAILURE
         }
     })
-}
-
-/// The startup pass: prune the install this exe belongs to. No-op (returns
-/// None) for dev builds and whenever the pointer says nothing may be
-/// deleted; errors are logged, never fatal — the next start retries.
-pub fn prune_self_install() -> Option<Report> {
-    let exe = std::env::current_exe().ok()?;
-    let root = engine_root_of_exe(&exe)?;
-    match prune::prune(&root) {
-        Ok(report) => report,
-        Err(error) => {
-            tracing::warn!(error = %error, "engine versions prune failed");
-            None
-        }
-    }
 }
 
 #[cfg(test)]

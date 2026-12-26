@@ -163,7 +163,7 @@ pub(crate) async fn handle_start_sync(
             },
             transport,
         );
-        wire_sync_session_events(&sync_session).await;
+        wire_sync_session_events(state, &sync_session).await;
         sync_session.start().await?;
         Some(sync_session)
     } else if transport_choice == TransportChoice::Iroh {
@@ -171,7 +171,7 @@ pub(crate) async fn handle_start_sync(
             .await
             .map_err(|error| format!("iroh transport: failed to load identity: {error}"))?;
         let peer_addr = match iroh_peer_ticket.as_deref() {
-            Some(ticket) => Some(::net::iroh::from_ticket(ticket)?),
+            Some(ticket) => Some(::net::iroh::from_pairing_ticket(ticket)?),
             None => None,
         };
         let peer_endpoint = peer_addr.as_ref().map(|addr| addr.id.to_string());
@@ -205,11 +205,15 @@ pub(crate) async fn handle_start_sync(
             relay_mode: iroh_relay_mode,
             auth_secret: auth_secret.clone(),
             bind,
+            // The same stable port the WS server binds (TCP vs UDP — no
+            // conflict). A fixed port keeps the iroh endpoint address, and
+            // therefore every peer's stored ticket, valid across restarts.
+            bind_port: Some(ws_port),
         }));
         // SyncSessionConfig.relay_url is unused by `with_transport` (only
         // `SyncSession::new` reads it to build a `RelayTransport`) — pass an
         // empty string rather than widening the struct for one unused field.
-        let sync_session = SyncSession::with_iroh_transport(
+        let sync_session = SyncSession::with_peer_transport(
             storage.clone() as Arc<dyn SyncRuntimeStorage>,
             SyncSessionConfig {
                 relay_url: String::new(),
@@ -221,7 +225,7 @@ pub(crate) async fn handle_start_sync(
             },
             iroh_transport.clone(),
         )?;
-        wire_sync_session_events(&sync_session).await;
+        wire_sync_session_events(state, &sync_session).await;
         // Only a `connect_with_pairing_code` start is a pairing intent
         // (`pairing_connect`); boot restores replay the stored ticket for an
         // already-paired endpoint, whose Hello passes on the stored key —

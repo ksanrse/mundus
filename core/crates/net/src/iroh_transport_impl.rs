@@ -10,7 +10,7 @@ use domain::sync_contracts::wire::{LanSyncMessage, PROTOCOL_VERSION};
 use iroh::{Endpoint, RelayMode};
 use tokio::sync::{broadcast, watch};
 
-use super::config::{from_ticket, ticket_string, IrohConfig};
+use super::config::{from_pairing_ticket, ticket_string, IrohConfig};
 use super::registry::DeviceRegistry;
 use super::transport_types::{OutgoingMessage, OUTGOING_BROADCAST_CAPACITY};
 use super::{EndpointAddr, EndpointId};
@@ -135,7 +135,7 @@ impl IrohTransport {
         let ticket = self.config.peer_ticket.as_deref().ok_or_else(|| {
             "iroh transport: send() requires config.peer_addr or config.peer_ticket".to_string()
         })?;
-        from_ticket(ticket)
+        from_pairing_ticket(ticket)
     }
 
     /// Возвращает локальный `EndpointId` транспорта, если он уже запущен.
@@ -179,8 +179,10 @@ impl IrohTransport {
             }
             None => (None, None),
         };
-        let offer =
-            ProtocolOffer::current_with_registry_history(true).with_task_merge_bootstrap_v2();
+        let offer = ProtocolOffer::current_with_registry_history(true)
+            .with_task_merge_bootstrap_v2()
+            .with_mgmt_v1()
+            .with_pairing_negotiation_auth();
         let negotiation_hmac =
             auth_secret
                 .as_deref()

@@ -66,7 +66,7 @@ impl SyncServer {
             storage,
             space_id: Arc::new(RwLock::new(String::new())),
             device_id: Arc::new(RwLock::new(String::new())),
-            device_name: Arc::new(RwLock::new("ArkSync".to_string())),
+            device_name: Arc::new(RwLock::new("MundusCoreSync".to_string())),
             own_addresses: Arc::new(RwLock::new(Vec::new())),
             auth_secret: Arc::new(RwLock::new(None)),
             task_merge_bootstrap_v2: true,

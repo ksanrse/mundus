@@ -145,9 +145,16 @@ impl SyncSession {
             .await
             .insert(from_device_id.clone(), transport_public_key.clone());
         // Authenticate the Hello and update in-memory peer state, but hold the
-        // initial sync vector until the identity is durable below.
-        self.handle_message(from_device_id.clone(), msg, None, true)
-            .await;
+        // initial sync vector until the identity is durable below. The
+        // connection key travels with the Hello so the negotiation can be
+        // authenticated by the pairing binding established right above.
+        self.handle_message(
+            from_device_id.clone(),
+            msg,
+            Some(transport_public_key.clone()),
+            true,
+        )
+        .await;
         if self.is_authenticated_peer(&from_device_id).await {
             let revoked_peer_control_only = match self
                 .is_pinned_revoked_peer(&from_device_id, &transport_public_key)

@@ -28,7 +28,7 @@ pub fn app_error_class(error: &str) -> &'static str {
 ///
 /// `Site` is a call-site constant explaining where the request died; safe
 /// by construction. `Dispatch` is a string produced by the dispatch layer —
-/// kernel codes, ark-host messages or package-worker replies — and may
+/// kernel codes, mundus-core-host messages — and may
 /// quote payload values, so only a pure wire code is echoed; anything else
 /// collapses to its public class.
 pub enum RejectionReason<'a> {
@@ -186,7 +186,10 @@ pub mod tests {
             "unavailable"
         );
         assert_eq!(
-            RejectionReason::Dispatch("failed to open ARK database at C:\\Users\\a\\ark.db").text(),
+            RejectionReason::Dispatch(
+                "failed to open Mundus Core database at C:\\Users\\a\\ark.db"
+            )
+            .text(),
             "unavailable"
         );
         assert_eq!(

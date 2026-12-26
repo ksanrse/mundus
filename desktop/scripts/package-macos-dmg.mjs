@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// KOS-349: stage Engine + Manager (+ Swift helpers) into Mundus.app
-// (ad-hoc signed; icon + Info.plist wired) and wrap it in Mundus-<ver>.dmg
-// via dmgbuild with a drag-to-Applications layout over a hidpi background.
+// KOS-349: stage Engine + Manager + the mundus-server CLI (+ Swift helpers)
+// into Mundus.app (ad-hoc signed; icon + Info.plist wired) and wrap it in
+// Mundus-<ver>.dmg via dmgbuild with a drag-to-Applications layout over a
+// hidpi background. The CLI binary is signed by the same inside-out pass:
+// macos-codesign.mjs listMachOFiles walks every Mach-O in the bundle.
 //
 // Signing / notarization: not wired yet. When Apple secrets land in the
 // macOS nightly job, replace the ad-hoc codesign below with a Developer ID
@@ -21,7 +23,18 @@ import {
 import { homedir } from "node:os";
 import path, { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dmgName, ENGINE_BINARY_UNIX, MANAGER_MAC_BIN, PRODUCT_NAME } from "./brand.mjs";
+import {
+  dmgName,
+  ENGINE_BINARY_UNIX,
+  MANAGER_MAC_BIN,
+  PRODUCT_NAME,
+  SERVER_BINARY_UNIX,
+} from "./brand.mjs";
+import {
+  BUNDLE_DIR_NAME,
+  stageConnectorsBundle,
+  verifyStagedBundle,
+} from "./connectors-bundle.mjs";
 import {
   BUNDLE_ID,
   logGatekeeperAssessment,
@@ -62,6 +75,16 @@ function managerBinaryCandidates() {
   return [
     path.join(targetDir, "release", "manager"),
     path.join(cortexRoot, "manager", "target", "release", "manager"),
+  ];
+}
+
+function serverBinaryCandidates() {
+  const targetDir = process.env.CARGO_TARGET_DIR
+    ? path.resolve(process.env.CARGO_TARGET_DIR)
+    : path.join(cortexRoot, "target");
+  return [
+    path.join(targetDir, "release", SERVER_BINARY_UNIX),
+    path.join(cortexRoot, "target", "release", SERVER_BINARY_UNIX),
   ];
 }
 
@@ -154,9 +177,17 @@ function writeInfoPlist(appContents, version) {
  * Layout matches Manager's engine_candidates + Engine's native helper lookup:
  *   Contents/MacOS/Mundus
  *   Contents/MacOS/mundus-engine
+ *   Contents/MacOS/mundus-server   (the product CLI, same binary as the
+ *                                   headless server delivery)
  *   Contents/MacOS/native/macos/<helpers>
+ *   Contents/Resources/connectors-bundle/  (the official connector packages;
+ *                                   the node resolves them at
+ *                                   <exe_dir>/../Resources/connectors-bundle)
+ *
+ * `bundleRoot` is the checkout the independent connector build runs against
+ * (default: this repo); tests pass a fixture root to stay hermetic.
  */
-export function stageMacosApp({ version, stageDir }) {
+export function stageMacosApp({ version, stageDir, bundleRoot = cortexRoot }) {
   rmSync(stageDir, { recursive: true, force: true });
   const appName = `${PRODUCT_NAME}.app`;
   const appRoot = path.join(stageDir, appName);
@@ -168,12 +199,16 @@ export function stageMacosApp({ version, stageDir }) {
 
   const engineSrc = findBinary(engineBinaryCandidates(), ENGINE_BINARY_UNIX);
   const managerSrc = findBinary(managerBinaryCandidates(), "manager");
+  const serverSrc = findBinary(serverBinaryCandidates(), SERVER_BINARY_UNIX);
   const engineDst = path.join(macos, ENGINE_BINARY_UNIX);
   const managerDst = path.join(macos, MANAGER_MAC_BIN);
+  const serverDst = path.join(macos, SERVER_BINARY_UNIX);
   copyFileSync(engineSrc, engineDst);
   copyFileSync(managerSrc, managerDst);
+  copyFileSync(serverSrc, serverDst);
   chmodSync(engineDst, 0o755);
   chmodSync(managerDst, 0o755);
+  chmodSync(serverDst, 0o755);
 
   const helpersSrc = path.join(desktopRoot, ".tmp", "native", "macos");
   // Only package the tray helper, even if an old build left other binaries behind.
@@ -189,6 +224,17 @@ export function stageMacosApp({ version, stageDir }) {
   const trayDst = path.join(contents, "Resources", "tray-template.png");
   mkdirSync(path.dirname(trayDst), { recursive: true });
   copyFileSync(traySrc, trayDst);
+
+  // The official connector packages ride in the .app too, staged exactly
+  // like the Linux tarball / Windows zip / NSIS shipments stage them
+  // (PR #394 pattern): Contents/Resources/connectors-bundle with
+  // catalog.json + dist/<id>/. The independent build fails closed when a
+  // connector lacks a valid source connector.json, and that failure
+  // propagates here — never ship an app without the trusted packages.
+  stageConnectorsBundle({
+    root: bundleRoot,
+    bundleDir: path.join(contents, "Resources", BUNDLE_DIR_NAME),
+  });
 
   writeInfoPlist(contents, version);
 
@@ -377,6 +423,10 @@ export async function packageMacosDmg(
   mkdirSync(releaseDir, { recursive: true });
   const stageDir = path.join(desktopRoot, ".tmp", "macos-dmg-stage");
   const appPath = stageMacosApp({ version, stageDir });
+  // Fail closed BEFORE the DMG is produced: the staged .app must carry a
+  // verifiable connectors bundle. The release workflow re-checks the same
+  // tree before the artifact is uploaded/published.
+  verifyStagedBundle(path.join(appPath, "Contents", "Resources", BUNDLE_DIR_NAME));
   const fileName = dmgName(version);
   const dmgPath = path.join(releaseDir, fileName);
   createUnsignedDmg({

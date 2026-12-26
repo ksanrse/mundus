@@ -27,6 +27,18 @@ test("desktop scripts select format", () => {
   assert.match(result.stderr, /desktop\/scripts\/engine-distribution\.mjs/);
 });
 
+test("server packaging files select the desktop-contracts gate that runs them", () => {
+  for (const file of [
+    "desktop/install-linux.sh",
+    "desktop/install-linux.test.mjs",
+    "desktop/server/mundus-server.service",
+    "desktop/install-windows-server.ps1",
+    "desktop/install-windows-server.test.mjs",
+    "desktop/install-windows-server.fixture.test.mjs",
+  ])
+    assert.deepEqual(plan("--files", file).json.checks, ["desktop-contracts", "format"], file);
+});
+
 test("Rust, native, and packaging files expand conservatively", () => {
   assert.deepEqual(plan("--files", "runtime/src/lib.rs").json.checks, [
     "rustfmt",
@@ -37,26 +49,30 @@ test("Rust, native, and packaging files expand conservatively", () => {
   assert.deepEqual(plan("--files", "manager/src/app.rs").json.checks, ["manager"]);
 });
 
-test("core subtree maps crates to rust checks and inert paths to none", () => {
+test("core subtree maps crates to rust checks and prose to the doc checks", () => {
   assert.deepEqual(plan("--files", "core/crates/kernel/src/lib.rs").json.checks, [
-    "ark-db-writers",
+    "mundus-core-db-writers",
     "rustfmt",
     "clippy",
     "test:rust",
   ]);
-  assert.deepEqual(plan("--files", "core/docs/plan.md").json.checks, []);
+  assert.deepEqual(plan("--files", "core/docs/plan.md").json.checks, [
+    "doc-paths",
+    "doc-unicode",
+    "format",
+  ]);
   assert.equal(plan("--files", "core/Cargo.toml").json.full, true);
   assert.equal(plan("--files", "core/ark/packages/ark/package.json").json.full, true);
 });
 
-test("ARK writer census runs when its scanner, baseline, or tests change", () => {
+test("Mundus Core writer census runs when its scanner, baseline, or tests change", () => {
   for (const file of [
     "scripts/audit-db-writers.mjs",
     "scripts/audit-db-writers.test.mjs",
     "scripts/rust-source-scan.mjs",
     "scripts/db-writers.allow.json",
   ])
-    assert.ok(plan("--files", file).json.checks.includes("ark-db-writers"), file);
+    assert.ok(plan("--files", file).json.checks.includes("mundus-core-db-writers"), file);
 });
 
 test("the Manager maps to its standalone crate gate", () => {
@@ -91,34 +107,50 @@ test("deleted shared or build files still fail closed", async () => {
   }
 });
 
-test("docs and isolated assets are a safe no-op", () => {
+test("documentation selects the doc checks; isolated assets stay a no-op", () => {
   for (const file of [
     "CHANGELOG.md",
     "docs/checks.md",
-    "desktop/assets/icon.png",
     "desktop/DEV.md",
-    "desktop/README.md",
     "runtime/help.md",
-    "runtime/notes.txt",
-    "packages/readme.mdx",
+    "connectors/README.md",
+    "core/docs/plan.md",
   ]) {
     const result = plan("--files", file).json;
     assert.equal(result.full, false, file);
-    assert.deepEqual(result.checks, [], file);
+    assert.deepEqual(result.checks, ["doc-paths", "doc-unicode", "format"], file);
+    assert.equal(result.scope, "docs", file);
   }
+  const asset = plan("--files", "desktop/assets/icon.png").json;
+  assert.deepEqual(asset.checks, []);
   for (const file of [
     "tools/notes.txt",
     "runtime/native/CMakeLists.txt",
     "shared/requirements.txt",
   ])
     assert.equal(plan("--files", file).json.full, true, file);
-  for (const file of ["shared/icon.svg", "packages/foo/logo.png"]) {
+  for (const file of ["shared/icon.svg", "packages/foo/logo.png"])
     assert.equal(plan("--files", file).json.full, true, file);
-  }
 });
 
 test("README.md is a contract doc read by the package-manager test", () => {
-  assert.deepEqual(plan("--files", "README.md").json.checks, ["package-manager"]);
+  assert.deepEqual(plan("--files", "README.md").json.checks, [
+    "package-manager",
+    "doc-paths",
+    "doc-unicode",
+    "format",
+  ]);
+});
+
+test("--files-stdin reads the changed paths from stdin, one per line", () => {
+  const result = invoke(["--files-stdin"], {
+    input: "connectors/hevy/workout.mjs\nconnectors/registry.json\n",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const json = JSON.parse(result.stdout);
+  assert.equal(json.scope, "js-connectors");
+  assert.deepEqual(json.changed, ["connectors/hevy/workout.mjs", "connectors/registry.json"]);
+  assert.equal(JSON.parse(invoke(["--files-stdin"], { input: "" }).stdout).scope, "fast");
 });
 
 test("explicit full always selects every check", () => {

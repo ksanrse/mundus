@@ -13,13 +13,13 @@ use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::app_index::AppIndex;
-use crate::ark_host::ArkHost;
 use crate::auth;
 use crate::command_bus::{ClientId, CommandBus, CommandBusEvent, CommandManifest};
 use crate::db_backup;
 use crate::diagnostics::{RpcDiagnostics, SharedRpcDiagnostics};
 use crate::file_index::{FileIndex, FileIndexSettingsPatch};
 use crate::manager_api::ManagerState;
+use crate::mundus_core_host::MundusCoreHost;
 use crate::protocol_usage::{ProtocolUsageStore, TransportKind};
 use crate::protocol_version::{Compatibility, ProtocolVersion, API_VERSION, API_VERSION_CURRENT};
 use crate::usage_tracker::UsageTrackerDiagnosticsState;

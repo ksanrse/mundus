@@ -47,6 +47,7 @@ fn iroh_config(
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     }
 }
 
@@ -110,7 +111,7 @@ async fn offline_revoked_iroh_peer_receives_tombstone_without_becoming_data_read
         key_a.clone(),
         None,
     )));
-    let relay_a = SyncSession::with_iroh_transport(
+    let relay_a = SyncSession::with_peer_transport(
         storage_a.clone() as Arc<dyn SyncRuntimeStorage>,
         SyncSessionConfig {
             relay_url: String::new(),
@@ -130,7 +131,7 @@ async fn offline_revoked_iroh_peer_receives_tombstone_without_becoming_data_read
         key_b.clone(),
         transport_a.endpoint_addr(),
     )));
-    let relay_b = SyncSession::with_iroh_transport(
+    let relay_b = SyncSession::with_peer_transport(
         storage_b.clone() as Arc<dyn SyncRuntimeStorage>,
         SyncSessionConfig {
             relay_url: String::new(),
@@ -163,10 +164,10 @@ async fn offline_revoked_iroh_peer_receives_tombstone_without_becoming_data_read
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!transport_b
         .registry()
-        .is_data_ready_endpoint(&key_a.public()));
+        .is_data_ready_endpoint(&key_a.public().to_string()));
     assert!(!transport_a
         .registry()
-        .is_data_ready_endpoint(&key_b.public()));
+        .is_data_ready_endpoint(&key_b.public().to_string()));
 
     relay_a.stop().await;
     relay_b.stop().await;

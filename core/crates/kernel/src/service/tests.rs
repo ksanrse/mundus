@@ -9,7 +9,7 @@ use ::domain::sync_storage::SyncEntityMutationPort;
 /// Fresh per-test service state — replaces the old global `DB`/`SYNC`
 /// statics and the `TEST_DB_MUTEX` serialization they forced.
 pub(super) fn test_state() -> Arc<ServiceState> {
-    Arc::new(ServiceState::new(ArkHostConfig::default()))
+    Arc::new(ServiceState::new(MundusCoreHostConfig::default()))
 }
 
 /// Per-test fixture for tests that open `ark.db` in a tempdir. Field order
@@ -65,7 +65,7 @@ pub(super) async fn initialize_test_database(
 /// A canonical note write: the type every service test can rely on.
 pub(super) fn note_write(id: &str) -> Request {
     Request::UpsertObject {
-        object: ArkObjectWrite {
+        object: MundusCoreObjectWrite {
             id: id.to_string(),
             type_id: "core.note".to_string(),
             type_version: Some("0.2.0".to_string()),
@@ -155,6 +155,7 @@ impl Drop for ServiceFixture {
 mod api_wire_compat;
 mod data_volume;
 mod local_writes;
+mod mgmt_ops;
 mod object_revision_compat;
 mod object_validation;
 mod object_write_snapshot;
@@ -163,7 +164,7 @@ mod pairing_iroh;
 mod pairing_proto;
 mod replace_object_link;
 mod request_config;
-/// atomic ARK snapshot restore RPC (list/validate/restore).
+/// atomic Mundus Core snapshot restore RPC (list/validate/restore).
 mod snapshot_restore;
 mod snapshot_restore_identity;
 mod sync_lifecycle;
@@ -196,7 +197,7 @@ async fn setup_sync_with_capturing_transport(
     ));
     backend.set_device_id("test-device").unwrap();
 
-    let relay = SyncSession::with_iroh_transport(
+    let relay = SyncSession::with_peer_transport(
         backend.clone() as Arc<dyn SyncRuntimeStorage>,
         SyncSessionConfig {
             relay_url: String::new(),
@@ -276,7 +277,7 @@ impl crate::sync_transport::SyncTransport for CapturingSyncTransport {
 }
 
 #[async_trait::async_trait]
-impl crate::sync_transport::IrohSessionTransport for CapturingSyncTransport {
+impl crate::sync_transport::PeerSessionTransport for CapturingSyncTransport {
     async fn send_to(
         &self,
         _device_id: &str,
@@ -355,8 +356,8 @@ impl ::domain::sync_contracts::peer_control::PeerSessionControl for CapturingSyn
     }
 }
 
-fn canonical_task_object(type_version: Option<&str>, props_json: Value) -> ArkObjectWrite {
-    ArkObjectWrite {
+fn canonical_task_object(type_version: Option<&str>, props_json: Value) -> MundusCoreObjectWrite {
+    MundusCoreObjectWrite {
         id: "canonical-task-ingress".to_string(),
         type_id: "core.task".to_string(),
         type_version: type_version.map(str::to_owned),

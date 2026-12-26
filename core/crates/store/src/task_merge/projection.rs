@@ -1,6 +1,6 @@
 use super::{has_bootstrap, load_bootstrap, read_conflict_set, TaskMergeStoreError};
 use domain::task_merge::{materialize_task, TaskMergeUnit, TaskMergeValue};
-use domain::types::ArkObject;
+use domain::types::MundusCoreObject;
 use rusqlite::Connection;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -8,7 +8,7 @@ pub enum TaskMergeProjectionOutcome {
     NoBootstrap,
     DependenciesPending,
     Materialized {
-        object: Option<Box<ArkObject>>,
+        object: Option<Box<MundusCoreObject>>,
         hard_deleted: bool,
     },
 }

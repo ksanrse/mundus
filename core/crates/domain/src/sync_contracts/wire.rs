@@ -1,5 +1,7 @@
 mod messages;
+mod mgmt;
 pub use messages::*;
+pub use mgmt::*;
 
 pub const fn default_sync_policy_active() -> bool {
     true
@@ -15,13 +17,36 @@ pub struct SyncPolicyRuleWire {
 }
 
 /// Whether a frame carries replicated or peer-visible data and must wait for
-/// authenticated registry admission.
+/// authenticated registry admission. Management frames are peer-visible
+/// requests too: a sender that has not completed registry admission must
+/// never reach the management handler.
 pub fn requires_registry_admission(message: &LanSyncMessage) -> bool {
     matches!(
         message,
         LanSyncMessage::VersionVector { .. }
             | LanSyncMessage::SyncChanges { .. }
             | LanSyncMessage::SyncPolicy { .. }
+            | LanSyncMessage::SyncAck { .. }
+            | LanSyncMessage::LiveChange { .. }
+            | LanSyncMessage::LiveAck { .. }
+            | LanSyncMessage::LiveReceiptAck { .. }
+            | LanSyncMessage::TaskMergeBatch { .. }
+            | LanSyncMessage::TaskMergeBatchAck { .. }
+            | LanSyncMessage::PeerList { .. }
+            | LanSyncMessage::MgmtRequest { .. }
+            | LanSyncMessage::MgmtResponse { .. }
+    )
+}
+
+/// Data-plane frames carry replicated state. A node paused through
+/// `sync.pause` drops these while keeping every control frame — handshake,
+/// registry admission and events, policy negotiation, ping/pong and the
+/// management channel — flowing, so the pause never severs management.
+pub fn is_data_plane_frame(message: &LanSyncMessage) -> bool {
+    matches!(
+        message,
+        LanSyncMessage::VersionVector { .. }
+            | LanSyncMessage::SyncChanges { .. }
             | LanSyncMessage::SyncAck { .. }
             | LanSyncMessage::LiveChange { .. }
             | LanSyncMessage::LiveAck { .. }

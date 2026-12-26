@@ -1,12 +1,20 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { coveredByCache, diskTree, recordPass } from "./check-plan-cache.mjs";
 import { commitPlan } from "./check-plan-commit.mjs";
 import { executePlan } from "./check-plan-commands.mjs";
 import { filesForMode } from "./check-plan-files.mjs";
+import {
+  isDocumentation,
+  isProseTree,
+  pathClass,
+  planScope,
+  proseKind,
+} from "./check-plan-paths.mjs";
 
 // Documents that tests read as contracts, mapped to the checks that read
 // them. check-plan.test.mjs scans test sources so a new reader cannot go
-// unnoticed. Any other .md/.mdx/.txt document selects no checks.
+// unnoticed. Every documentation path additionally selects DOC_CHECKS below.
 export const DOC_CONTRACTS = {
   // package-manager-migration.test.mjs: the command docs must name just.
   "README.md": ["package-manager", "doc-paths"],
@@ -18,6 +26,7 @@ export const DOC_CONTRACTS = {
 export { executePlan } from "./check-plan-commands.mjs";
 export { parseNameStatus } from "./check-plan-git.mjs";
 export { parsePushInput } from "./check-plan-files.mjs";
+export { pathClass, planScope } from "./check-plan-paths.mjs";
 
 const CHECK_ORDER = [
   "brand",
@@ -26,38 +35,85 @@ const CHECK_ORDER = [
   "package-manager",
   "release-bom",
   "desktop-contracts",
-  "ark-db-writers",
+  "mundus-core-db-writers",
   "rustfmt",
   "clippy",
   "test:rust",
   "runtime-staging",
   "manager",
+  "connectors",
   "bundle-freshness",
+  "doc-paths",
+  "doc-unicode",
   "format",
 ];
 const ASSET_EXTENSIONS = /\.(?:png|jpe?g|gif|svg|webp|ico|avif)$/i;
-const PROSE_EXTENSIONS = /\.(?:md|mdx|txt)$/i;
-// .txt files that are build inputs rather than prose.
-const TXT_BUILD_INPUTS = /(?:^|\/)(?:CMakeLists|requirements[^/]*)\.txt$/i;
+// Documentation paths select the doc scans; the format check additionally
+// guards changed prose against a UTF-8 BOM.
+const DOC_CHECKS = ["doc-paths", "doc-unicode", "format"];
+// Connectors are plain Node modules: their tests plus the bundle-freshness
+// scan (manager/ui pages mirror connectors/registry.json) and the formatter.
+// No cargo anywhere in this list.
+const CONNECTOR_CHECKS = ["connectors", "bundle-freshness", "format"];
 
 function failClosed(mode, reason, changed = []) {
   return {
     schemaVersion: 1,
     mode,
     full: true,
+    scope: "full",
+    classes: [],
     changed: [...new Set(changed.map((file) => file.path))],
     checks: ["full"],
     reasons: [reason],
   };
 }
 
-function isDocumentation(path) {
-  return (
-    /^docs\//i.test(path) ||
-    /^(?:README|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY|LICENSE|NOTICE|AUTHORS|HISTORY|ROADMAP)(?:\.[^/]*)?$/i.test(
-      path,
-    )
-  );
+function classify(file) {
+  const path = file.path;
+  if (
+    /^scripts\/(?:audit-db-writers(?:\.test)?|rust-source-scan)\.mjs$/.test(path) ||
+    path === "scripts/db-writers.allow.json"
+  )
+    return ["mundus-core-db-writers", "format"];
+  if (Object.hasOwn(DOC_CONTRACTS, path))
+    return [...new Set([...DOC_CONTRACTS[path], ...DOC_CHECKS])];
+  // Prose in the trees that carry human-read docs selects the doc checks; a
+  // .txt build input still fails closed. Prose anywhere else is not a known
+  // documentation path and falls through to the rules below.
+  const kind = proseKind(path);
+  if (kind && isProseTree(path)) return kind === "prose" ? DOC_CHECKS : "full";
+  // Connectors are plain Node modules: connector tests, the bundle-freshness
+  // scan and the formatter — never cargo. The rule sits before isFullInfluence
+  // so scripts/build-connectors*.mjs stays in the fast class; dependency
+  // manifests under connectors/ still fail closed via pathClass.
+  if (pathClass(path) === "js-connectors") return CONNECTOR_CHECKS;
+  if (isFullInfluence(path)) return "full";
+  if (isDocumentation(path)) return DOC_CHECKS;
+  if (ASSET_EXTENSIONS.test(path)) return [];
+  // The headless server packaging (installer scripts, scheduler units and
+  // their static tests) is validated by the desktop-contracts suite that runs
+  // them; the tarball build script itself fails closed via isFullInfluence.
+  if (/^desktop\/(?:install-(?:linux|windows-server)\.|server\/)/.test(path))
+    return ["desktop-contracts", "format"];
+  if (/^desktop\//.test(path)) return ["format"];
+  if (/^runtime\//.test(path)) return ["rustfmt", "clippy", "test:rust", "runtime-staging"];
+  // core/ is the vendored upstream subtree: crate sources join the workspace
+  // gates; its prose already selected the doc checks above and anything else
+  // (tooling) is not built by Cortex checks. Manifests/lockfiles under core/
+  // already failed closed via isFullInfluence above.
+  if (/^core\/crates\/kernel\/.*\.rs$/.test(path))
+    return ["mundus-core-db-writers", "rustfmt", "clippy", "test:rust"];
+  if (/^core\/crates\//.test(path)) return ["rustfmt", "clippy", "test:rust"];
+  if (/^core\//.test(path)) return [];
+  // The Manager is a standalone Cargo workspace (own [workspace] table), so
+  // it stays out of the cortex `cargo fmt/clippy/test --workspace` sweep and
+  // gets its own gate. Its Cargo.toml/Cargo.lock still fail closed via
+  // isFullInfluence above. Its pages additionally carry the committed
+  // bundle.js, which must match a fresh build of them.
+  if (/^manager\/ui\//.test(path)) return ["manager", "bundle-freshness"];
+  if (/^manager\//.test(path)) return ["manager"];
+  return "full";
 }
 
 function isFullInfluence(path) {
@@ -78,40 +134,6 @@ function isFullInfluence(path) {
   );
 }
 
-function classify(file) {
-  const path = file.path;
-  if (
-    /^scripts\/(?:audit-db-writers(?:\.test)?|rust-source-scan)\.mjs$/.test(path) ||
-    path === "scripts/db-writers.allow.json"
-  )
-    return ["ark-db-writers", "format"];
-  if (Object.hasOwn(DOC_CONTRACTS, path)) return DOC_CONTRACTS[path];
-  // Prose under component trees is read by no check unless DOC_CONTRACTS
-  // lists it; core/ docs keep falling through to the core/ rule below.
-  if (/^(?:desktop|runtime|packages|shared)\//i.test(path) && PROSE_EXTENSIONS.test(path))
-    return TXT_BUILD_INPUTS.test(path) ? "full" : [];
-  if (isFullInfluence(path)) return "full";
-  if (isDocumentation(path) || ASSET_EXTENSIONS.test(path)) return [];
-  if (/^desktop\//.test(path)) return ["format"];
-  if (/^runtime\//.test(path)) return ["rustfmt", "clippy", "test:rust", "runtime-staging"];
-  // core/ is the vendored upstream subtree: crate sources join the workspace
-  // gates, everything else (docs, tooling) is not built by Cortex checks.
-  // Manifests/lockfiles under core/ already failed
-  // closed via isFullInfluence above.
-  if (/^core\/crates\/kernel\/.*\.rs$/.test(path))
-    return ["ark-db-writers", "rustfmt", "clippy", "test:rust"];
-  if (/^core\/crates\//.test(path)) return ["rustfmt", "clippy", "test:rust"];
-  if (/^core\//.test(path)) return [];
-  // The Manager is a standalone Cargo workspace (own [workspace] table), so
-  // it stays out of the cortex `cargo fmt/clippy/test --workspace` sweep and
-  // gets its own gate. Its Cargo.toml/Cargo.lock still fail closed via
-  // isFullInfluence above. Its pages additionally carry the committed
-  // bundle.js, which must match a fresh build of them.
-  if (/^manager\/ui\//.test(path)) return ["manager", "bundle-freshness"];
-  if (/^manager\//.test(path)) return ["manager"];
-  return "full";
-}
-
 function orderedChecks(checks) {
   return CHECK_ORDER.filter((check) => checks.has(check));
 }
@@ -130,6 +152,8 @@ export function createPlan({ mode = "worktree", full = false, files } = {}) {
       schemaVersion: 1,
       mode,
       full: false,
+      scope: "fast",
+      classes: [],
       changed: [],
       checks: [],
       reasons: ["no changes"],
@@ -150,10 +174,16 @@ export function createPlan({ mode = "worktree", full = false, files } = {}) {
   if (checks.size) reasons.push("selected checks cover each changed component");
   else reasons.push("documentation and isolated assets only");
   const ordered = orderedChecks(checks);
+  // The coarse path-class model CI consumes: which classes the changed paths
+  // fall into, and the gate scope they add up to. Only a single fast class
+  // shared by every file narrows the scope; anything else is full.
+  const classes = [...new Set(changed.map((file) => pathClass(file.path)))].sort();
   return {
     schemaVersion: 1,
     mode,
     full: false,
+    scope: planScope(classes, changed.length),
+    classes,
     // Display only: a push union can list one path with two revision pairs.
     changed: [...new Set(changed.map((file) => file.path))],
     checks: ordered,
@@ -178,6 +208,13 @@ function parseArgs(argv) {
       options.files = [];
       while (argv[index + 1] && !argv[index + 1].startsWith("--"))
         options.files.push(argv[++index]);
+    } else if (arg === "--files-stdin") {
+      // CI feeds the changed-path list on stdin: one repository-relative path
+      // per line, the same shape `git diff --name-only` prints.
+      options.files = readFileSync(0, "utf8")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
     }
   }
   return options;
@@ -189,7 +226,7 @@ function main() {
   const plan = options.full ? createPlan(options) : commitPlan(createPlan(options));
   process.stdout.write(`${JSON.stringify(plan)}\n`);
   process.stderr.write(
-    `changed → ${plan.changed.length ? plan.changed.join(", ") : "none"}\nchecks → ${plan.checks.join(", ") || "none"}\nreasons → ${plan.reasons.join("; ")}\n`,
+    `changed → ${plan.changed.length ? plan.changed.join(", ") : "none"}\nchecks → ${plan.checks.join(", ") || "none"}\nscope → ${plan.scope} (${plan.classes.join(", ") || "no classes"})\nreasons → ${plan.reasons.join("; ")}\n`,
   );
   if (options.run) process.exitCode = runPlan(plan, options);
 }

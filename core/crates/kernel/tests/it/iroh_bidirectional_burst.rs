@@ -20,7 +20,7 @@
 //! Run with:
 //!   cargo test --test iroh_bidirectional_burst
 
-use kernel::sync_transport::IrohSessionTransport;
+use kernel::sync_transport::PeerSessionTransport;
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -125,6 +125,7 @@ async fn iroh_bidirectional_burst_no_desync() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
 
     transport_b
@@ -150,6 +151,7 @@ async fn iroh_bidirectional_burst_no_desync() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
 
     transport_a

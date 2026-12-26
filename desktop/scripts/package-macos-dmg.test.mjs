@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, writeFile, copyFile, chmod, rm, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { dmgName, MANAGER_MAC_BIN, ENGINE_BINARY_UNIX, PRODUCT_NAME } from "./brand.mjs";
+import {
+  dmgName,
+  MANAGER_MAC_BIN,
+  ENGINE_BINARY_UNIX,
+  PRODUCT_NAME,
+  SERVER_BINARY_UNIX,
+} from "./brand.mjs";
+
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 test("dmgName is Mundus-<ver>.dmg", () => {
   assert.equal(dmgName("1.2.3"), "Mundus-1.2.3.dmg");
@@ -17,7 +26,78 @@ async function writeFakeBinary(file, text) {
   else await writeFile(file, text);
 }
 
-test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () => {
+// A hermetic checkout root for the independent connector build: the real
+// build script + its manifest mirror + one demo connector with a valid
+// source manifest (the same fixture pattern the tarball/zip tests use).
+async function makeFixtureBundleRoot(parent) {
+  const root = path.join(parent, "fixture-root");
+  await mkdir(path.join(root, "scripts"), { recursive: true });
+  for (const name of ["build-connectors.mjs", "connector-manifest.mjs"]) {
+    await copyFile(path.join(repoRoot, "scripts", name), path.join(root, "scripts", name));
+  }
+  await mkdir(path.join(root, "connectors", "demo"), { recursive: true });
+  await writeFile(
+    path.join(root, "connectors", "registry.json"),
+    JSON.stringify({
+      connectors: [
+        {
+          id: "demo",
+          name: "Demo",
+          description: "demo connector",
+          connection: [{ type: "file", label: "file", run: "node entry.mjs" }],
+        },
+      ],
+    }),
+  );
+  await writeFile(
+    path.join(root, "connectors", "demo", "connector.json"),
+    JSON.stringify({
+      id: "demo",
+      name: "Demo package",
+      version: "1.2.3",
+      entry: "entry.mjs",
+      permissions: ["objects.upsert"],
+    }),
+  );
+  await writeFile(
+    path.join(root, "connectors", "demo", "entry.mjs"),
+    "export function main() { return 1; }\n",
+  );
+  return root;
+}
+
+// Fake the three staged binaries under CARGO_TARGET_DIR (the layout the
+// packager reads) and the tray helper under the repo's desktop/.tmp.
+async function fakeStagedInputs(root) {
+  const cargoTarget = path.join(root, "cargo-target");
+  await mkdir(path.join(cargoTarget, "release"), { recursive: true });
+  for (const [name, text] of [
+    [ENGINE_BINARY_UNIX, "engine-bin"],
+    ["manager", "manager-bin"],
+    [SERVER_BINARY_UNIX, "server-bin"],
+  ]) {
+    const file = path.join(cargoTarget, "release", name);
+    await writeFakeBinary(file, text);
+    await chmod(file, 0o755);
+  }
+  const previous = process.env.CARGO_TARGET_DIR;
+  process.env.CARGO_TARGET_DIR = cargoTarget;
+  const helpersDir = path.resolve(import.meta.dirname, "..", ".tmp", "native", "macos");
+  await mkdir(helpersDir, { recursive: true });
+  const trayHelper = path.join(helpersDir, "engine-menu-bar");
+  const createdTrayHelper = !existsSync(trayHelper);
+  if (createdTrayHelper) await writeFakeBinary(trayHelper, "tray-helper");
+  return { previous, createdTrayHelper, trayHelper };
+}
+
+async function restoreStagedInputs(root, previous, createdTrayHelper, trayHelper) {
+  if (createdTrayHelper) await rm(trayHelper, { force: true });
+  if (previous === undefined) delete process.env.CARGO_TARGET_DIR;
+  else process.env.CARGO_TARGET_DIR = previous;
+  await rm(root, { recursive: true, force: true });
+}
+
+test("stageMacosApp lays out Engine + Manager + CLI + helpers for lookup", async () => {
   const { stageMacosApp } = await import("./package-macos-dmg.mjs");
   const root = await mkdtemp(path.join(os.tmpdir(), "mundus-dmg-"));
   const previous = process.env.CARGO_TARGET_DIR;
@@ -26,10 +106,13 @@ test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () =>
     await mkdir(path.join(cargoTarget, "release"), { recursive: true });
     const engine = path.join(cargoTarget, "release", ENGINE_BINARY_UNIX);
     const manager = path.join(cargoTarget, "release", "manager");
+    const server = path.join(cargoTarget, "release", SERVER_BINARY_UNIX);
     await writeFakeBinary(engine, "engine-bin");
     await writeFakeBinary(manager, "manager-bin");
+    await writeFakeBinary(server, "server-bin");
     await chmod(engine, 0o755);
     await chmod(manager, 0o755);
+    await chmod(server, 0o755);
     process.env.CARGO_TARGET_DIR = cargoTarget;
 
     // Helpers under desktop/.tmp relative to package script — point via real tree.
@@ -46,11 +129,31 @@ test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () =>
 
     try {
       const stageDir = path.join(root, "stage");
-      const appPath = stageMacosApp({ version: "1.2.3", stageDir });
+      const bundleRoot = await makeFixtureBundleRoot(root);
+      const appPath = stageMacosApp({ version: "1.2.3", stageDir, bundleRoot });
+      // The official connector packages stage into Contents/Resources from
+      // the fixture root (hermetic); the real-catalog content is asserted by
+      // the dedicated bundle test below.
+      assert.equal(
+        existsSync(
+          path.join(
+            appPath,
+            "Contents",
+            "Resources",
+            "connectors-bundle",
+            "dist",
+            "demo",
+            "connector.json",
+          ),
+        ),
+        true,
+      );
       // The app carries the product name alone: "Mundus.app".
       assert.ok(appPath.endsWith(`${PRODUCT_NAME}.app`));
       assert.equal(existsSync(path.join(appPath, "Contents", "MacOS", MANAGER_MAC_BIN)), true);
       assert.equal(existsSync(path.join(appPath, "Contents", "MacOS", ENGINE_BINARY_UNIX)), true);
+      // The product CLI ships inside the .app next to the Engine.
+      assert.equal(existsSync(path.join(appPath, "Contents", "MacOS", SERVER_BINARY_UNIX)), true);
       assert.equal(
         existsSync(
           path.join(appPath, "Contents", "MacOS", "native", "macos", "hotkey-hold-monitor"),
@@ -82,6 +185,33 @@ test("stageMacosApp lays out Engine + Manager + helpers for lookup", async () =>
   }
 });
 
+test("stageMacosApp fails closed when the CLI binary was not built", async () => {
+  const { stageMacosApp } = await import("./package-macos-dmg.mjs");
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-dmg-"));
+  const previous = process.env.CARGO_TARGET_DIR;
+  try {
+    const cargoTarget = path.join(root, "cargo-target");
+    await mkdir(path.join(cargoTarget, "release"), { recursive: true });
+    // Engine + Manager present, the mundus-server CLI binary absent.
+    const engine = path.join(cargoTarget, "release", ENGINE_BINARY_UNIX);
+    const manager = path.join(cargoTarget, "release", "manager");
+    await writeFakeBinary(engine, "engine-bin");
+    await writeFakeBinary(manager, "manager-bin");
+    process.env.CARGO_TARGET_DIR = cargoTarget;
+    assert.throws(
+      () => stageMacosApp({ version: "1.2.3", stageDir: path.join(root, "stage") }),
+      (error) => {
+        assert.match(error.message, new RegExp(`missing ${SERVER_BINARY_UNIX}`));
+        return true;
+      },
+    );
+  } finally {
+    if (previous === undefined) delete process.env.CARGO_TARGET_DIR;
+    else process.env.CARGO_TARGET_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("createUnsignedDmg refuses non-darwin hosts", async () => {
   if (process.platform === "darwin") return;
   const { createUnsignedDmg } = await import("./package-macos-dmg.mjs");
@@ -102,7 +232,81 @@ test("dmgbuild settings carry the drag-to-Applications layout", async () => {
 });
 
 test("gatekeeper check uses the packaged Mundus.app bundle name", async () => {
-  const source = await readFile(path.join(import.meta.dirname, "macos-gatekeeper-check.mjs"), "utf8");
+  const source = await readFile(
+    path.join(import.meta.dirname, "macos-gatekeeper-check.mjs"),
+    "utf8",
+  );
   assert.match(source, /const APP_NAME = `\$\{PRODUCT_NAME\}\.app`;/);
   assert.doesNotMatch(source, /PRODUCT_NAME\} Manager\.app/);
+});
+
+test("stageMacosApp stages the official connectors bundle into Contents/Resources", async () => {
+  const { stageMacosApp } = await import("./package-macos-dmg.mjs");
+  const { verifyStagedBundle } = await import("./connectors-bundle.mjs");
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-dmg-bundle-"));
+  const { previous, createdTrayHelper, trayHelper } = await fakeStagedInputs(root);
+  try {
+    // Default bundle root: the REAL checkout, so the staged bundle carries
+    // the real official connectors (hevy + huawei-health) built by the real
+    // build script — the reviewer NO-GO scenario, asserted end to end.
+    const appPath = stageMacosApp({ version: "1.2.3", stageDir: path.join(root, "stage") });
+    const bundle = path.join(appPath, "Contents", "Resources", "connectors-bundle");
+
+    const catalog = JSON.parse(await readFile(path.join(bundle, "catalog.json"), "utf8"));
+    assert.deepEqual(
+      catalog.connectors.map((connector) => connector.id).sort(),
+      ["hevy", "huawei-health"],
+      "the staged catalog lists the official connectors",
+    );
+    for (const id of ["hevy", "huawei-health"]) {
+      const manifest = JSON.parse(
+        await readFile(path.join(bundle, "dist", id, "connector.json"), "utf8"),
+      );
+      assert.deepEqual(Object.keys(manifest), [
+        "id",
+        "name",
+        "version",
+        "entry",
+        "entrySha256",
+        "permissions",
+      ]);
+      assert.equal(manifest.id, id);
+      assert.match(manifest.entrySha256, /^[0-9a-f]{64}$/);
+      // entrySha256 pins the STAGED entry bytes.
+      const entry = await readFile(path.join(bundle, "dist", id, manifest.entry));
+      assert.equal(manifest.entrySha256, createHash("sha256").update(entry).digest("hex"));
+      // integrity.json verifies against the staged payload files.
+      const integrity = JSON.parse(
+        await readFile(path.join(bundle, "dist", id, "integrity.json"), "utf8"),
+      );
+      assert.equal(integrity.algorithm, "sha256");
+      for (const [name, hash] of Object.entries(integrity.files)) {
+        const file = await readFile(path.join(bundle, "dist", id, name));
+        assert.equal(createHash("sha256").update(file).digest("hex"), hash, `${id}/${name} hash`);
+      }
+    }
+    // The packager's own fail-closed verifier accepts the staged tree.
+    assert.equal(verifyStagedBundle(bundle).connectors.length, 2);
+  } finally {
+    await restoreStagedInputs(root, previous, createdTrayHelper, trayHelper);
+  }
+});
+
+test("verifyStagedBundle refuses a missing or tampered bundle fail-closed", async () => {
+  const { stageConnectorsBundle, verifyStagedBundle } = await import("./connectors-bundle.mjs");
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-bundle-verify-"));
+  try {
+    assert.throws(() => verifyStagedBundle(path.join(root, "missing")), /no catalog\.json/);
+
+    const bundleRoot = await makeFixtureBundleRoot(root);
+    const bundle = path.join(root, "bundle");
+    stageConnectorsBundle({ root: bundleRoot, bundleDir: bundle });
+    assert.equal(verifyStagedBundle(bundle).connectors.length, 1);
+
+    // Tamper with a staged entry file: the entry pin must refuse it.
+    await writeFile(path.join(bundle, "dist", "demo", "entry.mjs"), "// tampered\n");
+    assert.throws(() => verifyStagedBundle(bundle), /sha256 does not match entrySha256/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

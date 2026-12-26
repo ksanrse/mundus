@@ -13,6 +13,7 @@ pub mod object_write_receipts;
 pub mod objects;
 pub mod open;
 pub mod operation_receipt;
+pub mod peer_transport;
 pub mod pending_objects;
 mod read_capabilities;
 pub mod read_snapshot;

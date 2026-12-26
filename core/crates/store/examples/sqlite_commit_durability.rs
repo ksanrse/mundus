@@ -133,7 +133,7 @@ fn database_path(index: usize) -> PathBuf {
         .expect("system clock is after Unix epoch")
         .as_nanos();
     std::env::temp_dir().join(format!(
-        "ark-sqlite-durability-{}-{nonce}-{index}.db",
+        "mundus-core-sqlite-durability-{}-{nonce}-{index}.db",
         std::process::id()
     ))
 }

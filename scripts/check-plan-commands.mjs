@@ -1,5 +1,19 @@
 import { spawnSync } from "node:child_process";
 
+// The connector gate: plain node tests, never cargo. Node's own test runner
+// expands the glob (there is no shell anywhere), so a new connector's
+// *.test.mjs is picked up without editing this list.
+// scripts/hevy-import.test.mjs exercises the connectors from the Engine side
+// and lives outside connectors/, so it is listed explicitly; so is
+// scripts/build-connectors.test.mjs, the independent build script's own
+// suite, which also lives outside connectors/.
+export const CONNECTOR_TEST_ARGS = [
+  "--test",
+  "connectors/**/*.test.mjs",
+  "scripts/hevy-import.test.mjs",
+  "scripts/build-connectors.test.mjs",
+];
+
 // Every check the planner may select, and the command that runs it. Multi-step
 // gates are justfile recipes, so a hook and a human run the same command and
 // the two lists cannot drift; single-file scans run `node` and the Rust gates
@@ -12,7 +26,7 @@ const COMMANDS_BY_CHECK = {
   "package-manager": ["just", ["test-package-manager"]],
   "release-bom": ["just", ["test-release-bom"]],
   "desktop-contracts": ["just", ["test-desktop-contracts"]],
-  "ark-db-writers": ["just", ["test-db-writers"]],
+  "mundus-core-db-writers": ["just", ["test-db-writers"]],
   rustfmt: ["cargo", ["fmt", "--all", "--", "--check"]],
   clippy: ["cargo", ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]],
   "test:rust": ["just", ["test-rust"]],
@@ -20,10 +34,12 @@ const COMMANDS_BY_CHECK = {
   // from the repository root without a recipe of its own.
   "runtime-staging": ["node", ["--test", "desktop/scripts/runtime-staging.test.mjs"]],
   manager: ["just", ["check-manager"]],
+  connectors: ["node", CONNECTOR_TEST_ARGS],
   "bundle-freshness": ["node", ["scripts/check-bundle-freshness.mjs"]],
   "test:static": ["just", ["test-static"]],
   format: ["node", ["scripts/check-format.mjs"]],
   "doc-paths": ["node", ["scripts/check-doc-paths.mjs"]],
+  "doc-unicode": ["node", ["scripts/check-doc-unicode.mjs"]],
 };
 
 // The full gate, defined once: `just check` is `check-plan --full --run`, and
@@ -38,6 +54,15 @@ function commandFor(check) {
   const [command, args] = COMMANDS_BY_CHECK[check];
   return { name: check, command, args };
 }
+
+// scripts/hevy-import.test.mjs keeps its engine-lock fixtures under target/,
+// which only exists after a cargo build; the narrow connectors gate runs no
+// cargo, so it creates the (gitignored) directory first.
+const CONNECTOR_PREPARE = {
+  name: "connectors:prepare",
+  command: "node",
+  args: ["-e", "require('node:fs').mkdirSync('target', { recursive: true })"],
+};
 
 function commandsFor(plan) {
   if (plan.full) return [...FULL_GATE, ...FULL_CONTRACT_CHECKS].map(commandFor);
@@ -61,7 +86,10 @@ function commandsFor(plan) {
       command: "node",
       args: ["scripts/check-source-size.mjs"],
     });
-  for (const check of plan.checks) if (COMMANDS_BY_CHECK[check]) commands.push(commandFor(check));
+  for (const check of plan.checks) {
+    if (check === "connectors") commands.push(CONNECTOR_PREPARE);
+    if (COMMANDS_BY_CHECK[check]) commands.push(commandFor(check));
+  }
   return commands;
 }
 

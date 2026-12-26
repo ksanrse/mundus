@@ -15,7 +15,7 @@ pub(super) fn get_db_handle(state: &ServiceState) -> Result<db::DbHandle, String
         .ok_or_else(|| "Database is not initialized.".to_string())
 }
 
-/// Путь к live ARK DB. Общий accessor для `db_backup`,
+/// Путь к live Mundus Core DB. Общий accessor для `db_backup`,
 /// `db_backup_list/validate/restore` — restore резолвит `<dir>/backups/`
 /// от этого пути.
 pub(super) fn current_db_path(state: &ServiceState) -> Result<String, String> {
@@ -30,9 +30,10 @@ pub(super) fn current_db_path(state: &ServiceState) -> Result<String, String> {
 // --- DB backup: background-priority thread + chunking config ---------------
 
 /// Страниц за один шаг online-backup. Меньше шаг → мягче для диска. Override
-/// `ARK_BACKUP_PAGES_PER_STEP`.
+/// `MUNDUS_BACKUP_PAGES_PER_STEP` (legacy `ARK_BACKUP_PAGES_PER_STEP` is still honoured).
 fn backup_pages_per_step() -> i32 {
-    std::env::var("ARK_BACKUP_PAGES_PER_STEP")
+    std::env::var("MUNDUS_BACKUP_PAGES_PER_STEP")
+        .or_else(|_| std::env::var("ARK_BACKUP_PAGES_PER_STEP"))
         .ok()
         .and_then(|v| v.parse::<i32>().ok())
         .filter(|n| *n > 0)
@@ -40,9 +41,10 @@ fn backup_pages_per_step() -> i32 {
 }
 
 /// Пауза (мс) между шагами online-backup, чтобы не насыщать диск. Override
-/// `ARK_BACKUP_PAUSE_MS`.
+/// `MUNDUS_BACKUP_PAUSE_MS` (legacy `ARK_BACKUP_PAUSE_MS` is still honoured).
 fn backup_pause_ms() -> u64 {
-    std::env::var("ARK_BACKUP_PAUSE_MS")
+    std::env::var("MUNDUS_BACKUP_PAUSE_MS")
+        .or_else(|_| std::env::var("ARK_BACKUP_PAUSE_MS"))
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(5)
@@ -50,7 +52,7 @@ fn backup_pause_ms() -> u64 {
 
 /// Thread-scoped background priority (CPU + I/O) для backup-потока.
 /// `THREAD_MODE_BACKGROUND_BEGIN` на Windows; no-op иначе. RAII (Drop → END).
-/// НЕ process-wide — сервис обслуживает интерактивные ARK ops.
+/// НЕ process-wide — сервис обслуживает интерактивные Mundus Core ops.
 #[cfg(windows)]
 mod background_priority {
     pub struct BackgroundThreadGuard {

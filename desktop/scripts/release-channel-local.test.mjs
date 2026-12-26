@@ -16,7 +16,7 @@ import { resolveVerifyTarget } from "./verify-release-target.mjs";
 
 const hash = (bytes) => createHash("sha512").update(bytes).digest("base64");
 
-test("the verify target resolves the platform; both read manifest.json", () => {
+test("the verify target resolves the platform; all read manifest.json", () => {
   assert.deepEqual(resolveVerifyTarget(["node", "verify-release-channel.mjs"]), {
     platform: "win",
     repo: "makekosmos/cortex",
@@ -27,8 +27,17 @@ test("the verify target resolves the platform; both read manifest.json", () => {
     resolveVerifyTarget(["node", "verify-release-channel.mjs", "--platform", "mac"]),
     { platform: "mac", repo: "makekosmos/cortex", manifestFile: "manifest.json", version: null },
   );
+  assert.deepEqual(
+    resolveVerifyTarget(["node", "verify-release-channel.mjs", "--platform", "linux"]),
+    {
+      platform: "linux",
+      repo: "makekosmos/cortex",
+      manifestFile: "manifest.json",
+      version: null,
+    },
+  );
   assert.throws(
-    () => resolveVerifyTarget(["node", "verify-release-channel.mjs", "--platform", "linux"]),
+    () => resolveVerifyTarget(["node", "verify-release-channel.mjs", "--platform", "freebsd"]),
     /Unknown platform/,
   );
 });

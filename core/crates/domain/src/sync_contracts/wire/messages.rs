@@ -1,3 +1,4 @@
+use super::mgmt::{MgmtParamsWire, MgmtResultWire};
 use super::{default_sync_policy_active, SyncPolicyRuleWire};
 use crate::types::*;
 use serde::{Deserialize, Serialize};
@@ -226,6 +227,32 @@ pub enum LanSyncMessage {
 
     #[serde(rename = "pong")]
     Pong { ts: u64 },
+
+    /// P2P node-management request. Never sent to a peer that did not negotiate
+    /// the `mgmt_v1` capability — old peers drop unknown variants silently on
+    /// deserialize. The operation id is checked against the kernel's mgmt
+    /// allowlist on both sides; `params` is the closed bag defined in
+    /// `mgmt.rs`.
+    #[serde(rename = "mgmt_request")]
+    MgmtRequest {
+        request_id: String,
+        target_device_id: String,
+        origin_device_id: String,
+        operation: String,
+        params: MgmtParamsWire,
+        /// Absolute unix-epoch milliseconds by which the origin stops
+        /// waiting; receivers drop frames stale by more than the 60s hint.
+        deadline_ms: u64,
+    },
+
+    /// Reply to a `mgmt_request`, correlated by (origin_device_id, request_id).
+    #[serde(rename = "mgmt_response")]
+    MgmtResponse {
+        request_id: String,
+        origin_device_id: String,
+        target_device_id: String,
+        result: MgmtResultWire,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -290,7 +317,3 @@ pub fn generate_id() -> String {
         .collect();
     format!("{ts}-{random}")
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------

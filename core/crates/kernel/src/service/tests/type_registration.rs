@@ -154,7 +154,11 @@ async fn rejects_incompatible_schema_changes_with_a_clear_reason() {
         register(
             "com.example.notes.note",
             "1.1.0",
-            r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"title":{"type":"string"},"priority":{"type":"string"}},"required":["title"]}"#,
+            concat!(
+                r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","#,
+                r#""properties":{"title":{"type":"string"},"priority":{"type":"string"}},"#,
+                r#""required":["title"]}"#
+            ),
             None,
         ),
     )
@@ -172,7 +176,10 @@ async fn rejects_incompatible_schema_changes_with_a_clear_reason() {
         register(
             "com.example.notes.note",
             "1.1.0",
-            r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"title":{"type":"string"}},"required":["title"]}"#,
+            concat!(
+                r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","#,
+                r#""properties":{"title":{"type":"string"}},"required":["title"]}"#
+            ),
             None,
         ),
     )
@@ -301,7 +308,7 @@ async fn service_call_refuses_aliased_registration_parameters() {
     )
     .await
     .unwrap();
-    let service = ArkService::open(fixture.db_path().to_str().unwrap())
+    let service = MundusCoreService::open(fixture.db_path().to_str().unwrap())
         .await
         .expect("production actor opens the database");
 

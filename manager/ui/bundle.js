@@ -1,6 +1,6 @@
 import * as rt from "nsh:rt";
-import { append, bindProp, clone, component, element, insert, prop, setup, spread, template, text } from "nsh:rt";
-import { effect, mount, nativeComponent, signal } from "nsh";
+import { append, bindProp, clone, component, element, insert, merge, prop, setup, spread, template, text } from "nsh:rt";
+import { Picker, cleanup, effect, mount, nativeComponent, signal, untracked } from "nsh";
 import { currentWindow, titleBar } from "nsh/desktop";
 import { platform } from "os";
 
@@ -256,7 +256,7 @@ const darkThemes = [
 
 //#endregion
 //#region nsh-ui/settings.tsx
-const __nsh_ht0$3 = template(["view", { class: "flex-1" }]);
+const __nsh_ht0$4 = template(["view", { class: "flex-1" }]);
 const __nsh_ht1 = template(["view", { style: {
 	position: "absolute",
 	width: 6,
@@ -733,6 +733,9 @@ function reservesCaptions() {
 * of its own. macOS has one in the system's bar (`manager/src/menu.rs`), and the
 * button there is a second door to commands the person already has — drawn over
 * the traffic lights. Atlas's burger follows the same rule.
+*
+* The host is a parameter so the rule holds for a platform the suite cannot
+* open; callers pass nothing and it reads the one it runs on.
 */
 function drawsWindowMenu(host = platform()) {
 	return !(host === "darwin" || host === "macos");
@@ -1257,7 +1260,7 @@ function dragBinding() {
 
 //#endregion
 //#region page.tsx
-const __nsh_ht0$2 = template(["view", { class: "flex-1" }]);
+const __nsh_ht0$3 = template(["view", { class: "flex-1" }]);
 /**
 * A page's body while its data has not arrived: skeleton cards instead of the
 * empty states the page would otherwise show, so a read in flight never reads
@@ -1374,7 +1377,7 @@ function Page(props) {
 			insert(__nsh_hv9, () => props.hint);
 			return __nsh_hv9;
 		})() : null]);
-		const __nsh_hv10 = clone(__nsh_ht0$2);
+		const __nsh_hv10 = clone(__nsh_ht0$3);
 		append(__nsh_hv6, __nsh_hv7);
 		append(__nsh_hv6, __nsh_hv10);
 		insert(__nsh_hv6, () => props.actions ?? null);
@@ -1520,6 +1523,46 @@ const demoState = {
 			platform: "android",
 			current: false
 		}]
+	},
+	syncPolicy: {
+		profileId: "demo-profile",
+		revision: 1,
+		name: "Это устройство",
+		active: true,
+		rules: [{
+			resourceKind: "type",
+			resourceId: "core.task",
+			mode: "full",
+			filter: {
+				version: 1,
+				where: { and: [] }
+			}
+		}, {
+			resourceKind: "dataset",
+			resourceId: "usage",
+			mode: "metadata",
+			filter: {}
+		}]
+	},
+	registry: {
+		localDeviceId: "this-device",
+		devices: [
+			{
+				deviceId: "this-device",
+				displayName: null,
+				enabled: true
+			},
+			{
+				deviceId: "desktop",
+				displayName: "Мастерская",
+				enabled: true
+			},
+			{
+				deviceId: "phone",
+				displayName: "Pixel 9",
+				enabled: false
+			}
+		]
 	},
 	activity: {
 		period: "week",
@@ -3685,14 +3728,866 @@ function PreferencesPage(props) {
 }
 
 //#endregion
-//#region assets/connectors/hevy.png
-var hevy_default = {
-	url: "asset:/assets/connectors/hevy.png",
-	size: {
-		width: 128,
-		height: 128
+//#region nodesFormat.ts
+/** The paired remotes the local node knows, from the Engine's sync snapshot —
+* the only in-scope source that enumerates them (see the module doc of
+* `pages/nodes.tsx` for why `node.peers` cannot). */
+function remotesOf(state) {
+	const local = state.registry?.localDeviceId ?? "";
+	return (state.sync?.peers ?? []).filter((peer) => peer.id && peer.id !== local);
+}
+/** The node the target sections read: the picked one, else the first paired
+* remote. Pure — the caller passes what the user picked. */
+function effectiveTarget(state, picked) {
+	const remotes = remotesOf(state);
+	if (picked && remotes.some((peer) => peer.id === picked)) return picked;
+	return remotes[0]?.id ?? "";
+}
+/**
+* The local node's control-API reachability, read off the `node.status`
+* answers for the paired remotes: the interpret() messages name the local
+* node when discovery or the loopback call failed, and name the peer when
+* the relay itself failed — so the answers double as the local probe.
+* `unknown` when there is nothing to probe with. The lookup is passed in so
+* this module stays free of machinery imports.
+*/
+function localNodeReachability(state, lookup) {
+	const remotes = remotesOf(state);
+	if (!remotes.length) return "unknown";
+	let sawAnswer = false;
+	let sawLoading = false;
+	for (const peer of remotes) {
+		const answer = lookup("node.status", peer.id);
+		if (!answer) continue;
+		if (answer.state === "loading") {
+			sawLoading = true;
+			continue;
+		}
+		if (answer.state === "timeout") continue;
+		sawAnswer = true;
+		const message = answer.state === "ok" ? "" : answer.message ?? "";
+		if (message.includes("the local node is not running") || message.includes("no reply from the local node")) return "down";
 	}
+	if (sawAnswer) return "up";
+	return sawLoading ? "checking" : "unknown";
+}
+/** A boolean flag of the relayed status payload (`paused`, `running`), or
+* null when no status answer has filed one yet. */
+function statusFlag(answer, flag) {
+	if (answer?.state !== "ok" && answer?.state !== "stale") return null;
+	const value = (answer.data?.status)?.[flag];
+	return typeof value === "boolean" ? value : null;
+}
+function reachLine(reach) {
+	switch (reach) {
+		case "up": return "Отвечает на команды управления";
+		case "down": return "Локальный узел не запущен";
+		case "checking": return "Проверяем…";
+		default: return "Нет связанных узлов для проверки";
+	}
+}
+function dotTone(answer) {
+	if (answer?.state === "ok") return "success";
+	if (answer?.state === "error" || answer?.state === "timeout") return "danger";
+	return "muted";
+}
+/** The relayed `node.status` answer as one line: the peer's own words for a
+* failure (the interpret() messages), its status payload for a success. */
+function statusLine(answer, fallbackName) {
+	if (!answer || answer.state === "loading") return "Опрашиваем узел…";
+	if (answer.state === "ok") return okStatusLine(answer.data, fallbackName);
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return `Нет свежего ответа · прошлый опрос: ${answer.message ?? (answer.data !== void 0 ? okStatusLine(answer.data, fallbackName) : "нет данных")}`;
+}
+function okStatusLine(data, fallbackName) {
+	const status = data?.status;
+	if (!status || typeof status !== "object") return "Ответ получен";
+	return `${status.device_name ?? fallbackName} · ${status.running ? "работает" : "остановлен"}${status.paused === true ? " · на паузе" : ""}${Array.isArray(status.peers) ? ` · видит узлов: ${status.peers.length}` : ""}`;
+}
+/** The remote's own peer list (`node.peers`), as names. */
+function peersLine(answer) {
+	const entries = peerEntries(answer);
+	if (entries === null) return peersStateLine$1(answer);
+	if (!entries.length) return "Список пуст";
+	return `Видит: ${entries.map((entry) => entry.deviceName || entry.deviceId).join(", ")}`;
+}
+function peersStateLine$1(answer) {
+	if (!answer || answer.state === "loading") return "Опрашиваем его список узлов…";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Не ответил за 20 с";
+	if (answer.state === "stale") return answer.message ? `Нет свежего ответа · прошлый опрос: ${answer.message}` : "Нет свежего ответа · показаны данные прошлого опроса";
+	return "Ответ получен";
+}
+/** The `node.peers` answer as entries, or null while it is not readable
+* (loading / error / timeout / unrecognized shape). */
+function peerEntries(answer) {
+	if (!answer) return null;
+	if (answer.state === "loading" || answer.state === "error" || answer.state === "timeout") return null;
+	const data = answer.data;
+	const list = Array.isArray(data) ? data : data?.peers ?? null;
+	if (!Array.isArray(list)) return null;
+	return list.map((entry) => {
+		const peer = entry;
+		return {
+			deviceId: String(peer?.device_id ?? ""),
+			deviceName: String(peer?.device_name ?? ""),
+			platform: String(peer?.platform ?? ""),
+			appVersion: String(peer?.app_version ?? "")
+		};
+	});
+}
+/** The one-line state of a read that is not an ok answer. */
+function diagStateLine(answer) {
+	if (!answer || answer.state === "loading") return "Опрашиваем…";
+	if (answer.state === "ok") return "Ответ получен";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return "Нет свежего ответа · показаны данные прошлого опроса";
+}
+/** The ok wordings of the control commands, shown when their answer lands. */
+const CONTROL_OK = {
+	"node.sync.pause": "Пауза включена · канал управления остаётся живым",
+	"node.sync.resume": "Синхронизация продолжена",
+	"node.policy.set": "Политика сохранена",
+	"node.revoke": "Ожидающее подключение отклонено",
+	"node.device.disable": "Устройство отключено · доступ потерян при переподключении"
 };
+/** A control answer as the feedback line under its button: the interpret()
+* message on failure, the command's ok wording on success. */
+function controlLine(latest) {
+	if (!latest) return "";
+	const { command, answer } = latest;
+	const okLabel = CONTROL_OK[command] ?? "Принято";
+	if (answer.state === "loading") return "Выполняем…";
+	if (answer.state === "ok") return okLabel;
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return `Нет свежего ответа · ${answer.message ?? okLabel}`;
+}
+/** Any JSON answer as label/value rows, defensively: the diag payload shapes
+* are the ops contract's, so nothing here may throw on an unexpected shape. */
+function dataRows(data) {
+	try {
+		if (data === null || data === void 0) return [];
+		if (Array.isArray(data)) return [{
+			label: "Элементов",
+			value: String(data.length)
+		}, ...data.slice(0, 5).map((item, index) => ({
+			label: `#${index + 1}`,
+			value: scalar(item)
+		}))];
+		if (typeof data === "object") return Object.entries(data).map(([label, value]) => ({
+			label,
+			value: scalar(value)
+		}));
+		return [{
+			label: "Значение",
+			value: String(data)
+		}];
+	} catch {
+		return [{
+			label: "Ответ",
+			value: "неизвестный формат"
+		}];
+	}
+}
+function scalar(value) {
+	if (value === null || value === void 0) return "—";
+	if (Array.isArray(value)) return `${value.length} эл.`;
+	if (typeof value === "object") return "объект";
+	return String(value);
+}
+
+//#endregion
+//#region connectorsAsk.ts
+/**
+* The connectors runtime section's asking machinery: `connectors.list`,
+* `connectors.install`, `connectors.run` — the fixed contract the
+* orchestrator published for both workers. The bridge worker owns the
+* dispatch and lands answers in `state.connectorOp` like `nodeOp`
+* ({command, id?, node?, ok, data|error}); until that lands, the calls go
+* nowhere and the section says so honestly (timeouts), exactly like the node
+* ops did before PR #370.
+*
+* A run targets the LOCAL node (`{id, input?}` — the contract-v2
+* `{fileName, text}` raw file content, parsed in-entry; no `id` field) or a
+* paired REMOTE node (`{id, node, version, input?}` — node set + version
+* required, relayed to `POST /v1/node/connectors/run` per PR #387 extended by
+* contract v2). A remote run WITHOUT input is an availability check (the entry
+* answers a ready/status response — never an import); WITH input it is a real
+* import on the target, the `{fileName, text}` relayed verbatim, data text
+* only, 1 MiB at most. DEPENDENCY, flagged in the PR: the manager/src envelope
+* relaying a remote `input` (conn-bridge2, in parallel) is not on this branch
+* yet — the base bridge refuses remote input client-side, and the UI sends the
+* contract shape regardless. The answer envelope may echo the node; the
+* machinery matches it when present and keys the filed answer by command +
+* connector + node either way.
+*
+* Same discipline as `nodesAsk.ts`: one ask in flight (single answer slot,
+* no nonce), arrivals detected against the slot's content at issue time,
+* honest timeout/stale labels. An install ok enqueues a list refresh.
+*/
+const ASK_TIMEOUT_MS$1 = 2e4;
+const answers$1 = signal({});
+const queue$1 = signal([]);
+const active$1 = signal(null);
+let send$1 = null;
+let lastState$1 = null;
+let activeBaseline$1 = "";
+let askTimer$1 = null;
+const keyOf$1 = (command, forId, node) => `${command}${forId ? ` ${forId}` : ""}${node ? `@${node}` : ""}`;
+const askKey$1 = (ask) => keyOf$1(ask.command, ask.forId ?? ask.id, ask.node);
+/** The answer filed for one ask, if any. */
+function connectorAnswerFor(command, forId, node) {
+	return answers$1()[keyOf$1(command, forId, node)];
+}
+/** The ask in flight — the probe answers through it. */
+function activeConnectorAsk() {
+	return active$1();
+}
+/** Wire the dispatch. Idempotent per mount. */
+function initConnectors(sendFn) {
+	send$1 = sendFn;
+}
+/** Drop everything in flight; filed answers stay as the cache. */
+function disposeConnectors() {
+	if (askTimer$1 !== null) {
+		clearTimeout(askTimer$1);
+		askTimer$1 = null;
+	}
+	active$1.set(null);
+	queue$1.set([]);
+}
+/** Ask the node's installed-connector list (on mount, after installs). */
+function askConnectorList() {
+	enqueue({ command: "connectors.list" });
+}
+/** Install (or update) from a server-local dist path; a list refresh follows
+* an ok, so the row's run controls appear once the list answers. */
+function installConnector(id, path) {
+	enqueue({
+		command: "connectors.install",
+		path,
+		forId: id
+	});
+}
+/** Run an installed connector: on the local node with the raw `{fileName,
+* text}` input (the entry parses in-entry), or on a paired remote by exact
+* id+version — without input as an availability check, with the file's
+* `{fileName, text}` verbatim as a real import on the target (1 MiB limit,
+* refused in the rows before sending). */
+function runConnector(id, input, target) {
+	enqueue({
+		command: "connectors.run",
+		id,
+		input,
+		node: target?.node,
+		version: target?.version,
+		forId: id
+	});
+}
+function enqueue(ask) {
+	answers$1.set({
+		...answers$1(),
+		[askKey$1(ask)]: { state: "loading" }
+	});
+	queue$1.set([...queue$1(), ask]);
+	pump$1();
+}
+/** The section's effect feeds every state push here (untracked). */
+function syncConnectors(state) {
+	lastState$1 = state;
+	fileArrival$1(state);
+}
+function fileArrival$1(state) {
+	const current = active$1();
+	if (!current) return;
+	const slot = state.connectorOp;
+	if (!slot || !slotMatches$1(slot, current)) return;
+	if (JSON.stringify(slot) === activeBaseline$1) return;
+	file$1(askKey$1(current), slot);
+	if (slot.ok) enqueueFollowUps(current);
+	resolveActive$1();
+}
+function slotMatches$1(slot, ask) {
+	if (slot.command !== ask.command) return false;
+	if (ask.command === "connectors.run") {
+		if (slot.id && ask.id && slot.id !== ask.id) return false;
+		if (ask.node && slot.node && slot.node !== ask.node) return false;
+	}
+	return true;
+}
+function enqueueFollowUps(ask) {
+	if (ask.command !== "connectors.install") return;
+	const followUp = { command: "connectors.list" };
+	if (queue$1().some((queued) => askKey$1(queued) === askKey$1(followUp))) return;
+	queue$1.set([...queue$1(), followUp]);
+}
+function file$1(key, slot) {
+	answers$1.set({
+		...answers$1(),
+		[key]: slot.ok ? {
+			state: "ok",
+			data: slot.data
+		} : {
+			state: "error",
+			message: slot.error ?? "unknown control error"
+		}
+	});
+}
+function resolveActive$1() {
+	if (askTimer$1 !== null) {
+		clearTimeout(askTimer$1);
+		askTimer$1 = null;
+	}
+	active$1.set(null);
+	pump$1();
+}
+/** The deadline: a late answer still files; an unmoved slot reads «stale»;
+* a slot that never held this ask is an honest «no answer». */
+function onAskTimeout$1() {
+	askTimer$1 = null;
+	const current = active$1();
+	if (!current) return;
+	const key = askKey$1(current);
+	const slot = lastState$1?.connectorOp;
+	if (slot && slotMatches$1(slot, current)) {
+		if (JSON.stringify(slot) !== activeBaseline$1) file$1(key, slot);
+		else answers$1.set({
+			...answers$1(),
+			[key]: slot.ok ? {
+				state: "stale",
+				data: slot.data
+			} : {
+				state: "stale",
+				message: slot.error ?? "unknown control error"
+			}
+		});
+	} else answers$1.set({
+		...answers$1(),
+		[key]: { state: "timeout" }
+	});
+	active$1.set(null);
+	pump$1();
+}
+function pump$1() {
+	if (active$1() !== null) return;
+	const pending = queue$1();
+	if (!pending.length) return;
+	const ask = pending[0];
+	queue$1.set(pending.slice(1));
+	active$1.set(ask);
+	activeBaseline$1 = JSON.stringify(lastState$1?.connectorOp ?? null);
+	answers$1.set({
+		...answers$1(),
+		[askKey$1(ask)]: { state: "loading" }
+	});
+	send$1?.(ask);
+	askTimer$1 = setTimeout(onAskTimeout$1, ASK_TIMEOUT_MS$1);
+}
+
+//#endregion
+//#region connectorFiles.ts
+/**
+* The file a connector run eats, picked with the system's own picker and read
+* here in the UI — no sample input anywhere: a run either carries a real
+* file's content or does not happen.
+*
+* The picker sits behind `setConnectorFilePicker` so a headless test (or a
+* probe) substitutes a fake and no native dialog is ever opened off a
+* desktop. The production default is `Picker.pickFiles` from `nsh`.
+*
+* RUN INPUT CONTRACT v2 (orchestrator-fixed, reviewer-mandated): a local
+* run's `main(input)` receives `{fileName, text}` ONLY — the raw file content
+* as text (CSV text for hevy, export JSON text for huawei-health). The `id`
+* field is REMOVED from the contract everywhere: entries derive object ids
+* from the record's own identity digest ("hevy-workout-<digest>",
+* "huawei-health-workout-<digest>"), so a repeat import or an overlapping
+* export converges with no duplicates, and a rename cannot fork them.
+* `fileName` travels as METADATA only. Entries parse minimally in-entry
+* (CSV split / JSON.parse are small); full canonicalization (units,
+* named-month dates) remains a documented limitation of the in-node slice —
+* the Node CLI path keeps the full pipeline. The UI therefore sends raw text
+* and never pre-parses: a bad export file's parse failure comes back in the
+* run answer and the result row shows it honestly.
+*
+* A remote run carries the same `{fileName, text}` verbatim (contract v2
+* shape `{id, node, version, input?}`), data text only, 1 MiB at most — see
+* `pages/connectorRunState.ts` for the limit and `pages/connectorRemote.tsx`
+* for the rows.
+*/
+/** Connectors whose picked file is a JSON document (picker filter + label
+* only — the UI never parses it; the entry does). */
+const JSON_FILE = /* @__PURE__ */ new Set(["huawei-health"]);
+/** Whether the connector's picked file is a JSON document. */
+function isJsonFile(id) {
+	return JSON_FILE.has(id);
+}
+const systemPick = async (filters) => {
+	const first = (await Picker.pickFiles({
+		filters,
+		multiple: false
+	}))[0];
+	if (!first) return null;
+	if (first.status !== "read" || !first.file) throw new Error(`Файл «${first.name}» слишком большой — выберите файл поменьше`);
+	return {
+		name: first.name,
+		text: await first.file.text()
+	};
+};
+let impl = systemPick;
+/** Open the system's picker for one file of the connector's kind. */
+function pickConnectorFile(id) {
+	return impl(isJsonFile(id) ? [{
+		name: "JSON",
+		extensions: ["json"]
+	}] : [{
+		name: "CSV",
+		extensions: ["csv"]
+	}]);
+}
+/** The run input a picked file becomes: the raw content as text plus the
+* file name as metadata — `{fileName, text}` ONLY (contract v2: no `id`;
+* entries derive object ids from the record's identity digest). Raw — the
+* entry parses in-entry. */
+function fileInput(picked) {
+	return {
+		fileName: picked.name,
+		text: picked.text
+	};
+}
+
+//#endregion
+//#region connectorsFormat.ts
+/** The import counts a connector's result may carry, at the top level or one
+* level nested (`summary`, `counts`, `stats`, `payload`, `result`). */
+const COUNT_KEYS = [
+	"imported",
+	"updated",
+	"skipped"
+];
+const NEST_KEYS = [
+	"summary",
+	"counts",
+	"stats",
+	"payload",
+	"result"
+];
+/** The counts inside a run answer's data, when it carries any. */
+function countsOf(data) {
+	const found = {};
+	let any = false;
+	const read = (value) => {
+		if (!value || typeof value !== "object") return;
+		const object = value;
+		for (const key of COUNT_KEYS) {
+			const number = object[key];
+			if (typeof number === "number" && found[key] === void 0) {
+				found[key] = number;
+				any = true;
+			}
+		}
+		for (const nest of NEST_KEYS) read(object[nest]);
+	};
+	read(data);
+	return any ? found : null;
+}
+/** The result line of a run answer: the counts when present, else the raw
+* result JSON, shortened. */
+function runLine(answer) {
+	if (answer.state === "loading") return "Запускаем…";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	if (answer.state === "stale") return `Нет свежего ответа · ${answer.message ?? "запуск"}`;
+	const data = answer.data;
+	if (data && typeof data === "object" && data.ok === false) return String(data.error ?? "запуск отклонён");
+	const result = data && typeof data === "object" ? data.result : void 0;
+	if (result && typeof result === "object") {
+		const entry = result;
+		if (entry.ok === false) return String(entry.error ?? "запуск отклонён");
+		if (typeof entry.status === "string") {
+			const who = [entry.connector, entry.version].filter((value) => typeof value === "string").join(" v");
+			return `Статус: ${entry.status}${who ? ` · ${who}` : ""}`;
+		}
+	}
+	const counts = countsOf(data);
+	if (counts) {
+		const parts = [];
+		if (counts.imported !== void 0) parts.push(`Импортировано: ${counts.imported}`);
+		if (counts.updated !== void 0) parts.push(`Обновлено: ${counts.updated}`);
+		if (counts.skipped !== void 0) parts.push(`Пропущено: ${counts.skipped}`);
+		if (parts.length) return parts.join(" · ");
+	}
+	if (data && typeof data === "object" && data.result !== void 0) return `Результат: ${shortJson(data.result)}`;
+	return `Результат: ${shortJson(answer.data)}`;
+}
+/** The line of an install answer. */
+function installLine(answer) {
+	if (answer.state === "loading") return "Устанавливаем…";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	if (answer.state === "stale") return `Нет свежего ответа · ${answer.message ?? "установка"}`;
+	const data = answer.data;
+	if (data && typeof data === "object") {
+		if (data.ok === false) return String(data.error ?? "установка отклонена");
+		if (typeof data.version === "string") return `Установлен · v${data.version}`;
+	}
+	return "Установлен";
+}
+function shortJson(value) {
+	try {
+		const text = JSON.stringify(value) ?? String(value);
+		return text.length > 120 ? `${text.slice(0, 117)}…` : text;
+	} catch {
+		return String(value);
+	}
+}
+
+//#endregion
+//#region pages/connectorRunState.ts
+/**
+* The shared run-state of the connector cards: which node each card targets,
+* the file picked per connector, the honest refusal of a bad one, and the
+* version draft of a remote run. Kept in one small module so the local rows
+* (connectorRun.tsx) and the remote rows (connectorRemote.tsx) share one
+* picked file and one error line instead of drifting apart.
+*
+* CONTRACT v2 (orchestrator-fixed): the run input is `{fileName, text}`
+* ONLY — the `id` field is removed everywhere; entries derive object ids
+* from the record's own identity digest, and `fileName` travels as metadata
+* only. A remote run carries the same `{fileName, text}` verbatim, with a
+* 1 MiB limit on the text — refused here with a clear error before anything
+* is sent.
+*/
+/** The node each connector card runs on: `""` is the local node, else a
+* paired remote's device id. */
+const nodePick = signal({});
+/** The file picked per connector (shared by the local and the remote rows). */
+const pickedFiles = signal({});
+/** The honest refusal of a picked file (picker failure, size limit). */
+const pickErrors = signal({});
+/** The version draft per connector (a remote run); absent means the prefill
+* — the version the local list reported. */
+const versionDrafts = signal({});
+/** The relay contract's limit on the text a remote run carries: 1 MiB. */
+const REMOTE_TEXT_LIMIT_BYTES = 1048576;
+/** The honest refusal of a file too large for a remote run, else `null`. */
+function remoteTextRefusal(file) {
+	return new TextEncoder().encode(file.text).length > 1048576 ? `Файл «${file.name}» слишком большой для удалённого запуска: лимит 1 МБ` : null;
+}
+/** Pick a file for a connector through the (possibly faked) picker and store
+* it; a picker failure lands in the card's error line, honestly. Raw content
+* only — the entry parses in-entry, so nothing is refused here. */
+async function pickFileFor(id) {
+	try {
+		const file = await pickConnectorFile(id);
+		if (!file) return;
+		pickedFiles.set({
+			...pickedFiles(),
+			[id]: file
+		});
+		pickErrors.set({
+			...pickErrors(),
+			[id]: ""
+		});
+	} catch (cause) {
+		pickErrors.set({
+			...pickErrors(),
+			[id]: cause instanceof Error ? cause.message : String(cause)
+		});
+	}
+}
+
+//#endregion
+//#region pages/connectorRun.tsx
+/** The node pills of one card: the local node and every paired remote. */
+function NodePills(props) {
+	const picked = () => nodePick()[props.id] ?? "";
+	const pick = (node) => nodePick.set({
+		...nodePick(),
+		[props.id]: node
+	});
+	return (() => {
+		const __nsh_hv0 = element("view");
+		prop(__nsh_hv0, "class", "flex-row");
+		prop(__nsh_hv0, "style", { gap: 6 });
+		insert(__nsh_hv0, [component(PillButton, {
+			get colors() {
+				return props.colors;
+			},
+			get tone() {
+				return picked() === "" ? "accent" : "neutral";
+			},
+			label: "Этот ПК",
+			onPress: () => pick("")
+		}), () => props.remotes.map((remote) => component(PillButton, {
+			get key() {
+				return remote.id;
+			},
+			get colors() {
+				return props.colors;
+			},
+			get tone() {
+				return picked() === remote.id ? "accent" : "neutral";
+			},
+			get label() {
+				return remote.name;
+			},
+			onPress: () => pick(remote.id)
+		}))]);
+		return __nsh_hv0;
+	})();
+}
+/** The local run controls of an installed connector: pick the real export
+* file, import it, see the real result. Repeat import works — the button
+* stays live after an answer and re-runs with the same or a newly picked
+* file; what keeps duplicates out is the entry's identity-digest object ids,
+* not the UI. */
+function LocalImportRows(props) {
+	const colors = props.colors;
+	const id = () => props.id;
+	const picked = () => pickedFiles()[id()];
+	const error = () => pickErrors()[id()] ?? "";
+	const runAns = () => connectorAnswerFor("connectors.run", id(), "");
+	const busy = () => activeConnectorAsk() !== null || runAns()?.state === "loading";
+	const json = () => isJsonFile(id());
+	const importFile = () => {
+		const file = picked();
+		if (!file) return;
+		runConnector(id(), fileInput(file));
+	};
+	return [
+		component(CardRow, {
+			colors,
+			get title() {
+				return json() ? "JSON-экспорт" : "CSV-экспорт";
+			},
+			get subtitle() {
+				return json() ? "файл экспорта Huawei Health (из ZIP выгрузки данных)" : "файл CSV-экспорта из Hevy";
+			},
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "neutral",
+					get label() {
+						return json() ? "Выбрать JSON" : "Выбрать CSV";
+					},
+					get disabled() {
+						return busy();
+					},
+					onPress: () => pickFileFor(id())
+				});
+			}
+		}),
+		() => error() ? component(CardRow, {
+			colors,
+			title: "Файл не принят",
+			get subtitle() {
+				return error();
+			},
+			last: false
+		}) : null,
+		() => props.hasApiKey ? component(CardRow, {
+			colors,
+			title: "API-ключ",
+			get subtitle() {
+				return props.keyConnected ? "сохранён — живая проверка доступна в диалоге подключения" : "не задан — живая проверка невозможна; импорт файла ключа не требует";
+			},
+			last: false
+		}) : null,
+		component(CardRow, {
+			colors,
+			title: "Импорт на этот компьютер",
+			get subtitle() {
+				return picked() ? `Файл: ${picked().name}` : "сначала выберите файл";
+			},
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "accent",
+					label: "Импортировать",
+					get disabled() {
+						return busy() || !picked();
+					},
+					onPress: importFile
+				});
+			}
+		})
+	];
+}
+/** The result row of one card: the run answer of the selected node, else the
+* install answer, else an honest «nothing yet». A ready/status answer (a
+* remote availability check) renders as a status line — never as import
+* counts. */
+function ResultRow(props) {
+	const runAns = () => connectorAnswerFor("connectors.run", props.id, props.node);
+	const installAns = () => connectorAnswerFor("connectors.install", props.id);
+	const line = () => {
+		const run = runAns();
+		if (run) return runLine(run);
+		const install = installAns();
+		if (install) return installLine(install);
+		return "";
+	};
+	return component(CardRow, {
+		get colors() {
+			return props.colors;
+		},
+		title: "Результат",
+		get subtitle() {
+			return line() || "ещё не запускали";
+		},
+		get last() {
+			return props.last;
+		}
+	});
+}
+
+//#endregion
+//#region pages/connectorRemote.tsx
+function RemoteActivateRows(props) {
+	const colors = props.colors;
+	const id = () => props.id;
+	const version = () => versionDrafts()[id()] ?? props.installed ?? "";
+	const picked = () => pickedFiles()[id()];
+	const error = () => pickErrors()[id()] ?? "";
+	const json = () => isJsonFile(id());
+	const runAns = () => connectorAnswerFor("connectors.run", id(), props.node);
+	const busy = () => activeConnectorAsk() !== null || runAns()?.state === "loading";
+	const exact = () => version().trim();
+	const checkAvailability = () => {
+		if (!exact()) return;
+		runConnector(id(), void 0, {
+			node: props.node,
+			version: exact()
+		});
+	};
+	const importOnNode = () => {
+		const file = picked();
+		if (!file || !exact()) return;
+		const refusal = remoteTextRefusal(file);
+		if (refusal) {
+			pickErrors.set({
+				...pickErrors(),
+				[id()]: refusal
+			});
+			return;
+		}
+		pickErrors.set({
+			...pickErrors(),
+			[id()]: ""
+		});
+		runConnector(id(), fileInput(file), {
+			node: props.node,
+			version: exact()
+		});
+	};
+	return [
+		component(CardRow, {
+			colors,
+			get title() {
+				return `Запуск на узле «${props.nodeName}»`;
+			},
+			subtitle: "Пакет берётся из собственного хранилища узла, версия должна совпасть точно; по P2P передаётся только текст данных (лимит 1 МБ), никогда код или пути.",
+			last: false
+		}),
+		component(CardRow, {
+			colors,
+			title: "Версия пакета",
+			get subtitle() {
+				return exact() ? void 0 : "укажите точную версию, установленную на узле";
+			},
+			last: false,
+			get right() {
+				return (() => {
+					const __nsh_hv0 = element("input");
+					bindProp(__nsh_hv0, "value", () => version());
+					prop(__nsh_hv0, "onChange", (event) => versionDrafts.set({
+						...versionDrafts(),
+						[id()]: typeof event === "string" ? event : event.value ?? ""
+					}));
+					prop(__nsh_hv0, "placeholder", "1.0.0");
+					bindProp(__nsh_hv0, "accessibilityLabel", () => `Версия ${props.name}`);
+					prop(__nsh_hv0, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
+					bindProp(__nsh_hv0, "style", () => ({
+						backgroundColor: colors.input ?? colors.raised,
+						color: colors.foreground,
+						width: 120
+					}));
+					return __nsh_hv0;
+				})();
+			}
+		}),
+		component(CardRow, {
+			colors,
+			title: "Проверка доступности",
+			subtitle: "без ввода: проверка доступности и прав на узле — НЕ импорт",
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "neutral",
+					label: "Проверить доступность",
+					get disabled() {
+						return busy() || !exact();
+					},
+					onPress: checkAvailability
+				});
+			}
+		}),
+		component(CardRow, {
+			colors,
+			get title() {
+				return json() ? "JSON-экспорт" : "CSV-экспорт";
+			},
+			subtitle: "файл для импорта на узел — передаётся текстом (лимит 1 МБ)",
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "neutral",
+					get label() {
+						return json() ? "Выбрать JSON" : "Выбрать CSV";
+					},
+					get disabled() {
+						return busy();
+					},
+					onPress: () => pickFileFor(id())
+				});
+			}
+		}),
+		() => error() ? component(CardRow, {
+			colors,
+			title: "Файл не принят",
+			get subtitle() {
+				return error();
+			},
+			last: false
+		}) : null,
+		component(CardRow, {
+			colors,
+			title: "Импорт на узел",
+			get subtitle() {
+				return picked() ? `Файл: ${picked().name}` : "сначала выберите файл";
+			},
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "accent",
+					label: "Импортировать на узел",
+					get disabled() {
+						return busy() || !picked() || !exact();
+					},
+					onPress: importOnNode
+				});
+			}
+		})
+	];
+}
 
 //#endregion
 //#region ../../connectors/registry.json
@@ -3725,11 +4620,321 @@ var connectors = [{
 		"hint": "Экспорт из Hevy (одна строка на подход) импортируется командой.",
 		"run": "just hevy-import --csv <файл>"
 	}]
+}, {
+	"id": "huawei-health",
+	"name": "Huawei Health",
+	"description": "Тренировки из экспорта Huawei Health в core.workout через Engine.",
+	"icon": "pulse",
+	"sync": ["in"],
+	"homepage": "https://play.google.com/store/apps/details?id=com.huawei.health",
+	"connection": [{
+		"type": "file",
+		"label": "JSON-экспорт",
+		"hint": "Файл «motion path detail data.json» из ZIP-экспорта данных Huawei Health (запрашивается в приложении). Импортируется командой. Живого подключения нет: публичного API у Huawei Health нет.",
+		"run": "node connectors/huawei-health/cli.mjs --export <файл>"
+	}]
 }];
 
 //#endregion
+//#region pages/connectorRuntime.tsx
+/** Which registry connectors carry an API-key connection — the flag the rows
+* label honestly (a live check needs the key; a file import does not). A
+* connector without one is export-only. */
+const HAS_API_KEY = new Set(connectors.filter((entry) => (entry.connection ?? []).some((way) => way.type === "api")).map((entry) => entry.id));
+/**
+* The connectors runtime section: per connector of the registry, pick the
+* NODE the run happens on — this computer, or a paired remote — and activate.
+*
+* - LOCAL: the run carries a REAL picked export file (Hevy CSV, Huawei Health
+*   JSON) as the raw `{fileName, text}` input (contract v2 — no `id` field;
+*   entries derive object ids from the record's identity digest); the result
+*   row shows the answer's real counts. No sample input exists anywhere in
+*   this section.
+* - REMOTE (contract v2): a no-input run is an AVAILABILITY CHECK
+*   («проверка доступности») — never presented as an import; a with-input run
+*   is a real import on the target, relaying the file's `{fileName, text}`
+*   verbatim (data text only, 1 MiB at most, never code or paths). The
+*   package always comes from the target's OWN store, exact version.
+* - INSTALL: only a dev-repo path — packaged apps get connectors pre-installed
+*   by the bundle, so the dist-path rows are labeled dev-repository-only, not
+*   the primary path.
+*
+* The bridge commands (connectors.list / install / run, the run extended with
+* {node, version} by conn-bridge2) and the /v1/connectors + /v1/node routes
+* are the bridge and routes workers' slices; until they land the asks time
+* out and the rows say so. Answers are read from `state.connectorOp` like
+* nodeOp ({command, id?, node?, ok, data|error}); the envelope assumption is
+* isolated in `connectorsAsk.ts`.
+*/
+/** The user-edited dist path per connector; absent means the repo-local
+* default `connectors/dist/<id>`. */
+const pathDrafts = signal({});
+function ConnectorRuntimeSection(props) {
+	const state = () => props.state();
+	initConnectors((ask) => props.onCommand(ask.command, {
+		...ask.id ? { id: ask.id } : {},
+		...ask.path ? { path: ask.path } : {},
+		...ask.input ? { input: ask.input } : {},
+		...ask.node ? { node: ask.node } : {},
+		...ask.version ? { version: ask.version } : {}
+	}));
+	cleanup(() => disposeConnectors());
+	effect(() => {
+		const next = state();
+		untracked(() => {
+			syncConnectors(next);
+			if (!connectorAnswerFor("connectors.list") && !activeConnectorAsk()) askConnectorList();
+		});
+	});
+	const installed = () => installedFrom(connectorAnswerFor("connectors.list"));
+	const listAnswer = () => connectorAnswerFor("connectors.list");
+	const remotes = () => remotesOf(state());
+	return (() => {
+		const __nsh_hv0 = element("view");
+		const __nsh_hv1 = element("text");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: 12,
+			lineHeight: 17,
+			color: props.colors.muted,
+			marginBottom: 8
+		}));
+		const __nsh_hv2 = text("Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта; на сопряжённом узле — проверка доступности без ввода или импорт с текстом файла (лимит 1 МБ); код и пути по P2P не передаются никогда.");
+		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv0, __nsh_hv1);
+		insert(__nsh_hv0, component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return "Рантайм коннекторов";
+			}
+		}), __nsh_hv1);
+		insert(__nsh_hv0, component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return [() => listAnswer()?.state === "error" ? component(CardRow, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Список установленных",
+					get subtitle() {
+						return listAnswer().message;
+					},
+					get last() {
+						return props.connectors.length === 0;
+					}
+				}) : null, () => props.connectors.map((connector, index, all) => component(ConnectorCard, {
+					get key() {
+						return connector.id;
+					},
+					get colors() {
+						return props.colors;
+					},
+					get id() {
+						return connector.id;
+					},
+					get name() {
+						return connector.name;
+					},
+					get hasApiKey() {
+						return HAS_API_KEY.has(connector.id);
+					},
+					get installed() {
+						return installed()[connector.id];
+					},
+					get remotes() {
+						return remotes();
+					},
+					get keyConnected() {
+						return state().connectors?.[connector.id]?.connected === true;
+					},
+					get last() {
+						return index === all.length - 1;
+					}
+				}))];
+			}
+		}));
+		return __nsh_hv0;
+	})();
+}
+/** The installed map (id → version) from the `connectors.list` answer,
+* defensively: `{connectors: […]}` or a bare array. */
+function installedFrom(answer) {
+	if (!answer || answer.state !== "ok" && answer.state !== "stale") return {};
+	const data = answer.data;
+	const list = Array.isArray(data) ? data : data?.connectors;
+	if (!Array.isArray(list)) return {};
+	const out = {};
+	for (const entry of list) {
+		const item = entry;
+		if (item && typeof item.id === "string") out[item.id] = String(item.version ?? "");
+	}
+	return out;
+}
+function ConnectorCard(props) {
+	const colors = props.colors;
+	const node = () => nodePick()[props.id] ?? "";
+	const remote = () => props.remotes.find((entry) => entry.id === node());
+	const subtitle = () => {
+		const parts = [];
+		if (props.installed) parts.push(`Установлен · v${props.installed}`);
+		else parts.push("Не установлен");
+		if (!props.hasApiKey) parts.push("только экспорт — живого API нет");
+		return parts.join(" · ");
+	};
+	return [
+		component(CardRow, {
+			colors,
+			get title() {
+				return props.name;
+			},
+			get subtitle() {
+				return subtitle();
+			},
+			last: false
+		}),
+		component(CardRow, {
+			colors,
+			title: "Узел запуска",
+			get subtitle() {
+				return props.remotes.length ? void 0 : "нет сопряжённых узлов — доступен только локальный запуск";
+			},
+			last: false,
+			get right() {
+				return component(NodePills, {
+					colors,
+					get id() {
+						return props.id;
+					},
+					get remotes() {
+						return props.remotes;
+					}
+				});
+			}
+		}),
+		() => node() === "" ? props.installed ? component(LocalImportRows, {
+			colors,
+			get id() {
+				return props.id;
+			},
+			get name() {
+				return props.name;
+			},
+			get hasApiKey() {
+				return props.hasApiKey;
+			},
+			get keyConnected() {
+				return props.keyConnected;
+			}
+		}) : component(InstallRows, {
+			colors,
+			get id() {
+				return props.id;
+			},
+			get name() {
+				return props.name;
+			}
+		}) : component(RemoteActivateRows, {
+			colors,
+			get id() {
+				return props.id;
+			},
+			get name() {
+				return props.name;
+			},
+			get node() {
+				return node();
+			},
+			get nodeName() {
+				return remote()?.name ?? node();
+			},
+			get installed() {
+				return props.installed;
+			}
+		}),
+		component(ResultRow, {
+			colors,
+			get id() {
+				return props.id;
+			},
+			get node() {
+				return node();
+			},
+			get last() {
+				return props.last;
+			}
+		})
+	];
+}
+/** The local install controls of a connector the node does not have yet.
+* DEV-REPOSITORY ONLY, labeled as such: packaged apps receive connectors
+* pre-installed by the bundle, so this dist path is not the primary path for
+* them — it exists for dev builds out of the repository. */
+function InstallRows(props) {
+	const colors = props.colors;
+	const id = () => props.id;
+	const path = () => pathDrafts()[id()] ?? `connectors/dist/${id()}`;
+	const installAns = () => connectorAnswerFor("connectors.install", id());
+	const busy = () => activeConnectorAsk() !== null || installAns()?.state === "loading";
+	const install = () => installConnector(id(), path().trim());
+	return [component(CardRow, {
+		colors,
+		title: "Путь dist (dev-репозиторий)",
+		subtitle: "только для dev-сборок из репозитория: scripts/build-connectors.mjs собирает connectors/dist/<id>; в собранном приложении коннекторы предустановлены бандлом",
+		last: false,
+		get right() {
+			return (() => {
+				const __nsh_hv3 = element("input");
+				bindProp(__nsh_hv3, "value", () => path());
+				prop(__nsh_hv3, "onChange", (event) => pathDrafts.set({
+					...pathDrafts(),
+					[id()]: typeof event === "string" ? event : event.value ?? ""
+				}));
+				bindProp(__nsh_hv3, "placeholder", () => `connectors/dist/${id()}`);
+				bindProp(__nsh_hv3, "accessibilityLabel", () => `Путь dist ${props.name}`);
+				prop(__nsh_hv3, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
+				bindProp(__nsh_hv3, "style", () => ({
+					backgroundColor: colors.input ?? colors.raised,
+					color: colors.foreground,
+					width: 220
+				}));
+				return __nsh_hv3;
+			})();
+		}
+	}), component(CardRow, {
+		colors,
+		title: "Установка из dev-репозитория",
+		subtitle: "не основной путь для собранных приложений; на удалённый узел установка не входит",
+		last: false,
+		get right() {
+			return component(PillButton, {
+				colors,
+				tone: "accent",
+				label: "Установить",
+				get disabled() {
+					return busy() || !path().trim();
+				},
+				onPress: install
+			});
+		}
+	})];
+}
+
+//#endregion
+//#region assets/connectors/hevy.png
+var hevy_default = {
+	url: "asset:/assets/connectors/hevy.png",
+	size: {
+		width: 128,
+		height: 128
+	}
+};
+
+//#endregion
 //#region pages/connectors.tsx
-const __nsh_ht0$1 = template(["view", { class: "flex-1" }]);
+const __nsh_ht0$2 = template(["view", { class: "flex-1" }]);
 const CONNECTORS = connectors;
 /** The marks the registry names, bundled by a static import apiece — the
 * bundler resolves an asset at build time, not from a path in JSON. */
@@ -3859,7 +5064,7 @@ function ConnectorStorePage(props) {
 		title: "Магазин коннекторов",
 		top: 48,
 		get children() {
-			return component(Card, {
+			return [component(Card, {
 				colors,
 				get children() {
 					return rows(CONNECTORS).map((row, rowIndex, all) => {
@@ -3990,7 +5195,7 @@ function ConnectorStorePage(props) {
 						})();
 					});
 				}
-			});
+			}), component(ConnectorRuntimeSection, merge(props, { connectors: CONNECTORS }))];
 		}
 	});
 }
@@ -4128,7 +5333,7 @@ function ConnectorDialog(props) {
 		colors,
 		onDismiss: close,
 		get footer() {
-			return [clone(__nsh_ht0$1), () => api ? checkSaved() ? dialogButton(colors, "Готово", close) : [() => dialogButton(colors, "Отмена", close), () => verifyAction({
+			return [clone(__nsh_ht0$2), () => api ? checkSaved() ? dialogButton(colors, "Готово", close) : [() => dialogButton(colors, "Отмена", close), () => verifyAction({
 				colors,
 				connector,
 				onVerify: verify,
@@ -4151,7 +5356,7 @@ function ConnectorDialog(props) {
 					}));
 					const __nsh_hv21 = text("••••••••");
 					append(__nsh_hv20, __nsh_hv21);
-					const __nsh_hv22 = clone(__nsh_ht0$1);
+					const __nsh_hv22 = clone(__nsh_ht0$2);
 					const __nsh_hv23 = element("view");
 					prop(__nsh_hv23, "role", "button");
 					prop(__nsh_hv23, "accessibilityLabel", "Изменить ключ");
@@ -4201,29 +5406,36 @@ function ConnectorDialog(props) {
 					append(__nsh_hv26, __nsh_hv28);
 					insert(__nsh_hv26, () => connector.name, __nsh_hv28);
 					return __nsh_hv26;
-				})() : checkAnswer() !== null && checkAnswer().id === connector.id && checkAnswer().nonce === checkNonce() && checkAnswer().ok === false ? (() => {
+				})() : !connected(props, connector.id) && !keyDraft().trim() ? (() => {
 					const __nsh_hv29 = element("text");
 					prop(__nsh_hv29, "class", "text-[12px] leading-[18px]");
-					bindProp(__nsh_hv29, "style", () => ({ color: colors.danger }));
-					const __nsh_hv30 = text("Ключ не подошёл — проверь его на странице сервиса.");
+					bindProp(__nsh_hv29, "style", () => ({ color: colors.muted }));
+					const __nsh_hv30 = text("Введите API-ключ — без него живая проверка невозможна.");
 					append(__nsh_hv29, __nsh_hv30);
 					return __nsh_hv29;
+				})() : checkAnswer() !== null && checkAnswer().id === connector.id && checkAnswer().nonce === checkNonce() && checkAnswer().ok === false ? (() => {
+					const __nsh_hv31 = element("text");
+					prop(__nsh_hv31, "class", "text-[12px] leading-[18px]");
+					bindProp(__nsh_hv31, "style", () => ({ color: colors.danger }));
+					const __nsh_hv32 = text("Ключ не подошёл — проверь его на странице сервиса.");
+					append(__nsh_hv31, __nsh_hv32);
+					return __nsh_hv31;
 				})() : null]);
 				return __nsh_hv18;
 			})() : other ? (() => {
-				const __nsh_hv31 = element("view");
-				prop(__nsh_hv31, "style", { gap: 8 });
-				insert(__nsh_hv31, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
-					const __nsh_hv32 = element("text");
-					prop(__nsh_hv32, "class", "font-mono");
-					bindProp(__nsh_hv32, "style", () => ({
+				const __nsh_hv33 = element("view");
+				prop(__nsh_hv33, "style", { gap: 8 });
+				insert(__nsh_hv33, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
+					const __nsh_hv34 = element("text");
+					prop(__nsh_hv34, "class", "font-mono");
+					bindProp(__nsh_hv34, "style", () => ({
 						fontSize: 11,
 						color: colors.muted
 					}));
-					insert(__nsh_hv32, () => other.run);
-					return __nsh_hv32;
+					insert(__nsh_hv34, () => other.run);
+					return __nsh_hv34;
 				})() : null]);
-				return __nsh_hv31;
+				return __nsh_hv33;
 			})() : null;
 		}
 	});
@@ -4231,7 +5443,7 @@ function ConnectorDialog(props) {
 
 //#endregion
 //#region pages/storageBackups.tsx
-const __nsh_ht0 = template(["view", { style: { flexGrow: 1 } }]);
+const __nsh_ht0$1 = template(["view", { style: { flexGrow: 1 } }]);
 /** When a backup was taken, as its row reads it: `07/11/2026 \ 23:17`. */
 function stamp(milliseconds) {
 	if (!milliseconds) return "";
@@ -4269,7 +5481,7 @@ function BackupRow(props) {
 			color: props.colors.foreground
 		}));
 		insert(__nsh_hv1, () => stamp(props.backup.modified).toUpperCase());
-		const __nsh_hv2 = clone(__nsh_ht0);
+		const __nsh_hv2 = clone(__nsh_ht0$1);
 		const __nsh_hv3 = element("view");
 		prop(__nsh_hv3, "style", {
 			width: 116,
@@ -4551,7 +5763,7 @@ function StoragePage(props) {
 										lineHeight: 16,
 										color: props.colors.muted
 									}));
-									insert(__nsh_hv6, () => databaseOnly() ? "Содержимое рабочей базы ARK и журнал SQLite" : "Установки, данные и локальные ИИ-модели Mundus");
+									insert(__nsh_hv6, () => databaseOnly() ? "Содержимое рабочей базы Mundus Core и журнал SQLite" : "Установки, данные и локальные ИИ-модели Mundus");
 									append(__nsh_hv5, __nsh_hv6);
 									insert(__nsh_hv5, component(DitherDonut, {
 										get parts() {
@@ -4834,10 +6046,1206 @@ function StoragePage(props) {
 }
 
 //#endregion
+//#region nodesAsk.ts
+/**
+* The Nodes sections' asking machinery: one relayed `node.*` ask in flight at
+* a time, answers matched to asks, honest timeouts, control asks with
+* follow-up reads.
+*
+* One at a time because the bridge lands every answer in a single slot
+* (`state.nodeStatus` / `state.nodeOp`); the slots carry no nonce, so an
+* answer is told apart from the slot's previous content by the baseline
+* captured when the ask went out — an identical management answer reads as
+* no answer, and the deadline labels what it shows honestly («stale»).
+* Control asks jump the queue ahead of reads; an ok answer enqueues the read
+* that shows its effect (FOLLOW_UP); a refresh never drops a queued control.
+* Driven from the page's effect through `syncNodes`, untracked.
+*/
+/** 20s catches every genuine relayed answer (kernel wait 10s, client 30s). */
+const ASK_TIMEOUT_MS = 2e4;
+/** The auto-refresh interval; a busy tick is skipped. */
+const AUTO_REFRESH_MS = 3e4;
+/** User-press commands: a refresh never drops them from the queue. */
+const CONTROL_COMMANDS = /* @__PURE__ */ new Set([
+	"node.sync.pause",
+	"node.sync.resume",
+	"node.policy.set",
+	"node.revoke",
+	"node.device.disable"
+]);
+/** The read that shows a control's effect once its ok answer lands. */
+const FOLLOW_UP = {
+	"node.sync.pause": "node.status",
+	"node.sync.resume": "node.status",
+	"node.policy.set": "node.policy.get",
+	"node.revoke": "node.peers",
+	"node.device.disable": "node.peers"
+};
+const answers = signal({});
+const queue = signal([]);
+const active = signal(null);
+const diagTarget = signal("");
+let send = null;
+let lastState = null;
+let signature = "";
+let activeBaseline = "";
+let askTimer = null;
+let autoTimer = null;
+/** Filing order per answer key, so the page can show the latest of several
+* control answers for one node. */
+const filedSeq = /* @__PURE__ */ new Map();
+let seqCounter = 0;
+const keyOf = (command, node, deviceId) => `${command} ${node}${deviceId ? ` ${deviceId}` : ""}`;
+const askKey = (ask) => keyOf(ask.command, ask.node, ask.deviceId);
+/** The answer filed for one ask, if any. */
+function answerFor(command, node, deviceId) {
+	return answers()[keyOf(command, node, deviceId)];
+}
+/** The latest filed answer among `commands` for one node (reads `answers`
+* so JSX stays subscribed). */
+function latestAnswer(commands, node, deviceId) {
+	const all = answers();
+	let best;
+	let bestSeq = -1;
+	for (const command of commands) {
+		const key = keyOf(command, node, deviceId);
+		const seq = filedSeq.get(key) ?? -1;
+		if (seq > bestSeq && all[key]) {
+			bestSeq = seq;
+			best = {
+				command,
+				answer: all[key]
+			};
+		}
+	}
+	return best;
+}
+/** The node the target sections read: the picked one, else the first remote. */
+function effectiveDiagTarget(state) {
+	return effectiveTarget(state, diagTarget());
+}
+/** Wire the dispatch the asks go out through. Idempotent per mount. */
+function initNodes(sendFn) {
+	send = sendFn;
+	if (autoTimer === null) scheduleAuto();
+}
+/** Drop everything in flight; filed answers stay cached. */
+function disposeNodes() {
+	if (askTimer !== null) {
+		clearTimeout(askTimer);
+		askTimer = null;
+	}
+	if (autoTimer !== null) {
+		clearTimeout(autoTimer);
+		autoTimer = null;
+	}
+	active.set(null);
+	queue.set([]);
+}
+/** Pick the node the target sections read; re-asks around it. */
+function setDiagTarget(node) {
+	if (diagTarget() === node) return;
+	diagTarget.set(node);
+	if (lastState) refreshNodes(lastState);
+}
+/** Enqueue a user-press control ask ahead of pending reads. */
+function enqueueControl(ask) {
+	answers.set({
+		...answers(),
+		[askKey(ask)]: { state: "loading" }
+	});
+	queue.set([ask, ...queue()]);
+	pump();
+}
+/** Re-ask everything; queued control asks survive the rebuild. */
+function refreshNodes(state) {
+	lastState = state;
+	signature = signatureOf(state);
+	const current = active();
+	const kept = queue().filter((ask) => CONTROL_COMMANDS.has(ask.command));
+	const reads = buildAsks(state).filter((ask) => {
+		if (current && askKey(ask) === askKey(current)) return false;
+		return !kept.some((keptAsk) => askKey(keptAsk) === askKey(ask));
+	});
+	queue.set([...kept, ...reads]);
+	const next = { ...answers() };
+	for (const ask of reads) next[askKey(ask)] = { state: "loading" };
+	answers.set(next);
+	pump();
+}
+/** The page's effect feeds every state push here (untracked). */
+function syncNodes(state) {
+	lastState = state;
+	fileArrival(state);
+	if (signatureOf(state) !== signature) refreshNodes(state);
+}
+function scheduleAuto() {
+	autoTimer = setTimeout(() => {
+		autoTimer = null;
+		const busy = active() !== null || queue().length > 0;
+		if (lastState && !busy) refreshNodes(lastState);
+		scheduleAuto();
+	}, AUTO_REFRESH_MS);
+}
+function signatureOf(state) {
+	return `${remotesOf(state).map((peer) => peer.id).join(",")}|${effectiveDiagTarget(state)}`;
+}
+function buildAsks(state) {
+	const asks = [];
+	for (const peer of remotesOf(state)) {
+		asks.push({
+			command: "node.status",
+			node: peer.id
+		});
+		asks.push({
+			command: "node.peers",
+			node: peer.id
+		});
+	}
+	const target = effectiveDiagTarget(state);
+	if (target) {
+		asks.push({
+			command: "node.policy.get",
+			node: target
+		});
+		asks.push({
+			command: "node.diag.summary",
+			node: target
+		});
+		asks.push({
+			command: "node.diag.storage",
+			node: target
+		});
+	}
+	return asks;
+}
+/** The slot one command's answers land in. */
+function slotOf(state, command) {
+	return command === "node.status" ? state.nodeStatus : state.nodeOp;
+}
+function slotMatches(slot, ask) {
+	if (slot.node !== ask.node) return false;
+	return ask.command === "node.status" || slot.command === ask.command;
+}
+/** File the arrived answer; an ok control answer enqueues its follow-up. */
+function fileArrival(state) {
+	const current = active();
+	if (!current) return;
+	const slot = slotOf(state, current.command);
+	if (!slot || !slotMatches(slot, current)) return;
+	if (JSON.stringify(slot) === activeBaseline) return;
+	file(askKey(current), slot);
+	if (slot.ok) enqueueFollowUp(current);
+	resolveActive();
+}
+function enqueueFollowUp(ask) {
+	const command = FOLLOW_UP[ask.command];
+	if (!command) return;
+	const followUp = {
+		command,
+		node: ask.node,
+		quiet: true
+	};
+	const key = askKey(followUp);
+	const current = active();
+	if (current && askKey(current) === key) return;
+	if (queue().some((queued) => askKey(queued) === key)) return;
+	queue.set([followUp, ...queue()]);
+}
+function file(key, slot) {
+	filedSeq.set(key, ++seqCounter);
+	answers.set({
+		...answers(),
+		[key]: slot.ok ? {
+			state: "ok",
+			data: slot.data
+		} : {
+			state: "error",
+			message: slot.error ?? "unknown control error"
+		}
+	});
+}
+function resolveActive() {
+	if (askTimer !== null) {
+		clearTimeout(askTimer);
+		askTimer = null;
+	}
+	active.set(null);
+	pump();
+}
+/** The deadline: late answers still file; unmoved slots read «stale». */
+function onAskTimeout() {
+	askTimer = null;
+	const current = active();
+	if (!current) return;
+	const key = askKey(current);
+	const slot = lastState ? slotOf(lastState, current.command) : void 0;
+	filedSeq.set(key, ++seqCounter);
+	if (slot && slotMatches(slot, current)) {
+		if (JSON.stringify(slot) !== activeBaseline) file(key, slot);
+		else answers.set({
+			...answers(),
+			[key]: slot.ok ? {
+				state: "stale",
+				data: slot.data
+			} : {
+				state: "stale",
+				message: slot.error ?? "unknown control error"
+			}
+		});
+	} else answers.set({
+		...answers(),
+		[key]: { state: "timeout" }
+	});
+	active.set(null);
+	pump();
+}
+/** Issue the next queued ask, capturing the slot baseline. */
+function pump() {
+	if (active() !== null) return;
+	const pending = queue();
+	if (!pending.length) return;
+	const ask = pending[0];
+	queue.set(pending.slice(1));
+	active.set(ask);
+	const slot = lastState ? slotOf(lastState, ask.command) : void 0;
+	activeBaseline = JSON.stringify(slot ?? null);
+	if (!ask.quiet) answers.set({
+		...answers(),
+		[askKey(ask)]: { state: "loading" }
+	});
+	send?.(ask);
+	askTimer = setTimeout(onAskTimeout, ASK_TIMEOUT_MS);
+}
+
+//#endregion
+//#region pages/nodeDevices.tsx
+/**
+* The devices section for the selected node: the target's own peer list
+* (`node.peers`) with the two device commands — «Отозвать» (`node.revoke`,
+* declines a PENDING pairing only; anything else comes back as the target's
+* own refusal, shown honestly) and «Отключить» (`node.device.disable`, the
+* effective revocation: the peer loses access on reconnect). Disable is
+* destructive, so it asks first, inline on the row.
+*/
+/** The device whose disable awaits confirmation, as `target:deviceId`. */
+const confirmDisable$1 = signal("");
+function NodeDevicesSection(props) {
+	const colors = props.colors;
+	const peers = () => peerEntries(props.peersAnswer);
+	const confirming = () => confirmDisable$1();
+	const revoke = (deviceId) => enqueueControl({
+		command: "node.revoke",
+		node: props.target,
+		deviceId
+	});
+	const disable = (deviceId) => {
+		confirmDisable$1.set("");
+		enqueueControl({
+			command: "node.device.disable",
+			node: props.target,
+			deviceId
+		});
+	};
+	return (() => {
+		const __nsh_hv0 = element("view");
+		const __nsh_hv1 = element("text");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: 12,
+			lineHeight: 17,
+			color: colors.muted,
+			marginBottom: 8
+		}));
+		const __nsh_hv2 = text("Отозвать отклоняет ожидающее подключение. Отключить отзывает доступ: устройство потеряет его при переподключении.");
+		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv0, __nsh_hv1);
+		insert(__nsh_hv0, component(SectionLabel, {
+			colors,
+			get children() {
+				return `Устройства · ${props.targetName}`;
+			}
+		}), __nsh_hv1);
+		insert(__nsh_hv0, component(Card, {
+			colors,
+			get children() {
+				return peers() === null ? component(CardRow, {
+					colors,
+					title: "Список устройств",
+					get subtitle() {
+						return peersStateLine(props.peersAnswer);
+					},
+					last: true
+				}) : peers().length === 0 ? component(CardRow, {
+					colors,
+					title: "У узла нет подключённых устройств",
+					subtitle: "Список придёт с следующим опросом",
+					last: true
+				}) : peers().map((peer, index, list) => component(DeviceRows, {
+					get key() {
+						return peer.deviceId;
+					},
+					colors,
+					get target() {
+						return props.target;
+					},
+					peer,
+					get confirming() {
+						return confirming() === `${props.target}:${peer.deviceId}`;
+					},
+					get last() {
+						return index === list.length - 1;
+					},
+					onRevoke: () => revoke(peer.deviceId),
+					onAskDisable: () => confirmDisable$1.set(`${props.target}:${peer.deviceId}`),
+					onCancel: () => confirmDisable$1.set(""),
+					onDisable: () => disable(peer.deviceId)
+				}));
+			}
+		}));
+		return __nsh_hv0;
+	})();
+}
+function peersStateLine(answer) {
+	if (!answer || answer.state === "loading") return "Опрашиваем список устройств…";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return "Нет свежего ответа · показаны данные прошлого опроса";
+}
+/** One peer of the target: its row with the two commands (disable asks
+* first), then the feedback line of the latest press on that device. */
+function DeviceRows(props) {
+	const colors = props.colors;
+	const feedback = () => latestAnswer(["node.revoke", "node.device.disable"], props.target, props.peer.deviceId);
+	return [component(CardRow, {
+		colors,
+		get title() {
+			return props.peer.deviceName || props.peer.deviceId;
+		},
+		get subtitle() {
+			return props.confirming ? "Отключить? Устройство потеряет доступ при переподключении." : [props.peer.platform, props.peer.appVersion].filter(Boolean).join(" · ") || props.peer.deviceId;
+		},
+		last: false,
+		get right() {
+			return props.confirming ? (() => {
+				const __nsh_hv3 = element("view");
+				prop(__nsh_hv3, "class", "flex-row items-center gap-2");
+				insert(__nsh_hv3, [component(PillButton, {
+					colors,
+					label: "Отмена",
+					get onPress() {
+						return props.onCancel;
+					}
+				}), component(PillButton, {
+					colors,
+					tone: "danger",
+					label: "Да, отключить",
+					get onPress() {
+						return props.onDisable;
+					}
+				})]);
+				return __nsh_hv3;
+			})() : (() => {
+				const __nsh_hv4 = element("view");
+				prop(__nsh_hv4, "class", "flex-row items-center gap-2");
+				insert(__nsh_hv4, [component(PillButton, {
+					colors,
+					label: "Отозвать",
+					get onPress() {
+						return props.onRevoke;
+					}
+				}), component(PillButton, {
+					colors,
+					tone: "danger",
+					label: "Отключить",
+					get onPress() {
+						return props.onAskDisable;
+					}
+				})]);
+				return __nsh_hv4;
+			})();
+		}
+	}), component(CardRow, {
+		colors,
+		title: "Устройство",
+		get subtitle() {
+			return controlLine(feedback()) || props.peer.deviceId;
+		},
+		get last() {
+			return props.last;
+		}
+	})];
+}
+
+//#endregion
+//#region pages/nodeDiag.tsx
+/** One diagnostics read: its state line, then the answer's own fields as
+* rows — the diag payload shapes belong to the ops contract, so they are
+* rendered defensively, never assumed. Everything reactive is read inside
+* JSX, the way the pages' pattern requires. */
+function DiagCard(props) {
+	const rows = () => props.answer?.state === "ok" ? dataRows(props.answer.data) : [];
+	return component(Card, {
+		get colors() {
+			return props.colors;
+		},
+		get children() {
+			return [component(CardRow, {
+				get colors() {
+					return props.colors;
+				},
+				get title() {
+					return props.title;
+				},
+				get subtitle() {
+					return diagStateLine(props.answer);
+				},
+				get last() {
+					return rows().length === 0;
+				}
+			}), () => rows().map((row, index) => component(CardRow, {
+				get key() {
+					return `${row.label}-${index}`;
+				},
+				get colors() {
+					return props.colors;
+				},
+				get title() {
+					return row.label;
+				},
+				get subtitle() {
+					return row.value;
+				},
+				get last() {
+					return index === rows().length - 1;
+				}
+			}))];
+		}
+	});
+}
+
+//#endregion
+//#region pages/nodePolicy.tsx
+/** The next mode in the cycle: full → metadata → none → full. Narrowing never
+* deletes local data; widening uses the kernel's existing backfill. */
+const NEXT_MODE$1 = {
+	full: "metadata",
+	metadata: "none",
+	none: "full"
+};
+const MODE_LABEL$1 = {
+	full: "Полно",
+	metadata: "Метаданные",
+	none: "Нет"
+};
+/** The edited rules per target node; absent means «as the get answer had
+* them». Cleared on save — the follow-up get answer refreshes the view. */
+const drafts = signal({});
+/** The target whose save awaits confirmation, warned that the change affects
+* all of the node's sync relationships. */
+const confirmSave = signal("");
+/** The warning next to the save action and repeated by the confirm step. */
+const ALL_CONNECTIONS_WARNING = "Затронет ВСЕ связи узла: профиль общий для его синхронизации с каждым пиром";
+/** The `node.policy.get` answer as a view model, defensively; null when the
+* target has no active profile. */
+function policyFromAnswer(data) {
+	if (data === null || data === void 0 || typeof data !== "object") return null;
+	const profile = data;
+	const rules = Array.isArray(profile.rules) ? profile.rules : [];
+	return {
+		profileId: String(profile.profileId ?? ""),
+		revision: Number(profile.revision ?? 0),
+		name: String(profile.name ?? ""),
+		active: profile.active === true,
+		rules: rules.map((rule) => {
+			const entry = rule;
+			return {
+				resourceKind: String(entry?.resourceKind ?? ""),
+				resourceId: String(entry?.resourceId ?? ""),
+				mode: String(entry?.mode ?? "none"),
+				filter: entry?.filter ?? {}
+			};
+		})
+	};
+}
+/** The wire document a save press carries: snake_case, with the revision the
+* get answer carried. */
+function toWirePolicy(profile, rules) {
+	return {
+		profile_id: profile.profileId,
+		name: profile.name,
+		active: profile.active,
+		expected_revision: profile.revision,
+		rules: rules.map((rule) => ({
+			resource_kind: rule.resourceKind,
+			resource_id: rule.resourceId,
+			mode: rule.mode,
+			filter: rule.filter
+		}))
+	};
+}
+function NodePolicySection(props) {
+	const colors = props.colors;
+	const target = () => props.target;
+	const profile = () => props.getAnswer?.state === "ok" || props.getAnswer?.state === "stale" ? policyFromAnswer(props.getAnswer.data) : void 0;
+	const rules = () => drafts()[target()] ?? profile()?.rules ?? [];
+	const saved = () => latestAnswer(["node.policy.set"], target());
+	const confirming = () => confirmSave() === target();
+	const cycle = (index) => {
+		const current = rules();
+		if (!current.length) return;
+		drafts.set({
+			...drafts(),
+			[target()]: current.map((rule, i) => i === index ? {
+				...rule,
+				mode: NEXT_MODE$1[rule.mode] ?? "none"
+			} : rule)
+		});
+	};
+	const save = () => {
+		const current = profile();
+		if (!current) return;
+		const edited = rules();
+		confirmSave.set("");
+		const next = { ...drafts() };
+		delete next[target()];
+		drafts.set(next);
+		enqueueControl({
+			command: "node.policy.set",
+			node: target(),
+			policy: toWirePolicy(current, edited)
+		});
+	};
+	return (() => {
+		const __nsh_hv0 = element("view");
+		const __nsh_hv1 = element("text");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: 12,
+			lineHeight: 17,
+			color: colors.muted,
+			marginBottom: 8
+		}));
+		const __nsh_hv2 = text("Чтение возвращает только активный профиль узла; сохранение проверяет revision.");
+		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv0, __nsh_hv1);
+		insert(__nsh_hv0, component(SectionLabel, {
+			colors,
+			get children() {
+				return `Политика · ${props.targetName}`;
+			}
+		}), __nsh_hv1);
+		insert(__nsh_hv0, component(Card, {
+			colors,
+			get children() {
+				return [
+					component(CardRow, {
+						colors,
+						title: "Профиль",
+						get subtitle() {
+							return diagStateLine(props.getAnswer);
+						},
+						get last() {
+							return !profile();
+						}
+					}),
+					() => profile() === null ? component(CardRow, {
+						colors,
+						title: "Активного профиля нет",
+						subtitle: "Узел ничего не принимает: профиль не создан или неактивен",
+						last: true
+					}) : profile() ? [
+						component(CardRow, {
+							colors,
+							get title() {
+								return profile().name || profile().profileId;
+							},
+							get subtitle() {
+								return `${profile().active ? "активен" : "неактивен"} · revision ${profile().revision}`;
+							},
+							get last() {
+								return rules().length === 0 && !saved();
+							}
+						}),
+						() => rules().map((rule, index, list) => component(CardRow, {
+							get key() {
+								return `${rule.resourceKind}:${rule.resourceId}`;
+							},
+							colors,
+							get title() {
+								return rule.resourceId;
+							},
+							get subtitle() {
+								return rule.resourceKind;
+							},
+							get last() {
+								return index === list.length - 1 && !saved();
+							},
+							get right() {
+								return component(PillButton, {
+									colors,
+									get label() {
+										return MODE_LABEL$1[rule.mode] ?? rule.mode;
+									},
+									onPress: () => cycle(index)
+								});
+							}
+						})),
+						() => rules().length ? confirming() ? component(CardRow, {
+							colors,
+							title: "Подтвердите сохранение",
+							subtitle: `${ALL_CONNECTIONS_WARNING}. Подтвердите сохранение.`,
+							get last() {
+								return !saved();
+							},
+							get right() {
+								return (() => {
+									const __nsh_hv3 = element("view");
+									prop(__nsh_hv3, "class", "flex-row items-center gap-2");
+									insert(__nsh_hv3, [component(PillButton, {
+										colors,
+										label: "Отмена",
+										onPress: () => confirmSave.set("")
+									}), component(PillButton, {
+										colors,
+										tone: "accent",
+										label: "Да, сохранить",
+										onPress: save
+									})]);
+									return __nsh_hv3;
+								})();
+							}
+						}) : component(CardRow, {
+							colors,
+							title: "Сохранение профиля",
+							subtitle: `${ALL_CONNECTIONS_WARNING} · revision проверяется`,
+							get last() {
+								return !saved();
+							},
+							get right() {
+								return component(PillButton, {
+									colors,
+									tone: "accent",
+									label: "Сохранить",
+									onPress: () => confirmSave.set(target())
+								});
+							}
+						}) : null
+					] : null,
+					() => saved() ? component(CardRow, {
+						colors,
+						title: "Результат сохранения",
+						get subtitle() {
+							return controlLine(saved());
+						},
+						last: true
+					}) : null
+				];
+			}
+		}));
+		return __nsh_hv0;
+	})();
+}
+
+//#endregion
+//#region pages/nodePeers.tsx
+/** One paired remote: its relayed status row with the sync control (pause /
+* resume — never stop or start, see the module doc of `nodes.tsx`), the row
+* with the remote's own peer list, and the control's feedback line.
+* Pressing the status row selects the node for the target sections. */
+function PeerRows(props) {
+	const colors = props.colors;
+	const paused = () => statusFlag(props.status, "paused") === true;
+	const running = () => statusFlag(props.status, "running");
+	const control = () => latestAnswer(["node.sync.pause", "node.sync.resume"], props.peer.id);
+	const busy = () => control()?.answer.state === "loading";
+	const toggle = () => enqueueControl({
+		command: paused() ? "node.sync.resume" : "node.sync.pause",
+		node: props.peer.id
+	});
+	return [
+		component(CardRow, {
+			colors,
+			get title() {
+				return props.peer.name;
+			},
+			get subtitle() {
+				return statusLine(props.status, props.peer.name);
+			},
+			get onPress() {
+				return props.onSelect;
+			},
+			get right() {
+				return (() => {
+					const __nsh_hv0 = element("view");
+					prop(__nsh_hv0, "class", "flex-row items-center gap-2");
+					insert(__nsh_hv0, [
+						() => props.selected ? (() => {
+							const __nsh_hv1 = element("text");
+							bindProp(__nsh_hv1, "style", () => ({
+								fontSize: 12,
+								color: colors.accent
+							}));
+							const __nsh_hv2 = text("диагностика");
+							append(__nsh_hv1, __nsh_hv2);
+							return __nsh_hv1;
+						})() : null,
+						component(PillButton, {
+							colors,
+							get label() {
+								return paused() ? "Продолжить" : "Пауза";
+							},
+							get disabled() {
+								return busy() || running() === false;
+							},
+							onPress: toggle
+						}),
+						component(StatusDot, {
+							colors,
+							get tone() {
+								return dotTone(props.status);
+							}
+						})
+					]);
+					return __nsh_hv0;
+				})();
+			},
+			last: false
+		}),
+		component(CardRow, {
+			colors,
+			title: "Его список узлов",
+			get subtitle() {
+				return peersLine(props.seen);
+			},
+			last: false
+		}),
+		component(CardRow, {
+			colors,
+			title: "Управление",
+			get subtitle() {
+				return controlLine(control()) || "Пауза останавливает данные, канал управления остаётся живым";
+			},
+			get last() {
+				return props.last;
+			}
+		})
+	];
+}
+
+//#endregion
+//#region pages/nodes.tsx
+const __nsh_ht0 = template(["view", { style: { height: 8 } }]);
+/**
+* The «Узлы» sections: the local node card, the paired remotes with their
+* relayed status and sync controls, the target's devices and policy, and
+* diagnostics — all through the existing `node.*` commands.
+*
+* Why these are sections of the Devices page and not a page of their own: a
+* route the sidebar can open is registered in the bridge's ROUTES list
+* (manager/src/bridge.rs), which this change may not touch, and the bridge
+* bounces any unregistered route back to «Сервер». The sections are a
+* self-contained component, so registering a «Узлы» route later is a
+* one-line bridge change plus moving this component into `renderPage`.
+*
+* Why the paired remotes are enumerated from the Engine's sync snapshot and
+* not from `node.peers`: the management contract addresses `node.peers` at a
+* REMOTE target — it answers that target's own peer list, and the kernel
+* refuses the local node as a target (`bad_request`) for every management
+* op, `node.status` included. The local node's own peer list reaches the
+* pages only as `state.sync.peers`.
+*
+* Sync controls offer PAUSE and RESUME only — never STOP (it tears down the
+* transport and the management channel dies with it) and never START (the
+* kernel refuses a stopped target: no stored start params; start works only
+* as a restart of a running target, which this UI does not offer).
+*
+* Every read of changing state is a function called inside JSX — a component
+* body runs once here, and only JSX expressions re-evaluate.
+*/
+function NodesSections(props) {
+	const state = () => props.state();
+	initNodes((ask) => props.onCommand(ask.command, {
+		id: ask.node,
+		...ask.deviceId ? { device_id: ask.deviceId } : {},
+		...ask.policy ? { policy: ask.policy } : {}
+	}));
+	cleanup(() => disposeNodes());
+	effect(() => {
+		const next = state();
+		untracked(() => syncNodes(next));
+	});
+	const remotes = () => remotesOf(state());
+	const reach = () => localNodeReachability(state(), answerFor);
+	const target = () => effectiveDiagTarget(state());
+	const targetName = () => remotes().find((peer) => peer.id === target())?.name ?? target();
+	const localId = () => state().registry?.localDeviceId ?? "";
+	const online = () => remotes().filter((peer) => peer.status === "online").length;
+	return [(() => {
+		const __nsh_hv0 = element("view");
+		insert(__nsh_hv0, [component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return "Узел этого компьютера";
+			}
+		}), component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return [
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						icon: "monitor",
+						get iconFill() {
+							return props.colors.raised;
+						},
+						get accent() {
+							return props.colors.accent;
+						},
+						get title() {
+							return state().client.name;
+						},
+						get subtitle() {
+							return localId() ? `ID узла: ${localId()}` : "ID узла появится, когда движок ответит";
+						},
+						get right() {
+							return component(StatusDot, {
+								get colors() {
+									return props.colors;
+								},
+								get tone() {
+									return reach() === "up" ? "success" : reach() === "down" ? "danger" : "muted";
+								}
+							});
+						},
+						last: false
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Движок",
+						get subtitle() {
+							return statusLabel(state().engine.status);
+						},
+						last: false
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Синхронизация",
+						get subtitle() {
+							return state().sync.running ? "Включена" : "Выключена";
+						},
+						last: false
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Контрольный API узла",
+						get subtitle() {
+							return reachLine(reach());
+						},
+						last: false
+					}),
+					component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Связанных узлов",
+						get subtitle() {
+							return `${remotes().length}${remotes().length ? ` · в сети ${online()}` : ""}`;
+						},
+						last: true
+					})
+				];
+			}
+		})]);
+		return __nsh_hv0;
+	})(), () => reach() === "down" ? (() => {
+		const __nsh_hv1 = element("view");
+		insert(__nsh_hv1, [component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return "Связанные узлы";
+			}
+		}), component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return component(CardRow, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Локальный узел не запущен",
+					subtitle: "Статусы и диагностика связанных узлов появятся, когда узел на этом компьютере запустится.",
+					last: true
+				});
+			}
+		})]);
+		return __nsh_hv1;
+	})() : [
+		(() => {
+			const __nsh_hv2 = element("view");
+			insert(__nsh_hv2, [component(SectionLabel, {
+				get colors() {
+					return props.colors;
+				},
+				get right() {
+					return (() => {
+						const __nsh_hv3 = element("view");
+						prop(__nsh_hv3, "class", "flex-row items-center gap-2");
+						const __nsh_hv4 = element("text");
+						bindProp(__nsh_hv4, "style", () => ({
+							fontSize: 12,
+							color: props.colors.muted
+						}));
+						const __nsh_hv5 = text("автообновление 30 с");
+						append(__nsh_hv4, __nsh_hv5);
+						append(__nsh_hv3, __nsh_hv4);
+						insert(__nsh_hv3, component(PillButton, {
+							get colors() {
+								return props.colors;
+							},
+							label: "Обновить",
+							onPress: () => refreshNodes(state())
+						}));
+						return __nsh_hv3;
+					})();
+				},
+				get children() {
+					return "Связанные узлы";
+				}
+			}), component(Card, {
+				get colors() {
+					return props.colors;
+				},
+				get children() {
+					return remotes().length ? remotes().map((peer, index, list) => component(PeerRows, {
+						get key() {
+							return peer.id;
+						},
+						get colors() {
+							return props.colors;
+						},
+						peer,
+						get status() {
+							return answerFor("node.status", peer.id);
+						},
+						get seen() {
+							return answerFor("node.peers", peer.id);
+						},
+						get selected() {
+							return target() === peer.id;
+						},
+						get last() {
+							return index === list.length - 1;
+						},
+						onSelect: () => setDiagTarget(peer.id)
+					})) : component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Пока никого",
+						subtitle: "Подключите второе устройство, чтобы увидеть его статус и диагностику",
+						last: true
+					});
+				}
+			})]);
+			return __nsh_hv2;
+		})(),
+		() => target() ? [component(NodeDevicesSection, {
+			get colors() {
+				return props.colors;
+			},
+			get target() {
+				return target();
+			},
+			get targetName() {
+				return targetName();
+			},
+			get peersAnswer() {
+				return answerFor("node.peers", target());
+			}
+		}), component(NodePolicySection, {
+			get colors() {
+				return props.colors;
+			},
+			get target() {
+				return target();
+			},
+			get targetName() {
+				return targetName();
+			},
+			get getAnswer() {
+				return answerFor("node.policy.get", target());
+			}
+		})] : null,
+		(() => {
+			const __nsh_hv6 = element("view");
+			insert(__nsh_hv6, [component(SectionLabel, {
+				get colors() {
+					return props.colors;
+				},
+				get children() {
+					return target() ? `Диагностика · ${targetName()}` : "Диагностика";
+				}
+			}), () => target() ? [
+				() => remotes().length > 1 ? (() => {
+					const __nsh_hv7 = element("text");
+					bindProp(__nsh_hv7, "style", () => ({
+						fontSize: 12,
+						lineHeight: 17,
+						color: props.colors.muted,
+						marginBottom: 8
+					}));
+					const __nsh_hv8 = text("Нажмите строку узла выше, чтобы выбрать его для устройств, политики и диагностики.");
+					append(__nsh_hv7, __nsh_hv8);
+					return __nsh_hv7;
+				})() : null,
+				component(DiagCard, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Сводка",
+					get answer() {
+						return answerFor("node.diag.summary", target());
+					}
+				}),
+				clone(__nsh_ht0),
+				component(DiagCard, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Хранилище",
+					get answer() {
+						return answerFor("node.diag.storage", target());
+					}
+				})
+			] : component(Card, {
+				get colors() {
+					return props.colors;
+				},
+				get children() {
+					return component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Нет узлов для диагностики",
+						subtitle: "Диагностика читается со связанных узлов через локальный узел",
+						last: true
+					});
+				}
+			})]);
+			return __nsh_hv6;
+		})()
+	]];
+}
+
+//#endregion
 //#region pages/network.tsx
+/** The next mode in the cycle: full → metadata → none → full. Narrowing never
+* deletes local data; widening uses the kernel's existing backfill. */
+const NEXT_MODE = {
+	full: "metadata",
+	metadata: "none",
+	none: "full"
+};
+/** The mode as the page reads it. */
+const MODE_LABEL = {
+	full: "Полно",
+	metadata: "Метаданные",
+	none: "Нет"
+};
+/** The resource kinds the kernel accepts for sync policy rules. */
+const RESOURCE_KINDS = [
+	{
+		id: "type",
+		label: "Тип"
+	},
+	{
+		id: "dataset",
+		label: "Набор"
+	},
+	{
+		id: "blob",
+		label: "Блоб"
+	}
+];
+/** The device whose trust revocation awaits confirmation. Registry
+* revocation (`devices.disable`) is destructive and separate from
+* `sync.disconnect`: the device loses its trust anchor, not just the live
+* connection. The confirmation lives on the page, not in App.tsx, which is
+* already at its file-size limit. */
+const confirmDisable = signal("");
+/** The add-rule form state. The form doubles as profile creation: submitting
+* the first rule against a null profile creates it. */
+const addingRule = signal(false);
+const newRuleKind = signal("type");
+const newRuleId = signal("");
+const newRuleMode = signal("full");
 function DevicesPage(props) {
 	const state = () => props.state();
 	const peers = () => state().sync.peers;
+	const registry = () => state().registry;
+	const policy = () => state().syncPolicy;
+	/** The trust status of one device, from the registry. A peer the registry
+	* does not know reads as trusted: an older Engine may not answer the
+	* registry call at all. */
+	const trustOf = (id) => registry().devices.find((device) => device.deviceId === id)?.enabled ?? true;
+	/** Builds the sync.policy.set args. `expectedRevision` is sent only when
+	* updating an existing profile — the kernel treats `Some(0)` as a stale
+	* expectation for a first save, so a null profile sends none. */
+	const buildPolicyArgs = (rules) => {
+		const p = policy();
+		const args = {
+			profileId: p.profileId || "local-profile",
+			name: p.name || state().client.name || "Это устройство",
+			active: true,
+			rules
+		};
+		if (p.profileId) args.expectedRevision = p.revision;
+		return args;
+	};
+	/** Sends the policy with one rule's mode cycled. The Engine owns the
+	* revision check; the page sends what it last read. */
+	const cycleMode = (rule) => {
+		const rules = policy().rules.map((existing) => existing.resourceKind === rule.resourceKind && existing.resourceId === rule.resourceId ? {
+			...existing,
+			mode: NEXT_MODE[existing.mode]
+		} : existing);
+		props.onCommand("sync.policy.set", buildPolicyArgs(rules));
+	};
+	/** Removes one rule from the policy. */
+	const removeRule = (rule) => {
+		const rules = policy().rules.filter((existing) => !(existing.resourceKind === rule.resourceKind && existing.resourceId === rule.resourceId));
+		props.onCommand("sync.policy.set", buildPolicyArgs(rules));
+	};
+	/** Adds the rule from the form, creating the profile on first use. A rule
+	* with the same kind and ID replaces the existing one. */
+	const addRule = () => {
+		const id = newRuleId().trim();
+		if (!id) return;
+		const rule = {
+			resourceKind: newRuleKind(),
+			resourceId: id,
+			mode: newRuleMode(),
+			filter: {}
+		};
+		const rules = [...policy().rules.filter((existing) => !(existing.resourceKind === rule.resourceKind && existing.resourceId === rule.resourceId)), rule];
+		addingRule.set(false);
+		newRuleId.set("");
+		props.onCommand("sync.policy.set", buildPolicyArgs(rules));
+	};
+	const ruleKey = (rule) => `${rule.resourceKind}:${rule.resourceId}`;
 	return component(Page, {
 		get colors() {
 			return props.colors;
@@ -4907,49 +7315,76 @@ function DevicesPage(props) {
 							return props.colors;
 						},
 						get children() {
-							return peers().length ? peers().map((device, index, list) => component(CardRow, {
-								get key() {
-									return device.id;
-								},
-								get colors() {
-									return props.colors;
-								},
-								icon: "monitor",
-								get iconFill() {
-									return props.colors.raised;
-								},
-								get title() {
-									return device.name;
-								},
-								get subtitle() {
-									return device.status === "online" ? "Онлайн" : "Не в сети";
-								},
-								get last() {
-									return index === list.length - 1;
-								},
-								get right() {
-									return (() => {
-										const __nsh_hv2 = element("view");
-										prop(__nsh_hv2, "class", "flex-row items-center gap-2");
-										insert(__nsh_hv2, [component(StatusDot, {
-											get colors() {
-												return props.colors;
-											},
-											get tone() {
-												return device.status === "online" ? "success" : "muted";
-											}
-										}), component(PillButton, {
-											get colors() {
-												return props.colors;
-											},
-											tone: "danger",
-											label: "Отключить",
-											onPress: () => props.onCommand("device.unlink", { id: device.id })
-										})]);
-										return __nsh_hv2;
-									})();
-								}
-							})) : component(CardRow, {
+							return peers().length ? peers().map((device, index, list) => {
+								const trusted = trustOf(device.id);
+								const confirming = confirmDisable() === device.id;
+								return component(CardRow, {
+									get key() {
+										return device.id;
+									},
+									get colors() {
+										return props.colors;
+									},
+									icon: "monitor",
+									get iconFill() {
+										return props.colors.raised;
+									},
+									get title() {
+										return device.name;
+									},
+									get subtitle() {
+										return confirming ? "Отозвать доверие? Устройство не сможет синхронизироваться." : trusted ? device.status === "online" ? "Онлайн · доверено" : "Не в сети · доверено" : "Доверие отозвано";
+									},
+									get last() {
+										return index === list.length - 1;
+									},
+									get right() {
+										return (() => {
+											const __nsh_hv2 = element("view");
+											prop(__nsh_hv2, "class", "flex-row items-center gap-2");
+											insert(__nsh_hv2, [component(StatusDot, {
+												get colors() {
+													return props.colors;
+												},
+												get tone() {
+													return !trusted ? "danger" : device.status === "online" ? "success" : "muted";
+												}
+											}), () => confirming ? [component(PillButton, {
+												get colors() {
+													return props.colors;
+												},
+												label: "Отмена",
+												onPress: () => confirmDisable.set("")
+											}), component(PillButton, {
+												get colors() {
+													return props.colors;
+												},
+												tone: "danger",
+												label: "Да, отозвать",
+												onPress: () => {
+													confirmDisable.set("");
+													props.onCommand("device.disable", { id: device.id });
+												}
+											})] : trusted ? [component(PillButton, {
+												get colors() {
+													return props.colors;
+												},
+												tone: "danger",
+												label: "Отозвать",
+												onPress: () => confirmDisable.set(device.id)
+											}), component(PillButton, {
+												get colors() {
+													return props.colors;
+												},
+												tone: "danger",
+												label: "Отключить",
+												onPress: () => props.onCommand("device.unlink", { id: device.id })
+											})] : null]);
+											return __nsh_hv2;
+										})();
+									}
+								});
+							}) : component(CardRow, {
 								get colors() {
 									return props.colors;
 								},
@@ -4963,7 +7398,212 @@ function DevicesPage(props) {
 				})(),
 				(() => {
 					const __nsh_hv3 = element("view");
-					insert(__nsh_hv3, component(Card, {
+					insert(__nsh_hv3, [component(SectionLabel, {
+						get colors() {
+							return props.colors;
+						},
+						get children() {
+							return "Что этот компьютер получает";
+						}
+					}), component(Card, {
+						get colors() {
+							return props.colors;
+						},
+						get children() {
+							return [() => policy().rules.length ? policy().rules.map((rule, index, list) => component(CardRow, {
+								get key() {
+									return ruleKey(rule);
+								},
+								get colors() {
+									return props.colors;
+								},
+								get title() {
+									return rule.resourceId;
+								},
+								get subtitle() {
+									return `${rule.resourceKind} · ${MODE_LABEL[rule.mode] ?? rule.mode}`;
+								},
+								get last() {
+									return index === list.length - 1 && !addingRule();
+								},
+								get right() {
+									return (() => {
+										const __nsh_hv4 = element("view");
+										prop(__nsh_hv4, "class", "flex-row items-center gap-2");
+										insert(__nsh_hv4, [component(PillButton, {
+											get colors() {
+												return props.colors;
+											},
+											get label() {
+												return MODE_LABEL[rule.mode] ?? rule.mode;
+											},
+											onPress: () => cycleMode(rule)
+										}), component(PillButton, {
+											get colors() {
+												return props.colors;
+											},
+											tone: "danger",
+											label: "Удалить",
+											onPress: () => removeRule(rule)
+										})]);
+										return __nsh_hv4;
+									})();
+								}
+							})) : component(CardRow, {
+								get colors() {
+									return props.colors;
+								},
+								get title() {
+									return policy().profileId ? "Нет правил" : "Профиль не настроен";
+								},
+								get subtitle() {
+									return policy().profileId && policy().active ? "Профиль активен, но правил нет: данные не принимаются. Добавьте правило." : "Добавьте правило, чтобы выбрать, какие данные этот компьютер принимает от связанных устройств.";
+								},
+								get last() {
+									return !addingRule();
+								}
+							}), () => addingRule() ? (() => {
+								const __nsh_hv5 = element("view");
+								bindProp(__nsh_hv5, "style", () => ({
+									paddingLeft: 16,
+									paddingRight: 16,
+									paddingTop: 10,
+									paddingBottom: 10,
+									gap: 8,
+									borderTopWidth: policy().rules.length ? 1 : 0,
+									borderColor: props.colors.border
+								}));
+								const __nsh_hv6 = element("view");
+								prop(__nsh_hv6, "class", "flex-row items-center gap-2");
+								const __nsh_hv7 = element("text");
+								bindProp(__nsh_hv7, "style", () => ({
+									fontSize: 12,
+									color: props.colors.muted,
+									width: 40
+								}));
+								const __nsh_hv8 = text("Тип");
+								append(__nsh_hv7, __nsh_hv8);
+								append(__nsh_hv6, __nsh_hv7);
+								insert(__nsh_hv6, () => RESOURCE_KINDS.map((kind) => component(PillButton, {
+									get key() {
+										return kind.id;
+									},
+									get colors() {
+										return props.colors;
+									},
+									get tone() {
+										return newRuleKind() === kind.id ? "accent" : "neutral";
+									},
+									get label() {
+										return kind.label;
+									},
+									onPress: () => newRuleKind.set(kind.id)
+								})));
+								const __nsh_hv9 = element("view");
+								prop(__nsh_hv9, "class", "flex-row items-center gap-2");
+								const __nsh_hv10 = element("text");
+								bindProp(__nsh_hv10, "style", () => ({
+									fontSize: 12,
+									color: props.colors.muted,
+									width: 40
+								}));
+								const __nsh_hv11 = text("ID");
+								append(__nsh_hv10, __nsh_hv11);
+								const __nsh_hv12 = element("view");
+								prop(__nsh_hv12, "class", "flex-1");
+								insert(__nsh_hv12, component(TextInput, {
+									get colors() {
+										return props.colors;
+									},
+									get value() {
+										return newRuleId();
+									},
+									placeholder: "core.task",
+									accessibilityLabel: "ID ресурса",
+									onChange: (value) => newRuleId.set(value)
+								}));
+								append(__nsh_hv9, __nsh_hv10);
+								append(__nsh_hv9, __nsh_hv12);
+								const __nsh_hv13 = element("view");
+								prop(__nsh_hv13, "class", "flex-row items-center gap-2");
+								const __nsh_hv14 = element("text");
+								bindProp(__nsh_hv14, "style", () => ({
+									fontSize: 12,
+									color: props.colors.muted,
+									width: 40
+								}));
+								const __nsh_hv15 = text("Режим");
+								append(__nsh_hv14, __nsh_hv15);
+								append(__nsh_hv13, __nsh_hv14);
+								insert(__nsh_hv13, () => [
+									"full",
+									"metadata",
+									"none"
+								].map((mode) => component(PillButton, {
+									key: mode,
+									get colors() {
+										return props.colors;
+									},
+									get tone() {
+										return newRuleMode() === mode ? "accent" : "neutral";
+									},
+									get label() {
+										return MODE_LABEL[mode];
+									},
+									onPress: () => newRuleMode.set(mode)
+								})));
+								const __nsh_hv16 = element("view");
+								prop(__nsh_hv16, "class", "flex-row items-center justify-end gap-2");
+								insert(__nsh_hv16, [component(PillButton, {
+									get colors() {
+										return props.colors;
+									},
+									label: "Отмена",
+									onPress: () => {
+										addingRule.set(false);
+										newRuleId.set("");
+									}
+								}), component(PillButton, {
+									get colors() {
+										return props.colors;
+									},
+									tone: "accent",
+									label: "Добавить",
+									get disabled() {
+										return !newRuleId().trim();
+									},
+									onPress: addRule
+								})]);
+								append(__nsh_hv5, __nsh_hv6);
+								append(__nsh_hv5, __nsh_hv9);
+								append(__nsh_hv5, __nsh_hv13);
+								append(__nsh_hv5, __nsh_hv16);
+								return __nsh_hv5;
+							})() : component(CardRow, {
+								get colors() {
+									return props.colors;
+								},
+								title: "Добавить правило",
+								subtitle: "Выберите тип данных и режим получения.",
+								last: true,
+								get right() {
+									return component(PillButton, {
+										get colors() {
+											return props.colors;
+										},
+										tone: "accent",
+										label: "Добавить",
+										onPress: () => addingRule.set(true)
+									});
+								}
+							})];
+						}
+					})]);
+					return __nsh_hv3;
+				})(),
+				(() => {
+					const __nsh_hv17 = element("view");
+					insert(__nsh_hv17, component(Card, {
 						get colors() {
 							return props.colors;
 						},
@@ -4992,8 +7632,9 @@ function DevicesPage(props) {
 							});
 						}
 					}));
-					return __nsh_hv3;
-				})()
+					return __nsh_hv17;
+				})(),
+				component(NodesSections, props)
 			];
 		}
 	});
@@ -5013,35 +7654,35 @@ function SourcesPage(props) {
 		hint: "Откуда Mundus берёт данные на этом компьютере",
 		get footer() {
 			return (() => {
-				const __nsh_hv4 = element("view");
-				prop(__nsh_hv4, "onPress", () => props.onCommand("route", { route: "connectors" }));
-				prop(__nsh_hv4, "role", "button");
-				prop(__nsh_hv4, "accessibilityLabel", "Перейти в магазин коннекторов");
-				prop(__nsh_hv4, "hoverStyle", { opacity: .9 });
-				prop(__nsh_hv4, "class", "items-center justify-center rounded-[10px]");
-				bindProp(__nsh_hv4, "style", () => ({
+				const __nsh_hv18 = element("view");
+				prop(__nsh_hv18, "onPress", () => props.onCommand("route", { route: "connectors" }));
+				prop(__nsh_hv18, "role", "button");
+				prop(__nsh_hv18, "accessibilityLabel", "Перейти в магазин коннекторов");
+				prop(__nsh_hv18, "hoverStyle", { opacity: .9 });
+				prop(__nsh_hv18, "class", "items-center justify-center rounded-[10px]");
+				bindProp(__nsh_hv18, "style", () => ({
 					paddingTop: 10,
 					paddingBottom: 10,
 					backgroundColor: props.colors.accent,
 					cursor: "pointer"
 				}));
-				const __nsh_hv5 = element("text");
-				bindProp(__nsh_hv5, "style", () => ({
+				const __nsh_hv19 = element("text");
+				bindProp(__nsh_hv19, "style", () => ({
 					fontSize: 14,
 					lineHeight: 16,
 					fontWeight: "500",
 					color: props.colors.accentText
 				}));
-				const __nsh_hv6 = text("Перейти в магазин коннекторов");
-				append(__nsh_hv5, __nsh_hv6);
-				append(__nsh_hv4, __nsh_hv5);
-				return __nsh_hv4;
+				const __nsh_hv20 = text("Перейти в магазин коннекторов");
+				append(__nsh_hv19, __nsh_hv20);
+				append(__nsh_hv18, __nsh_hv19);
+				return __nsh_hv18;
 			})();
 		},
 		get children() {
 			return [(() => {
-				const __nsh_hv7 = element("view");
-				insert(__nsh_hv7, [component(SectionLabel, {
+				const __nsh_hv21 = element("view");
+				insert(__nsh_hv21, [component(SectionLabel, {
 					get colors() {
 						return props.colors;
 					},
@@ -5079,7 +7720,7 @@ function SourcesPage(props) {
 						});
 					}
 				})]);
-				return __nsh_hv7;
+				return __nsh_hv21;
 			})(), () => ConnectorStore(props)];
 		}
 	});
@@ -5365,7 +8006,7 @@ function App() {
 			gap: 6,
 			zIndex: 20
 		}));
-		insert(__nsh_hv6, [drawsWindowMenu() ? component(BurgerButton, { get colors() {
+		insert(__nsh_hv6, [() => drawsWindowMenu() ? component(BurgerButton, { get colors() {
 			return colors();
 		} }) : null, () => currentRoute() === "connectors" ? component(BackButton, {
 			get colors() {

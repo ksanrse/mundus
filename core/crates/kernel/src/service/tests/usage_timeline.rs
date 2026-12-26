@@ -7,19 +7,19 @@ const DAY: &str = "2026-05-04";
 /// 2026-05-04T00:00:00Z — the UTC midnight every test writes from.
 const MIDNIGHT: i64 = 1_777_852_800;
 
-async fn open_service() -> (ServiceFixture, ArkService) {
+async fn open_service() -> (ServiceFixture, MundusCoreService) {
     let fixture = service_fixture();
     let db_path = fixture.db_path().to_string_lossy().into_owned();
     initialize_test_database(&fixture.state, db_path.clone())
         .await
         .unwrap();
-    let service = ArkService::open(&db_path)
+    let service = MundusCoreService::open(&db_path)
         .await
         .expect("the service opens the database");
     (fixture, service)
 }
 
-async fn close(fixture: ServiceFixture, service: ArkService) {
+async fn close(fixture: ServiceFixture, service: MundusCoreService) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     service.shutdown(deadline).await.unwrap();
     fixture.shutdown().await;
@@ -41,7 +41,7 @@ async fn app_labels_omit_unknown_ids_and_bound_requests() {
 }
 
 async fn record(
-    service: &ArkService,
+    service: &MundusCoreService,
     device_id: &str,
     start: i64,
     end: i64,
@@ -66,7 +66,7 @@ async fn record(
         .expect("the span write is accepted");
 }
 
-async fn timeline(service: &ArkService, params: Value) -> Value {
+async fn timeline(service: &MundusCoreService, params: Value) -> Value {
     service
         .call("usage.timeline", params)
         .await

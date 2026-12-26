@@ -1,11 +1,11 @@
 # AGENTS.md — kernel
 
-Compact local boot context for the vendored ARK crate. Detailed topics live in
+Compact local boot context for the vendored Mundus Core crate. Detailed topics live in
 the repo-root docs; the retired `makekosmos/docs` repo is no longer the source.
 
 ## Source docs (repo root `docs/`)
 
-- `docs/exocortex.md` — where this crate sits: ArkService threading/fault model,
+- `docs/exocortex.md` — where this crate sits: MundusCoreService threading/fault model,
   request dispatch, events.
 - `docs/sync.md` — sync protocol: HLC, version vectors, transports.
 - `docs/write-boundary.md` — allowed write paths into the user database.
@@ -14,8 +14,10 @@ the repo-root docs; the retired `makekosmos/docs` repo is no longer the source.
 ## Scope
 
 - `core/crates/kernel/` is the shared Rust + SQLite runtime; the Engine
-  hosts it in-process via `kernel::service::ArkService`
-  (`../../../runtime/src/ark_host.rs`). The old `kernel-rpc` sidecar is gone.
+  hosts it in-process via `kernel::service::MundusCoreService`
+  (`../../../runtime/src/mundus_core_host.rs`), and so does the autonomous
+  `mundus-server` (`../../../runtime/crates/mundus-server/`) on its own data
+  dir — one host per data dir, never two. The old `kernel-rpc` sidecar is gone.
 - Requests are dispatched to a dedicated worker thread in FIFO order under
   `catch_unwind`. A handler panic makes the active request outcome unknown,
   cancels queued requests, stops sync, and terminates the service worker. The

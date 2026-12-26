@@ -1,6 +1,6 @@
 # AGENTS.md — cortex
 
-Cortex — это Mundus Engine (`runtime/`), встроенное ядро данных ARK (`core/`),
+Cortex — это Mundus Engine (`runtime/`), встроенное ядро данных Mundus Core (`core/`),
 Manager (`manager/`) и упаковка/релизы (`desktop/`). Atlas получает данные через API Engine.
 Продуктовые границы описаны в `docs/product.md`. Основная платформа — Windows.
 macOS собирается и проверяется в CI, Linux годится для разработки Engine (docs/linux-dev.md).
@@ -10,7 +10,7 @@ macOS собирается и проверяется в CI, Linux годится
 - `runtime/` — крейт `engine` (бинарь `mundus-engine`): Engine API
   (`/v1/rpc`, WebSocket), учёт активности, апдейтер, трей.
   Подкрейты: `runtime/crates/{engine-base,engine-indexes,
-  pe-version-info}`. ARK работает внутри процесса: `runtime/src/ark_host.rs`.
+  pe-version-info}`. Mundus Core работает внутри процесса: `runtime/src/mundus_core_host.rs`.
 - `core/crates/kernel/` — Rust + SQLite, контракт и инварианты в
   `core/crates/kernel/AGENTS.md` и `docs/{kernel,sync,write-boundary}.md`.
 - `manager/` — Manager: крейт `manager` на GPUI-хосте NSH (`nsh-platform-gpui`),
@@ -18,7 +18,13 @@ macOS собирается и проверяется в CI, Linux годится
   `manager/ui/bundle.js`, который лежит в репозитории и вшивается в exe
   (`include_str!`), поэтому свежий клон собирается без `nsh`. Отдельный Cargo
   workspace со своим `Cargo.lock`, корневой `cargo`-команды его не затрагивают.
-- `desktop/` — скрипты установщика (NSIS), релизный BOM и публикация.
+- `desktop/` — скрипты установщика (NSIS), релизный BOM и публикация;
+  headless-сервер на трёх платформах: Linux (`desktop/install-linux.sh`,
+  `desktop/server/mundus-server.service`,
+  `desktop/scripts/build-server-tarball.mjs`, контракт — `docs/linux-server.md`),
+  macOS (`desktop/install-macos-server.sh`, контракт — `docs/macos-server.md`),
+  Windows (`desktop/install-windows-server.ps1`,
+  `desktop/scripts/build-server-zip-windows.mjs`, контракт — `docs/windows-server.md`).
 - `scripts/` — локальный гейт (`check-*.mjs`), `dev.mjs`; `docs/` — решения и
   замеры (`docs/experiments/` — журнал измерений, не правила).
 
@@ -28,8 +34,9 @@ macOS собирается и проверяется в CI, Linux годится
 ## Границы
 
 - Приложения не ходят в ОС и в базу сами: микрофон, хоткеи, вставка текста,
-  ключи API и запись в SQLite принадлежат Engine
-  (`docs/exocortex.md`, `docs/write-boundary.md`). Новая
+  ключи API и запись в SQLite принадлежат Engine (или автономному
+  `mundus-server` на своём каталоге данных — никогда обоим на один каталог;
+  `docs/exocortex.md`, `docs/write-boundary.md`). Новая
   возможность для приложения — это новая операция Engine, а не обход.
 
 ## Запуск
@@ -108,10 +115,7 @@ CI на GitHub запускается на каждый PR и на push в `main
   выдаёт каждому прогону свой временный каталог.
 - Узкий цикл правка → проверка: `node scripts/quick-check.mjs` (крейты по
   `git status`; `--check-only`, `--files …`, фильтр nextest позиционно) или
-  `cargo check -p <crate> --all-targets` и `cargo nextest run -p <crate>`.
-  Для `engine` добавляй
-  `--features package-worker-fixture,markdown-bridge-fixture`. Manager:
-  `just check-manager`. Полный гейт обязателен перед push.
+  `cargo check -p <crate> --all-targets` и `cargo nextest run -p <crate>`. Manager: `just check-manager`. Полный гейт обязателен перед push.
 - Линкер и флаги кодогенерации держи в `.cargo/config.toml`, не в
   `RUSTFLAGS`: тогда кеш сборки общий у всех рабочих копий.
 
@@ -142,7 +146,7 @@ CI на GitHub запускается на каждый PR и на push в `main
   CI собирает с `--locked`. Версии `gpui`/`gpui-component`/`gpui-base` в
   Manager должны совпадать с Atlas: две версии gpui в
   одной сборке — ошибка типов, поднимай их вместе.
-- Схема данных ARK меняется добавлением по умолчанию; разовая перезапись
+- Схема данных Mundus Core меняется добавлением по умолчанию; разовая перезапись
   объектов разрешается только по явному согласованию для конкретной задачи, в
   транзакции и с бэкапом `ark.db` (`core/crates/kernel/AGENTS.md`);
   любая запись в синхронизируемые данные обновляет версию синхронизации

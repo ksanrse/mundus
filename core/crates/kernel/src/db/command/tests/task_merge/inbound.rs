@@ -28,7 +28,7 @@ fn bootstrap() -> ::domain::task_merge::TaskMergeBootstrap {
 
     TaskMergeBootstrap {
         id: OperationId::parse("10000000000000000000000000000000").unwrap(),
-        object: crate::types::ArkObject {
+        object: crate::types::MundusCoreObject {
             id: "task-1".into(),
             type_id: "core.task".into(),
             type_version: "0.2.0".into(),
@@ -68,7 +68,7 @@ fn bootstrap() -> ::domain::task_merge::TaskMergeBootstrap {
 async fn seed_project_link_target(path: &str) {
     ::store::test_support::TaskMergeInboundFixture::open(std::path::Path::new(path))
         .unwrap()
-        .seed_object(&crate::types::ArkObject {
+        .seed_object(&crate::types::MundusCoreObject {
             id: "project-1".into(),
             type_id: "core.task".into(),
             type_version: "0.2.0".into(),

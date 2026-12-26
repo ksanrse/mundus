@@ -11,7 +11,7 @@
 // `--core-worker` режим содержит сам runtime («Electron only renders, Rust does
 // everything else»). Никакого UI: ни tray, ни launcher, ни окна. Только:
 //   * singleton lock (одна копия mundus-engine на машину),
-//   * open the ARK service in-process,
+//   * open the Mundus Core service in-process,
 //   * WS server 127.0.0.1:<port>,
 //   * lock-file `engine.lock.json` для discovery.
 //   * start_sync в фоне (если не MUNDUS_SKIP_SYNC=1),
@@ -27,18 +27,18 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use engine::{
-    ark_host::ArkHost,
     auth, backend_tray, crash_reporter, db_backup,
     engine_api::EngineApiServer,
     engine_control::{self, ControlMessage},
     engine_supervisor::{self, ProcessMode},
     lock_file::{self, EngineLockFile, ENGINE_LOCK_FILE_FORMAT_VERSION},
     manager_api::ManagerState,
+    mundus_core_host::MundusCoreHost,
     observability::{self, CORRELATION_ID_ENV},
     protocol_usage::ProtocolUsageStore,
     protocol_version::{API_VERSION, API_VERSION_CURRENT, PROTOCOL_VERSION},
     singleton::SingletonGuard,
-    storage_maintenance, sync,
+    storage_maintenance,
     usage_tracker::{self, UsageTrackerDiagnosticsState, UsageTrackerOpts},
     ws_server::WsServer,
 };
@@ -46,7 +46,10 @@ use engine::{
 type DynError = Box<dyn std::error::Error + Send + Sync>;
 
 struct SetupState {
-    ark: Arc<ArkHost>,
+    mundus_core: Arc<MundusCoreHost>,
+    // The composed shared node runtime (loopback control plane + node lock
+    // file + background sync start); torn down in run_core_worker.
+    node: engine::desktop_node::DesktopNode,
     ws: WsServer,
     api: EngineApiServer,
     usage_diagnostics: Arc<UsageTrackerDiagnosticsState>,
@@ -166,7 +169,8 @@ async fn run_core_worker() -> ExitCode {
     };
 
     let SetupState {
-        ark,
+        mundus_core,
+        node,
         ws,
         api,
         usage_diagnostics,
@@ -224,13 +228,13 @@ async fn run_core_worker() -> ExitCode {
     // Runtime resolves the persisted Engine setting before creating the task.
     // The environment seam is test-only and is never persisted.
     let usage_tracker_handle = if usage_tracker_enabled {
-        let ark_for_tracker = ark.clone();
+        let mundus_core_for_tracker = mundus_core.clone();
         let icon_cache_dir = engine_lock_path
             .parent()
             .map(|p| p.join("app-icons"))
             .unwrap_or_else(|| PathBuf::from("app-icons"));
         let opts = UsageTrackerOpts::from_env().with_icon_cache_dir(icon_cache_dir);
-        let handle = usage_tracker::spawn(ark_for_tracker, opts, usage_diagnostics.clone());
+        let handle = usage_tracker::spawn(mundus_core_for_tracker, opts, usage_diagnostics.clone());
         usage_diagnostics.mark_running();
         eprintln!("[mundus-engine] usage_tracker spawned (in-process)");
         Some(handle)
@@ -242,7 +246,7 @@ async fn run_core_worker() -> ExitCode {
     // с последнего, делаем online backup в `<data_dir>/backups/`. fire-and-forget
     // (background task), failure НЕ блокирует startup (см. db_backup module).
     {
-        let ark_for_backup = ark.clone();
+        let mundus_core_for_backup = mundus_core.clone();
         let backup_dir = engine_lock_path
             .parent()
             .map(|p| p.to_path_buf())
@@ -253,12 +257,12 @@ async fn run_core_worker() -> ExitCode {
             // совпадать с cold-start CPU/IO burst. (Понижение приоритета самого
             // копирования внутри kernel service — Phase 2, см. spec.)
             tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
-            db_backup::maybe_backup_on_startup(ark_for_backup, backup_dir).await;
+            db_backup::maybe_backup_on_startup(mundus_core_for_backup, backup_dir).await;
         });
     }
 
-    // ARK Host остаётся живым через clone (или базовый Arc) до конца main.
-    let _keep_ark_alive = ark;
+    // Mundus Core Host остаётся живым через clone (или базовый Arc) до конца main.
+    let _keep_mundus_core_alive = mundus_core;
 
     let (backend_tray, mut tray_events) = backend_tray::start();
     eprintln!("[mundus-engine] ready. Ctrl+C для shutdown.");
@@ -337,6 +341,15 @@ async fn run_core_worker() -> ExitCode {
     let _ = ws_task.await;
     let http_shutdown_result = api_shutdown.shutdown().await;
     let ws_shutdown_result = ws_shutdown.shutdown().await;
+
+    // Tear down the composed node runtime (control plane, pairing pump,
+    // background sync task, node lock file). The Mundus Core host itself is
+    // owned by the Engine and closes with the process, as before.
+    if let Err(error) = node.handle.stop_control_plane().await {
+        observability::stderr(format!(
+            "[mundus-engine] node control plane shutdown failed: {error}"
+        ));
+    }
 
     if matches!(
         requested_control,
@@ -478,29 +491,34 @@ async fn setup() -> Result<SetupState, DynError> {
         }
     }
 
-    // prune superseded `versions/<v>` dirs — current + one previous
-    // are kept for rollback. Runs under the singleton, after the temp sweep;
-    // a dev build launched from target/ never matches the install layout and
-    // prunes nothing.
-    if let Some(report) = engine::engine_versions::prune_self_install() {
-        if !report.is_idle() {
-            tracing::info!(
-                removed = ?report.removed,
-                freed_bytes = report.removed_bytes,
-                skipped = ?report.skipped,
-                kept_newer = ?report.kept_newer,
-                failed = report.failed,
-                "pruned old engine versions"
-            );
-        }
+    // Safe cleanup of confirmed-outdated `versions/<v>` dirs — deletion is
+    // DEFAULT-ON behind the safety checks (one summary line in the log);
+    // MUNDUS_CLEANUP_OLD_VERSIONS=0 opts out to dry-run only. Current + one
+    // rollback version, the profile, databases, backups and running processes
+    // are never touched; a dev build launched from target/ never matches the
+    // install layout and scans nothing. Runs under the singleton, after the
+    // temp sweep. Replaces the former unconditional engine_versions
+    // startup prune (function removed) — see docs/engine-version-cleanup.md.
+    if let Some(report) = engine::install_cleanup::startup_pass(&lock_dir) {
+        report.log_summary();
     }
 
     let db_path = std::env::var("MUNDUS_DB_PATH")
         .unwrap_or_else(|_| lock_dir.join("ark.db").to_string_lossy().into_owned());
-    tracing::info!(db_path = %db_path, "ark db path");
+    tracing::info!(db_path = %db_path, "Mundus Core db path");
 
-    let ark = Arc::new(ArkHost::open(&db_path).await?);
-    tracing::info!("ark service opened in-process");
+    let mundus_core = Arc::new(MundusCoreHost::open(&db_path).await?);
+    tracing::info!("Mundus Core service opened in-process");
+
+    // Compose the shared node runtime on the same in-process Mundus Core
+    // host: its own loopback control plane + mundus-server.lock.json next to
+    // engine.lock.json, and the LAN sync start in a background task that
+    // never gates Engine readiness.
+    let node = engine::desktop_node::begin(&lock_dir, &mundus_core).await?;
+    tracing::info!(
+        http_port = node.handle.http_port(),
+        "node control plane ready"
+    );
 
     let token = auth::generate_token();
     let usage_diagnostics = Arc::new(UsageTrackerDiagnosticsState::default());
@@ -558,7 +576,7 @@ async fn setup() -> Result<SetupState, DynError> {
     file_index.bind_self();
 
     let ws = WsServer::bind_with_manager(
-        ark.clone(),
+        mundus_core.clone(),
         token.clone(),
         app_index.clone(),
         file_index.clone(),
@@ -603,55 +621,14 @@ async fn setup() -> Result<SetupState, DynError> {
     engine::data_dir::write_legacy_lock_shim(&engine_lock);
     tracing::info!(path = ?engine_lock_path, "Engine lock-file written");
 
-    // LAN sync must not gate local readiness. If its fixed discovery port is
-    // busy or slow, Eden/launcher still need immediate local ARK access.
-    {
-        let ark_for_sync = ark.clone();
-        let lock_dir_for_sync = lock_dir.clone();
-        tokio::spawn(async move {
-            if std::env::var("MUNDUS_SKIP_SYNC").as_deref() == Ok("1") {
-                tracing::info!("MUNDUS_SKIP_SYNC=1 — start_sync пропущен");
-                return;
-            }
-
-            let space_id = sync::resolve_space_id();
-            let device_id = match sync::resolve_device_id(&lock_dir_for_sync) {
-                Ok(id) => id,
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e,
-                        "device_id resolve failed; fallback 'kepler-fallback'"
-                    );
-                    "kepler-fallback".to_string()
-                }
-            };
-            let device_name = sync::resolve_device_name();
-            // the bind choice decides whether Windows shows a
-            // firewall prompt for this exe path. Resolved before start_sync.
-            let bind = sync::lan_bind_at_boot(&ark_for_sync, &device_id).await;
-            match sync::start_lan_sync(&ark_for_sync, &space_id, &device_id, &device_name, bind)
-                .await
-            {
-                Ok(()) => {
-                    tracing::info!(
-                        space_id = %space_id,
-                        device_id = %device_id,
-                        device_name = ?device_name,
-                        "LAN sync started"
-                    );
-                    sync::print_iroh_pairing_code_if_enabled(&ark_for_sync).await;
-                }
-                Err(e) => tracing::warn!(
-                    error = %e,
-                    "start_sync failed; ARK ops продолжат работать, sync — нет"
-                ),
-            }
-        });
-    }
+    // LAN sync is started by the composed node runtime (see
+    // engine::desktop_node::begin above): a background task under the desktop
+    // profile, so it never gates local readiness — if the sync port is busy
+    // or slow, Manager/launcher still get immediate local Mundus Core access.
 
     // App discovery is useful but not part of backend readiness. Start it only
     // after WS + lock-file are ready, otherwise extension IPC requests can time
-    // out while the shell is still waiting for the Ark bridge.
+    // out while the shell is still waiting for the Mundus Core bridge.
     {
         let ai = app_index.clone();
         let delay = startup_delay_ms("MUNDUS_APP_INDEX_INITIAL_DELAY_MS", 15_000);
@@ -706,10 +683,11 @@ async fn setup() -> Result<SetupState, DynError> {
 
     // Storage maintenance: usage_sync_log compaction in ark.db +
     // file-index.db prune/VACUUM, at most once per 24h, off the hot path.
-    storage_maintenance::spawn(ark.clone(), file_index.clone());
+    storage_maintenance::spawn(mundus_core.clone(), file_index.clone());
 
     Ok(SetupState {
-        ark,
+        mundus_core,
+        node,
         ws,
         api,
         usage_diagnostics,
@@ -1054,15 +1032,15 @@ mod tests {
     #[tokio::test]
     async fn run_core_worker_readiness_requires_both_adapters_and_emits_ready_once() {
         let dir = tempfile::tempdir().unwrap();
-        let ark = Arc::new(
-            ArkHost::open(&dir.path().join("ark.db").to_string_lossy())
+        let mundus_core = Arc::new(
+            MundusCoreHost::open(&dir.path().join("ark.db").to_string_lossy())
                 .await
                 .unwrap(),
         );
         let usage_diagnostics = Arc::new(UsageTrackerDiagnosticsState::default());
         let protocol_usage = Arc::new(ProtocolUsageStore::open(dir.path()).unwrap());
         let ws = WsServer::bind(
-            ark.clone(),
+            mundus_core.clone(),
             "t".repeat(64),
             dir.path().to_path_buf(),
             Arc::new(
@@ -1223,8 +1201,10 @@ mod tests {
         let _ = http_task.await;
         drop(ws_dispatcher);
         drop(ws_command_bus);
-        let ark = Arc::try_unwrap(ark).unwrap_or_else(|_| panic!("servers released ArkHost"));
-        ark.shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
+        let mundus_core = Arc::try_unwrap(mundus_core)
+            .unwrap_or_else(|_| panic!("servers released MundusCoreHost"));
+        mundus_core
+            .shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
             .await
             .unwrap();
     }
@@ -1240,8 +1220,5 @@ mod tests {
         // The packaged build enables the windows-subsystem feature so the
         // shipped binary does not allocate a console.
         assert!(package_build.contains("\"windows-gui-subsystem\""));
-        // And it must never enable the test-only fixture feature — the
-        // compile_error in lib.rs backs this check at compile time.
-        assert!(!package_build.contains("package-worker-fixture"));
     }
 }

@@ -52,7 +52,7 @@ test("selective checks emit just recipes and Rust stays on cargo", async () => {
   assert.deepEqual(run(["core/crates/kernel/src/service.rs"]), [
     "brand",
     "test-skips",
-    "ark-db-writers",
+    "mundus-core-db-writers",
     "rustfmt",
     "clippy",
     "test:rust",
@@ -80,16 +80,16 @@ test("pre-commit emits the source-size safeguard", async () => {
   ]);
 });
 
-test("ARK writer census runs the classified test and baseline command", async () => {
+test("Mundus Core writer census runs the classified test and baseline command", async () => {
   const { createPlan, executePlan } = await import("./check-plan.mjs");
   const seen = [];
   executePlan(createPlan({ files: ["core/crates/kernel/src/service.rs"] }), (command) => {
     seen.push(command);
     return 0;
   });
-  const census = seen.find(({ name }) => name === "ark-db-writers");
+  const census = seen.find(({ name }) => name === "mundus-core-db-writers");
   assert.deepEqual(census, {
-    name: "ark-db-writers",
+    name: "mundus-core-db-writers",
     command: "just",
     args: ["test-db-writers"],
   });
@@ -128,4 +128,110 @@ test("spawn failures are written to stderr and return non-zero", async () => {
   }
   assert.equal(status, 1);
   assert.match(writes.join(""), /missing-tool:.*ENOENT/i);
+});
+
+test("pathClass sorts every path into exactly one class", async () => {
+  const { pathClass } = await import("./check-plan-paths.mjs");
+  const cases = {
+    "runtime/src/lib.rs": "rust",
+    "core/crates/kernel/src/lib.rs": "rust",
+    "manager/src/app.rs": "rust",
+    "Cargo.lock": "rust",
+    "runtime/Cargo.toml": "rust",
+    "connectors/hevy/workout.mjs": "js-connectors",
+    "connectors/registry.json": "js-connectors",
+    "connectors/lib/engine-rpc.mjs": "js-connectors",
+    "scripts/build-connectors.mjs": "js-connectors",
+    "docs/checks.md": "docs",
+    "README.md": "docs",
+    "runtime/help.md": "docs",
+    "core/docs/plan.md": "docs",
+    "connectors/hevy/icon.png": "other",
+    "connectors/hevy/package.json": "other",
+    "scripts/hevy-import.mjs": "other",
+    "manager/ui/App.tsx": "other",
+    "desktop/scripts/build.mjs": "other",
+    ".github/workflows/ci.yml": "other",
+    "tools/notes.txt": "other",
+    "runtime/native/CMakeLists.txt": "other",
+  };
+  for (const [file, expected] of Object.entries(cases))
+    assert.equal(pathClass(file), expected, file);
+});
+
+test("scope: a connectors-only change takes the js-connectors fast path, never cargo", async () => {
+  const { createPlan, executePlan } = await import("./check-plan.mjs");
+  const files = [
+    "connectors/hevy/workout.mjs",
+    "connectors/registry.json",
+    "scripts/build-connectors.mjs",
+  ];
+  const result = createPlan({ mode: "worktree", files });
+  assert.equal(result.full, false);
+  assert.deepEqual(result.classes, ["js-connectors"]);
+  assert.equal(result.scope, "js-connectors");
+  assert.deepEqual(result.checks, ["connectors", "bundle-freshness", "format"]);
+  const seen = [];
+  executePlan(createPlan({ mode: "worktree", files }), (command) => (seen.push(command), 0));
+  assert.ok(seen.length > 0);
+  for (const command of seen) {
+    assert.notEqual(command.command, "cargo", command.name);
+    assert.ok(!command.args.join(" ").includes("cargo"), command.name);
+  }
+  const connectors = seen.find((command) => command.name === "connectors");
+  assert.deepEqual(connectors.args, [
+    "--test",
+    "connectors/**/*.test.mjs",
+    "scripts/hevy-import.test.mjs",
+    "scripts/build-connectors.test.mjs",
+  ]);
+  // A dependency manifest under connectors/ still fails closed.
+  assert.equal(
+    createPlan({ mode: "worktree", files: ["connectors/hevy/package.json"] }).full,
+    true,
+  );
+});
+
+test("scope: a docs-only change selects the doc checks and the docs fast path", async () => {
+  const { createPlan } = await import("./check-plan.mjs");
+  const result = createPlan({ mode: "worktree", files: ["docs/checks.md", "docs/product.md"] });
+  assert.equal(result.full, false);
+  assert.deepEqual(result.classes, ["docs"]);
+  assert.equal(result.scope, "docs");
+  assert.deepEqual(result.checks, ["doc-paths", "doc-unicode", "format"]);
+});
+
+test("scope: a runtime change escalates to the full gate", async () => {
+  const { createPlan } = await import("./check-plan.mjs");
+  const result = createPlan({ mode: "worktree", files: ["runtime/src/lib.rs"] });
+  assert.deepEqual(result.classes, ["rust"]);
+  assert.equal(result.scope, "full");
+  assert.deepEqual(result.checks, ["rustfmt", "clippy", "test:rust", "runtime-staging"]);
+});
+
+test("scope: mixed connectors and runtime changes escalate to full", async () => {
+  const { createPlan } = await import("./check-plan.mjs");
+  const result = createPlan({
+    mode: "worktree",
+    files: ["connectors/hevy/workout.mjs", "runtime/src/lib.rs"],
+  });
+  assert.deepEqual(result.classes, ["js-connectors", "rust"]);
+  assert.equal(result.scope, "full");
+});
+
+test("scope: an unknown file fails closed to the full gate", async () => {
+  const { createPlan } = await import("./check-plan.mjs");
+  const result = createPlan({ mode: "worktree", files: ["scripts/new-tool.mjs"] });
+  assert.equal(result.full, true);
+  assert.equal(result.scope, "full");
+  assert.deepEqual(result.checks, ["full"]);
+});
+
+test("scope: an empty change takes the fast gate", async () => {
+  const { createPlan } = await import("./check-plan.mjs");
+  const result = createPlan({ mode: "worktree", files: [] });
+  assert.equal(result.full, false);
+  assert.equal(result.scope, "fast");
+  assert.deepEqual(result.classes, []);
+  assert.deepEqual(result.checks, []);
 });

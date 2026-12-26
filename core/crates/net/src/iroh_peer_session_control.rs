@@ -9,7 +9,7 @@ impl domain::sync_contracts::peer_control::PeerSessionControl for IrohTransport 
         endpoint: &str,
         message: LanSyncMessage,
     ) -> Result<domain::sync_contracts::peer_control::PeerControlSendOutcome, String> {
-        match domain::sync_contracts::transport::IrohSessionTransport::send_to_transport_peer(
+        match domain::sync_contracts::transport::PeerSessionTransport::send_to_transport_peer(
             self, endpoint, message,
         )
         .await?
@@ -24,27 +24,27 @@ impl domain::sync_contracts::peer_control::PeerSessionControl for IrohTransport 
     }
 
     fn mark_peer_data_ready(&self, peer: &str, endpoint: &str) -> Result<(), String> {
-        domain::sync_contracts::transport::IrohSessionTransport::mark_peer_data_ready(
+        domain::sync_contracts::transport::PeerSessionTransport::mark_peer_data_ready(
             self, peer, endpoint,
         )
     }
 
     fn unbind_peer(&self, peer: &str) -> Result<(), String> {
-        domain::sync_contracts::transport::IrohSessionTransport::unbind_peer(self, peer)
+        domain::sync_contracts::transport::PeerSessionTransport::unbind_peer(self, peer)
     }
 
     fn disconnect_peer(
         &self,
         peer: &str,
     ) -> Result<domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
-        domain::sync_contracts::transport::IrohSessionTransport::disconnect_peer(self, peer)
+        domain::sync_contracts::transport::PeerSessionTransport::disconnect_peer(self, peer)
     }
 
     fn disconnect_transport_endpoint(
         &self,
         endpoint: &str,
     ) -> Result<domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
-        domain::sync_contracts::transport::IrohSessionTransport::disconnect_transport_peer(
+        domain::sync_contracts::transport::PeerSessionTransport::disconnect_transport_peer(
             self, endpoint,
         )
     }

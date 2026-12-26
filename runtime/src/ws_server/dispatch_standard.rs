@@ -6,7 +6,7 @@ use super::*;
 )]
 pub(super) async fn dispatch_standard(
     request: crate::engine_dispatch::DispatchRequest,
-    ark_host: Arc<ArkHost>,
+    mundus_core_host: Arc<MundusCoreHost>,
     command_bus: Arc<CommandBus>,
     app_index: Arc<AppIndex>,
     file_index: Arc<FileIndex>,
@@ -24,7 +24,7 @@ pub(super) async fn dispatch_standard(
     let response = if operation == "diagnostics.snapshot" {
         LocalResponse::ok(
             build_diagnostics_snapshot(
-                &ark_host,
+                &mundus_core_host,
                 &rpc_diagnostics,
                 &file_index,
                 &usage_diagnostics,
@@ -133,11 +133,11 @@ pub(super) async fn dispatch_standard(
     } else if let Some(rest) = operation.strip_prefix("manager.") {
         let result = match rest {
             "data.summary" => manager_state
-                .data_summary(&ark_host)
+                .data_summary(&mundus_core_host)
                 .await
                 .map(LocalResponse::ok),
             "data.storage" => manager_state
-                .data_storage(manager_state.data_dir(), &ark_host)
+                .data_storage(manager_state.data_dir(), &mundus_core_host)
                 .await
                 .map(LocalResponse::ok),
             "data.quarantine.clear" => manager_state
@@ -149,15 +149,15 @@ pub(super) async fn dispatch_standard(
                 .await
                 .map(LocalResponse::ok),
             "data.types" => manager_state
-                .data_types(&ark_host)
+                .data_types(&mundus_core_host)
                 .await
                 .map(LocalResponse::ok),
             "data.list" => manager_state
-                .data_list(&ark_host, &params)
+                .data_list(&mundus_core_host, &params)
                 .await
                 .map(LocalResponse::ok),
             "data.search" => manager_state
-                .data_search(&ark_host, &params)
+                .data_search(&mundus_core_host, &params)
                 .await
                 .map(LocalResponse::ok),
             "diagnostics.snapshot" => Ok(LocalResponse::ok(
@@ -199,22 +199,25 @@ pub(super) async fn dispatch_standard(
                 )
                 .await
                 .map(LocalResponse::ok),
-            _ if rest.starts_with("db_backups.") => {
-                db_backup::handle_manager_op(rest, &ark_host, manager_state.data_dir(), &params)
-                    .await
-                    .map(LocalResponse::ok)
-            }
+            _ if rest.starts_with("db_backups.") => db_backup::handle_manager_op(
+                rest,
+                &mundus_core_host,
+                manager_state.data_dir(),
+                &params,
+            )
+            .await
+            .map(LocalResponse::ok),
             _ => Err(format!("manager.{rest}: unknown-operation")),
         };
         result.unwrap_or_else(LocalResponse::err)
     } else {
-        match ark_host.request(&operation, params).await {
+        match mundus_core_host.request(&operation, params).await {
             Ok(result) => LocalResponse {
                 ok: result.ok,
                 data: result.data,
                 error: result.error,
             },
-            Err(error) => LocalResponse::err(format!("ark_host: {error}")),
+            Err(error) => LocalResponse::err(format!("mundus_core_host: {error}")),
         }
     };
     response

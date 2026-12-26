@@ -17,7 +17,7 @@ use crate::db::SqliteStorageBackend;
 use crate::replication_storage::PeerIdentityBackend;
 use crate::sync_server::SyncRuntimeStorage;
 use crate::sync_session::{SyncSession, SyncSessionConfig};
-use crate::sync_transport::{IrohSessionTransport, SyncTransport, TransportEvent};
+use crate::sync_transport::{PeerSessionTransport, SyncTransport, TransportEvent};
 use ::domain::sync_contracts::peer_control::{PeerControlSendOutcome, PeerSessionControl};
 use ::domain::sync_contracts::wire::{LanSyncMessage, PROTOCOL_VERSION};
 
@@ -41,7 +41,7 @@ impl SyncTransport for StubTransport {
 }
 
 #[async_trait::async_trait]
-impl IrohSessionTransport for StubTransport {
+impl PeerSessionTransport for StubTransport {
     async fn send_to(&self, _: &str, _: LanSyncMessage) -> Result<(), String> {
         Ok(())
     }
@@ -127,7 +127,7 @@ async fn relay_with_stub() -> (
     let transport = Arc::new(StubTransport {
         event_tx: StdMutex::new(None),
     });
-    let relay = SyncSession::with_iroh_transport(
+    let relay = SyncSession::with_peer_transport(
         backend.clone() as Arc<dyn SyncRuntimeStorage>,
         SyncSessionConfig {
             relay_url: String::new(),

@@ -7,9 +7,9 @@ use super::*;
 // names (`$SMPROGRAMS\Agenda.lnk`, `Kosmos Agenda.lnk`) can never delete a
 // live Engine-owned link, and the uninstaller drops the folder wholesale.
 //
-// Lifecycle: install/update writes the link, uninstall removes it, and
-// `reconcile_shortcuts` runs on every Engine start so installs made before
-// this existed — or links the user deleted — self-heal.
+// Status: dormant. Nothing calls `sync_shortcut` or `reconcile_shortcuts`
+// in production yet — the shipped app table (`NATIVE_APPS`) is empty and
+// components arrive from the catalog, not from this binary.
 
 /// The per-user Start-menu `Programs` root: `MUNDUS_START_MENU_DIR` env
 /// override first (tests/dev scratch roots), then the real per-user folder.

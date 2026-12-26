@@ -28,7 +28,11 @@ type Call = (&'static str, &'static str, Value);
 /// route table guessing a default and the read happening twice.
 fn calls(route: &str) -> Vec<Call> {
     match route {
-        "devices" => vec![("sync", "sync.snapshot", json!({}))],
+        "devices" => vec![
+            ("sync", "sync.snapshot", json!({})),
+            ("syncPolicy", "sync.policy.get", json!({})),
+            ("registry", "devices.snapshot", json!({})),
+        ],
         "storage" => vec![
             ("backups", "manager.db_backups.list", json!({})),
             ("storage", "manager.data.storage", json!({})),
@@ -349,6 +353,8 @@ fn shape(key: &str, data: Value) -> Value {
                 .unwrap_or(false),
         ),
         "sync" => sync(&data),
+        "syncPolicy" => sync_policy(&data),
+        "registry" => registry(&data),
         "backups" => Value::Array(
             array(&data, &["/backups", "/data/backups"])
                 .iter()

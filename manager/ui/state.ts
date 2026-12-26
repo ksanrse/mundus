@@ -18,6 +18,55 @@ export type DeviceRow = {
   current: boolean;
 };
 
+/** The sync modes the kernel's selective-sync profile supports. */
+export type SyncMode = "full" | "metadata" | "none";
+
+/** One rule in the device's sync policy: what this device receives for one
+ * resource kind (a type or a dataset). The profile is receiver-owned and
+ * authoritative — each sender caches it as an AcceptedPeerSyncPolicy and
+ * honors it when deciding what to send back. `filter` is the kernel's
+ * FilterV1 JSON; an empty object matches everything. */
+export type SyncPolicyRule = {
+  resourceKind: string;
+  resourceId: string;
+  mode: SyncMode;
+  filter: Record<string, unknown>;
+};
+
+/** The local device's receive-side data-selection profile, from
+ * `sync.policy.get`. The profile is receiver-owned: this device declares what
+ * it accepts, and each peer honors that declaration when sending. Narrowing
+ * a mode never deletes local data; widening uses the kernel's existing
+ * backfill — both are the Engine's behaviour, not the Manager's.
+ *
+ * An active profile with zero rules receives NOTHING: the kernel's
+ * `SelectiveSyncProfile::rule` defaults a missing rule to `SyncMode::None`.
+ * This is stricter than no profile at all, where the policy identity is
+ * inactive and legacy sync exchanges everything. */
+export type SyncPolicy = {
+  profileId: string;
+  revision: number;
+  name: string;
+  active: boolean;
+  rules: SyncPolicyRule[];
+};
+
+/** One device in the trust registry, from `devices.snapshot`. `enabled` is
+ * the trust anchor's status: `false` means the device has been revoked
+ * (`devices.disable`), which is separate from `sync.disconnect` dropping a
+ * live connection. */
+export type RegistryDevice = {
+  deviceId: string;
+  displayName: string | null;
+  enabled: boolean;
+};
+
+/** The trust registry, from `devices.snapshot`. */
+export type DeviceRegistry = {
+  localDeviceId: string;
+  devices: RegistryDevice[];
+};
+
 /** A device that Hello'd us and waits for «Принять / Отклонить» (KOS-369). */
 export type PairingRequest = { id: string; name: string; platform: string; appVersion: string };
 
@@ -88,12 +137,55 @@ export type ReportResult =
   | { state: "done"; identifier: string; url: string }
   | { state: "failed"; error: string };
 
+/** The last answer to a `node.status` ask, as the bridge lands it in the
+ * state: the relayed status envelope's `data` on success, or the interpret()
+ * message on any failure. One slot, overwritten by every answer — the Nodes
+ * sections match answers to their asks by the node id and by what the slot
+ * held when the ask went out (`nodesAsk.ts`). */
+export type NodeStatusAnswer = {
+  node: string;
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+};
+
+/** The last answer to a `node.*` management ask (`node.peers`,
+ * `node.diag.summary`, `node.diag.storage` — dispatched by the bridge from
+ * PR #370 on), same one-slot shape with the command name attached. */
+export type NodeOpAnswer = {
+  command: string;
+  node: string;
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+};
+
+/** The last `connectors.*` answer, landed by the bridge in `connectorOp`
+ * like `nodeOp` ({command, id?, node?, ok, data|error}) — the fixed contract
+ * the connectors runtime section builds against; the bridge worker's slice
+ * owns the dispatch. `node` echoes the target of a remote run when the
+ * bridge carries it (the conn-bridge2 extension). */
+export type ConnectorOpAnswer = {
+  command: string;
+  id?: string;
+  node?: string;
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+};
+
 export type ManagerState = {
   /** Which keys the host has been answered for at least once this session: a
    * page draws a skeleton until its own key is here, so a read in flight never
    * reads as «nothing here». Absent without a host (`nsh dev`, the tests read
    * the demo state as already read). */
   read?: Record<string, boolean>;
+  /** The last `node.status` answer, landed by the bridge's node client. */
+  nodeStatus?: NodeStatusAnswer;
+  /** The last `node.*` management answer (PR #370 commands). */
+  nodeOp?: NodeOpAnswer;
+  /** The last `connectors.*` answer (install / run / list contract). */
+  connectorOp?: ConnectorOpAnswer;
   /** The last report this window sent; absent while none is being written. */
   report?: ReportResult | null;
   engine: { status: EngineStatus; version: string; channel: string; port: number };
@@ -106,6 +198,10 @@ export type ManagerState = {
     incoming: PairingRequest[];
     peers: DeviceRow[];
   };
+  /** The local device's data-selection profile, from `sync.policy.get`. */
+  syncPolicy: SyncPolicy;
+  /** The trust registry, from `devices.snapshot`: which devices are trusted. */
+  registry: DeviceRegistry;
   /** What the Activity page last read, for the period it last asked for. */
   activity: ActivityState;
   /** Which connectors hold a local credential (never the credential itself):
@@ -194,6 +290,34 @@ export const demoState: ManagerState = {
     peers: [
       { id: "desktop", name: "Мастерская", status: "online", platform: "windows", current: false },
       { id: "phone", name: "Pixel 9", status: "offline", platform: "android", current: false },
+    ],
+  },
+  syncPolicy: {
+    profileId: "demo-profile",
+    revision: 1,
+    name: "Это устройство",
+    active: true,
+    rules: [
+      {
+        resourceKind: "type",
+        resourceId: "core.task",
+        mode: "full",
+        filter: { version: 1, where: { and: [] } },
+      },
+      {
+        resourceKind: "dataset",
+        resourceId: "usage",
+        mode: "metadata",
+        filter: {},
+      },
+    ],
+  },
+  registry: {
+    localDeviceId: "this-device",
+    devices: [
+      { deviceId: "this-device", displayName: null, enabled: true },
+      { deviceId: "desktop", displayName: "Мастерская", enabled: true },
+      { deviceId: "phone", displayName: "Pixel 9", enabled: false },
     ],
   },
   // Demo only, so `nsh dev` has a period to draw: the numbers are milliseconds,

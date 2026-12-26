@@ -38,6 +38,8 @@ fn accepted_parameter_names(operation: &str) -> Option<&'static [&'static str]> 
         "types.register" => Some(&["typeId", "version", "schema", "name", "appId"]),
         "usage.apps.labels" => Some(&["app_ids"]),
         "usage.timeline" => Some(&["day", "device_id", "offset", "limit", "include_titles"]),
+        "sync.node.status" => Some(&["node", "op"]),
+        "sync.node.op" => Some(&["node", "op", "params"]),
         _ => None,
     }
 }
@@ -75,85 +77,16 @@ impl Request {
     }
 }
 
-/// Every operation name on the wire. `Request` owns the routing — each variant
-/// is its handler — so this table is checked against the router rather than
-/// used by it: `operation_names_are_lowercase_dotted_and_complete` fails when
-/// the two drift apart.
+/// Every operation name on the wire lives in `names.rs` (kept out of this
+/// file to stay under the source-size limit); `Request` owns the routing —
+/// each variant is its handler — so the table is checked against the router
+/// rather than used by it: `operation_names_are_lowercase_dotted_and_complete`
+/// fails when the two drift apart.
 #[cfg(test)]
-pub(crate) const OPERATION_NAMES: &[&str] = &[
-    "usage.apps.labels",
-    "usage.apps.upsert",
-    "usage.apps.delete",
-    "usage.sessions.upsert",
-    "usage.sessions.delete",
-    "usage.events.upsert",
-    "usage.events.delete",
-    "usage.spans.upsert",
-    "usage.spans.batch",
-    "usage.totals",
-    "usage.analytics",
-    "usage.processes.recent",
-    "usage.processes.search",
-    "usage.summary",
-    "usage.timeline",
-    "usage.timeline.range",
-    "objects.list",
-    "objects.volume",
-    "time.running",
-    "objects.get",
-    "objects.snapshot",
-    "objects.conflicts",
-    "objects.merge",
-    "objects.upsert",
-    "objects.delete",
-    "types.list",
-    "types.get",
-    "types.versions",
-    "types.alias",
-    "types.register",
-    "links.list",
-    "links.upsert",
-    "links.delete",
-    "links.replace",
-    "kv.get",
-    "kv.set",
-    "db.clear",
-    "backup.create",
-    "backup.list",
-    "backup.check",
-    "backup.restore",
-    "storage.breakdown",
-    "usage.log.compact",
-    "sync.start",
-    "sync.stop",
-    "sync.broadcast",
-    "sync.peers",
-    "sync.snapshot",
-    "sync.policy.get",
-    "sync.policy.set",
-    "devices.snapshot",
-    "devices.rename",
-    "devices.disable",
-    "sync.disconnect",
-    "sync.pair.connect",
-    "sync.pair.accept",
-    "sync.pair.decline",
-    "sync.pair.cancel",
-    "sync.leave",
-    "sync.seed.add",
-    "sync.addresses",
-    "sync.host",
-    "sync.ticket",
-    "sync.pair.show",
-    "test.panic",
-];
-
-/// Legacy wire names still accepted as serde aliases. They are not part of the
-/// operation surface — new callers use the dotted name from `OPERATION_NAMES` —
-/// so they carry no naming rule themselves; `operation_names.rs` only checks
-/// that they stay disjoint from the table and still decode.
+#[path = "request/names.rs"]
+mod names;
 #[cfg(test)]
-pub(crate) const OPERATION_ALIASES: &[&str] = &["get_usage_analytics"];
+pub(crate) use names::{OPERATION_ALIASES, OPERATION_NAMES};
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
@@ -302,7 +235,7 @@ pub(crate) enum Request {
     },
     #[serde(rename = "objects.upsert")]
     UpsertObject {
-        object: ArkObjectWrite,
+        object: MundusCoreObjectWrite,
         #[serde(default, rename = "expectedSnapshot")]
         expected_snapshot: Option<ObjectWriteSnapshot>,
         #[serde(default, rename = "operationId")]
@@ -425,6 +358,32 @@ pub(crate) enum Request {
     GetConnectedPeers,
     #[serde(rename = "sync.snapshot")]
     GetSyncSnapshot,
+    /// Ask a paired peer for its status over the management wire protocol
+    /// (v1 allowlist: `status`). `operation` is optional and defaults to
+    /// `status`; anything outside the allowlist is refused before a frame
+    /// is sent. The result is always a value envelope — `ok: true` with the
+    /// status payload, or `ok: false` with a stable error code.
+    #[serde(rename = "sync.node.status")]
+    NodeStatus {
+        node: String,
+        /// Optional operation override (defaults to `status`); the wire key
+        /// is `op` because `operation` is the envelope's internal tag.
+        #[serde(default)]
+        op: Option<String>,
+    },
+    /// Run one allowlisted management operation against a paired peer over
+    /// the management wire protocol (see `crate::sync_session::mgmt`).
+    /// `op` is the wire operation id and `params` the closed parameter bag;
+    /// both are validated per operation before any frame is sent. The result
+    /// is always a value envelope — `ok: true` with the result payloads, or
+    /// `ok: false` with a stable error code.
+    #[serde(rename = "sync.node.op")]
+    NodeOp {
+        node: String,
+        op: String,
+        #[serde(default)]
+        params: ::domain::sync_contracts::wire::MgmtParamsWire,
+    },
     #[serde(rename = "sync.policy.get")]
     SyncPolicyGet,
     #[serde(rename = "sync.policy.set")]

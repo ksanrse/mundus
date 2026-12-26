@@ -24,7 +24,7 @@
         },
         {
           "id": "ark",
-          "name": "ARK data core",
+          "name": "Mundus Core",
           "status": {
             "windows": "yes",
             "macos": "yes",
@@ -65,38 +65,12 @@
           },
           "boundary": "portable",
           "code": ["runtime/src/db_backup.rs"]
-        },
-        {
-          "id": "markdown-vault",
-          "name": "Markdown vault export",
-          "status": {
-            "windows": "yes",
-            "macos": "yes",
-            "linux": "yes",
-            "android": "no",
-            "ios": "no"
-          },
-          "boundary": "portable",
-          "code": ["runtime/src/markdown_vault/mod.rs"]
         }
       ]
     },
     {
       "name": "Focus and privileged",
       "features": [
-        {
-          "id": "focus-ops",
-          "name": "Focus blocklists and session state",
-          "status": {
-            "windows": "yes",
-            "macos": "yes",
-            "linux": "yes",
-            "android": "no",
-            "ios": "no"
-          },
-          "boundary": "portable",
-          "code": ["runtime/src/focus.rs"]
-        },
         {
           "id": "site-block",
           "name": "Block sites during focus",

@@ -18,7 +18,7 @@ pub fn check_integrity(connection: &Connection) -> Result<(), String> {
         .query_row("PRAGMA integrity_check", [], |row| row.get(0))
         .map_err(|error| format!("integrity_check query failed: {error}"))?;
     if result != "ok" {
-        return Err(format!("ARK DB integrity check failed: {result}"));
+        return Err(format!("Mundus Core DB integrity check failed: {result}"));
     }
     Ok(())
 }
@@ -35,7 +35,7 @@ pub fn init_schema_prerequisites(connection: &Connection) -> Result<(), String> 
         .map_err(|error| error.to_string())?;
     crate::schema::migrations::ensure_database_compatibility(connection)?;
     connection
-        .execute_batch("SAVEPOINT ark_phase2_init")
+        .execute_batch("SAVEPOINT mundus_core_phase2_init")
         .map_err(|error| error.to_string())?;
     let result = (|| {
         crate::type_registry::migrate_schema(connection)?;
@@ -47,18 +47,19 @@ pub fn init_schema_prerequisites(connection: &Connection) -> Result<(), String> 
     })();
     match result {
         Ok(()) => connection
-            .execute_batch("RELEASE ark_phase2_init")
+            .execute_batch("RELEASE mundus_core_phase2_init")
             .map_err(|error| error.to_string()),
         Err(error) => {
             let _ = connection.execute_batch(
-                "ROLLBACK TO SAVEPOINT ark_phase2_init; RELEASE SAVEPOINT ark_phase2_init",
+                "ROLLBACK TO SAVEPOINT mundus_core_phase2_init; \
+                 RELEASE SAVEPOINT mundus_core_phase2_init",
             );
             Err(error)
         }
     }
 }
 
-/// Initialize the complete ARK schema before the database actor becomes ready.
+/// Initialize the complete Mundus Core schema before the database actor becomes ready.
 pub fn init_schema(connection: &Connection) -> Result<(), String> {
     init_schema_prerequisites(connection)?;
     crate::canonical_migrations::objects::ensure_object_state_schema(connection).map_err(

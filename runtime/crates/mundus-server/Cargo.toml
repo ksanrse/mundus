@@ -1,0 +1,43 @@
+[package]
+name = "mundus-server"
+version = "0.1.0"
+edition.workspace = true
+description = "Mundus Server — autonomous headless Mundus Core host (iroh sync, loopback control); no desktop modules"
+
+[lib]
+name = "mundus_server"
+path = "src/lib.rs"
+# No doc-tests in the workspace; disabling them removes an empty
+# `cargo test --doc` pass from the gate (KOS-291).
+doctest = false
+
+[[bin]]
+name = "mundus-server"
+path = "src/main.rs"
+
+[dependencies]
+# The shared node implementation (host, sync, control plane, state files);
+# this crate keeps only the CLI surface and the client subcommands.
+mundus-node = { path = "../mundus-node" }
+# Brand, auth tokens, redacting log writer — shared with the Desktop Engine
+# via engine-base.
+engine-base = { path = "../engine-base" }
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "macros",
+  "net",
+  "time",
+  "io-util",
+] }
+serde_json.workspace = true
+
+[build-dependencies]
+# Shared with runtime/build.rs and manager/build.rs — one resource script
+# for every shipped exe (KOS-306).
+pe-version-info = { path = "../pe-version-info" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

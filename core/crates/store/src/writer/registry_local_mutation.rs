@@ -369,7 +369,22 @@ fn persist_transport_pin(
             crate::device_registry::TransportKeyPinError::Storage(error) => {
                 RegistryLocalMutationError::Storage(error)
             }
-        })
+        })?;
+    crate::peer_transport::persist_transport_kind_pin(transaction, device_id, "iroh").map_err(
+        |error| match error {
+            crate::peer_transport::TransportKindPinError::Conflict => {
+                RegistryLocalMutationError::Conflict(
+                    "device_registry_transport_kind_conflict".into(),
+                )
+            }
+            crate::peer_transport::TransportKindPinError::Unsupported(kind) => {
+                RegistryLocalMutationError::Invalid(format!("unsupported transport kind: {kind}"))
+            }
+            crate::peer_transport::TransportKindPinError::Storage(error) => {
+                RegistryLocalMutationError::Storage(error)
+            }
+        },
+    )
 }
 
 fn registry_error(

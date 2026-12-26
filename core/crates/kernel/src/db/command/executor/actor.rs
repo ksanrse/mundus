@@ -144,7 +144,7 @@ impl ActorShared {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let actor_shared = Arc::clone(&shared);
         let join = std::thread::Builder::new()
-            .name("ark-db-writer".to_string())
+            .name("mundus-core-db-writer".to_string())
             .spawn(move || actor_loop(actor_shared, ready_tx))?;
         let owner = ActorOwner {
             shared: Arc::clone(&shared),

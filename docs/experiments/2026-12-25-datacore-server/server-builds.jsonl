@@ -1,0 +1,8 @@
+{"lang": "A", "trial": 0, "seconds": 25.4693815, "bytes": 20899122, "sha": "df0da50b19b369ab01c3ecfec3577545c7adf26534f31bd1a67c720f6a2bc895"}
+{"lang": "A", "trial": 1, "seconds": 3.1419995000000007, "bytes": 20899122, "sha": "2d4ffbb7a48fb34054e4ec5cb60fd772fbb255177a212d78bbff5bcc4310fac0"}
+{"lang": "A", "trial": 2, "seconds": 2.250505624999999, "bytes": 20899122, "sha": "f877d31b0d81b09b7cce9a06dfd6a771dcd1a4d2b7b6990d6b35fb97ad0ade0a"}
+{"lang": "A", "trial": 3, "seconds": 2.261497124999998, "bytes": 20899122, "sha": "4a75ad8f3f089b986245f9a4a4f8377cfca7bb192e4b369135e4cccf8ee62fe0"}
+{"lang": "B", "trial": 0, "seconds": 85.36454525, "bytes": 5781416, "sha": "e928206d1b6c65206cbca08a40f5f8626a3e55b1515a23403c06422b693b846a"}
+{"lang": "B", "trial": 1, "seconds": 41.509890083, "bytes": 5781416, "sha": "f8acfff1bd3222f0c728b7c6c4dc8313b767528be529b1b28834b712ff39616f"}
+{"lang": "B", "trial": 2, "seconds": 41.90999637500002, "bytes": 5781416, "sha": "93485bcf50df215430174d8d220752492936817d3334050a8c322cdd9ec0c810"}
+{"lang": "B", "trial": 3, "seconds": 41.339592874999994, "bytes": 5781416, "sha": "ec3f756db90707eae7a2d1c2827c98d434be62d886b0ceaf5431f72c25b0903e"}

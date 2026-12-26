@@ -1,8 +1,8 @@
-# ARK: the data core behind the Atlas client
+# Mundus Core: the data core behind the Atlas client
 
-ARK is the user-data core that ships inside the Mundus Engine. One client talks
+Mundus Core (formerly ARK) is the user-data core that ships inside the Mundus Engine. One client talks
 to it — Atlas — and every feature that touches user data goes through the
-Engine's operation surface into `ArkService`. There is no package marketplace,
+Engine's operation surface into `MundusCoreService`. There is no package marketplace,
 no `.kspkg` runtime, and no third-party workers: a capability that needs user
 data is part of the client or the Engine, reviewed and released with them.
 
@@ -11,8 +11,8 @@ data is part of the client or the Engine, reviewed and released with them.
 ```
 Atlas (GPUI client)  ──HTTP/WS──▶  Engine (runtime/)
                                      │
-                                     ├─ ArkHost  (runtime/src/ark_host.rs)
-                                     │     └─ ArkService  (core/crates/kernel/src/service.rs)
+                                     ├─ MundusCoreHost  (runtime/src/mundus_core_host.rs)
+                                     │     └─ MundusCoreService  (core/crates/kernel/src/service.rs)
                                      │
                                      ├─ kernel    request admission, actor, events
                                      ├─ store   SQLite: schema, writer, transactions
@@ -47,8 +47,9 @@ enforces the whitelist, so a new edge has to be argued for, not discovered.
 
 ## Invariants that stay expensive to change
 
-- **One database per device, owned by one process.** Only the Engine opens it;
-  see `docs/write-boundary.md`.
+- **One database per data dir, owned by one process.** The Desktop Engine or
+  the autonomous `mundus-server` opens it — never both on the same dir; see
+  `docs/write-boundary.md`.
 - **One transaction per mutation.** Admission, validation and the SQL work for a
   write happen in one transaction on the writer connection, and no network await
   runs inside it.
@@ -62,9 +63,9 @@ enforces the whitelist, so a new edge has to be argued for, not discovered.
 
 ## Client boundary
 
-`ArkService::call` is the operation surface: `{"op","params"}` in,
+`MundusCoreService::call` is the operation surface: `{"op","params"}` in,
 `{"ok","data","error"}` out. The Engine exposes it to Atlas over HTTP and
-WebSocket; in-process callers (including the activity tracker) use `ArkHost`.
+WebSocket; in-process callers (including the activity tracker) use `MundusCoreHost`.
 Adding an operation means adding it there, not opening a second path to the
 database.
 

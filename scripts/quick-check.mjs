@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // KOS-332: narrow agent iteration. Maps changed files to cargo crates and runs
 // only `cargo check -p <crate>` plus `cargo nextest run -p <crate> [filter]`
-// instead of the workspace-wide gate. The full gate (`pnpm run check` /
+// instead of the workspace-wide gate. Path classes that need no cargo —
+// js-connectors and docs — run their node checks instead (the same commands
+// the planner's narrow gate runs). The full gate (`pnpm run check` /
 // pre-push) stays the source of truth — clippy --workspace, the fixture
 // integration tests and staging run only there (KOS-270).
 //
@@ -11,7 +13,10 @@
 //   node scripts/quick-check.mjs --check-only   # cargo check, no nextest
 //   node scripts/quick-check.mjs --files <path>...  # explicit file list
 import { spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { CONNECTOR_TEST_ARGS } from "./check-plan-commands.mjs";
+import { pathClass } from "./check-plan-paths.mjs";
 
 const cortex = resolve(import.meta.dirname, "..");
 
@@ -63,13 +68,22 @@ function run(args, cwd = cortex) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+function runNode(args) {
+  const result = spawnSync(process.execPath, args, { cwd: cortex, stdio: "inherit" });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
 const argv = process.argv.slice(2);
 const checkOnly = argv.includes("--check-only");
 const filesFlag = argv.indexOf("--files");
 const files =
   filesFlag === -1
     ? changedFiles()
-    : argv.slice(filesFlag + 1).map((f) => (f.startsWith("/") ? f.slice(cortex.length + 1) : f));
+    : argv
+        .slice(filesFlag + 1)
+        .map((f) => (f.startsWith("/") ? f.slice(cortex.length + 1) : f))
+        .map((f) => f.replaceAll("\\", "/"));
 // Filters are positional args before --files.
 const filterArgs = [];
 for (let i = 0; i < argv.length; i++) {
@@ -78,8 +92,27 @@ for (let i = 0; i < argv.length; i++) {
 }
 
 const { packages, manager } = cratesFor(files);
+
+// The path classes that need no cargo run their node checks here — the same
+// commands the planner's narrow gate runs (check-plan-commands.mjs).
+const classes = new Set(files.map((file) => pathClass(file)));
+if (classes.has("js-connectors")) {
+  // scripts/hevy-import.test.mjs keeps its lock fixtures under target/, which
+  // only a cargo build would otherwise create.
+  mkdirSync(resolve(cortex, "target"), { recursive: true });
+  runNode(CONNECTOR_TEST_ARGS);
+}
+if (classes.has("docs")) {
+  runNode(["scripts/check-doc-paths.mjs"]);
+  runNode(["scripts/check-doc-unicode.mjs"]);
+}
+
 if (!packages.length && !manager) {
-  console.log("quick-check: no cargo crates affected by changed files");
+  console.log(
+    classes.has("js-connectors") || classes.has("docs")
+      ? "quick-check: no cargo crates affected; the node checks for the changed path classes ran"
+      : "quick-check: no cargo crates affected by changed files",
+  );
   process.exit(0);
 }
 

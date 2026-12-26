@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-/// Owns a valid SQLite file with a schema that is not an ARK schema.
+/// Owns a valid SQLite file with a schema that is not an Mundus Core schema.
 ///
 /// The connection is closed after creation, while callers can only obtain the
 /// path to exercise higher-level snapshot validation.

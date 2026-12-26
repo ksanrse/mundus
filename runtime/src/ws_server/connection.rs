@@ -43,7 +43,7 @@ impl Drop for WsConnectionOwnerGuard {
 )]
 pub(super) async fn handle_connection(
     stream: tokio::net::TcpStream,
-    ark_host: Arc<ArkHost>,
+    mundus_core_host: Arc<MundusCoreHost>,
     expected_token: Arc<String>,
     command_bus: Arc<CommandBus>,
     protocol_usage: Arc<ProtocolUsageStore>,
@@ -128,7 +128,7 @@ pub(super) async fn handle_connection(
         sink,
         stream,
         command_bus,
-        ark_host,
+        mundus_core_host,
         correlation_id,
         client_id,
         desktop_authority,

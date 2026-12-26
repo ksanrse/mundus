@@ -1,0 +1,12 @@
+{"lang": "go", "trial": 0, "seconds": 25.830040208, "native": 3.3299999999819585e-07, "bytes": 23538338, "sha": "67dbc46808e511f3a23ffbfddc3d1dee22d264d7c331b3344b7e105ab4cd9e39"}
+{"lang": "go", "trial": 1, "seconds": 2.2612001249999985, "native": 5.419999986600033e-07, "bytes": 23538338, "sha": "8190f00ac8dc9cc503bbb352ac3b1001a76e85c495606fb07d1906eec21bb664"}
+{"lang": "go", "trial": 2, "seconds": 2.0016701660000003, "native": 5.829999984996448e-07, "bytes": 23538338, "sha": "0fb4eb57f3378f6531badc11bd00d1c9148c8a805a56c8cab2b481e37da4c693"}
+{"lang": "go", "trial": 3, "seconds": 2.0064101669999985, "native": 5.839999985823852e-07, "bytes": 23538338, "sha": "622edce02e5a145cb082a515783895828dd9a30e52617994c5d424d6cefbf45c"}
+{"lang": "rust", "trial": 0, "seconds": 24.679302958999997, "native": 0.5471240839999965, "bytes": 20899122, "sha": "36cfe91c5183a859e182687103d230ea09fd4ae0dff2ee5d48b0984d58195f6e"}
+{"lang": "rust", "trial": 1, "seconds": 3.1838483330000003, "native": 0.564354416999997, "bytes": 20899122, "sha": "b2479eeeb9992d52aa03f1cab898b14c8853236fdb45d4a2fd8bd342b38f41c6"}
+{"lang": "rust", "trial": 2, "seconds": 2.3325343340000018, "native": 0.14947999999999695, "bytes": 20899122, "sha": "c767f441ebba97c538a4b80d863c8b037b1422fbda5ed999a622540aa5763e84"}
+{"lang": "rust", "trial": 3, "seconds": 2.327200042000001, "native": 0.14995604199999946, "bytes": 20899122, "sha": "992c11644067fdbd158df13508b34cf289a57e295d078b080aaea57f0e3888b2"}
+{"lang": "odin", "trial": 0, "seconds": 24.017339625000005, "native": 0.22334666700000128, "bytes": 19717682, "sha": "89ba1e020f33aba0caa84ea8a84910a59dc6e764f7805e59234d104caab8cd7b"}
+{"lang": "odin", "trial": 1, "seconds": 2.448766875000004, "native": 0.2240281250000038, "bytes": 19717682, "sha": "193f0a9cfc9dd7747121deb8e20d63450c0b8a1a9ea2926ad0ab56a3e4e7278d"}
+{"lang": "odin", "trial": 2, "seconds": 2.340098624999996, "native": 0.1252390419999898, "bytes": 19717682, "sha": "21b81acf80d7b38519ba99ed14ad6179c3d91ccf97d19e717567c64300c17297"}
+{"lang": "odin", "trial": 3, "seconds": 2.313784666999993, "native": 0.12391704199998799, "bytes": 19717682, "sha": "0e4395cf47765b9f955b2f26815ccec905e8b31afcabb5ea84d4f3e42cb97114"}

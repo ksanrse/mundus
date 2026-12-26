@@ -42,7 +42,7 @@ pub trait SyncTransport: Send + Sync {
 }
 
 #[async_trait::async_trait]
-pub trait IrohSessionTransport: SyncTransport {
+pub trait PeerSessionTransport: SyncTransport {
     async fn send_to(&self, device_id: &str, msg: LanSyncMessage) -> Result<(), String>;
     fn bind_peer_for_control(
         &self,

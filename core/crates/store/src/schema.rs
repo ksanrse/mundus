@@ -1,6 +1,6 @@
 pub mod migrations;
 
-/// SQL statements for creating the ARK core database schema.
+/// SQL statements for creating the Mundus Core core database schema.
 pub const CREATE_TABLES: &str = "
 CREATE TABLE IF NOT EXISTS tracked_apps (
     id TEXT PRIMARY KEY,

@@ -1,4 +1,4 @@
-use crate::types::{ArkObject, ObjectLink};
+use crate::types::{MundusCoreObject, ObjectLink};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -86,7 +86,7 @@ pub struct TaskLifecycleConflict {
 #[serde(rename_all = "camelCase")]
 pub struct TaskMergeBootstrap {
     pub id: OperationId,
-    pub object: ArkObject,
+    pub object: MundusCoreObject,
     pub links: Vec<ObjectLink>,
     pub source_hlc: String,
     pub baseline_ids: Vec<(TaskMergeUnit, OperationId)>,
