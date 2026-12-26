@@ -138,11 +138,16 @@ narrow:
   act on each node (`POST /v1/connectors/install {path}` on that node's
   loopback control API). Remote install over P2P is not offered in this
   slice.
-- **Local routes** (the loopback control API contract): `GET
-  /v1/connectors` lists what is installed on this node, `POST
-  /v1/connectors/install {path}` installs from a local package directory,
-  `POST /v1/connectors/run {id, input}` runs an installed connector locally
-  with `input` passed to its `main()`.
+- **Local routes** (the loopback control API contract, path-addressed only
+  like the `/v1/node/*` routes — no `/v1/rpc` aliases): `GET
+  /v1/connectors` lists what is installed on this node
+  (`{connectors: [{id, version, name}]}`), `POST /v1/connectors/install
+  {path}` installs from a local package directory (a repeat import of the
+  same version is a no-op, a newer version updates in place, an older one
+  is refused), `POST /v1/connectors/run {id, input?}` runs an installed
+  connector locally with `input` passed to its `main(input)` (`undefined`
+  when absent) and answers `{result}`; a load-phase refusal (unknown id,
+  tampered install) is a 400, an undeclared-permission refusal is a 403.
 - **Relay route**: `POST /v1/node/connectors/run {node, id, version}`
   forwards the run to the addressed paired node over the management
   channel, same pattern as the other `/v1/node/*` routes.
@@ -173,10 +178,13 @@ control routes can say *why* instead of a bare `target_error`.
 **The seam.** The kernel stays free of the JavaScript runtime:
 `kernel::service::ConnectorRuntimeHost` is a host-provided callback trait
 the management executor delegates `connectors.run` to; `mundus-node`
-implements it over `mundus-connectors` (`NodeConnectorsRuntime`) and wires
-it into the service at node bring-up. A node with no runtime wired refuses
-the operation. The VM runs on a blocking thread (QuickJS VMs are `!Send`)
-with SDK calls bridged back to the async host through a channel.
+implements it over `mundus-connectors` (`NodeConnectorsRuntime` in
+`runtime/crates/mundus-node/src/connectors.rs`) and wires it into the
+service at node bring-up. The
+same runtime serves the local control routes, and one `NodeConnectorHost`
+bridge carries SDK calls from the VM thread back to the async host. A node
+with no runtime wired refuses the operation. The VM runs on a blocking
+thread (QuickJS VMs are `!Send`).
 
 **Remainders (catalog scale, out of this slice):** remote install of new
 packages (e.g. catalog-signed packages verified against a target-local

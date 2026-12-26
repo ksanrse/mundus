@@ -159,9 +159,11 @@ pub async fn begin(
     // The connector runtime: local install/list/run routes plus the
     // host-side seam the kernel's management executor delegates remote
     // `connectors.run` to. Wired before sync starts so every session the
-    // service starts can execute admitted connector runs.
+    // service starts can execute admitted connector runs. The service holds
+    // the runtime from here on (the local routes construct their own per
+    // call), so no ControlState field is needed.
     let connectors = crate::connectors::NodeConnectorsRuntime::new(&config.data_dir, &host);
-    host.set_connector_runtime(connectors.clone());
+    host.set_connector_runtime(connectors);
 
     // Sync start, sequenced per the profile policy. Inline (server): before
     // the control plane binds, failures are fatal. Background (desktop): the
@@ -221,7 +223,6 @@ pub async fn begin(
     };
     let state = Arc::new(ControlState {
         mundus_core: host.clone(),
-        connectors: connectors.clone(),
         config: Arc::new(config.clone()),
         device_id: identity.device_id.clone(),
         device_name: identity.device_name.clone(),

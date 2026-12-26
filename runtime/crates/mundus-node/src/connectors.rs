@@ -1,71 +1,97 @@
-//! The node's connector runtime: local install/list/run plus the host-side
-//! execution seam the kernel's management executor delegates remote
-//! `connectors.run` requests to.
+//! Connector runtime wiring: the node hosts `mundus-connectors` VMs on its
+//! loopback control plane, bridges the SDK's sync [`HostOps`] calls to the
+//! async in-process Mundus Core host, and provides the host-side execution
+//! seam the kernel's management executor delegates remote `connectors.run`
+//! requests to.
 //!
-//! Trust model: installing a package is the local, human-approved act; a
-//! self-declared sha256 verifies integrity, never authorization. The remote
-//! operation therefore never carries code bytes or paths — it names only
-//! `{id, version}` of a package ALREADY INSTALLED in this node's own
-//! `<data dir>/connectors/` dir, and this runtime resolves, re-verifies
-//! (sha256 against the installed manifest, on every run) and version-checks
-//! it locally before running it in an isolated VM. Remote install over P2P
-//! is deliberately not offered in this slice.
+//! Local routes (bearer-auth loopback, same as the rest of the control API;
+//! path-addressed only, no `/v1/rpc` aliases — same as the node-management
+//! routes):
+//! - `GET  /v1/connectors`          → `{connectors: [{id, version, name}]}`
+//! - `POST /v1/connectors/install`  body `{path}` → `{id, version}`;
+//!   installs from a SERVER-LOCAL dist dir (manifest + sha256 verified by
+//!   `ConnectorInstaller`); a repeat import of the same version is a no-op,
+//!   a newer version updates in place, an older one is refused
+//! - `POST /v1/connectors/run`      body `{id, input?}` → `{result}`; the
+//!   installed entry runs in its isolated QuickJS VM and its SDK calls
+//!   execute against the real in-process kernel, permission-checked against
+//!   the installed manifest's `permissions[]`
 //!
-//! Threading: the QuickJS VM is `!Send` and confined to its thread, so the
-//! run happens on a blocking thread while SDK calls bridge back to the async
-//! [`MundusCoreHost`] through a channel — the same arrangement the
-//! mundus-connectors integration test uses. The kernel service processes
-//! those SDK calls on its own worker loop, which stays free while a remote
-//! run executes (target-side management execution runs in the sync session
-//! task, not the request worker).
+//! Remote execution (the node-selection slice): the kernel management
+//! executor delegates `connectors.run` to [`NodeConnectorsRuntime`] through
+//! [`kernel::service::ConnectorRuntimeHost`], relayed by
+//! `POST /v1/node/connectors/run {node, id, version}` (see `node_ops`). The
+//! wire params carry only `{connector_id, connector_version}` — no code
+//! bytes or paths cross P2P — and the target resolves the package from its
+//! own local install dir, re-verifies the sha256 on every run and requires
+//! an exact version match. Installing remains a local, human-approved act;
+//! a self-declared hash is integrity, never authorization.
+//!
+//! Execution: the QuickJS VM is `!Send` and confined to its thread, so runs
+//! happen on a `spawn_blocking` thread while SDK calls bridge back to the
+//! async host through [`NodeConnectorHost`].
 
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
 
-use mundus_connectors::{ConnectorInstaller, ConnectorVm, HostOps, VmLimits};
+use hyper::StatusCode;
+use mundus_connectors::{ConnectorInstaller, ConnectorVm, HostOps, LoadedConnector, VmLimits};
 use serde_json::{json, Value};
-use tokio::sync::mpsc;
 
 use crate::host::MundusCoreHost;
+use crate::routes::{internal, string_field, RouteError};
 
-/// One SDK host call marshalled from the VM thread to the async host.
-struct HostCall {
-    operation: String,
-    params: Value,
-    reply: std::sync::mpsc::Sender<Result<Value, String>>,
+/// One connector control operation and its loopback route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConnectorsOp {
+    List,
+    Install,
+    Run,
 }
 
-/// The [`HostOps`] bridge installed inside the VM thread: it blocks on the
-/// async host through the channel. Blocking is safe here — the VM runs on a
-/// dedicated blocking thread, which is exactly what keeps the bridge simple.
-struct BridgeHostOps {
-    tx: mpsc::Sender<HostCall>,
+/// The loopback paths, one per operation.
+pub(crate) const ROUTES: &[(&str, ConnectorsOp)] = &[
+    ("/v1/connectors", ConnectorsOp::List),
+    ("/v1/connectors/install", ConnectorsOp::Install),
+    ("/v1/connectors/run", ConnectorsOp::Run),
+];
+
+/// The route a path addresses, for the control plane's path dispatch.
+pub(crate) fn route_for_path(path: &str) -> Option<ConnectorsOp> {
+    ROUTES
+        .iter()
+        .find(|(candidate, _)| *candidate == path)
+        .map(|(_, op)| *op)
 }
 
-impl HostOps for BridgeHostOps {
+/// The SDK host seam over the node's in-process Mundus Core host.
+///
+/// [`HostOps::call`] is sync — the connector VM thread blocks on it — while
+/// [`MundusCoreHost::call`] is async. The VM runs on a `spawn_blocking`
+/// thread, where `Handle::block_on` only parks that thread while the node
+/// runtime's workers execute the kernel operation.
+struct NodeConnectorHost {
+    mundus_core: Arc<MundusCoreHost>,
+    handle: tokio::runtime::Handle,
+}
+
+impl HostOps for NodeConnectorHost {
     fn call(&self, operation: &str, params: Value) -> Result<Value, String> {
-        let (reply_tx, reply_rx) = std::sync::mpsc::channel();
-        self.tx
-            .blocking_send(HostCall {
-                operation: operation.to_string(),
-                params,
-                reply: reply_tx,
-            })
-            .map_err(|_| "connector host bridge is closed".to_string())?;
-        reply_rx
-            .recv()
-            .map_err(|_| "connector host bridge dropped the reply".to_string())?
+        self.handle
+            .block_on(self.mundus_core.call(operation, params))
     }
 }
 
 /// The node's connector runtime, rooted at `<data dir>/connectors/`.
 ///
-/// The host reference is weak on purpose: the kernel service holds this
-/// runtime (as the management-executor seam) and the runtime bridges SDK
-/// calls to the host — a strong reference would cycle host → service →
-/// runtime → host and prevent the host's unique-ownership shutdown.
+/// Shared by the local control routes ([`execute`]) and the kernel
+/// management-executor seam ([`kernel::service::ConnectorRuntimeHost`]) for
+/// remote `connectors.run`. The host reference is weak on purpose: the
+/// kernel service holds this runtime and the runtime bridges SDK calls to
+/// the host — a strong reference would cycle host → service → runtime →
+/// host and prevent the host's unique-ownership shutdown.
 pub struct NodeConnectorsRuntime {
     installer: ConnectorInstaller,
     host: Weak<MundusCoreHost>,
@@ -80,46 +106,35 @@ impl NodeConnectorsRuntime {
         })
     }
 
-    /// Local list (GET `/v1/connectors`): every installed connector.
+    /// The installed connectors, in the list route's answer shape.
     pub fn list(&self) -> Value {
-        let connectors: Vec<Value> = self
-            .installer
-            .list()
-            .iter()
-            .map(|connector| {
-                json!({
-                    "id": connector.manifest.id,
-                    "name": connector.manifest.name,
-                    "version": connector.manifest.version,
-                    "permissions": connector.manifest.permissions,
-                })
-            })
-            .collect();
-        json!({ "connectors": connectors })
+        list_json(&self.installer)
     }
 
-    /// Local install (POST `/v1/connectors/install` `{path}`) — the human
-    /// approval act on this node. The installer verifies the manifest and
-    /// the entry sha256 before copying anything.
+    /// Install (or update) the package from a server-local directory; a
+    /// repeat import of the same version is a no-op, a strictly older
+    /// candidate is refused.
     pub fn install(&self, source_dir: &Path) -> Result<Value, String> {
-        let installed = self
-            .installer
-            .install(source_dir)
-            .map_err(|error| error.to_string())?;
-        Ok(json!({
-            "id": installed.manifest.id,
-            "name": installed.manifest.name,
-            "version": installed.manifest.version,
-        }))
+        install_json(&self.installer, source_dir)
     }
 
-    /// Local run (POST `/v1/connectors/run` `{id, input}`): run whatever
-    /// version is installed, passing `input` to the connector's `main`.
+    /// Load an installed connector, re-verifying its entry sha256. The id
+    /// is validated before any path work — it is joined onto the install
+    /// root — and refuses anything that is not a single safe path
+    /// component (the kernel's parameter matrix enforces the same rule on
+    /// the wire; defense in depth for the local routes too).
+    pub fn load(&self, id: &str) -> Result<LoadedConnector, String> {
+        load_installed(&self.installer, id)
+    }
+
+    /// Run an installed connector locally, passing `input` to its `main`
+    /// (`Value::Null` means no input — `main` receives `undefined`).
     pub async fn run_local(&self, id: &str, input: Value) -> Result<Value, String> {
         let host = self
             .host
             .upgrade()
             .ok_or_else(|| "node host is shut down".to_string())?;
+        let input = if input.is_null() { None } else { Some(input) };
         run_vm(self.installer.clone(), host, id, None, input).await
     }
 }
@@ -139,15 +154,99 @@ impl kernel::service::ConnectorRuntimeHost for NodeConnectorsRuntime {
             let host = host
                 .upgrade()
                 .ok_or_else(|| "node host is shut down".to_string())?;
-            run_vm(installer, host, &id, Some(&version), Value::Null).await
+            run_vm(installer, host, &id, Some(&version), None).await
         })
     }
 }
 
-/// Load, verify and run one installed connector.
+/// Dispatch one connector control operation.
+pub(crate) async fn execute(
+    op: ConnectorsOp,
+    mundus_core: &Arc<MundusCoreHost>,
+    data_dir: &Path,
+    body: &Value,
+) -> Result<Value, RouteError> {
+    match op {
+        ConnectorsOp::List => list(data_dir),
+        ConnectorsOp::Install => install(data_dir, body),
+        ConnectorsOp::Run => run(mundus_core, data_dir, body).await,
+    }
+}
+
+/// `GET /v1/connectors`: the installed connectors.
+pub(crate) fn list(data_dir: &Path) -> Result<Value, RouteError> {
+    Ok(list_json(&ConnectorInstaller::new(data_dir)))
+}
+
+/// The list payload shared by the route and the runtime.
+fn list_json(installer: &ConnectorInstaller) -> Value {
+    let connectors: Vec<Value> = installer
+        .list_installed()
+        .iter()
+        .map(|manifest| {
+            json!({
+                "id": manifest.id,
+                "version": manifest.version,
+                "name": manifest.name,
+            })
+        })
+        .collect();
+    json!({ "connectors": connectors })
+}
+
+/// `POST /v1/connectors/install` `{path}`: install (or update) the package
+/// from a server-local dist directory.
+pub(crate) fn install(data_dir: &Path, body: &Value) -> Result<Value, RouteError> {
+    let path = string_field(body, &["path"])
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "path is required".to_string()))?;
+    install_json(&ConnectorInstaller::new(data_dir), Path::new(&path))
+        .map_err(|message| (StatusCode::BAD_REQUEST, message))
+}
+
+/// The install payload shared by the route and the runtime.
+fn install_json(installer: &ConnectorInstaller, source_dir: &Path) -> Result<Value, String> {
+    let installed = installer
+        .install_or_existing(source_dir)
+        .map_err(|error| error.to_string())?;
+    Ok(json!({
+        "id": installed.manifest.id,
+        "version": installed.manifest.version,
+    }))
+}
+
+/// `POST /v1/connectors/run` `{id, input?}`: run the installed connector's
+/// entry in its isolated VM against the real in-process host.
+async fn run(
+    mundus_core: &Arc<MundusCoreHost>,
+    data_dir: &Path,
+    body: &Value,
+) -> Result<Value, RouteError> {
+    let id = string_field(body, &["id"])
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "id is required".to_string()))?;
+    let input = body.get("input").cloned().unwrap_or(Value::Null);
+    let runtime = NodeConnectorsRuntime::new(data_dir, mundus_core);
+    // Load-phase refusals — an id that was never installed, an invalid id
+    // or a tampered install — are client errors, refused before any VM.
+    runtime
+        .load(&id)
+        .map_err(|message| (StatusCode::BAD_REQUEST, message))?;
+    let outcome = runtime.run_local(&id, input).await.map_err(|message| {
+        // The SDK's permission refusal is a stable message contract of
+        // mundus-connectors; map it to 403 so callers can tell it apart
+        // from a connector bug.
+        if message.contains("has not declared permission") {
+            (StatusCode::FORBIDDEN, message)
+        } else {
+            internal(message)
+        }
+    })?;
+    Ok(json!({ "result": outcome }))
+}
+
+/// Load, verify and run one installed connector on a blocking thread.
 ///
-/// `expected_version` is the remote-run contract (exact semver match against
-/// the installed manifest); the local run passes `None`. `installer.load`
+/// `expected_version` is the remote-run contract (exact semver match
+/// against the installed manifest); local runs pass `None`. The load
 /// re-verifies the entry sha256 before every run, so a tampered local
 /// package is refused here, and the VM gates every SDK call against the
 /// manifest's declared `permissions` before it reaches the host.
@@ -156,16 +255,9 @@ async fn run_vm(
     host: Arc<MundusCoreHost>,
     id: &str,
     expected_version: Option<&str>,
-    input: Value,
+    input: Option<Value>,
 ) -> Result<Value, String> {
-    // The id is joined onto the install root below; refuse anything that is
-    // not a single safe path component before any path work (the kernel's
-    // parameter matrix enforces the same rule on the wire — defense in
-    // depth, since this runtime is also reachable through local routes).
-    if !valid_connector_id(id) {
-        return Err(format!("invalid connector id: {id:?}"));
-    }
-    let loaded = installer.load(id).map_err(|error| error.to_string())?;
+    let loaded = load_installed(&installer, id)?;
     if let Some(expected) = expected_version {
         let installed = loaded
             .manifest
@@ -181,33 +273,33 @@ async fn run_vm(
     }
     let entry_source = loaded.entry_source.clone();
     let manifest = loaded.manifest.clone();
-    let (tx, mut rx) = mpsc::channel::<HostCall>(8);
-    let forwarder = {
-        let host = Arc::clone(&host);
-        tokio::spawn(async move {
-            while let Some(call) = rx.recv().await {
-                let result = host.call(&call.operation, call.params).await;
-                let _ = call.reply.send(result);
-            }
-        })
-    };
-    // The VM is !Send and confined to its thread: run it on a blocking
-    // thread, bridging SDK calls back to the async host through the channel.
-    let result = tokio::task::spawn_blocking(move || {
+    let handle = tokio::runtime::Handle::current();
+    // The VM is !Send and confined to its thread: create, wire and run it
+    // on this one blocking thread, bridging SDK calls back to the async
+    // host through NodeConnectorHost.
+    tokio::task::spawn_blocking(move || {
         let vm = ConnectorVm::new(VmLimits::default()).map_err(|error| error.to_string())?;
-        let bridge = Arc::new(BridgeHostOps { tx });
-        vm.install_sdk(bridge, &manifest.id, &manifest.permissions)
+        let host = NodeConnectorHost {
+            mundus_core: host,
+            handle,
+        };
+        vm.install_sdk(Arc::new(host), &manifest.id, &manifest.permissions)
             .map_err(|error| error.to_string())?;
-        vm.run_connector_with_input(&entry_source, &input)
+        vm.run_connector(&entry_source, input.as_ref())
             .map_err(|error| error.to_string())
     })
     .await
-    .map_err(|error| format!("connector task failed: {error}"))?;
-    // Wait out the cancelled forwarder so it releases its host clone
-    // before the run returns (hosts are unwrapped at shutdown).
-    forwarder.abort();
-    let _ = forwarder.await;
-    result
+    .map_err(|error| format!("connector task failed: {error}"))?
+}
+
+/// Load an installed connector with the id validated first: the id is
+/// joined onto the install root, so anything that is not a single safe
+/// path component is refused before any path work.
+fn load_installed(installer: &ConnectorInstaller, id: &str) -> Result<LoadedConnector, String> {
+    if !valid_connector_id(id) {
+        return Err(format!("invalid connector id: {id:?}"));
+    }
+    installer.load(id).map_err(|error| error.to_string())
 }
 
 /// The connector id rule shared with the manifest validation and the
@@ -226,3 +318,7 @@ fn valid_connector_id(id: &str) -> bool {
 #[cfg(test)]
 #[path = "connectors_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "connectors_runtime_tests.rs"]
+mod runtime_tests;
