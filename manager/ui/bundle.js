@@ -1,6 +1,6 @@
 import * as rt from "nsh:rt";
 import { append, bindProp, clone, component, element, insert, merge, prop, setup, spread, template, text } from "nsh:rt";
-import { cleanup, effect, mount, nativeComponent, signal, untracked } from "nsh";
+import { Picker, cleanup, effect, mount, nativeComponent, signal, untracked } from "nsh";
 import { currentWindow, titleBar } from "nsh/desktop";
 import { platform } from "os";
 
@@ -3728,20 +3728,199 @@ function PreferencesPage(props) {
 }
 
 //#endregion
+//#region nodesFormat.ts
+/** The paired remotes the local node knows, from the Engine's sync snapshot —
+* the only in-scope source that enumerates them (see the module doc of
+* `pages/nodes.tsx` for why `node.peers` cannot). */
+function remotesOf(state) {
+	const local = state.registry?.localDeviceId ?? "";
+	return (state.sync?.peers ?? []).filter((peer) => peer.id && peer.id !== local);
+}
+/** The node the target sections read: the picked one, else the first paired
+* remote. Pure — the caller passes what the user picked. */
+function effectiveTarget(state, picked) {
+	const remotes = remotesOf(state);
+	if (picked && remotes.some((peer) => peer.id === picked)) return picked;
+	return remotes[0]?.id ?? "";
+}
+/**
+* The local node's control-API reachability, read off the `node.status`
+* answers for the paired remotes: the interpret() messages name the local
+* node when discovery or the loopback call failed, and name the peer when
+* the relay itself failed — so the answers double as the local probe.
+* `unknown` when there is nothing to probe with. The lookup is passed in so
+* this module stays free of machinery imports.
+*/
+function localNodeReachability(state, lookup) {
+	const remotes = remotesOf(state);
+	if (!remotes.length) return "unknown";
+	let sawAnswer = false;
+	let sawLoading = false;
+	for (const peer of remotes) {
+		const answer = lookup("node.status", peer.id);
+		if (!answer) continue;
+		if (answer.state === "loading") {
+			sawLoading = true;
+			continue;
+		}
+		if (answer.state === "timeout") continue;
+		sawAnswer = true;
+		const message = answer.state === "ok" ? "" : answer.message ?? "";
+		if (message.includes("the local node is not running") || message.includes("no reply from the local node")) return "down";
+	}
+	if (sawAnswer) return "up";
+	return sawLoading ? "checking" : "unknown";
+}
+/** A boolean flag of the relayed status payload (`paused`, `running`), or
+* null when no status answer has filed one yet. */
+function statusFlag(answer, flag) {
+	if (answer?.state !== "ok" && answer?.state !== "stale") return null;
+	const value = (answer.data?.status)?.[flag];
+	return typeof value === "boolean" ? value : null;
+}
+function reachLine(reach) {
+	switch (reach) {
+		case "up": return "Отвечает на команды управления";
+		case "down": return "Локальный узел не запущен";
+		case "checking": return "Проверяем…";
+		default: return "Нет связанных узлов для проверки";
+	}
+}
+function dotTone(answer) {
+	if (answer?.state === "ok") return "success";
+	if (answer?.state === "error" || answer?.state === "timeout") return "danger";
+	return "muted";
+}
+/** The relayed `node.status` answer as one line: the peer's own words for a
+* failure (the interpret() messages), its status payload for a success. */
+function statusLine(answer, fallbackName) {
+	if (!answer || answer.state === "loading") return "Опрашиваем узел…";
+	if (answer.state === "ok") return okStatusLine(answer.data, fallbackName);
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return `Нет свежего ответа · прошлый опрос: ${answer.message ?? (answer.data !== void 0 ? okStatusLine(answer.data, fallbackName) : "нет данных")}`;
+}
+function okStatusLine(data, fallbackName) {
+	const status = data?.status;
+	if (!status || typeof status !== "object") return "Ответ получен";
+	return `${status.device_name ?? fallbackName} · ${status.running ? "работает" : "остановлен"}${status.paused === true ? " · на паузе" : ""}${Array.isArray(status.peers) ? ` · видит узлов: ${status.peers.length}` : ""}`;
+}
+/** The remote's own peer list (`node.peers`), as names. */
+function peersLine(answer) {
+	const entries = peerEntries(answer);
+	if (entries === null) return peersStateLine$1(answer);
+	if (!entries.length) return "Список пуст";
+	return `Видит: ${entries.map((entry) => entry.deviceName || entry.deviceId).join(", ")}`;
+}
+function peersStateLine$1(answer) {
+	if (!answer || answer.state === "loading") return "Опрашиваем его список узлов…";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Не ответил за 20 с";
+	if (answer.state === "stale") return answer.message ? `Нет свежего ответа · прошлый опрос: ${answer.message}` : "Нет свежего ответа · показаны данные прошлого опроса";
+	return "Ответ получен";
+}
+/** The `node.peers` answer as entries, or null while it is not readable
+* (loading / error / timeout / unrecognized shape). */
+function peerEntries(answer) {
+	if (!answer) return null;
+	if (answer.state === "loading" || answer.state === "error" || answer.state === "timeout") return null;
+	const data = answer.data;
+	const list = Array.isArray(data) ? data : data?.peers ?? null;
+	if (!Array.isArray(list)) return null;
+	return list.map((entry) => {
+		const peer = entry;
+		return {
+			deviceId: String(peer?.device_id ?? ""),
+			deviceName: String(peer?.device_name ?? ""),
+			platform: String(peer?.platform ?? ""),
+			appVersion: String(peer?.app_version ?? "")
+		};
+	});
+}
+/** The one-line state of a read that is not an ok answer. */
+function diagStateLine(answer) {
+	if (!answer || answer.state === "loading") return "Опрашиваем…";
+	if (answer.state === "ok") return "Ответ получен";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return "Нет свежего ответа · показаны данные прошлого опроса";
+}
+/** The ok wordings of the control commands, shown when their answer lands. */
+const CONTROL_OK = {
+	"node.sync.pause": "Пауза включена · канал управления остаётся живым",
+	"node.sync.resume": "Синхронизация продолжена",
+	"node.policy.set": "Политика сохранена",
+	"node.revoke": "Ожидающее подключение отклонено",
+	"node.device.disable": "Устройство отключено · доступ потерян при переподключении"
+};
+/** A control answer as the feedback line under its button: the interpret()
+* message on failure, the command's ok wording on success. */
+function controlLine(latest) {
+	if (!latest) return "";
+	const { command, answer } = latest;
+	const okLabel = CONTROL_OK[command] ?? "Принято";
+	if (answer.state === "loading") return "Выполняем…";
+	if (answer.state === "ok") return okLabel;
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return `Нет свежего ответа · ${answer.message ?? okLabel}`;
+}
+/** Any JSON answer as label/value rows, defensively: the diag payload shapes
+* are the ops contract's, so nothing here may throw on an unexpected shape. */
+function dataRows(data) {
+	try {
+		if (data === null || data === void 0) return [];
+		if (Array.isArray(data)) return [{
+			label: "Элементов",
+			value: String(data.length)
+		}, ...data.slice(0, 5).map((item, index) => ({
+			label: `#${index + 1}`,
+			value: scalar(item)
+		}))];
+		if (typeof data === "object") return Object.entries(data).map(([label, value]) => ({
+			label,
+			value: scalar(value)
+		}));
+		return [{
+			label: "Значение",
+			value: String(data)
+		}];
+	} catch {
+		return [{
+			label: "Ответ",
+			value: "неизвестный формат"
+		}];
+	}
+}
+function scalar(value) {
+	if (value === null || value === void 0) return "—";
+	if (Array.isArray(value)) return `${value.length} эл.`;
+	if (typeof value === "object") return "объект";
+	return String(value);
+}
+
+//#endregion
 //#region connectorsAsk.ts
 /**
 * The connectors runtime section's asking machinery: `connectors.list`,
 * `connectors.install`, `connectors.run` — the fixed contract the
 * orchestrator published for both workers. The bridge worker owns the
 * dispatch and lands answers in `state.connectorOp` like `nodeOp`
-* ({command, id?, ok, data|error}); until that lands, the calls go nowhere
-* and the section says so honestly (timeouts), exactly like the node ops did
-* before PR #370.
+* ({command, id?, node?, ok, data|error}); until that lands, the calls go
+* nowhere and the section says so honestly (timeouts), exactly like the node
+* ops did before PR #370.
+*
+* A run targets the LOCAL node (`{id, input?}` — a picked file's real
+* content) or, per the conn-bridge2 extension of the same command, a paired
+* REMOTE node (`{id, node, version}` — node set + version required, relayed
+* to `POST /v1/node/connectors/run {node, id, version}` from PR #387; no
+* input and no path ever cross to a remote). The answer envelope may echo
+* the node; the machinery matches it when present and keys the filed answer
+* by command + connector + node either way.
 *
 * Same discipline as `nodesAsk.ts`: one ask in flight (single answer slot,
 * no nonce), arrivals detected against the slot's content at issue time,
-* honest timeout/stale labels. An install ok enqueues its `thenRun` (the
-* «Установить и запустить» chain) and a list refresh.
+* honest timeout/stale labels. An install ok enqueues a list refresh.
 */
 const ASK_TIMEOUT_MS$1 = 2e4;
 const answers$1 = signal({});
@@ -3751,11 +3930,11 @@ let send$1 = null;
 let lastState$1 = null;
 let activeBaseline$1 = "";
 let askTimer$1 = null;
-const keyOf$1 = (command, forId) => `${command}${forId ? ` ${forId}` : ""}`;
-const askKey$1 = (ask) => keyOf$1(ask.command, ask.forId ?? ask.id);
+const keyOf$1 = (command, forId, node) => `${command}${forId ? ` ${forId}` : ""}${node ? `@${node}` : ""}`;
+const askKey$1 = (ask) => keyOf$1(ask.command, ask.forId ?? ask.id, ask.node);
 /** The answer filed for one ask, if any. */
-function connectorAnswerFor(command, forId) {
-	return answers$1()[keyOf$1(command, forId)];
+function connectorAnswerFor(command, forId, node) {
+	return answers$1()[keyOf$1(command, forId, node)];
 }
 /** The ask in flight — the probe answers through it. */
 function activeConnectorAsk() {
@@ -3778,25 +3957,25 @@ function disposeConnectors() {
 function askConnectorList() {
 	enqueue({ command: "connectors.list" });
 }
-/** «Установить и запустить»: install from the server-local dist path, then
-* run with the sample input once the install answers ok. */
-function installAndRun(id, path, input) {
+/** Install (or update) from a server-local dist path; a list refresh follows
+* an ok, so the row's run controls appear once the list answers. */
+function installConnector(id, path) {
 	enqueue({
 		command: "connectors.install",
 		path,
-		forId: id,
-		thenRun: {
-			id,
-			input
-		}
+		forId: id
 	});
 }
-/** Run an already-installed connector with the sample input. */
-function runConnector(id, input) {
+/** Run an installed connector: on the local node with a real input, or on a
+* paired remote by exact id+version (no input, no path — the relay route of
+* PR #387 takes none). */
+function runConnector(id, input, target) {
 	enqueue({
 		command: "connectors.run",
 		id,
 		input,
+		node: target?.node,
+		version: target?.version,
 		forId: id
 	});
 }
@@ -3825,24 +4004,17 @@ function fileArrival$1(state) {
 }
 function slotMatches$1(slot, ask) {
 	if (slot.command !== ask.command) return false;
-	if (ask.command === "connectors.run" && slot.id && ask.id) return slot.id === ask.id;
+	if (ask.command === "connectors.run") {
+		if (slot.id && ask.id && slot.id !== ask.id) return false;
+		if (ask.node && slot.node && slot.node !== ask.node) return false;
+	}
 	return true;
 }
 function enqueueFollowUps(ask) {
-	const next = [];
-	if (ask.command === "connectors.install") {
-		if (ask.thenRun) next.push({
-			command: "connectors.run",
-			id: ask.thenRun.id,
-			input: ask.thenRun.input,
-			forId: ask.thenRun.id
-		});
-		next.push({ command: "connectors.list" });
-	}
-	for (const followUp of next) {
-		if (queue$1().some((queued) => askKey$1(queued) === askKey$1(followUp))) continue;
-		queue$1.set([...queue$1(), followUp]);
-	}
+	if (ask.command !== "connectors.install") return;
+	const followUp = { command: "connectors.list" };
+	if (queue$1().some((queued) => askKey$1(queued) === askKey$1(followUp))) return;
+	queue$1.set([...queue$1(), followUp]);
 }
 function file$1(key, slot) {
 	answers$1.set({
@@ -3908,222 +4080,142 @@ function pump$1() {
 }
 
 //#endregion
-//#region pages/connectorRuntime.tsx
+//#region connectorFiles.ts
 /**
-* The connectors runtime section: per connector of the registry, «Установить
-* и запустить» — install from the server-local dist path (repo-local
-* `connectors/dist/<id>`, built by scripts/build-connectors.mjs, or a
-* user-picked path) and run it with a sample input, showing the result.
+* The file a connector run eats, picked with the system's own picker and read
+* here in the UI — no sample input anywhere: a run either carries a real
+* file's content or does not happen.
 *
-* Honesty labels, per the review and the fixed contract:
-* - execution happens on the LOCAL node in this slice — remote execution
-*   over the P2P mgmt channel is out of it, and no node picker pretends
-*   otherwise;
-* - Huawei Health is export-only (no public API) — labeled on its row;
-* - Hevy's live check needs an API key — the connect dialog says so, and
-*   this row notes that the run uses a sample input, not the live API.
+* The picker sits behind `setConnectorFilePicker` so a headless test (or a
+* probe) substitutes a fake and no native dialog is ever opened off a
+* desktop. The production default is `Picker.pickFiles` from `nsh`.
 *
-* The bridge commands (connectors.list / install / run) and the /v1/connectors
-* routes are the bridge worker's slice; until they land the asks time out
-* and the rows say so. Answers are read from `state.connectorOp` like
-* nodeOp ({command, id?, ok, data|error}); the envelope assumption is
-* isolated in `connectorsAsk.ts`.
+* The input object a run carries is the UI-side half of the connector
+* entry's contract (`main(input)` in the node's QuickJS VM, PR #385): the
+* bridge refuses a non-object input, so a picked file travels under a named
+* key — raw text for a CSV export, the parsed document for a JSON export
+* (a file that does not parse is refused here, honestly, before any ask).
+* The exact key names are listed in `INPUT_KEY` and flagged in the PR for
+* the connectors-runtime worker to match on the entry side.
 */
-/** The sample input a run press executes with, per connector. The routes
-* worker defines how input reaches the entry's `main()`; the shape here is
-* illustrative and labeled as a sample in the UI. */
-const SAMPLE_INPUT = {
-	hevy: {
-		sample: true,
-		workouts: []
-	},
-	"huawei-health": {
-		sample: true,
-		export: []
-	}
+/** The input key a connector's run reads its file under. */
+const INPUT_KEY = {
+	hevy: "csv",
+	"huawei-health": "export"
 };
-/** Connectors with no live API — export-only, labeled as such. */
-const EXPORT_ONLY = /* @__PURE__ */ new Set(["huawei-health"]);
-/** The user-edited dist path per connector; absent means the repo-local
-* default `connectors/dist/<id>`. */
-const pathDrafts = signal({});
-function ConnectorRuntimeSection(props) {
-	const state = () => props.state();
-	initConnectors((ask) => props.onCommand(ask.command, {
-		...ask.id ? { id: ask.id } : {},
-		...ask.path ? { path: ask.path } : {},
-		...ask.input ? { input: ask.input } : {}
-	}));
-	cleanup(() => disposeConnectors());
-	effect(() => {
-		const next = state();
-		untracked(() => {
-			syncConnectors(next);
-			if (!connectorAnswerFor("connectors.list") && !activeConnectorAsk()) askConnectorList();
-		});
-	});
-	const installed = () => installedFrom(connectorAnswerFor("connectors.list"));
-	const listAnswer = () => connectorAnswerFor("connectors.list");
-	return (() => {
-		const __nsh_hv0 = element("view");
-		const __nsh_hv1 = element("text");
-		bindProp(__nsh_hv1, "style", () => ({
-			fontSize: 12,
-			lineHeight: 17,
-			color: props.colors.muted,
-			marginBottom: 8
-		}));
-		const __nsh_hv2 = text("Установка и запуск выполняются на ЛОКАЛЬНОМ узле этой машины — удалённый запуск по P2P в этот срез не входит. Dist собирается командой scripts/build-connectors.mjs.");
-		append(__nsh_hv1, __nsh_hv2);
-		append(__nsh_hv0, __nsh_hv1);
-		insert(__nsh_hv0, component(SectionLabel, {
-			get colors() {
-				return props.colors;
-			},
-			get children() {
-				return "Локальный рантайм коннекторов";
-			}
-		}), __nsh_hv1);
-		insert(__nsh_hv0, component(Card, {
-			get colors() {
-				return props.colors;
-			},
-			get children() {
-				return [() => listAnswer()?.state === "error" ? component(CardRow, {
-					get colors() {
-						return props.colors;
-					},
-					title: "Список установленных",
-					get subtitle() {
-						return listAnswer().message;
-					},
-					get last() {
-						return props.connectors.length === 0;
-					}
-				}) : null, () => props.connectors.map((connector, index, all) => component(ConnectorRuntimeRow, {
-					get key() {
-						return connector.id;
-					},
-					get colors() {
-						return props.colors;
-					},
-					get id() {
-						return connector.id;
-					},
-					get name() {
-						return connector.name;
-					},
-					get installed() {
-						return installed()[connector.id];
-					},
-					get last() {
-						return index === all.length - 1;
-					}
-				}))];
-			}
-		}));
-		return __nsh_hv0;
-	})();
+/** Connectors whose picked file is a JSON document, parsed here. */
+const JSON_FILE = /* @__PURE__ */ new Set(["huawei-health"]);
+/** Whether the connector's picked file is a JSON document. */
+function isJsonFile(id) {
+	return JSON_FILE.has(id);
 }
-/** The installed map (id → version) from the `connectors.list` answer,
-* defensively: `{connectors: […]}` or a bare array. */
-function installedFrom(answer) {
-	if (!answer || answer.state !== "ok" && answer.state !== "stale") return {};
-	const data = answer.data;
-	const list = Array.isArray(data) ? data : data?.connectors;
-	if (!Array.isArray(list)) return {};
-	const out = {};
-	for (const entry of list) {
-		const item = entry;
-		if (item && typeof item.id === "string") out[item.id] = String(item.version ?? "");
+const systemPick = async (filters) => {
+	const first = (await Picker.pickFiles({
+		filters,
+		multiple: false
+	}))[0];
+	if (!first) return null;
+	if (first.status !== "read" || !first.file) throw new Error(`Файл «${first.name}» слишком большой — выберите файл поменьше`);
+	return {
+		name: first.name,
+		text: await first.file.text()
+	};
+};
+let impl = systemPick;
+/** Open the system's picker for one file of the connector's kind. */
+function pickConnectorFile(id) {
+	return impl(JSON_FILE.has(id) ? [{
+		name: "JSON",
+		extensions: ["json"]
+	}] : [{
+		name: "CSV",
+		extensions: ["csv"]
+	}]);
+}
+/** The run input a picked file becomes for `id`: the parsed document for a
+* JSON export, the raw text otherwise. A JSON file that does not parse is
+* refused with an honest message — no ask goes out. */
+function fileInput(id, picked) {
+	const key = INPUT_KEY[id] ?? "content";
+	if (JSON_FILE.has(id)) try {
+		return {
+			ok: true,
+			input: {
+				fileName: picked.name,
+				[key]: JSON.parse(picked.text)
+			}
+		};
+	} catch {
+		return {
+			ok: false,
+			error: `Файл «${picked.name}» не разобрался как JSON — проверьте, что это файл экспорта`
+		};
 	}
-	return out;
-}
-function ConnectorRuntimeRow(props) {
-	const colors = props.colors;
-	const id = () => props.id;
-	const path = () => pathDrafts()[id()] ?? `connectors/dist/${id()}`;
-	const installAns = () => connectorAnswerFor("connectors.install", id());
-	const runAns = () => connectorAnswerFor("connectors.run", id());
-	const busy = () => activeConnectorAsk() !== null || installAns()?.state === "loading" || runAns()?.state === "loading";
-	const press = () => {
-		const input = SAMPLE_INPUT[id()] ?? { sample: true };
-		if (props.installed) runConnector(id(), input);
-		else installAndRun(id(), path(), input);
+	return {
+		ok: true,
+		input: {
+			fileName: picked.name,
+			[key]: picked.text
+		}
 	};
-	const subtitle = () => {
+}
+
+//#endregion
+//#region connectorsFormat.ts
+/** The import counts a connector's result may carry, at the top level or one
+* level nested (`summary`, `counts`, `stats`, `payload`, `result`). */
+const COUNT_KEYS = [
+	"imported",
+	"updated",
+	"skipped"
+];
+const NEST_KEYS = [
+	"summary",
+	"counts",
+	"stats",
+	"payload",
+	"result"
+];
+/** The counts inside a run answer's data, when it carries any. */
+function countsOf(data) {
+	const found = {};
+	let any = false;
+	const read = (value) => {
+		if (!value || typeof value !== "object") return;
+		const object = value;
+		for (const key of COUNT_KEYS) {
+			const number = object[key];
+			if (typeof number === "number" && found[key] === void 0) {
+				found[key] = number;
+				any = true;
+			}
+		}
+		for (const nest of NEST_KEYS) read(object[nest]);
+	};
+	read(data);
+	return any ? found : null;
+}
+/** The result line of a run answer: the counts when present, else the raw
+* result JSON, shortened. */
+function runLine(answer) {
+	if (answer.state === "loading") return "Запускаем…";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	if (answer.state === "stale") return `Нет свежего ответа · ${answer.message ?? "запуск"}`;
+	const data = answer.data;
+	if (data && typeof data === "object" && data.ok === false) return String(data.error ?? "запуск отклонён");
+	const counts = countsOf(data);
+	if (counts) {
 		const parts = [];
-		if (props.installed) parts.push(`Установлен · v${props.installed}`);
-		else parts.push("Не установлен");
-		if (EXPORT_ONLY.has(id())) parts.push("только экспорт — живого API нет");
-		else if (!props.installed) parts.push("живая проверка требует API-ключ");
-		return parts.join(" · ");
-	};
-	return [
-		component(CardRow, {
-			colors,
-			get title() {
-				return props.name;
-			},
-			get subtitle() {
-				return subtitle();
-			},
-			last: false,
-			get right() {
-				return component(PillButton, {
-					colors,
-					tone: "accent",
-					get label() {
-						return props.installed ? "Запустить" : "Установить и запустить";
-					},
-					get disabled() {
-						return busy();
-					},
-					onPress: press
-				});
-			}
-		}),
-		() => props.installed ? null : component(CardRow, {
-			colors,
-			title: "Путь dist",
-			last: false,
-			get right() {
-				return (() => {
-					const __nsh_hv3 = element("input");
-					bindProp(__nsh_hv3, "value", () => path());
-					prop(__nsh_hv3, "onChange", (event) => pathDrafts.set({
-						...pathDrafts(),
-						[id()]: typeof event === "string" ? event : event.value ?? ""
-					}));
-					bindProp(__nsh_hv3, "placeholder", () => `connectors/dist/${id()}`);
-					bindProp(__nsh_hv3, "accessibilityLabel", () => `Путь dist ${props.name}`);
-					prop(__nsh_hv3, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
-					bindProp(__nsh_hv3, "style", () => ({
-						backgroundColor: colors.input ?? colors.raised,
-						color: colors.foreground,
-						width: 220
-					}));
-					return __nsh_hv3;
-				})();
-			}
-		}),
-		component(CardRow, {
-			colors,
-			title: "Результат",
-			get subtitle() {
-				return resultLine(installAns(), runAns()) || "Запуск с примером ввода";
-			},
-			get last() {
-				return props.last;
-			}
-		})
-	];
+		if (counts.imported !== void 0) parts.push(`Импортировано: ${counts.imported}`);
+		if (counts.updated !== void 0) parts.push(`Обновлено: ${counts.updated}`);
+		if (counts.skipped !== void 0) parts.push(`Пропущено: ${counts.skipped}`);
+		if (parts.length) return parts.join(" · ");
+	}
+	if (data && typeof data === "object" && data.result !== void 0) return `Результат: ${shortJson(data.result)}`;
+	return `Результат: ${shortJson(answer.data)}`;
 }
-function resultLine(installAns, runAns) {
-	if (runAns) return runLine(runAns);
-	if (installAns) return installLine(installAns);
-	return "";
-}
+/** The line of an install answer. */
 function installLine(answer) {
 	if (answer.state === "loading") return "Устанавливаем…";
 	if (answer.state === "error") return answer.message;
@@ -4136,18 +4228,6 @@ function installLine(answer) {
 	}
 	return "Установлен";
 }
-function runLine(answer) {
-	if (answer.state === "loading") return "Запускаем…";
-	if (answer.state === "error") return answer.message;
-	if (answer.state === "timeout") return "Узел не ответил за 20 с";
-	if (answer.state === "stale") return `Нет свежего ответа · ${answer.message ?? "запуск"}`;
-	const data = answer.data;
-	if (data && typeof data === "object") {
-		if (data.ok === false) return String(data.error ?? "запуск отклонён");
-		if (data.result !== void 0) return `Результат: ${shortJson(data.result)}`;
-	}
-	return `Результат: ${shortJson(answer.data)}`;
-}
 function shortJson(value) {
 	try {
 		const text = JSON.stringify(value) ?? String(value);
@@ -4158,14 +4238,280 @@ function shortJson(value) {
 }
 
 //#endregion
-//#region assets/connectors/hevy.png
-var hevy_default = {
-	url: "asset:/assets/connectors/hevy.png",
-	size: {
-		width: 128,
-		height: 128
-	}
-};
+//#region pages/connectorRun.tsx
+/**
+* The run controls of one connector card, split from the section shell to
+* keep every file small: the node pills, the LOCAL import rows (a real
+* picked export file — never a sample), the REMOTE activation rows (id +
+* exact version only — no input, no path, no code crosses to a remote node),
+* and the result row that shows the run's real answer.
+*
+* Honesty labels, per the review:
+* - local vs remote execution is named on every row;
+* - a remote run says the package comes from the target's OWN store and that
+*   file input is not supported on a remote run in this slice (PR #387);
+* - a bad export file is refused here with its own words, before any ask;
+* - Hevy's API-key state is shown as it is — without a key the live check is
+*   impossible, and the CSV import says it does not need one.
+*
+* All reactive reads stand in the returned JSX (nsh bodies run once).
+*/
+/** The node each connector card runs on: `""` is the local node, else a
+* paired remote's device id. */
+const nodePick = signal({});
+/** The file picked per connector, and the honest refusal of a bad one. */
+const pickedFiles = signal({});
+const pickErrors = signal({});
+/** The version draft per connector (a remote activation); absent means the
+* prefill — the version the local list reported. */
+const versionDrafts = signal({});
+/** The node pills of one card: the local node and every paired remote. */
+function NodePills(props) {
+	const picked = () => nodePick()[props.id] ?? "";
+	const pick = (node) => nodePick.set({
+		...nodePick(),
+		[props.id]: node
+	});
+	return (() => {
+		const __nsh_hv0 = element("view");
+		prop(__nsh_hv0, "class", "flex-row");
+		prop(__nsh_hv0, "style", { gap: 6 });
+		insert(__nsh_hv0, [component(PillButton, {
+			get colors() {
+				return props.colors;
+			},
+			get tone() {
+				return picked() === "" ? "accent" : "neutral";
+			},
+			label: "Этот ПК",
+			onPress: () => pick("")
+		}), () => props.remotes.map((remote) => component(PillButton, {
+			get key() {
+				return remote.id;
+			},
+			get colors() {
+				return props.colors;
+			},
+			get tone() {
+				return picked() === remote.id ? "accent" : "neutral";
+			},
+			get label() {
+				return remote.name;
+			},
+			onPress: () => pick(remote.id)
+		}))]);
+		return __nsh_hv0;
+	})();
+}
+/** The local run controls of an installed connector: pick the real export
+* file, import it, see the real result. Repeat import works — the button
+* stays live after an answer and re-runs with the same or a newly picked
+* file; what keeps duplicates out is the connector's own state, not the UI. */
+function LocalImportRows(props) {
+	const colors = props.colors;
+	const id = () => props.id;
+	const picked = () => pickedFiles()[id()];
+	const error = () => pickErrors()[id()] ?? "";
+	const runAns = () => connectorAnswerFor("connectors.run", id(), "");
+	const busy = () => activeConnectorAsk() !== null || runAns()?.state === "loading";
+	const json = () => isJsonFile(id());
+	const pick = async () => {
+		try {
+			const file = await pickConnectorFile(id());
+			if (!file) return;
+			const built = fileInput(id(), file);
+			if (!built.ok) {
+				pickErrors.set({
+					...pickErrors(),
+					[id()]: built.error
+				});
+				return;
+			}
+			pickedFiles.set({
+				...pickedFiles(),
+				[id()]: file
+			});
+			pickErrors.set({
+				...pickErrors(),
+				[id()]: ""
+			});
+		} catch (cause) {
+			pickErrors.set({
+				...pickErrors(),
+				[id()]: cause instanceof Error ? cause.message : String(cause)
+			});
+		}
+	};
+	const importFile = () => {
+		const file = picked();
+		if (!file) return;
+		const built = fileInput(id(), file);
+		if (!built.ok) {
+			pickErrors.set({
+				...pickErrors(),
+				[id()]: built.error
+			});
+			return;
+		}
+		runConnector(id(), built.input);
+	};
+	return [
+		component(CardRow, {
+			colors,
+			get title() {
+				return json() ? "JSON-экспорт" : "CSV-экспорт";
+			},
+			get subtitle() {
+				return json() ? "файл экспорта Huawei Health (из ZIP выгрузки данных)" : "файл CSV-экспорта из Hevy";
+			},
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "neutral",
+					get label() {
+						return json() ? "Выбрать JSON" : "Выбрать CSV";
+					},
+					get disabled() {
+						return busy();
+					},
+					onPress: pick
+				});
+			}
+		}),
+		() => error() ? component(CardRow, {
+			colors,
+			title: "Файл не принят",
+			get subtitle() {
+				return error();
+			},
+			last: false
+		}) : null,
+		() => props.hasApiKey ? component(CardRow, {
+			colors,
+			title: "API-ключ",
+			get subtitle() {
+				return props.keyConnected ? "сохранён — живая проверка доступна в диалоге подключения" : "не задан — живая проверка невозможна; импорт файла ключа не требует";
+			},
+			last: false
+		}) : null,
+		component(CardRow, {
+			colors,
+			title: "Импорт на этот компьютер",
+			get subtitle() {
+				return picked() ? `Файл: ${picked().name}` : "сначала выберите файл";
+			},
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "accent",
+					label: "Импортировать",
+					get disabled() {
+						return busy() || !picked();
+					},
+					onPress: importFile
+				});
+			}
+		})
+	];
+}
+/** The remote run controls: the exact version the target node must have
+* installed, and «Активировать» — which relays id+version only. */
+function RemoteActivateRows(props) {
+	const colors = props.colors;
+	const id = () => props.id;
+	const version = () => versionDrafts()[id()] ?? props.installed ?? "";
+	const runAns = () => connectorAnswerFor("connectors.run", id(), props.node);
+	const busy = () => activeConnectorAsk() !== null || runAns()?.state === "loading";
+	const activate = () => {
+		const exact = version().trim();
+		if (!exact) return;
+		runConnector(id(), void 0, {
+			node: props.node,
+			version: exact
+		});
+	};
+	return [
+		component(CardRow, {
+			colors,
+			get title() {
+				return `Запуск на узле «${props.nodeName}»`;
+			},
+			subtitle: "Пакет берётся из собственного хранилища узла, версия должна совпасть точно; код, пути и файлы не передаются. Ввод файла удалённый запуск в этот срез не входит.",
+			last: false
+		}),
+		component(CardRow, {
+			colors,
+			title: "Версия пакета",
+			get subtitle() {
+				return version().trim() ? void 0 : "укажите точную версию, установленную на узле";
+			},
+			last: false,
+			get right() {
+				return (() => {
+					const __nsh_hv1 = element("input");
+					bindProp(__nsh_hv1, "value", () => version());
+					prop(__nsh_hv1, "onChange", (event) => versionDrafts.set({
+						...versionDrafts(),
+						[id()]: typeof event === "string" ? event : event.value ?? ""
+					}));
+					prop(__nsh_hv1, "placeholder", "1.0.0");
+					bindProp(__nsh_hv1, "accessibilityLabel", () => `Версия ${props.name}`);
+					prop(__nsh_hv1, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
+					bindProp(__nsh_hv1, "style", () => ({
+						backgroundColor: colors.input ?? colors.raised,
+						color: colors.foreground,
+						width: 120
+					}));
+					return __nsh_hv1;
+				})();
+			}
+		}),
+		component(CardRow, {
+			colors,
+			title: "Активация на узле",
+			subtitle: "запуск по id и точной версии (relay маршрут PR #387)",
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "accent",
+					label: "Активировать",
+					get disabled() {
+						return busy() || !version().trim();
+					},
+					onPress: activate
+				});
+			}
+		})
+	];
+}
+/** The result row of one card: the run answer of the selected node, else the
+* install answer, else an honest «nothing yet». */
+function ResultRow(props) {
+	const runAns = () => connectorAnswerFor("connectors.run", props.id, props.node);
+	const installAns = () => connectorAnswerFor("connectors.install", props.id);
+	const line = () => {
+		const run = runAns();
+		if (run) return runLine(run);
+		const install = installAns();
+		if (install) return installLine(install);
+		return "";
+	};
+	return component(CardRow, {
+		get colors() {
+			return props.colors;
+		},
+		title: "Результат",
+		get subtitle() {
+			return line() || "ещё не запускали";
+		},
+		get last() {
+			return props.last;
+		}
+	});
+}
 
 //#endregion
 //#region ../../connectors/registry.json
@@ -4212,6 +4558,297 @@ var connectors = [{
 		"run": "node connectors/huawei-health/cli.mjs --export <файл>"
 	}]
 }];
+
+//#endregion
+//#region pages/connectorRuntime.tsx
+/** Which registry connectors carry an API-key connection — the flag the rows
+* label honestly (a live check needs the key; a file import does not). A
+* connector without one is export-only. */
+const HAS_API_KEY = new Set(connectors.filter((entry) => (entry.connection ?? []).some((way) => way.type === "api")).map((entry) => entry.id));
+/**
+* The connectors runtime section: per connector of the registry, pick the
+* NODE the run happens on — this computer, or a paired remote — and activate.
+*
+* - LOCAL: the run carries a REAL picked export file (Hevy CSV, Huawei Health
+*   JSON) as the input object; the result row shows the answer's real counts.
+*   No sample input exists anywhere in this section. A connector not yet
+*   installed locally installs from a server-local dist path (the repo-local
+*   `connectors/dist/<id>` built by scripts/build-connectors.mjs, or a
+*   clearly labeled dev path).
+* - REMOTE: «Активировать» relays id + exact version only — the target runs
+*   the package from its OWN store (PR #387 relay route); no input, no path,
+*   no code crosses to a remote node, and the rows say so.
+*
+* The bridge commands (connectors.list / install / run, the run extended with
+* {node, version} by conn-bridge2) and the /v1/connectors + /v1/node routes
+* are the bridge and routes workers' slices; until they land the asks time
+* out and the rows say so. Answers are read from `state.connectorOp` like
+* nodeOp ({command, id?, node?, ok, data|error}); the envelope assumption is
+* isolated in `connectorsAsk.ts`.
+*/
+/** The user-edited dist path per connector; absent means the repo-local
+* default `connectors/dist/<id>`. */
+const pathDrafts = signal({});
+function ConnectorRuntimeSection(props) {
+	const state = () => props.state();
+	initConnectors((ask) => props.onCommand(ask.command, {
+		...ask.id ? { id: ask.id } : {},
+		...ask.path ? { path: ask.path } : {},
+		...ask.input ? { input: ask.input } : {},
+		...ask.node ? { node: ask.node } : {},
+		...ask.version ? { version: ask.version } : {}
+	}));
+	cleanup(() => disposeConnectors());
+	effect(() => {
+		const next = state();
+		untracked(() => {
+			syncConnectors(next);
+			if (!connectorAnswerFor("connectors.list") && !activeConnectorAsk()) askConnectorList();
+		});
+	});
+	const installed = () => installedFrom(connectorAnswerFor("connectors.list"));
+	const listAnswer = () => connectorAnswerFor("connectors.list");
+	const remotes = () => remotesOf(state());
+	return (() => {
+		const __nsh_hv0 = element("view");
+		const __nsh_hv1 = element("text");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: 12,
+			lineHeight: 17,
+			color: props.colors.muted,
+			marginBottom: 8
+		}));
+		const __nsh_hv2 = text("Запуск выполняется на выбранном узле: на ЭТОМ компьютере — с реальным файлом экспорта, на сопряжённом узле — по id и точной версии из его собственного хранилища; код, пути и файлы на удалённый узел не передаются.");
+		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv0, __nsh_hv1);
+		insert(__nsh_hv0, component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return "Рантайм коннекторов";
+			}
+		}), __nsh_hv1);
+		insert(__nsh_hv0, component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return [() => listAnswer()?.state === "error" ? component(CardRow, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Список установленных",
+					get subtitle() {
+						return listAnswer().message;
+					},
+					get last() {
+						return props.connectors.length === 0;
+					}
+				}) : null, () => props.connectors.map((connector, index, all) => component(ConnectorCard, {
+					get key() {
+						return connector.id;
+					},
+					get colors() {
+						return props.colors;
+					},
+					get id() {
+						return connector.id;
+					},
+					get name() {
+						return connector.name;
+					},
+					get hasApiKey() {
+						return HAS_API_KEY.has(connector.id);
+					},
+					get installed() {
+						return installed()[connector.id];
+					},
+					get remotes() {
+						return remotes();
+					},
+					get keyConnected() {
+						return state().connectors?.[connector.id]?.connected === true;
+					},
+					get last() {
+						return index === all.length - 1;
+					}
+				}))];
+			}
+		}));
+		return __nsh_hv0;
+	})();
+}
+/** The installed map (id → version) from the `connectors.list` answer,
+* defensively: `{connectors: […]}` or a bare array. */
+function installedFrom(answer) {
+	if (!answer || answer.state !== "ok" && answer.state !== "stale") return {};
+	const data = answer.data;
+	const list = Array.isArray(data) ? data : data?.connectors;
+	if (!Array.isArray(list)) return {};
+	const out = {};
+	for (const entry of list) {
+		const item = entry;
+		if (item && typeof item.id === "string") out[item.id] = String(item.version ?? "");
+	}
+	return out;
+}
+function ConnectorCard(props) {
+	const colors = props.colors;
+	const node = () => nodePick()[props.id] ?? "";
+	const remote = () => props.remotes.find((entry) => entry.id === node());
+	const subtitle = () => {
+		const parts = [];
+		if (props.installed) parts.push(`Установлен · v${props.installed}`);
+		else parts.push("Не установлен");
+		if (!props.hasApiKey) parts.push("только экспорт — живого API нет");
+		return parts.join(" · ");
+	};
+	return [
+		component(CardRow, {
+			colors,
+			get title() {
+				return props.name;
+			},
+			get subtitle() {
+				return subtitle();
+			},
+			last: false
+		}),
+		component(CardRow, {
+			colors,
+			title: "Узел запуска",
+			get subtitle() {
+				return props.remotes.length ? void 0 : "нет сопряжённых узлов — доступен только локальный запуск";
+			},
+			last: false,
+			get right() {
+				return component(NodePills, {
+					colors,
+					get id() {
+						return props.id;
+					},
+					get remotes() {
+						return props.remotes;
+					}
+				});
+			}
+		}),
+		() => node() === "" ? props.installed ? component(LocalImportRows, {
+			colors,
+			get id() {
+				return props.id;
+			},
+			get name() {
+				return props.name;
+			},
+			get hasApiKey() {
+				return props.hasApiKey;
+			},
+			get keyConnected() {
+				return props.keyConnected;
+			}
+		}) : component(InstallRows, {
+			colors,
+			get id() {
+				return props.id;
+			},
+			get name() {
+				return props.name;
+			}
+		}) : component(RemoteActivateRows, {
+			colors,
+			get id() {
+				return props.id;
+			},
+			get name() {
+				return props.name;
+			},
+			get node() {
+				return node();
+			},
+			get nodeName() {
+				return remote()?.name ?? node();
+			},
+			get installed() {
+				return props.installed;
+			}
+		}),
+		component(ResultRow, {
+			colors,
+			get id() {
+				return props.id;
+			},
+			get node() {
+				return node();
+			},
+			get last() {
+				return props.last;
+			}
+		})
+	];
+}
+/** The local install controls of a connector the node does not have yet: a
+* server-local dist path, clearly labeled as this machine's own. */
+function InstallRows(props) {
+	const colors = props.colors;
+	const id = () => props.id;
+	const path = () => pathDrafts()[id()] ?? `connectors/dist/${id()}`;
+	const installAns = () => connectorAnswerFor("connectors.install", id());
+	const busy = () => activeConnectorAsk() !== null || installAns()?.state === "loading";
+	const install = () => installConnector(id(), path().trim());
+	return [component(CardRow, {
+		colors,
+		title: "Путь dist",
+		subtitle: "на ЭТОЙ машине: официальную сборку делает scripts/build-connectors.mjs в connectors/dist/<id>; путь правится для локального dev-пакета",
+		last: false,
+		get right() {
+			return (() => {
+				const __nsh_hv3 = element("input");
+				bindProp(__nsh_hv3, "value", () => path());
+				prop(__nsh_hv3, "onChange", (event) => pathDrafts.set({
+					...pathDrafts(),
+					[id()]: typeof event === "string" ? event : event.value ?? ""
+				}));
+				bindProp(__nsh_hv3, "placeholder", () => `connectors/dist/${id()}`);
+				bindProp(__nsh_hv3, "accessibilityLabel", () => `Путь dist ${props.name}`);
+				prop(__nsh_hv3, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
+				bindProp(__nsh_hv3, "style", () => ({
+					backgroundColor: colors.input ?? colors.raised,
+					color: colors.foreground,
+					width: 220
+				}));
+				return __nsh_hv3;
+			})();
+		}
+	}), component(CardRow, {
+		colors,
+		title: "Установка на этот компьютер",
+		subtitle: "на удалённый узел установка в этот срез не входит",
+		last: false,
+		get right() {
+			return component(PillButton, {
+				colors,
+				tone: "accent",
+				label: "Установить",
+				get disabled() {
+					return busy() || !path().trim();
+				},
+				onPress: install
+			});
+		}
+	})];
+}
+
+//#endregion
+//#region assets/connectors/hevy.png
+var hevy_default = {
+	url: "asset:/assets/connectors/hevy.png",
+	size: {
+		width: 128,
+		height: 128
+	}
+};
 
 //#endregion
 //#region pages/connectors.tsx
@@ -5324,178 +5961,6 @@ function StoragePage(props) {
 			}) : null];
 		}
 	});
-}
-
-//#endregion
-//#region nodesFormat.ts
-/** The paired remotes the local node knows, from the Engine's sync snapshot —
-* the only in-scope source that enumerates them (see the module doc of
-* `pages/nodes.tsx` for why `node.peers` cannot). */
-function remotesOf(state) {
-	const local = state.registry?.localDeviceId ?? "";
-	return (state.sync?.peers ?? []).filter((peer) => peer.id && peer.id !== local);
-}
-/** The node the target sections read: the picked one, else the first paired
-* remote. Pure — the caller passes what the user picked. */
-function effectiveTarget(state, picked) {
-	const remotes = remotesOf(state);
-	if (picked && remotes.some((peer) => peer.id === picked)) return picked;
-	return remotes[0]?.id ?? "";
-}
-/**
-* The local node's control-API reachability, read off the `node.status`
-* answers for the paired remotes: the interpret() messages name the local
-* node when discovery or the loopback call failed, and name the peer when
-* the relay itself failed — so the answers double as the local probe.
-* `unknown` when there is nothing to probe with. The lookup is passed in so
-* this module stays free of machinery imports.
-*/
-function localNodeReachability(state, lookup) {
-	const remotes = remotesOf(state);
-	if (!remotes.length) return "unknown";
-	let sawAnswer = false;
-	let sawLoading = false;
-	for (const peer of remotes) {
-		const answer = lookup("node.status", peer.id);
-		if (!answer) continue;
-		if (answer.state === "loading") {
-			sawLoading = true;
-			continue;
-		}
-		if (answer.state === "timeout") continue;
-		sawAnswer = true;
-		const message = answer.state === "ok" ? "" : answer.message ?? "";
-		if (message.includes("the local node is not running") || message.includes("no reply from the local node")) return "down";
-	}
-	if (sawAnswer) return "up";
-	return sawLoading ? "checking" : "unknown";
-}
-/** A boolean flag of the relayed status payload (`paused`, `running`), or
-* null when no status answer has filed one yet. */
-function statusFlag(answer, flag) {
-	if (answer?.state !== "ok" && answer?.state !== "stale") return null;
-	const value = (answer.data?.status)?.[flag];
-	return typeof value === "boolean" ? value : null;
-}
-function reachLine(reach) {
-	switch (reach) {
-		case "up": return "Отвечает на команды управления";
-		case "down": return "Локальный узел не запущен";
-		case "checking": return "Проверяем…";
-		default: return "Нет связанных узлов для проверки";
-	}
-}
-function dotTone(answer) {
-	if (answer?.state === "ok") return "success";
-	if (answer?.state === "error" || answer?.state === "timeout") return "danger";
-	return "muted";
-}
-/** The relayed `node.status` answer as one line: the peer's own words for a
-* failure (the interpret() messages), its status payload for a success. */
-function statusLine(answer, fallbackName) {
-	if (!answer || answer.state === "loading") return "Опрашиваем узел…";
-	if (answer.state === "ok") return okStatusLine(answer.data, fallbackName);
-	if (answer.state === "error") return answer.message;
-	if (answer.state === "timeout") return "Узел не ответил за 20 с";
-	return `Нет свежего ответа · прошлый опрос: ${answer.message ?? (answer.data !== void 0 ? okStatusLine(answer.data, fallbackName) : "нет данных")}`;
-}
-function okStatusLine(data, fallbackName) {
-	const status = data?.status;
-	if (!status || typeof status !== "object") return "Ответ получен";
-	return `${status.device_name ?? fallbackName} · ${status.running ? "работает" : "остановлен"}${status.paused === true ? " · на паузе" : ""}${Array.isArray(status.peers) ? ` · видит узлов: ${status.peers.length}` : ""}`;
-}
-/** The remote's own peer list (`node.peers`), as names. */
-function peersLine(answer) {
-	const entries = peerEntries(answer);
-	if (entries === null) return peersStateLine$1(answer);
-	if (!entries.length) return "Список пуст";
-	return `Видит: ${entries.map((entry) => entry.deviceName || entry.deviceId).join(", ")}`;
-}
-function peersStateLine$1(answer) {
-	if (!answer || answer.state === "loading") return "Опрашиваем его список узлов…";
-	if (answer.state === "error") return answer.message;
-	if (answer.state === "timeout") return "Не ответил за 20 с";
-	if (answer.state === "stale") return answer.message ? `Нет свежего ответа · прошлый опрос: ${answer.message}` : "Нет свежего ответа · показаны данные прошлого опроса";
-	return "Ответ получен";
-}
-/** The `node.peers` answer as entries, or null while it is not readable
-* (loading / error / timeout / unrecognized shape). */
-function peerEntries(answer) {
-	if (!answer) return null;
-	if (answer.state === "loading" || answer.state === "error" || answer.state === "timeout") return null;
-	const data = answer.data;
-	const list = Array.isArray(data) ? data : data?.peers ?? null;
-	if (!Array.isArray(list)) return null;
-	return list.map((entry) => {
-		const peer = entry;
-		return {
-			deviceId: String(peer?.device_id ?? ""),
-			deviceName: String(peer?.device_name ?? ""),
-			platform: String(peer?.platform ?? ""),
-			appVersion: String(peer?.app_version ?? "")
-		};
-	});
-}
-/** The one-line state of a read that is not an ok answer. */
-function diagStateLine(answer) {
-	if (!answer || answer.state === "loading") return "Опрашиваем…";
-	if (answer.state === "ok") return "Ответ получен";
-	if (answer.state === "error") return answer.message;
-	if (answer.state === "timeout") return "Узел не ответил за 20 с";
-	return "Нет свежего ответа · показаны данные прошлого опроса";
-}
-/** The ok wordings of the control commands, shown when their answer lands. */
-const CONTROL_OK = {
-	"node.sync.pause": "Пауза включена · канал управления остаётся живым",
-	"node.sync.resume": "Синхронизация продолжена",
-	"node.policy.set": "Политика сохранена",
-	"node.revoke": "Ожидающее подключение отклонено",
-	"node.device.disable": "Устройство отключено · доступ потерян при переподключении"
-};
-/** A control answer as the feedback line under its button: the interpret()
-* message on failure, the command's ok wording on success. */
-function controlLine(latest) {
-	if (!latest) return "";
-	const { command, answer } = latest;
-	const okLabel = CONTROL_OK[command] ?? "Принято";
-	if (answer.state === "loading") return "Выполняем…";
-	if (answer.state === "ok") return okLabel;
-	if (answer.state === "error") return answer.message;
-	if (answer.state === "timeout") return "Узел не ответил за 20 с";
-	return `Нет свежего ответа · ${answer.message ?? okLabel}`;
-}
-/** Any JSON answer as label/value rows, defensively: the diag payload shapes
-* are the ops contract's, so nothing here may throw on an unexpected shape. */
-function dataRows(data) {
-	try {
-		if (data === null || data === void 0) return [];
-		if (Array.isArray(data)) return [{
-			label: "Элементов",
-			value: String(data.length)
-		}, ...data.slice(0, 5).map((item, index) => ({
-			label: `#${index + 1}`,
-			value: scalar(item)
-		}))];
-		if (typeof data === "object") return Object.entries(data).map(([label, value]) => ({
-			label,
-			value: scalar(value)
-		}));
-		return [{
-			label: "Значение",
-			value: String(data)
-		}];
-	} catch {
-		return [{
-			label: "Ответ",
-			value: "неизвестный формат"
-		}];
-	}
-}
-function scalar(value) {
-	if (value === null || value === void 0) return "—";
-	if (Array.isArray(value)) return `${value.length} эл.`;
-	if (typeof value === "object") return "объект";
-	return String(value);
 }
 
 //#endregion

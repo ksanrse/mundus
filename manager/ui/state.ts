@@ -161,12 +161,14 @@ export type NodeOpAnswer = {
 };
 
 /** The last `connectors.*` answer, landed by the bridge in `connectorOp`
- * like `nodeOp` ({command, id?, ok, data|error}) — the fixed contract the
- * connectors runtime section builds against; the bridge worker's slice
- * owns the dispatch. */
+ * like `nodeOp` ({command, id?, node?, ok, data|error}) — the fixed contract
+ * the connectors runtime section builds against; the bridge worker's slice
+ * owns the dispatch. `node` echoes the target of a remote run when the
+ * bridge carries it (the conn-bridge2 extension). */
 export type ConnectorOpAnswer = {
   command: string;
   id?: string;
+  node?: string;
   ok: boolean;
   data?: unknown;
   error?: string;
