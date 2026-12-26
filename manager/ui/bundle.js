@@ -1,5 +1,5 @@
 import * as rt from "nsh:rt";
-import { append, bindProp, clone, component, element, insert, prop, setup, spread, template, text } from "nsh:rt";
+import { append, bindProp, clone, component, element, insert, merge, prop, setup, spread, template, text } from "nsh:rt";
 import { cleanup, effect, mount, nativeComponent, signal, untracked } from "nsh";
 import { currentWindow, titleBar } from "nsh/desktop";
 import { platform } from "os";
@@ -3728,6 +3728,436 @@ function PreferencesPage(props) {
 }
 
 //#endregion
+//#region connectorsAsk.ts
+/**
+* The connectors runtime section's asking machinery: `connectors.list`,
+* `connectors.install`, `connectors.run` — the fixed contract the
+* orchestrator published for both workers. The bridge worker owns the
+* dispatch and lands answers in `state.connectorOp` like `nodeOp`
+* ({command, id?, ok, data|error}); until that lands, the calls go nowhere
+* and the section says so honestly (timeouts), exactly like the node ops did
+* before PR #370.
+*
+* Same discipline as `nodesAsk.ts`: one ask in flight (single answer slot,
+* no nonce), arrivals detected against the slot's content at issue time,
+* honest timeout/stale labels. An install ok enqueues its `thenRun` (the
+* «Установить и запустить» chain) and a list refresh.
+*/
+const ASK_TIMEOUT_MS$1 = 2e4;
+const answers$1 = signal({});
+const queue$1 = signal([]);
+const active$1 = signal(null);
+let send$1 = null;
+let lastState$1 = null;
+let activeBaseline$1 = "";
+let askTimer$1 = null;
+const keyOf$1 = (command, forId) => `${command}${forId ? ` ${forId}` : ""}`;
+const askKey$1 = (ask) => keyOf$1(ask.command, ask.forId ?? ask.id);
+/** The answer filed for one ask, if any. */
+function connectorAnswerFor(command, forId) {
+	return answers$1()[keyOf$1(command, forId)];
+}
+/** The ask in flight — the probe answers through it. */
+function activeConnectorAsk() {
+	return active$1();
+}
+/** Wire the dispatch. Idempotent per mount. */
+function initConnectors(sendFn) {
+	send$1 = sendFn;
+}
+/** Drop everything in flight; filed answers stay as the cache. */
+function disposeConnectors() {
+	if (askTimer$1 !== null) {
+		clearTimeout(askTimer$1);
+		askTimer$1 = null;
+	}
+	active$1.set(null);
+	queue$1.set([]);
+}
+/** Ask the node's installed-connector list (on mount, after installs). */
+function askConnectorList() {
+	enqueue({ command: "connectors.list" });
+}
+/** «Установить и запустить»: install from the server-local dist path, then
+* run with the sample input once the install answers ok. */
+function installAndRun(id, path, input) {
+	enqueue({
+		command: "connectors.install",
+		path,
+		forId: id,
+		thenRun: {
+			id,
+			input
+		}
+	});
+}
+/** Run an already-installed connector with the sample input. */
+function runConnector(id, input) {
+	enqueue({
+		command: "connectors.run",
+		id,
+		input,
+		forId: id
+	});
+}
+function enqueue(ask) {
+	answers$1.set({
+		...answers$1(),
+		[askKey$1(ask)]: { state: "loading" }
+	});
+	queue$1.set([...queue$1(), ask]);
+	pump$1();
+}
+/** The section's effect feeds every state push here (untracked). */
+function syncConnectors(state) {
+	lastState$1 = state;
+	fileArrival$1(state);
+}
+function fileArrival$1(state) {
+	const current = active$1();
+	if (!current) return;
+	const slot = state.connectorOp;
+	if (!slot || !slotMatches$1(slot, current)) return;
+	if (JSON.stringify(slot) === activeBaseline$1) return;
+	file$1(askKey$1(current), slot);
+	if (slot.ok) enqueueFollowUps(current);
+	resolveActive$1();
+}
+function slotMatches$1(slot, ask) {
+	if (slot.command !== ask.command) return false;
+	if (ask.command === "connectors.run" && slot.id && ask.id) return slot.id === ask.id;
+	return true;
+}
+function enqueueFollowUps(ask) {
+	const next = [];
+	if (ask.command === "connectors.install") {
+		if (ask.thenRun) next.push({
+			command: "connectors.run",
+			id: ask.thenRun.id,
+			input: ask.thenRun.input,
+			forId: ask.thenRun.id
+		});
+		next.push({ command: "connectors.list" });
+	}
+	for (const followUp of next) {
+		if (queue$1().some((queued) => askKey$1(queued) === askKey$1(followUp))) continue;
+		queue$1.set([...queue$1(), followUp]);
+	}
+}
+function file$1(key, slot) {
+	answers$1.set({
+		...answers$1(),
+		[key]: slot.ok ? {
+			state: "ok",
+			data: slot.data
+		} : {
+			state: "error",
+			message: slot.error ?? "unknown control error"
+		}
+	});
+}
+function resolveActive$1() {
+	if (askTimer$1 !== null) {
+		clearTimeout(askTimer$1);
+		askTimer$1 = null;
+	}
+	active$1.set(null);
+	pump$1();
+}
+/** The deadline: a late answer still files; an unmoved slot reads «stale»;
+* a slot that never held this ask is an honest «no answer». */
+function onAskTimeout$1() {
+	askTimer$1 = null;
+	const current = active$1();
+	if (!current) return;
+	const key = askKey$1(current);
+	const slot = lastState$1?.connectorOp;
+	if (slot && slotMatches$1(slot, current)) {
+		if (JSON.stringify(slot) !== activeBaseline$1) file$1(key, slot);
+		else answers$1.set({
+			...answers$1(),
+			[key]: slot.ok ? {
+				state: "stale",
+				data: slot.data
+			} : {
+				state: "stale",
+				message: slot.error ?? "unknown control error"
+			}
+		});
+	} else answers$1.set({
+		...answers$1(),
+		[key]: { state: "timeout" }
+	});
+	active$1.set(null);
+	pump$1();
+}
+function pump$1() {
+	if (active$1() !== null) return;
+	const pending = queue$1();
+	if (!pending.length) return;
+	const ask = pending[0];
+	queue$1.set(pending.slice(1));
+	active$1.set(ask);
+	activeBaseline$1 = JSON.stringify(lastState$1?.connectorOp ?? null);
+	answers$1.set({
+		...answers$1(),
+		[askKey$1(ask)]: { state: "loading" }
+	});
+	send$1?.(ask);
+	askTimer$1 = setTimeout(onAskTimeout$1, ASK_TIMEOUT_MS$1);
+}
+
+//#endregion
+//#region pages/connectorRuntime.tsx
+/**
+* The connectors runtime section: per connector of the registry, «Установить
+* и запустить» — install from the server-local dist path (repo-local
+* `connectors/dist/<id>`, built by scripts/build-connectors.mjs, or a
+* user-picked path) and run it with a sample input, showing the result.
+*
+* Honesty labels, per the review and the fixed contract:
+* - execution happens on the LOCAL node in this slice — remote execution
+*   over the P2P mgmt channel is out of it, and no node picker pretends
+*   otherwise;
+* - Huawei Health is export-only (no public API) — labeled on its row;
+* - Hevy's live check needs an API key — the connect dialog says so, and
+*   this row notes that the run uses a sample input, not the live API.
+*
+* The bridge commands (connectors.list / install / run) and the /v1/connectors
+* routes are the bridge worker's slice; until they land the asks time out
+* and the rows say so. Answers are read from `state.connectorOp` like
+* nodeOp ({command, id?, ok, data|error}); the envelope assumption is
+* isolated in `connectorsAsk.ts`.
+*/
+/** The sample input a run press executes with, per connector. The routes
+* worker defines how input reaches the entry's `main()`; the shape here is
+* illustrative and labeled as a sample in the UI. */
+const SAMPLE_INPUT = {
+	hevy: {
+		sample: true,
+		workouts: []
+	},
+	"huawei-health": {
+		sample: true,
+		export: []
+	}
+};
+/** Connectors with no live API — export-only, labeled as such. */
+const EXPORT_ONLY = /* @__PURE__ */ new Set(["huawei-health"]);
+/** The user-edited dist path per connector; absent means the repo-local
+* default `connectors/dist/<id>`. */
+const pathDrafts = signal({});
+function ConnectorRuntimeSection(props) {
+	const state = () => props.state();
+	initConnectors((ask) => props.onCommand(ask.command, {
+		...ask.id ? { id: ask.id } : {},
+		...ask.path ? { path: ask.path } : {},
+		...ask.input ? { input: ask.input } : {}
+	}));
+	cleanup(() => disposeConnectors());
+	effect(() => {
+		const next = state();
+		untracked(() => {
+			syncConnectors(next);
+			if (!connectorAnswerFor("connectors.list") && !activeConnectorAsk()) askConnectorList();
+		});
+	});
+	const installed = () => installedFrom(connectorAnswerFor("connectors.list"));
+	const listAnswer = () => connectorAnswerFor("connectors.list");
+	return (() => {
+		const __nsh_hv0 = element("view");
+		const __nsh_hv1 = element("text");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: 12,
+			lineHeight: 17,
+			color: props.colors.muted,
+			marginBottom: 8
+		}));
+		const __nsh_hv2 = text("Установка и запуск выполняются на ЛОКАЛЬНОМ узле этой машины — удалённый запуск по P2P в этот срез не входит. Dist собирается командой scripts/build-connectors.mjs.");
+		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv0, __nsh_hv1);
+		insert(__nsh_hv0, component(SectionLabel, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return "Локальный рантайм коннекторов";
+			}
+		}), __nsh_hv1);
+		insert(__nsh_hv0, component(Card, {
+			get colors() {
+				return props.colors;
+			},
+			get children() {
+				return [() => listAnswer()?.state === "error" ? component(CardRow, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Список установленных",
+					get subtitle() {
+						return listAnswer().message;
+					},
+					get last() {
+						return props.connectors.length === 0;
+					}
+				}) : null, () => props.connectors.map((connector, index, all) => component(ConnectorRuntimeRow, {
+					get key() {
+						return connector.id;
+					},
+					get colors() {
+						return props.colors;
+					},
+					get id() {
+						return connector.id;
+					},
+					get name() {
+						return connector.name;
+					},
+					get installed() {
+						return installed()[connector.id];
+					},
+					get last() {
+						return index === all.length - 1;
+					}
+				}))];
+			}
+		}));
+		return __nsh_hv0;
+	})();
+}
+/** The installed map (id → version) from the `connectors.list` answer,
+* defensively: `{connectors: […]}` or a bare array. */
+function installedFrom(answer) {
+	if (!answer || answer.state !== "ok" && answer.state !== "stale") return {};
+	const data = answer.data;
+	const list = Array.isArray(data) ? data : data?.connectors;
+	if (!Array.isArray(list)) return {};
+	const out = {};
+	for (const entry of list) {
+		const item = entry;
+		if (item && typeof item.id === "string") out[item.id] = String(item.version ?? "");
+	}
+	return out;
+}
+function ConnectorRuntimeRow(props) {
+	const colors = props.colors;
+	const id = () => props.id;
+	const path = () => pathDrafts()[id()] ?? `connectors/dist/${id()}`;
+	const installAns = () => connectorAnswerFor("connectors.install", id());
+	const runAns = () => connectorAnswerFor("connectors.run", id());
+	const busy = () => activeConnectorAsk() !== null || installAns()?.state === "loading" || runAns()?.state === "loading";
+	const press = () => {
+		const input = SAMPLE_INPUT[id()] ?? { sample: true };
+		if (props.installed) runConnector(id(), input);
+		else installAndRun(id(), path(), input);
+	};
+	const subtitle = () => {
+		const parts = [];
+		if (props.installed) parts.push(`Установлен · v${props.installed}`);
+		else parts.push("Не установлен");
+		if (EXPORT_ONLY.has(id())) parts.push("только экспорт — живого API нет");
+		else if (!props.installed) parts.push("живая проверка требует API-ключ");
+		return parts.join(" · ");
+	};
+	return [
+		component(CardRow, {
+			colors,
+			get title() {
+				return props.name;
+			},
+			get subtitle() {
+				return subtitle();
+			},
+			last: false,
+			get right() {
+				return component(PillButton, {
+					colors,
+					tone: "accent",
+					get label() {
+						return props.installed ? "Запустить" : "Установить и запустить";
+					},
+					get disabled() {
+						return busy();
+					},
+					onPress: press
+				});
+			}
+		}),
+		() => props.installed ? null : component(CardRow, {
+			colors,
+			title: "Путь dist",
+			last: false,
+			get right() {
+				return (() => {
+					const __nsh_hv3 = element("input");
+					bindProp(__nsh_hv3, "value", () => path());
+					prop(__nsh_hv3, "onChange", (event) => pathDrafts.set({
+						...pathDrafts(),
+						[id()]: typeof event === "string" ? event : event.value ?? ""
+					}));
+					bindProp(__nsh_hv3, "placeholder", () => `connectors/dist/${id()}`);
+					bindProp(__nsh_hv3, "accessibilityLabel", () => `Путь dist ${props.name}`);
+					prop(__nsh_hv3, "class", "h-8 rounded-[10px] px-2.5 text-[13px]");
+					bindProp(__nsh_hv3, "style", () => ({
+						backgroundColor: colors.input ?? colors.raised,
+						color: colors.foreground,
+						width: 220
+					}));
+					return __nsh_hv3;
+				})();
+			}
+		}),
+		component(CardRow, {
+			colors,
+			title: "Результат",
+			get subtitle() {
+				return resultLine(installAns(), runAns()) || "Запуск с примером ввода";
+			},
+			get last() {
+				return props.last;
+			}
+		})
+	];
+}
+function resultLine(installAns, runAns) {
+	if (runAns) return runLine(runAns);
+	if (installAns) return installLine(installAns);
+	return "";
+}
+function installLine(answer) {
+	if (answer.state === "loading") return "Устанавливаем…";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	if (answer.state === "stale") return `Нет свежего ответа · ${answer.message ?? "установка"}`;
+	const data = answer.data;
+	if (data && typeof data === "object") {
+		if (data.ok === false) return String(data.error ?? "установка отклонена");
+		if (typeof data.version === "string") return `Установлен · v${data.version}`;
+	}
+	return "Установлен";
+}
+function runLine(answer) {
+	if (answer.state === "loading") return "Запускаем…";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	if (answer.state === "stale") return `Нет свежего ответа · ${answer.message ?? "запуск"}`;
+	const data = answer.data;
+	if (data && typeof data === "object") {
+		if (data.ok === false) return String(data.error ?? "запуск отклонён");
+		if (data.result !== void 0) return `Результат: ${shortJson(data.result)}`;
+	}
+	return `Результат: ${shortJson(answer.data)}`;
+}
+function shortJson(value) {
+	try {
+		const text = JSON.stringify(value) ?? String(value);
+		return text.length > 120 ? `${text.slice(0, 117)}…` : text;
+	} catch {
+		return String(value);
+	}
+}
+
+//#endregion
 //#region assets/connectors/hevy.png
 var hevy_default = {
 	url: "asset:/assets/connectors/hevy.png",
@@ -3915,7 +4345,7 @@ function ConnectorStorePage(props) {
 		title: "Магазин коннекторов",
 		top: 48,
 		get children() {
-			return component(Card, {
+			return [component(Card, {
 				colors,
 				get children() {
 					return rows(CONNECTORS).map((row, rowIndex, all) => {
@@ -4046,7 +4476,7 @@ function ConnectorStorePage(props) {
 						})();
 					});
 				}
-			});
+			}), component(ConnectorRuntimeSection, merge(props, { connectors: CONNECTORS }))];
 		}
 	});
 }
@@ -4257,29 +4687,36 @@ function ConnectorDialog(props) {
 					append(__nsh_hv26, __nsh_hv28);
 					insert(__nsh_hv26, () => connector.name, __nsh_hv28);
 					return __nsh_hv26;
-				})() : checkAnswer() !== null && checkAnswer().id === connector.id && checkAnswer().nonce === checkNonce() && checkAnswer().ok === false ? (() => {
+				})() : !connected(props, connector.id) && !keyDraft().trim() ? (() => {
 					const __nsh_hv29 = element("text");
 					prop(__nsh_hv29, "class", "text-[12px] leading-[18px]");
-					bindProp(__nsh_hv29, "style", () => ({ color: colors.danger }));
-					const __nsh_hv30 = text("Ключ не подошёл — проверь его на странице сервиса.");
+					bindProp(__nsh_hv29, "style", () => ({ color: colors.muted }));
+					const __nsh_hv30 = text("Введите API-ключ — без него живая проверка невозможна.");
 					append(__nsh_hv29, __nsh_hv30);
 					return __nsh_hv29;
+				})() : checkAnswer() !== null && checkAnswer().id === connector.id && checkAnswer().nonce === checkNonce() && checkAnswer().ok === false ? (() => {
+					const __nsh_hv31 = element("text");
+					prop(__nsh_hv31, "class", "text-[12px] leading-[18px]");
+					bindProp(__nsh_hv31, "style", () => ({ color: colors.danger }));
+					const __nsh_hv32 = text("Ключ не подошёл — проверь его на странице сервиса.");
+					append(__nsh_hv31, __nsh_hv32);
+					return __nsh_hv31;
 				})() : null]);
 				return __nsh_hv18;
 			})() : other ? (() => {
-				const __nsh_hv31 = element("view");
-				prop(__nsh_hv31, "style", { gap: 8 });
-				insert(__nsh_hv31, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
-					const __nsh_hv32 = element("text");
-					prop(__nsh_hv32, "class", "font-mono");
-					bindProp(__nsh_hv32, "style", () => ({
+				const __nsh_hv33 = element("view");
+				prop(__nsh_hv33, "style", { gap: 8 });
+				insert(__nsh_hv33, [() => note(colors, other.hint ?? ""), () => other.run ? (() => {
+					const __nsh_hv34 = element("text");
+					prop(__nsh_hv34, "class", "font-mono");
+					bindProp(__nsh_hv34, "style", () => ({
 						fontSize: 11,
 						color: colors.muted
 					}));
-					insert(__nsh_hv32, () => other.run);
-					return __nsh_hv32;
+					insert(__nsh_hv34, () => other.run);
+					return __nsh_hv34;
 				})() : null]);
-				return __nsh_hv31;
+				return __nsh_hv33;
 			})() : null;
 		}
 	});
@@ -4890,52 +5327,7 @@ function StoragePage(props) {
 }
 
 //#endregion
-//#region nodesAsk.ts
-/**
-* The Nodes sections' asking machinery: one relayed `node.*` ask in flight at
-* a time, answers matched to asks, honest timeouts.
-*
-* Why one at a time: the bridge lands every answer in a single slot
-* (`state.nodeStatus` for `node.status`, `state.nodeOp` for the management
-* commands of PR #370), so two asks in flight would overwrite each other's
-* answers before the page read them. The slots also carry no request nonce,
-* so an answer is told apart from the slot's previous content by comparing
-* what the slot held when the ask went out (the baseline) with what it holds
-* now — a `node.status` answer always differs (it carries a fresh
-* `request_id`); an identical management answer is indistinguishable from
-* no answer, and the deadline path labels what it shows honestly («stale»)
-* instead of pretending it is fresh.
-*
-* Everything here is driven from the page's effect through `syncNodes`,
-* untracked, so the machinery's own signals never re-subscribe the effect.
-*/
-/** A relayed answer crosses two machines; the kernel bounds its own wait at
-* 10s and the manager's client at 30s, so 20s catches every genuine answer
-* while keeping a command the bridge does not dispatch yet (PR #370 in
-* flight) from hanging the queue forever. */
-const ASK_TIMEOUT_MS = 2e4;
-/** The auto-refresh interval the brief asks for. A tick that finds the queue
-* busy is skipped rather than piled on. */
-const AUTO_REFRESH_MS = 3e4;
-const answers = signal({});
-const queue = signal([]);
-const active = signal(null);
-const diagTarget = signal("");
-let send = null;
-let lastState = null;
-let signature = "";
-let activeBaseline = "";
-let askTimer = null;
-let autoTimer = null;
-const keyOf = (command, node) => `${command} ${node}`;
-/** The answer the page last filed for one ask, if any. */
-function answerFor(command, node) {
-	return answers()[keyOf(command, node)];
-}
-/** Whether a refresh cycle is still running (an auto tick skips then). */
-function nodesBusy() {
-	return active() !== null || queue().length > 0;
-}
+//#region nodesFormat.ts
 /** The paired remotes the local node knows, from the Engine's sync snapshot —
 * the only in-scope source that enumerates them (see the module doc of
 * `pages/nodes.tsx` for why `node.peers` cannot). */
@@ -4943,195 +5335,28 @@ function remotesOf(state) {
 	const local = state.registry?.localDeviceId ?? "";
 	return (state.sync?.peers ?? []).filter((peer) => peer.id && peer.id !== local);
 }
-/** The node the diagnostics section reads: the picked one, else the first
-* paired remote. */
-function effectiveDiagTarget(state) {
-	const picked = diagTarget();
+/** The node the target sections read: the picked one, else the first paired
+* remote. Pure — the caller passes what the user picked. */
+function effectiveTarget(state, picked) {
 	const remotes = remotesOf(state);
 	if (picked && remotes.some((peer) => peer.id === picked)) return picked;
 	return remotes[0]?.id ?? "";
-}
-/** Wire the dispatch the asks go out through. Idempotent: called on every
-* mount of the sections. */
-function initNodes(sendFn) {
-	send = sendFn;
-	if (autoTimer === null) scheduleAuto();
-}
-/** Drop everything in flight; filed answers stay as the cache. */
-function disposeNodes() {
-	if (askTimer !== null) {
-		clearTimeout(askTimer);
-		askTimer = null;
-	}
-	if (autoTimer !== null) {
-		clearTimeout(autoTimer);
-		autoTimer = null;
-	}
-	active.set(null);
-	queue.set([]);
-}
-/** Pick the node the diagnostics section reads; re-asks around it. */
-function setDiagTarget(node) {
-	if (diagTarget() === node) return;
-	diagTarget.set(node);
-	if (lastState) refreshNodes(lastState);
-}
-/** Re-ask everything: the manual button and the auto tick both land here. */
-function refreshNodes(state) {
-	lastState = state;
-	signature = signatureOf(state);
-	const current = active();
-	const asks = buildAsks(state).filter((ask) => !current || keyOf(ask.command, ask.node) !== keyOf(current.command, current.node));
-	queue.set(asks);
-	const next = { ...answers() };
-	for (const ask of asks) next[keyOf(ask.command, ask.node)] = { state: "loading" };
-	answers.set(next);
-	pump();
-}
-/**
-* The page's effect feeds every state push here (untracked): file whatever
-* answer arrived for the ask in flight, and re-ask when the set of paired
-* remotes or the diagnostics target changed.
-*/
-function syncNodes(state) {
-	lastState = state;
-	fileArrival(state);
-	if (signatureOf(state) !== signature) refreshNodes(state);
-}
-function scheduleAuto() {
-	autoTimer = setTimeout(() => {
-		autoTimer = null;
-		if (lastState && !nodesBusy()) refreshNodes(lastState);
-		scheduleAuto();
-	}, AUTO_REFRESH_MS);
-}
-function signatureOf(state) {
-	return `${remotesOf(state).map((peer) => peer.id).join(",")}|${effectiveDiagTarget(state)}`;
-}
-function buildAsks(state) {
-	const asks = [];
-	for (const peer of remotesOf(state)) {
-		asks.push({
-			command: "node.status",
-			node: peer.id
-		});
-		asks.push({
-			command: "node.peers",
-			node: peer.id
-		});
-	}
-	const target = effectiveDiagTarget(state);
-	if (target) {
-		asks.push({
-			command: "node.diag.summary",
-			node: target
-		});
-		asks.push({
-			command: "node.diag.storage",
-			node: target
-		});
-	}
-	return asks;
-}
-/** The slot one command's answers land in. */
-function slotOf(state, command) {
-	return command === "node.status" ? state.nodeStatus : state.nodeOp;
-}
-function slotMatches(slot, ask) {
-	if (slot.node !== ask.node) return false;
-	return ask.command === "node.status" || slot.command === ask.command;
-}
-/** File the answer the in-flight ask was waiting for, when the slot moved
-* since the ask went out. */
-function fileArrival(state) {
-	const current = active();
-	if (!current) return;
-	const slot = slotOf(state, current.command);
-	if (!slot || !slotMatches(slot, current)) return;
-	if (JSON.stringify(slot) === activeBaseline) return;
-	file(keyOf(current.command, current.node), slot);
-	resolveActive();
-}
-function file(key, slot) {
-	answers.set({
-		...answers(),
-		[key]: slot.ok ? {
-			state: "ok",
-			data: slot.data
-		} : {
-			state: "error",
-			message: slot.error ?? "unknown control error"
-		}
-	});
-}
-function resolveActive() {
-	if (askTimer !== null) {
-		clearTimeout(askTimer);
-		askTimer = null;
-	}
-	active.set(null);
-	pump();
-}
-/** The deadline: a late answer still files; a slot that never moved shows
-* what it holds labeled as not fresh; a slot that never held this ask at all
-* is an honest «no answer». */
-function onAskTimeout() {
-	askTimer = null;
-	const current = active();
-	if (!current) return;
-	const key = keyOf(current.command, current.node);
-	const slot = lastState ? slotOf(lastState, current.command) : void 0;
-	if (slot && slotMatches(slot, current)) {
-		if (JSON.stringify(slot) !== activeBaseline) file(key, slot);
-		else answers.set({
-			...answers(),
-			[key]: slot.ok ? {
-				state: "stale",
-				data: slot.data
-			} : {
-				state: "stale",
-				message: slot.error ?? "unknown control error"
-			}
-		});
-	} else answers.set({
-		...answers(),
-		[key]: { state: "timeout" }
-	});
-	active.set(null);
-	pump();
-}
-/** Issue the next queued ask, capturing the slot's current content as the
-* baseline an arrival is detected against. */
-function pump() {
-	if (active() !== null) return;
-	const pending = queue();
-	if (!pending.length) return;
-	const ask = pending[0];
-	queue.set(pending.slice(1));
-	active.set(ask);
-	const slot = lastState ? slotOf(lastState, ask.command) : void 0;
-	activeBaseline = JSON.stringify(slot ?? null);
-	answers.set({
-		...answers(),
-		[keyOf(ask.command, ask.node)]: { state: "loading" }
-	});
-	send?.(ask.command, ask.node);
-	askTimer = setTimeout(onAskTimeout, ASK_TIMEOUT_MS);
 }
 /**
 * The local node's control-API reachability, read off the `node.status`
 * answers for the paired remotes: the interpret() messages name the local
 * node when discovery or the loopback call failed, and name the peer when
 * the relay itself failed — so the answers double as the local probe.
-* `unknown` when there is nothing to probe with.
+* `unknown` when there is nothing to probe with. The lookup is passed in so
+* this module stays free of machinery imports.
 */
-function localNodeReachability(state) {
+function localNodeReachability(state, lookup) {
 	const remotes = remotesOf(state);
 	if (!remotes.length) return "unknown";
 	let sawAnswer = false;
 	let sawLoading = false;
 	for (const peer of remotes) {
-		const answer = answerFor("node.status", peer.id);
+		const answer = lookup("node.status", peer.id);
 		if (!answer) continue;
 		if (answer.state === "loading") {
 			sawLoading = true;
@@ -5145,9 +5370,13 @@ function localNodeReachability(state) {
 	if (sawAnswer) return "up";
 	return sawLoading ? "checking" : "unknown";
 }
-
-//#endregion
-//#region nodesFormat.ts
+/** A boolean flag of the relayed status payload (`paused`, `running`), or
+* null when no status answer has filed one yet. */
+function statusFlag(answer, flag) {
+	if (answer?.state !== "ok" && answer?.state !== "stale") return null;
+	const value = (answer.data?.status)?.[flag];
+	return typeof value === "boolean" ? value : null;
+}
 function reachLine(reach) {
 	switch (reach) {
 		case "up": return "Отвечает на команды управления";
@@ -5173,22 +5402,41 @@ function statusLine(answer, fallbackName) {
 function okStatusLine(data, fallbackName) {
 	const status = data?.status;
 	if (!status || typeof status !== "object") return "Ответ получен";
-	return `${status.device_name ?? fallbackName} · ${status.running ? "работает" : "остановлен"}${Array.isArray(status.peers) ? ` · видит узлов: ${status.peers.length}` : ""}`;
+	return `${status.device_name ?? fallbackName} · ${status.running ? "работает" : "остановлен"}${status.paused === true ? " · на паузе" : ""}${Array.isArray(status.peers) ? ` · видит узлов: ${status.peers.length}` : ""}`;
 }
 /** The remote's own peer list (`node.peers`), as names. */
 function peersLine(answer) {
+	const entries = peerEntries(answer);
+	if (entries === null) return peersStateLine$1(answer);
+	if (!entries.length) return "Список пуст";
+	return `Видит: ${entries.map((entry) => entry.deviceName || entry.deviceId).join(", ")}`;
+}
+function peersStateLine$1(answer) {
 	if (!answer || answer.state === "loading") return "Опрашиваем его список узлов…";
 	if (answer.state === "error") return answer.message;
 	if (answer.state === "timeout") return "Не ответил за 20 с";
 	if (answer.state === "stale") return answer.message ? `Нет свежего ответа · прошлый опрос: ${answer.message}` : "Нет свежего ответа · показаны данные прошлого опроса";
-	const list = Array.isArray(answer.data) ? answer.data : answer.data?.peers ?? null;
-	if (!Array.isArray(list)) return "Ответ получен";
-	if (!list.length) return "Список пуст";
-	return `Видит: ${list.map((entry) => {
-		const peer = entry;
-		return peer?.device_name ?? peer?.device_id ?? "?";
-	}).join(", ")}`;
+	return "Ответ получен";
 }
+/** The `node.peers` answer as entries, or null while it is not readable
+* (loading / error / timeout / unrecognized shape). */
+function peerEntries(answer) {
+	if (!answer) return null;
+	if (answer.state === "loading" || answer.state === "error" || answer.state === "timeout") return null;
+	const data = answer.data;
+	const list = Array.isArray(data) ? data : data?.peers ?? null;
+	if (!Array.isArray(list)) return null;
+	return list.map((entry) => {
+		const peer = entry;
+		return {
+			deviceId: String(peer?.device_id ?? ""),
+			deviceName: String(peer?.device_name ?? ""),
+			platform: String(peer?.platform ?? ""),
+			appVersion: String(peer?.app_version ?? "")
+		};
+	});
+}
+/** The one-line state of a read that is not an ok answer. */
 function diagStateLine(answer) {
 	if (!answer || answer.state === "loading") return "Опрашиваем…";
 	if (answer.state === "ok") return "Ответ получен";
@@ -5196,9 +5444,28 @@ function diagStateLine(answer) {
 	if (answer.state === "timeout") return "Узел не ответил за 20 с";
 	return "Нет свежего ответа · показаны данные прошлого опроса";
 }
+/** The ok wordings of the control commands, shown when their answer lands. */
+const CONTROL_OK = {
+	"node.sync.pause": "Пауза включена · канал управления остаётся живым",
+	"node.sync.resume": "Синхронизация продолжена",
+	"node.policy.set": "Политика сохранена",
+	"node.revoke": "Ожидающее подключение отклонено",
+	"node.device.disable": "Устройство отключено · доступ потерян при переподключении"
+};
+/** A control answer as the feedback line under its button: the interpret()
+* message on failure, the command's ok wording on success. */
+function controlLine(latest) {
+	if (!latest) return "";
+	const { command, answer } = latest;
+	const okLabel = CONTROL_OK[command] ?? "Принято";
+	if (answer.state === "loading") return "Выполняем…";
+	if (answer.state === "ok") return okLabel;
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return `Нет свежего ответа · ${answer.message ?? okLabel}`;
+}
 /** Any JSON answer as label/value rows, defensively: the diag payload shapes
-* are the in-flight contract's, so nothing here may throw on an unexpected
-* shape. */
+* are the ops contract's, so nothing here may throw on an unexpected shape. */
 function dataRows(data) {
 	try {
 		if (data === null || data === void 0) return [];
@@ -5232,11 +5499,798 @@ function scalar(value) {
 }
 
 //#endregion
+//#region nodesAsk.ts
+/**
+* The Nodes sections' asking machinery: one relayed `node.*` ask in flight at
+* a time, answers matched to asks, honest timeouts, control asks with
+* follow-up reads.
+*
+* One at a time because the bridge lands every answer in a single slot
+* (`state.nodeStatus` / `state.nodeOp`); the slots carry no nonce, so an
+* answer is told apart from the slot's previous content by the baseline
+* captured when the ask went out — an identical management answer reads as
+* no answer, and the deadline labels what it shows honestly («stale»).
+* Control asks jump the queue ahead of reads; an ok answer enqueues the read
+* that shows its effect (FOLLOW_UP); a refresh never drops a queued control.
+* Driven from the page's effect through `syncNodes`, untracked.
+*/
+/** 20s catches every genuine relayed answer (kernel wait 10s, client 30s). */
+const ASK_TIMEOUT_MS = 2e4;
+/** The auto-refresh interval; a busy tick is skipped. */
+const AUTO_REFRESH_MS = 3e4;
+/** User-press commands: a refresh never drops them from the queue. */
+const CONTROL_COMMANDS = /* @__PURE__ */ new Set([
+	"node.sync.pause",
+	"node.sync.resume",
+	"node.policy.set",
+	"node.revoke",
+	"node.device.disable"
+]);
+/** The read that shows a control's effect once its ok answer lands. */
+const FOLLOW_UP = {
+	"node.sync.pause": "node.status",
+	"node.sync.resume": "node.status",
+	"node.policy.set": "node.policy.get",
+	"node.revoke": "node.peers",
+	"node.device.disable": "node.peers"
+};
+const answers = signal({});
+const queue = signal([]);
+const active = signal(null);
+const diagTarget = signal("");
+let send = null;
+let lastState = null;
+let signature = "";
+let activeBaseline = "";
+let askTimer = null;
+let autoTimer = null;
+/** Filing order per answer key, so the page can show the latest of several
+* control answers for one node. */
+const filedSeq = /* @__PURE__ */ new Map();
+let seqCounter = 0;
+const keyOf = (command, node, deviceId) => `${command} ${node}${deviceId ? ` ${deviceId}` : ""}`;
+const askKey = (ask) => keyOf(ask.command, ask.node, ask.deviceId);
+/** The answer filed for one ask, if any. */
+function answerFor(command, node, deviceId) {
+	return answers()[keyOf(command, node, deviceId)];
+}
+/** The latest filed answer among `commands` for one node (reads `answers`
+* so JSX stays subscribed). */
+function latestAnswer(commands, node, deviceId) {
+	const all = answers();
+	let best;
+	let bestSeq = -1;
+	for (const command of commands) {
+		const key = keyOf(command, node, deviceId);
+		const seq = filedSeq.get(key) ?? -1;
+		if (seq > bestSeq && all[key]) {
+			bestSeq = seq;
+			best = {
+				command,
+				answer: all[key]
+			};
+		}
+	}
+	return best;
+}
+/** The node the target sections read: the picked one, else the first remote. */
+function effectiveDiagTarget(state) {
+	return effectiveTarget(state, diagTarget());
+}
+/** Wire the dispatch the asks go out through. Idempotent per mount. */
+function initNodes(sendFn) {
+	send = sendFn;
+	if (autoTimer === null) scheduleAuto();
+}
+/** Drop everything in flight; filed answers stay cached. */
+function disposeNodes() {
+	if (askTimer !== null) {
+		clearTimeout(askTimer);
+		askTimer = null;
+	}
+	if (autoTimer !== null) {
+		clearTimeout(autoTimer);
+		autoTimer = null;
+	}
+	active.set(null);
+	queue.set([]);
+}
+/** Pick the node the target sections read; re-asks around it. */
+function setDiagTarget(node) {
+	if (diagTarget() === node) return;
+	diagTarget.set(node);
+	if (lastState) refreshNodes(lastState);
+}
+/** Enqueue a user-press control ask ahead of pending reads. */
+function enqueueControl(ask) {
+	answers.set({
+		...answers(),
+		[askKey(ask)]: { state: "loading" }
+	});
+	queue.set([ask, ...queue()]);
+	pump();
+}
+/** Re-ask everything; queued control asks survive the rebuild. */
+function refreshNodes(state) {
+	lastState = state;
+	signature = signatureOf(state);
+	const current = active();
+	const kept = queue().filter((ask) => CONTROL_COMMANDS.has(ask.command));
+	const reads = buildAsks(state).filter((ask) => {
+		if (current && askKey(ask) === askKey(current)) return false;
+		return !kept.some((keptAsk) => askKey(keptAsk) === askKey(ask));
+	});
+	queue.set([...kept, ...reads]);
+	const next = { ...answers() };
+	for (const ask of reads) next[askKey(ask)] = { state: "loading" };
+	answers.set(next);
+	pump();
+}
+/** The page's effect feeds every state push here (untracked). */
+function syncNodes(state) {
+	lastState = state;
+	fileArrival(state);
+	if (signatureOf(state) !== signature) refreshNodes(state);
+}
+function scheduleAuto() {
+	autoTimer = setTimeout(() => {
+		autoTimer = null;
+		const busy = active() !== null || queue().length > 0;
+		if (lastState && !busy) refreshNodes(lastState);
+		scheduleAuto();
+	}, AUTO_REFRESH_MS);
+}
+function signatureOf(state) {
+	return `${remotesOf(state).map((peer) => peer.id).join(",")}|${effectiveDiagTarget(state)}`;
+}
+function buildAsks(state) {
+	const asks = [];
+	for (const peer of remotesOf(state)) {
+		asks.push({
+			command: "node.status",
+			node: peer.id
+		});
+		asks.push({
+			command: "node.peers",
+			node: peer.id
+		});
+	}
+	const target = effectiveDiagTarget(state);
+	if (target) {
+		asks.push({
+			command: "node.policy.get",
+			node: target
+		});
+		asks.push({
+			command: "node.diag.summary",
+			node: target
+		});
+		asks.push({
+			command: "node.diag.storage",
+			node: target
+		});
+	}
+	return asks;
+}
+/** The slot one command's answers land in. */
+function slotOf(state, command) {
+	return command === "node.status" ? state.nodeStatus : state.nodeOp;
+}
+function slotMatches(slot, ask) {
+	if (slot.node !== ask.node) return false;
+	return ask.command === "node.status" || slot.command === ask.command;
+}
+/** File the arrived answer; an ok control answer enqueues its follow-up. */
+function fileArrival(state) {
+	const current = active();
+	if (!current) return;
+	const slot = slotOf(state, current.command);
+	if (!slot || !slotMatches(slot, current)) return;
+	if (JSON.stringify(slot) === activeBaseline) return;
+	file(askKey(current), slot);
+	if (slot.ok) enqueueFollowUp(current);
+	resolveActive();
+}
+function enqueueFollowUp(ask) {
+	const command = FOLLOW_UP[ask.command];
+	if (!command) return;
+	const followUp = {
+		command,
+		node: ask.node,
+		quiet: true
+	};
+	const key = askKey(followUp);
+	const current = active();
+	if (current && askKey(current) === key) return;
+	if (queue().some((queued) => askKey(queued) === key)) return;
+	queue.set([followUp, ...queue()]);
+}
+function file(key, slot) {
+	filedSeq.set(key, ++seqCounter);
+	answers.set({
+		...answers(),
+		[key]: slot.ok ? {
+			state: "ok",
+			data: slot.data
+		} : {
+			state: "error",
+			message: slot.error ?? "unknown control error"
+		}
+	});
+}
+function resolveActive() {
+	if (askTimer !== null) {
+		clearTimeout(askTimer);
+		askTimer = null;
+	}
+	active.set(null);
+	pump();
+}
+/** The deadline: late answers still file; unmoved slots read «stale». */
+function onAskTimeout() {
+	askTimer = null;
+	const current = active();
+	if (!current) return;
+	const key = askKey(current);
+	const slot = lastState ? slotOf(lastState, current.command) : void 0;
+	filedSeq.set(key, ++seqCounter);
+	if (slot && slotMatches(slot, current)) {
+		if (JSON.stringify(slot) !== activeBaseline) file(key, slot);
+		else answers.set({
+			...answers(),
+			[key]: slot.ok ? {
+				state: "stale",
+				data: slot.data
+			} : {
+				state: "stale",
+				message: slot.error ?? "unknown control error"
+			}
+		});
+	} else answers.set({
+		...answers(),
+		[key]: { state: "timeout" }
+	});
+	active.set(null);
+	pump();
+}
+/** Issue the next queued ask, capturing the slot baseline. */
+function pump() {
+	if (active() !== null) return;
+	const pending = queue();
+	if (!pending.length) return;
+	const ask = pending[0];
+	queue.set(pending.slice(1));
+	active.set(ask);
+	const slot = lastState ? slotOf(lastState, ask.command) : void 0;
+	activeBaseline = JSON.stringify(slot ?? null);
+	if (!ask.quiet) answers.set({
+		...answers(),
+		[askKey(ask)]: { state: "loading" }
+	});
+	send?.(ask);
+	askTimer = setTimeout(onAskTimeout, ASK_TIMEOUT_MS);
+}
+
+//#endregion
+//#region pages/nodeDevices.tsx
+/**
+* The devices section for the selected node: the target's own peer list
+* (`node.peers`) with the two device commands — «Отозвать» (`node.revoke`,
+* declines a PENDING pairing only; anything else comes back as the target's
+* own refusal, shown honestly) and «Отключить» (`node.device.disable`, the
+* effective revocation: the peer loses access on reconnect). Disable is
+* destructive, so it asks first, inline on the row.
+*/
+/** The device whose disable awaits confirmation, as `target:deviceId`. */
+const confirmDisable$1 = signal("");
+function NodeDevicesSection(props) {
+	const colors = props.colors;
+	const peers = () => peerEntries(props.peersAnswer);
+	const confirming = () => confirmDisable$1();
+	const revoke = (deviceId) => enqueueControl({
+		command: "node.revoke",
+		node: props.target,
+		deviceId
+	});
+	const disable = (deviceId) => {
+		confirmDisable$1.set("");
+		enqueueControl({
+			command: "node.device.disable",
+			node: props.target,
+			deviceId
+		});
+	};
+	return (() => {
+		const __nsh_hv0 = element("view");
+		const __nsh_hv1 = element("text");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: 12,
+			lineHeight: 17,
+			color: colors.muted,
+			marginBottom: 8
+		}));
+		const __nsh_hv2 = text("Отозвать отклоняет ожидающее подключение. Отключить отзывает доступ: устройство потеряет его при переподключении.");
+		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv0, __nsh_hv1);
+		insert(__nsh_hv0, component(SectionLabel, {
+			colors,
+			get children() {
+				return `Устройства · ${props.targetName}`;
+			}
+		}), __nsh_hv1);
+		insert(__nsh_hv0, component(Card, {
+			colors,
+			get children() {
+				return peers() === null ? component(CardRow, {
+					colors,
+					title: "Список устройств",
+					get subtitle() {
+						return peersStateLine(props.peersAnswer);
+					},
+					last: true
+				}) : peers().length === 0 ? component(CardRow, {
+					colors,
+					title: "У узла нет подключённых устройств",
+					subtitle: "Список придёт с следующим опросом",
+					last: true
+				}) : peers().map((peer, index, list) => component(DeviceRows, {
+					get key() {
+						return peer.deviceId;
+					},
+					colors,
+					get target() {
+						return props.target;
+					},
+					peer,
+					get confirming() {
+						return confirming() === `${props.target}:${peer.deviceId}`;
+					},
+					get last() {
+						return index === list.length - 1;
+					},
+					onRevoke: () => revoke(peer.deviceId),
+					onAskDisable: () => confirmDisable$1.set(`${props.target}:${peer.deviceId}`),
+					onCancel: () => confirmDisable$1.set(""),
+					onDisable: () => disable(peer.deviceId)
+				}));
+			}
+		}));
+		return __nsh_hv0;
+	})();
+}
+function peersStateLine(answer) {
+	if (!answer || answer.state === "loading") return "Опрашиваем список устройств…";
+	if (answer.state === "error") return answer.message;
+	if (answer.state === "timeout") return "Узел не ответил за 20 с";
+	return "Нет свежего ответа · показаны данные прошлого опроса";
+}
+/** One peer of the target: its row with the two commands (disable asks
+* first), then the feedback line of the latest press on that device. */
+function DeviceRows(props) {
+	const colors = props.colors;
+	const feedback = () => latestAnswer(["node.revoke", "node.device.disable"], props.target, props.peer.deviceId);
+	return [component(CardRow, {
+		colors,
+		get title() {
+			return props.peer.deviceName || props.peer.deviceId;
+		},
+		get subtitle() {
+			return props.confirming ? "Отключить? Устройство потеряет доступ при переподключении." : [props.peer.platform, props.peer.appVersion].filter(Boolean).join(" · ") || props.peer.deviceId;
+		},
+		last: false,
+		get right() {
+			return props.confirming ? (() => {
+				const __nsh_hv3 = element("view");
+				prop(__nsh_hv3, "class", "flex-row items-center gap-2");
+				insert(__nsh_hv3, [component(PillButton, {
+					colors,
+					label: "Отмена",
+					get onPress() {
+						return props.onCancel;
+					}
+				}), component(PillButton, {
+					colors,
+					tone: "danger",
+					label: "Да, отключить",
+					get onPress() {
+						return props.onDisable;
+					}
+				})]);
+				return __nsh_hv3;
+			})() : (() => {
+				const __nsh_hv4 = element("view");
+				prop(__nsh_hv4, "class", "flex-row items-center gap-2");
+				insert(__nsh_hv4, [component(PillButton, {
+					colors,
+					label: "Отозвать",
+					get onPress() {
+						return props.onRevoke;
+					}
+				}), component(PillButton, {
+					colors,
+					tone: "danger",
+					label: "Отключить",
+					get onPress() {
+						return props.onAskDisable;
+					}
+				})]);
+				return __nsh_hv4;
+			})();
+		}
+	}), component(CardRow, {
+		colors,
+		title: "Устройство",
+		get subtitle() {
+			return controlLine(feedback()) || props.peer.deviceId;
+		},
+		get last() {
+			return props.last;
+		}
+	})];
+}
+
+//#endregion
+//#region pages/nodeDiag.tsx
+/** One diagnostics read: its state line, then the answer's own fields as
+* rows — the diag payload shapes belong to the ops contract, so they are
+* rendered defensively, never assumed. Everything reactive is read inside
+* JSX, the way the pages' pattern requires. */
+function DiagCard(props) {
+	const rows = () => props.answer?.state === "ok" ? dataRows(props.answer.data) : [];
+	return component(Card, {
+		get colors() {
+			return props.colors;
+		},
+		get children() {
+			return [component(CardRow, {
+				get colors() {
+					return props.colors;
+				},
+				get title() {
+					return props.title;
+				},
+				get subtitle() {
+					return diagStateLine(props.answer);
+				},
+				get last() {
+					return rows().length === 0;
+				}
+			}), () => rows().map((row, index) => component(CardRow, {
+				get key() {
+					return `${row.label}-${index}`;
+				},
+				get colors() {
+					return props.colors;
+				},
+				get title() {
+					return row.label;
+				},
+				get subtitle() {
+					return row.value;
+				},
+				get last() {
+					return index === rows().length - 1;
+				}
+			}))];
+		}
+	});
+}
+
+//#endregion
+//#region pages/nodePolicy.tsx
+/** The next mode in the cycle: full → metadata → none → full. Narrowing never
+* deletes local data; widening uses the kernel's existing backfill. */
+const NEXT_MODE$1 = {
+	full: "metadata",
+	metadata: "none",
+	none: "full"
+};
+const MODE_LABEL$1 = {
+	full: "Полно",
+	metadata: "Метаданные",
+	none: "Нет"
+};
+/** The edited rules per target node; absent means «as the get answer had
+* them». Cleared on save — the follow-up get answer refreshes the view. */
+const drafts = signal({});
+/** The target whose save awaits confirmation, warned that the change affects
+* all of the node's sync relationships. */
+const confirmSave = signal("");
+/** The warning next to the save action and repeated by the confirm step. */
+const ALL_CONNECTIONS_WARNING = "Затронет ВСЕ связи узла: профиль общий для его синхронизации с каждым пиром";
+/** The `node.policy.get` answer as a view model, defensively; null when the
+* target has no active profile. */
+function policyFromAnswer(data) {
+	if (data === null || data === void 0 || typeof data !== "object") return null;
+	const profile = data;
+	const rules = Array.isArray(profile.rules) ? profile.rules : [];
+	return {
+		profileId: String(profile.profileId ?? ""),
+		revision: Number(profile.revision ?? 0),
+		name: String(profile.name ?? ""),
+		active: profile.active === true,
+		rules: rules.map((rule) => {
+			const entry = rule;
+			return {
+				resourceKind: String(entry?.resourceKind ?? ""),
+				resourceId: String(entry?.resourceId ?? ""),
+				mode: String(entry?.mode ?? "none"),
+				filter: entry?.filter ?? {}
+			};
+		})
+	};
+}
+/** The wire document a save press carries: snake_case, with the revision the
+* get answer carried. */
+function toWirePolicy(profile, rules) {
+	return {
+		profile_id: profile.profileId,
+		name: profile.name,
+		active: profile.active,
+		expected_revision: profile.revision,
+		rules: rules.map((rule) => ({
+			resource_kind: rule.resourceKind,
+			resource_id: rule.resourceId,
+			mode: rule.mode,
+			filter: rule.filter
+		}))
+	};
+}
+function NodePolicySection(props) {
+	const colors = props.colors;
+	const target = () => props.target;
+	const profile = () => props.getAnswer?.state === "ok" || props.getAnswer?.state === "stale" ? policyFromAnswer(props.getAnswer.data) : void 0;
+	const rules = () => drafts()[target()] ?? profile()?.rules ?? [];
+	const saved = () => latestAnswer(["node.policy.set"], target());
+	const confirming = () => confirmSave() === target();
+	const cycle = (index) => {
+		const current = rules();
+		if (!current.length) return;
+		drafts.set({
+			...drafts(),
+			[target()]: current.map((rule, i) => i === index ? {
+				...rule,
+				mode: NEXT_MODE$1[rule.mode] ?? "none"
+			} : rule)
+		});
+	};
+	const save = () => {
+		const current = profile();
+		if (!current) return;
+		const edited = rules();
+		confirmSave.set("");
+		const next = { ...drafts() };
+		delete next[target()];
+		drafts.set(next);
+		enqueueControl({
+			command: "node.policy.set",
+			node: target(),
+			policy: toWirePolicy(current, edited)
+		});
+	};
+	return (() => {
+		const __nsh_hv0 = element("view");
+		const __nsh_hv1 = element("text");
+		bindProp(__nsh_hv1, "style", () => ({
+			fontSize: 12,
+			lineHeight: 17,
+			color: colors.muted,
+			marginBottom: 8
+		}));
+		const __nsh_hv2 = text("Чтение возвращает только активный профиль узла; сохранение проверяет revision.");
+		append(__nsh_hv1, __nsh_hv2);
+		append(__nsh_hv0, __nsh_hv1);
+		insert(__nsh_hv0, component(SectionLabel, {
+			colors,
+			get children() {
+				return `Политика · ${props.targetName}`;
+			}
+		}), __nsh_hv1);
+		insert(__nsh_hv0, component(Card, {
+			colors,
+			get children() {
+				return [
+					component(CardRow, {
+						colors,
+						title: "Профиль",
+						get subtitle() {
+							return diagStateLine(props.getAnswer);
+						},
+						get last() {
+							return !profile();
+						}
+					}),
+					() => profile() === null ? component(CardRow, {
+						colors,
+						title: "Активного профиля нет",
+						subtitle: "Узел ничего не принимает: профиль не создан или неактивен",
+						last: true
+					}) : profile() ? [
+						component(CardRow, {
+							colors,
+							get title() {
+								return profile().name || profile().profileId;
+							},
+							get subtitle() {
+								return `${profile().active ? "активен" : "неактивен"} · revision ${profile().revision}`;
+							},
+							get last() {
+								return rules().length === 0 && !saved();
+							}
+						}),
+						() => rules().map((rule, index, list) => component(CardRow, {
+							get key() {
+								return `${rule.resourceKind}:${rule.resourceId}`;
+							},
+							colors,
+							get title() {
+								return rule.resourceId;
+							},
+							get subtitle() {
+								return rule.resourceKind;
+							},
+							get last() {
+								return index === list.length - 1 && !saved();
+							},
+							get right() {
+								return component(PillButton, {
+									colors,
+									get label() {
+										return MODE_LABEL$1[rule.mode] ?? rule.mode;
+									},
+									onPress: () => cycle(index)
+								});
+							}
+						})),
+						() => rules().length ? confirming() ? component(CardRow, {
+							colors,
+							title: "Подтвердите сохранение",
+							subtitle: `${ALL_CONNECTIONS_WARNING}. Подтвердите сохранение.`,
+							get last() {
+								return !saved();
+							},
+							get right() {
+								return (() => {
+									const __nsh_hv3 = element("view");
+									prop(__nsh_hv3, "class", "flex-row items-center gap-2");
+									insert(__nsh_hv3, [component(PillButton, {
+										colors,
+										label: "Отмена",
+										onPress: () => confirmSave.set("")
+									}), component(PillButton, {
+										colors,
+										tone: "accent",
+										label: "Да, сохранить",
+										onPress: save
+									})]);
+									return __nsh_hv3;
+								})();
+							}
+						}) : component(CardRow, {
+							colors,
+							title: "Сохранение профиля",
+							subtitle: `${ALL_CONNECTIONS_WARNING} · revision проверяется`,
+							get last() {
+								return !saved();
+							},
+							get right() {
+								return component(PillButton, {
+									colors,
+									tone: "accent",
+									label: "Сохранить",
+									onPress: () => confirmSave.set(target())
+								});
+							}
+						}) : null
+					] : null,
+					() => saved() ? component(CardRow, {
+						colors,
+						title: "Результат сохранения",
+						get subtitle() {
+							return controlLine(saved());
+						},
+						last: true
+					}) : null
+				];
+			}
+		}));
+		return __nsh_hv0;
+	})();
+}
+
+//#endregion
+//#region pages/nodePeers.tsx
+/** One paired remote: its relayed status row with the sync control (pause /
+* resume — never stop or start, see the module doc of `nodes.tsx`), the row
+* with the remote's own peer list, and the control's feedback line.
+* Pressing the status row selects the node for the target sections. */
+function PeerRows(props) {
+	const colors = props.colors;
+	const paused = () => statusFlag(props.status, "paused") === true;
+	const running = () => statusFlag(props.status, "running");
+	const control = () => latestAnswer(["node.sync.pause", "node.sync.resume"], props.peer.id);
+	const busy = () => control()?.answer.state === "loading";
+	const toggle = () => enqueueControl({
+		command: paused() ? "node.sync.resume" : "node.sync.pause",
+		node: props.peer.id
+	});
+	return [
+		component(CardRow, {
+			colors,
+			get title() {
+				return props.peer.name;
+			},
+			get subtitle() {
+				return statusLine(props.status, props.peer.name);
+			},
+			get onPress() {
+				return props.onSelect;
+			},
+			get right() {
+				return (() => {
+					const __nsh_hv0 = element("view");
+					prop(__nsh_hv0, "class", "flex-row items-center gap-2");
+					insert(__nsh_hv0, [
+						() => props.selected ? (() => {
+							const __nsh_hv1 = element("text");
+							bindProp(__nsh_hv1, "style", () => ({
+								fontSize: 12,
+								color: colors.accent
+							}));
+							const __nsh_hv2 = text("диагностика");
+							append(__nsh_hv1, __nsh_hv2);
+							return __nsh_hv1;
+						})() : null,
+						component(PillButton, {
+							colors,
+							get label() {
+								return paused() ? "Продолжить" : "Пауза";
+							},
+							get disabled() {
+								return busy() || running() === false;
+							},
+							onPress: toggle
+						}),
+						component(StatusDot, {
+							colors,
+							get tone() {
+								return dotTone(props.status);
+							}
+						})
+					]);
+					return __nsh_hv0;
+				})();
+			},
+			last: false
+		}),
+		component(CardRow, {
+			colors,
+			title: "Его список узлов",
+			get subtitle() {
+				return peersLine(props.seen);
+			},
+			last: false
+		}),
+		component(CardRow, {
+			colors,
+			title: "Управление",
+			get subtitle() {
+				return controlLine(control()) || "Пауза останавливает данные, канал управления остаётся живым";
+			},
+			get last() {
+				return props.last;
+			}
+		})
+	];
+}
+
+//#endregion
 //#region pages/nodes.tsx
 const __nsh_ht0 = template(["view", { style: { height: 8 } }]);
 /**
 * The «Узлы» sections: the local node card, the paired remotes with their
-* relayed status, and diagnostics — all through the existing `node.*` commands.
+* relayed status and sync controls, the target's devices and policy, and
+* diagnostics — all through the existing `node.*` commands.
 *
 * Why these are sections of the Devices page and not a page of their own: a
 * route the sidebar can open is registered in the bridge's ROUTES list
@@ -5246,31 +6300,34 @@ const __nsh_ht0 = template(["view", { style: { height: 8 } }]);
 * one-line bridge change plus moving this component into `renderPage`.
 *
 * Why the paired remotes are enumerated from the Engine's sync snapshot and
-* not from `node.peers`: the management contract (PRs #370/#371, fixed by the
-* sibling workers) addresses `node.peers` at a REMOTE target — it answers
-* that target's own peer list, and the kernel refuses the local node as a
-* target (`bad_request`) for every management op, `node.status` included.
-* The local node's own peer list reaches the pages only as
-* `state.sync.peers`. What `node.peers` still gives, per remote, is that
-* remote's own view — shown under each peer as «Его список узлов».
+* not from `node.peers`: the management contract addresses `node.peers` at a
+* REMOTE target — it answers that target's own peer list, and the kernel
+* refuses the local node as a target (`bad_request`) for every management
+* op, `node.status` included. The local node's own peer list reaches the
+* pages only as `state.sync.peers`.
 *
-* `node.peers` and `node.diag.*` are dispatched by the bridge only from
-* PR #370 (in flight at this base); until it lands the asks time out and the
-* sections say so honestly. `node.status` works today for remote targets.
+* Sync controls offer PAUSE and RESUME only — never STOP (it tears down the
+* transport and the management channel dies with it) and never START (the
+* kernel refuses a stopped target: no stored start params; start works only
+* as a restart of a running target, which this UI does not offer).
 *
 * Every read of changing state is a function called inside JSX — a component
 * body runs once here, and only JSX expressions re-evaluate.
 */
 function NodesSections(props) {
 	const state = () => props.state();
-	initNodes((command, node) => props.onCommand(command, { id: node }));
+	initNodes((ask) => props.onCommand(ask.command, {
+		id: ask.node,
+		...ask.deviceId ? { device_id: ask.deviceId } : {},
+		...ask.policy ? { policy: ask.policy } : {}
+	}));
 	cleanup(() => disposeNodes());
 	effect(() => {
 		const next = state();
 		untracked(() => syncNodes(next));
 	});
 	const remotes = () => remotesOf(state());
-	const reach = () => localNodeReachability(state());
+	const reach = () => localNodeReachability(state(), answerFor);
 	const target = () => effectiveDiagTarget(state());
 	const targetName = () => remotes().find((peer) => peer.id === target())?.name ?? target();
 	const localId = () => state().registry?.localDeviceId ?? "";
@@ -5388,231 +6445,162 @@ function NodesSections(props) {
 			}
 		})]);
 		return __nsh_hv1;
-	})() : [(() => {
-		const __nsh_hv2 = element("view");
-		insert(__nsh_hv2, [component(SectionLabel, {
-			get colors() {
-				return props.colors;
-			},
-			get right() {
-				return (() => {
-					const __nsh_hv3 = element("view");
-					prop(__nsh_hv3, "class", "flex-row items-center gap-2");
-					const __nsh_hv4 = element("text");
-					bindProp(__nsh_hv4, "style", () => ({
-						fontSize: 12,
-						color: props.colors.muted
-					}));
-					const __nsh_hv5 = text("автообновление 30 с");
-					append(__nsh_hv4, __nsh_hv5);
-					append(__nsh_hv3, __nsh_hv4);
-					insert(__nsh_hv3, component(PillButton, {
+	})() : [
+		(() => {
+			const __nsh_hv2 = element("view");
+			insert(__nsh_hv2, [component(SectionLabel, {
+				get colors() {
+					return props.colors;
+				},
+				get right() {
+					return (() => {
+						const __nsh_hv3 = element("view");
+						prop(__nsh_hv3, "class", "flex-row items-center gap-2");
+						const __nsh_hv4 = element("text");
+						bindProp(__nsh_hv4, "style", () => ({
+							fontSize: 12,
+							color: props.colors.muted
+						}));
+						const __nsh_hv5 = text("автообновление 30 с");
+						append(__nsh_hv4, __nsh_hv5);
+						append(__nsh_hv3, __nsh_hv4);
+						insert(__nsh_hv3, component(PillButton, {
+							get colors() {
+								return props.colors;
+							},
+							label: "Обновить",
+							onPress: () => refreshNodes(state())
+						}));
+						return __nsh_hv3;
+					})();
+				},
+				get children() {
+					return "Связанные узлы";
+				}
+			}), component(Card, {
+				get colors() {
+					return props.colors;
+				},
+				get children() {
+					return remotes().length ? remotes().map((peer, index, list) => component(PeerRows, {
+						get key() {
+							return peer.id;
+						},
 						get colors() {
 							return props.colors;
 						},
-						label: "Обновить",
-						onPress: () => refreshNodes(state())
-					}));
-					return __nsh_hv3;
-				})();
-			},
-			get children() {
-				return "Связанные узлы";
-			}
-		}), component(Card, {
+						peer,
+						get status() {
+							return answerFor("node.status", peer.id);
+						},
+						get seen() {
+							return answerFor("node.peers", peer.id);
+						},
+						get selected() {
+							return target() === peer.id;
+						},
+						get last() {
+							return index === list.length - 1;
+						},
+						onSelect: () => setDiagTarget(peer.id)
+					})) : component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Пока никого",
+						subtitle: "Подключите второе устройство, чтобы увидеть его статус и диагностику",
+						last: true
+					});
+				}
+			})]);
+			return __nsh_hv2;
+		})(),
+		() => target() ? [component(NodeDevicesSection, {
 			get colors() {
 				return props.colors;
 			},
-			get children() {
-				return remotes().length ? remotes().map((peer, index, list) => component(PeerRows, {
-					get key() {
-						return peer.id;
-					},
-					get colors() {
-						return props.colors;
-					},
-					peer,
-					get status() {
-						return answerFor("node.status", peer.id);
-					},
-					get seen() {
-						return answerFor("node.peers", peer.id);
-					},
-					get selected() {
-						return target() === peer.id;
-					},
-					get last() {
-						return index === list.length - 1;
-					},
-					onSelect: () => setDiagTarget(peer.id)
-				})) : component(CardRow, {
-					get colors() {
-						return props.colors;
-					},
-					title: "Пока никого",
-					subtitle: "Подключите второе устройство, чтобы увидеть его статус и диагностику",
-					last: true
-				});
+			get target() {
+				return target();
+			},
+			get targetName() {
+				return targetName();
+			},
+			get peersAnswer() {
+				return answerFor("node.peers", target());
 			}
-		})]);
-		return __nsh_hv2;
-	})(), (() => {
-		const __nsh_hv6 = element("view");
-		insert(__nsh_hv6, [component(SectionLabel, {
+		}), component(NodePolicySection, {
 			get colors() {
 				return props.colors;
 			},
-			get children() {
-				return target() ? `Диагностика · ${targetName()}` : "Диагностика";
+			get target() {
+				return target();
+			},
+			get targetName() {
+				return targetName();
+			},
+			get getAnswer() {
+				return answerFor("node.policy.get", target());
 			}
-		}), () => target() ? [
-			() => remotes().length > 1 ? (() => {
-				const __nsh_hv7 = element("text");
-				bindProp(__nsh_hv7, "style", () => ({
-					fontSize: 12,
-					lineHeight: 17,
-					color: props.colors.muted,
-					marginBottom: 8
-				}));
-				const __nsh_hv8 = text("Нажмите строку узла выше, чтобы выбрать его для диагностики.");
-				append(__nsh_hv7, __nsh_hv8);
-				return __nsh_hv7;
-			})() : null,
-			component(DiagCard, {
+		})] : null,
+		(() => {
+			const __nsh_hv6 = element("view");
+			insert(__nsh_hv6, [component(SectionLabel, {
 				get colors() {
 					return props.colors;
 				},
-				title: "Сводка",
-				get answer() {
-					return answerFor("node.diag.summary", target());
+				get children() {
+					return target() ? `Диагностика · ${targetName()}` : "Диагностика";
 				}
-			}),
-			clone(__nsh_ht0),
-			component(DiagCard, {
-				get colors() {
-					return props.colors;
-				},
-				title: "Хранилище",
-				get answer() {
-					return answerFor("node.diag.storage", target());
-				}
-			})
-		] : component(Card, {
-			get colors() {
-				return props.colors;
-			},
-			get children() {
-				return component(CardRow, {
-					get colors() {
-						return props.colors;
-					},
-					title: "Нет узлов для диагностики",
-					subtitle: "Диагностика читается со связанных узлов через локальный узел",
-					last: true
-				});
-			}
-		})]);
-		return __nsh_hv6;
-	})()]];
-}
-/** One paired remote: its relayed status row (pressing it selects the node
-* for diagnostics) and the row with the remote's own peer list. A component,
-* so the list map keys it the way the kit's rows are keyed. */
-function PeerRows(props) {
-	return [component(CardRow, {
-		get colors() {
-			return props.colors;
-		},
-		get title() {
-			return props.peer.name;
-		},
-		get subtitle() {
-			return statusLine(props.status, props.peer.name);
-		},
-		get onPress() {
-			return props.onSelect;
-		},
-		get right() {
-			return (() => {
-				const __nsh_hv9 = element("view");
-				prop(__nsh_hv9, "class", "flex-row items-center gap-2");
-				insert(__nsh_hv9, [() => props.selected ? (() => {
-					const __nsh_hv10 = element("text");
-					bindProp(__nsh_hv10, "style", () => ({
+			}), () => target() ? [
+				() => remotes().length > 1 ? (() => {
+					const __nsh_hv7 = element("text");
+					bindProp(__nsh_hv7, "style", () => ({
 						fontSize: 12,
-						color: props.colors.accent
+						lineHeight: 17,
+						color: props.colors.muted,
+						marginBottom: 8
 					}));
-					const __nsh_hv11 = text("диагностика");
-					append(__nsh_hv10, __nsh_hv11);
-					return __nsh_hv10;
-				})() : null, component(StatusDot, {
+					const __nsh_hv8 = text("Нажмите строку узла выше, чтобы выбрать его для устройств, политики и диагностики.");
+					append(__nsh_hv7, __nsh_hv8);
+					return __nsh_hv7;
+				})() : null,
+				component(DiagCard, {
 					get colors() {
 						return props.colors;
 					},
-					get tone() {
-						return dotTone(props.status);
+					title: "Сводка",
+					get answer() {
+						return answerFor("node.diag.summary", target());
 					}
-				})]);
-				return __nsh_hv9;
-			})();
-		},
-		last: false
-	}), component(CardRow, {
-		get colors() {
-			return props.colors;
-		},
-		title: "Его список узлов",
-		get subtitle() {
-			return peersLine(props.seen);
-		},
-		get last() {
-			return props.last;
-		}
-	})];
-}
-/** One diagnostics read: its state line, then the answer's own fields as
-* rows — the diag payload shapes belong to the in-flight ops contract, so
-* they are rendered defensively, never assumed. Everything reactive is read
-* inside JSX, the way the pages' pattern requires. */
-function DiagCard(props) {
-	const rows = () => props.answer?.state === "ok" ? dataRows(props.answer.data) : [];
-	return component(Card, {
-		get colors() {
-			return props.colors;
-		},
-		get children() {
-			return [component(CardRow, {
+				}),
+				clone(__nsh_ht0),
+				component(DiagCard, {
+					get colors() {
+						return props.colors;
+					},
+					title: "Хранилище",
+					get answer() {
+						return answerFor("node.diag.storage", target());
+					}
+				})
+			] : component(Card, {
 				get colors() {
 					return props.colors;
 				},
-				get title() {
-					return props.title;
-				},
-				get subtitle() {
-					return diagStateLine(props.answer);
-				},
-				get last() {
-					return rows().length === 0;
+				get children() {
+					return component(CardRow, {
+						get colors() {
+							return props.colors;
+						},
+						title: "Нет узлов для диагностики",
+						subtitle: "Диагностика читается со связанных узлов через локальный узел",
+						last: true
+					});
 				}
-			}), () => rows().map((row, index) => component(CardRow, {
-				get key() {
-					return `${row.label}-${index}`;
-				},
-				get colors() {
-					return props.colors;
-				},
-				get title() {
-					return row.label;
-				},
-				get subtitle() {
-					return row.value;
-				},
-				get last() {
-					return index === rows().length - 1;
-				}
-			}))];
-		}
-	});
+			})]);
+			return __nsh_hv6;
+		})()
+	]];
 }
 
 //#endregion

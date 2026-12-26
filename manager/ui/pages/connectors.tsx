@@ -6,6 +6,7 @@ import { Card, Page, SectionLabel } from "../page";
 import { Modal, note } from "../modal";
 import type { PageProps } from "../commands";
 import { TITLEBAR_HEIGHT } from "../chrome";
+import { ConnectorRuntimeSection } from "./connectorRuntime";
 import hevyLogo from "../assets/connectors/hevy.png";
 import registry from "../../../connectors/registry.json";
 
@@ -263,6 +264,7 @@ export function ConnectorStorePage(props: PageProps) {
           );
         })}
       </Card>
+      <ConnectorRuntimeSection {...props} connectors={CONNECTORS} />
     </Page>
   );
 }
@@ -460,6 +462,10 @@ export function ConnectorDialog(props: PageProps) {
           {checkSaved() ? (
             <Text class="text-[12px] leading-[18px]" style={{ color: colors.success }}>
               Ключ сохранён — {connector.name} подключён.
+            </Text>
+          ) : !connected(props, connector.id) && !keyDraft().trim() ? (
+            <Text class="text-[12px] leading-[18px]" style={{ color: colors.muted }}>
+              Введите API-ключ — без него живая проверка невозможна.
             </Text>
           ) : checkAnswer() !== null &&
             checkAnswer()!.id === connector.id &&

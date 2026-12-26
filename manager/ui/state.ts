@@ -160,6 +160,18 @@ export type NodeOpAnswer = {
   error?: string;
 };
 
+/** The last `connectors.*` answer, landed by the bridge in `connectorOp`
+ * like `nodeOp` ({command, id?, ok, data|error}) — the fixed contract the
+ * connectors runtime section builds against; the bridge worker's slice
+ * owns the dispatch. */
+export type ConnectorOpAnswer = {
+  command: string;
+  id?: string;
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+};
+
 export type ManagerState = {
   /** Which keys the host has been answered for at least once this session: a
    * page draws a skeleton until its own key is here, so a read in flight never
@@ -170,6 +182,8 @@ export type ManagerState = {
   nodeStatus?: NodeStatusAnswer;
   /** The last `node.*` management answer (PR #370 commands). */
   nodeOp?: NodeOpAnswer;
+  /** The last `connectors.*` answer (install / run / list contract). */
+  connectorOp?: ConnectorOpAnswer;
   /** The last report this window sent; absent while none is being written. */
   report?: ReportResult | null;
   engine: { status: EngineStatus; version: string; channel: string; port: number };
