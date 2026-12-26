@@ -216,3 +216,75 @@ async fn streaming_import_beyond_one_mib_flows_in_windows() {
     node_a.shutdown().await;
     node_b.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn streaming_import_beyond_sixteen_mib_stays_within_vm_memory_cap() {
+    let node_a = TestNode::open("device-a").await;
+    let node_b = TestNode::open("device-b").await;
+    let package = write_fixture_package(&node_b, "measure", "1.0.0", MEASURE_ENTRY, &[]);
+    node_b
+        .runtime
+        .install(&package)
+        .expect("install measure on B");
+    pair(&node_a, &node_b).await;
+
+    // >16 MiB of rows — strictly larger than the 16 MiB per-VM memory cap
+    // (`VmLimits::default().memory_limit_bytes`), proving the target's VM
+    // streams 256 KiB windows without retaining the full input in memory.
+    let row = "run,2026-03-01T10:00:00.000Z,1500\n";
+    let rows = 540_000;
+    let csv = row.repeat(rows);
+    assert!(
+        csv.len() > 16 * 1024 * 1024,
+        "the fixture exceeds the 16 MiB VM memory cap ({} bytes)",
+        csv.len()
+    );
+    let parts = windows(&csv, 256 * 1024);
+    assert!(parts.len() > 64, "the fixture spans >64 windows");
+
+    let begun = node_a
+        .node_op(
+            &node_b,
+            "connectors.import.begin",
+            import_begin_params("measure", "1.0.0", "huge.csv", csv.len()),
+        )
+        .await;
+    assert_eq!(begun["ok"], json!(true), "{begun}");
+    let import_id = begun["payload"]["importId"]
+        .as_str()
+        .expect("import id")
+        .to_string();
+
+    for (seq, part) in parts.iter().enumerate() {
+        let acked = node_a
+            .node_op(
+                &node_b,
+                "connectors.import.chunk",
+                import_chunk_params(&import_id, seq, part),
+            )
+            .await;
+        assert_eq!(acked["ok"], json!(true), "window {seq}: {acked}");
+    }
+
+    let finished = node_a
+        .node_op(
+            &node_b,
+            "connectors.import.finish",
+            import_session_params(&import_id),
+        )
+        .await;
+    assert_eq!(finished["ok"], json!(true), "{finished}");
+    assert_eq!(
+        finished["payload"]["counts"]["rows"],
+        json!(rows),
+        "every row counted exactly once across windows: {finished}"
+    );
+    assert_eq!(
+        finished["payload"]["counts"]["bytes"],
+        json!(csv.len()),
+        "every byte accounted for: {finished}"
+    );
+
+    node_a.shutdown().await;
+    node_b.shutdown().await;
+}
