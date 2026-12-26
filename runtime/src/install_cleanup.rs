@@ -22,10 +22,11 @@
 //!     and the tombstone rename succeeds (the in-use guard of last
 //!     resort: on Windows a rename fails while any file inside is mapped).
 //!
-//! DEFAULT IS DRY-RUN: the startup pass only logs one summary line of what
-//! would be deleted. Deletion happens solely behind the explicit opt-in
-//! `MUNDUS_CLEANUP_OLD_VERSIONS=1`, so the behavior is auditable and
-//! reversible by config. The profile/data dir, `ark.db` and every other
+//! DELETION IS DEFAULT-ON behind the safety checks above: the startup pass
+//! deletes eligible OLD dirs and logs one summary line of what was cleaned.
+//! `MUNDUS_CLEANUP_OLD_VERSIONS=0` opts out (dry-run only: classify and
+//! report, delete nothing), so the behavior stays reversible by config.
+//! The profile/data dir, `ark.db` and every other
 //! database, backups, the current install, the rollback version and
 //! anything outside `versions/` are never touched; a dev build launched
 //! from `target/` matches no install layout and never scans anything.
@@ -51,20 +52,37 @@ pub use report::{CleanupReport, Disposition, EntryReport};
 /// eligible. Overridden by `MUNDUS_CLEANUP_GRACE_DAYS` (whole days).
 pub const DEFAULT_GRACE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// The only switch that turns the dry-run into deletion.
-pub const OPT_IN_ENV: &str = "MUNDUS_CLEANUP_OLD_VERSIONS";
+/// Opt-out switch: `=0` disables deletion (dry-run only). Deletion is
+/// default-ON behind the safety checks; any other value (or unset) keeps
+/// it enabled.
+pub const OPT_OUT_ENV: &str = "MUNDUS_CLEANUP_OLD_VERSIONS";
 /// Grace override, in whole days.
 pub const GRACE_ENV: &str = "MUNDUS_CLEANUP_GRACE_DAYS";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CleanupOptions {
     pub grace: Duration,
-    /// False = dry-run (the default): classify and report, delete nothing.
+    /// True = delete eligible OLD dirs (the default); false = dry-run.
     pub delete: bool,
 }
 
+impl Default for CleanupOptions {
+    /// Deletion is default-ON behind the safety checks.
+    fn default() -> Self {
+        Self {
+            grace: DEFAULT_GRACE,
+            delete: true,
+        }
+    }
+}
+
+/// Deletion is enabled unless the env var explicitly opts out with `0`.
+fn delete_enabled(env_value: Option<&str>) -> bool {
+    env_value != Some("0")
+}
+
 impl CleanupOptions {
-    /// Dry-run with the default grace.
+    /// Explicit dry-run (the opt-out equivalent): classify and report only.
     pub fn dry_run() -> Self {
         Self {
             grace: DEFAULT_GRACE,
@@ -72,9 +90,9 @@ impl CleanupOptions {
         }
     }
 
-    /// Read the opt-in and the grace override from the environment.
+    /// Read the opt-out and the grace override from the environment.
     pub fn from_env() -> Self {
-        let delete = std::env::var(OPT_IN_ENV).as_deref() == Ok("1");
+        let delete = delete_enabled(std::env::var(OPT_OUT_ENV).ok().as_deref());
         let grace = std::env::var(GRACE_ENV)
             .ok()
             .and_then(|v| v.parse::<u64>().ok())

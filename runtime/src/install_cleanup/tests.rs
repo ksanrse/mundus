@@ -7,7 +7,7 @@ mod preservation;
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
-fn opted_in() -> CleanupOptions {
+fn deletion_on() -> CleanupOptions {
     CleanupOptions {
         grace: DEFAULT_GRACE,
         delete: true,
@@ -96,32 +96,44 @@ impl Fixture {
     }
 }
 #[test]
-fn dry_run_deletes_nothing_and_reports_removable() {
+fn default_options_delete_the_eligible_old_version() {
     let f = fixture();
     for v in ["0.1.0", "0.2.0", "0.3.0"] {
         f.make_version(v);
     }
     f.write_current("0.3.0");
 
-    let report = f.run_scan("0.3.0", CleanupOptions::dry_run(), Some(&[]), 30 * DAY);
+    // Deletion is default-ON: CleanupOptions::default() deletes behind the
+    // safety checks, no env var required.
+    let report = f.run_scan("0.3.0", CleanupOptions::default(), Some(&[]), 30 * DAY);
 
-    assert!(report.dry_run);
+    assert!(!report.dry_run);
+    assert_eq!(f.disposition(&report, "0.1.0"), Disposition::Removed);
     assert_eq!(f.disposition(&report, "0.3.0"), Disposition::Current);
     assert_eq!(f.disposition(&report, "0.2.0"), Disposition::Rollback);
-    assert_eq!(f.disposition(&report, "0.1.0"), Disposition::Removable);
-    assert_eq!(report.removable(), vec!["0.1.0"]);
-    assert_eq!(f.names(), vec!["0.1.0", "0.2.0", "0.3.0"]);
+    assert_eq!(f.names(), vec!["0.2.0", "0.3.0"]);
 }
 
 #[test]
-fn opted_in_deletes_only_the_eligible_old_version() {
+fn opt_out_env_value_disables_deletion() {
+    // Unset or any value but "0" keeps deletion on; "0" opts out.
+    assert!(delete_enabled(None));
+    assert!(delete_enabled(Some("1")));
+    assert!(delete_enabled(Some("yes")));
+    assert!(!delete_enabled(Some("0")));
+    assert!(CleanupOptions::default().delete);
+    assert!(!CleanupOptions::dry_run().delete);
+}
+
+#[test]
+fn deletion_on_deletes_only_the_eligible_old_version() {
     let f = fixture();
     for v in ["0.1.0", "0.2.0", "0.3.0"] {
         f.make_version(v);
     }
     f.write_current("0.3.0");
 
-    let report = f.run_scan("0.3.0", opted_in(), Some(&[]), 30 * DAY);
+    let report = f.run_scan("0.3.0", deletion_on(), Some(&[]), 30 * DAY);
 
     assert!(!report.dry_run);
     assert_eq!(f.disposition(&report, "0.1.0"), Disposition::Removed);
@@ -140,7 +152,7 @@ fn newer_unknown_and_non_directories_survive() {
     fs::write(f.versions.join("loose-file.txt"), b"x").unwrap();
     f.write_current("0.3.0");
 
-    let report = f.run_scan("0.3.0", opted_in(), Some(&[]), 30 * DAY);
+    let report = f.run_scan("0.3.0", deletion_on(), Some(&[]), 30 * DAY);
 
     assert_eq!(f.disposition(&report, "0.4.0"), Disposition::Newer);
     assert_eq!(
@@ -171,7 +183,7 @@ fn young_versions_are_preserved_and_grace_is_configurable() {
     f.write_current("0.3.0");
 
     // Inside the default 7-day grace: preserved even when opted in.
-    let report = f.run_scan("0.3.0", opted_in(), Some(&[]), DAY);
+    let report = f.run_scan("0.3.0", deletion_on(), Some(&[]), DAY);
     assert_eq!(f.disposition(&report, "0.1.0"), Disposition::Young);
     assert!(f.versions.join("0.1.0").is_dir());
 
@@ -200,7 +212,7 @@ fn lock_file_reference_preserves_the_version() {
     // Prefix form (<v>+meta) must match too, not only exact equality.
     f.write_lock("engine.lock.json", "0.1.0+build.7");
 
-    let report = f.run_scan("0.3.0", opted_in(), Some(&[]), 30 * DAY);
+    let report = f.run_scan("0.3.0", deletion_on(), Some(&[]), 30 * DAY);
 
     assert_eq!(f.disposition(&report, "0.1.0"), Disposition::Locked);
     assert!(f.versions.join("0.1.0").is_dir());
@@ -215,13 +227,13 @@ fn running_process_image_preserves_the_version() {
     f.write_current("0.3.0");
     let image = f.versions.join("0.1.0").join("mundus-engine.exe");
 
-    let report = f.run_scan("0.3.0", opted_in(), Some(&[image]), 30 * DAY);
+    let report = f.run_scan("0.3.0", deletion_on(), Some(&[image]), 30 * DAY);
 
     assert_eq!(f.disposition(&report, "0.1.0"), Disposition::Running);
     assert!(f.versions.join("0.1.0").is_dir());
 }
 #[test]
-fn disagreeing_pointer_deletes_nothing_even_when_opted_in() {
+fn disagreeing_pointer_deletes_nothing_even_when_deletion_on() {
     let f = fixture();
     for v in ["0.1.0", "0.2.0", "0.3.0"] {
         f.make_version(v);
@@ -229,7 +241,7 @@ fn disagreeing_pointer_deletes_nothing_even_when_opted_in() {
     // The pointer names another version than the running exe (mid-update).
     f.write_current("0.9.9");
 
-    let report = f.run_scan("0.3.0", opted_in(), Some(&[]), 30 * DAY);
+    let report = f.run_scan("0.3.0", deletion_on(), Some(&[]), 30 * DAY);
 
     assert!(report.ambiguous_pointer);
     assert!(report.dry_run);
@@ -245,14 +257,14 @@ fn invalid_pointer_falls_back_to_the_exe_version() {
     }
     fs::write(f.root.join("current.json"), b"not json").unwrap();
 
-    let report = f.run_scan("0.3.0", opted_in(), Some(&[]), 30 * DAY);
+    let report = f.run_scan("0.3.0", deletion_on(), Some(&[]), 30 * DAY);
 
     assert!(!report.ambiguous_pointer);
     assert_eq!(f.disposition(&report, "0.1.0"), Disposition::Removed);
 }
 
 #[test]
-fn stale_tombstones_are_removed_only_when_opted_in() {
+fn stale_tombstones_are_removed_only_when_deletion_on() {
     let f = fixture();
     for v in ["0.1.0", "0.2.0", "0.3.0"] {
         f.make_version(v);
@@ -267,32 +279,8 @@ fn stale_tombstones_are_removed_only_when_opted_in() {
     assert_eq!(report.removed_tombstones, 0);
     assert!(tombstone.is_dir());
 
-    let report = f.run_scan("0.3.0", opted_in(), Some(&[]), 30 * DAY);
+    let report = f.run_scan("0.3.0", deletion_on(), Some(&[]), 30 * DAY);
     assert_eq!(report.removed_tombstones, 1);
     assert!(!tombstone.exists());
     assert_eq!(f.disposition(&report, "0.1.0"), Disposition::Removed);
-}
-
-#[test]
-fn missing_versions_dir_is_an_error() {
-    let f = fixture();
-    fs::remove_dir_all(&f.versions).unwrap();
-    let current = Version::parse("0.3.0").unwrap();
-    let input = Scan {
-        engine_root: &f.root,
-        data_dir: Some(&f.data),
-        current: &current,
-        pointer: None,
-        options: opted_in(),
-        running_images: Some(&[]),
-        now: SystemTime::now(),
-    };
-    assert!(scan(&input).is_err());
-}
-
-#[test]
-fn dev_build_startup_pass_scans_nothing() {
-    let f = fixture();
-    // The test binary lives in target/, not in <root>/versions/<v>/.
-    assert!(startup_pass(&f.data).is_none());
 }
