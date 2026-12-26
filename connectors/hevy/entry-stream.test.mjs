@@ -1,16 +1,30 @@
-// Streaming (contract v3) tests for the in-node hevy entry: main receives
-// {stream:{seq,text,done,fileName,totalBytes}} once per window on ONE
-// persisted VM — the harness reuses the same node:vm context across calls,
-// exactly like the host's load_entry once + call_main per window. Proves
-// chunked == one-shot at every split position, quote/CRLF/escape/UTF-8
-// splits across windows, seq idempotency, post-done replay, and
-// no-duplicate convergence when a chunked import is repeated.
+// Streaming tests for the in-node hevy entry under contract v4 (variant Б,
+// two-phase import). The harness reuses one node:vm context per session,
+// exactly like the host's load_entry once + call_main per window, and
+// simulates the import-session host around the entry:
+// - phase 1: stream windows; the entry stages per-row records through
+//   mundus.import.stage into a spool (gated by the objects.upsert permission);
+// - the host groups spool records by identityKey (first-appearance order,
+//   file order within an identity — A,B,A rows merge into ONE group);
+// - phase 2: group windows via main({group:{...}}), rows possibly split
+//   across windows; the entry answers {ok, decision, upsert?, item?};
+// - publish: every upsert is validated like connector_writes.rs and ALL are
+//   applied as one atomic batch; the finish answer composes counts from the
+//   decisions plus items (capped) — the same shape the legacy one-shot
+//   result has, so chunked == one-shot compares deepEqual. Any phase error
+//   discards the spool: published ZERO.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { loadEntry, makeMockMundus, makeStore, runMain } from "../lib/entry-harness.mjs";
+import {
+  loadEntry,
+  makeMockMundus,
+  makeStore,
+  runMain,
+  validateWriteParams,
+} from "../lib/entry-harness.mjs";
 
 const here = path.resolve(import.meta.dirname);
 const entryPath = path.join(here, "entry.js");
@@ -34,37 +48,154 @@ const TRICKY =
   "Push,2024-03-15 07:32:00,2024-03-15 08:00:00,Bench,2,80,5,plain\r\n" +
   "Run,2024-03-16 09:00:00,2024-03-16 09:30:00,Treadmill,1,0,1,z";
 
-function harness(store = makeStore(), permissions = manifest.permissions) {
+// --- simulated import-session host -------------------------------------
+
+function makeSession(store = makeStore(), permissions = manifest.permissions) {
   const calls = [];
   const mock = makeMockMundus({ store, permissions, connectorId: manifest.id, calls });
+  const spool = [];
+  mock.mundus.import = {
+    stage: (record) => {
+      if (!permissions.includes("objects.upsert")) {
+        throw new Error(`connector "${manifest.id}" has not declared permission "objects.upsert"`);
+      }
+      calls.push({ op: "import.stage", params: JSON.parse(JSON.stringify(record)) });
+      spool.push(JSON.parse(JSON.stringify(record)));
+      return { ok: true, staged: 1 };
+    },
+  };
   const { context } = loadEntry(entryPath, mock.mundus);
-  return { store, calls, context };
+  return { store, calls, spool, context };
 }
 
-function oneShot(context, text, fileName = "workouts.csv") {
-  return runMain(context, { fileName, text });
+function streamCall(context, seq, text, done, fileName = "w.csv") {
+  return runMain(context, { stream: { seq, text, done, fileName, totalBytes: text.length } });
 }
 
-// Feed every window on the SAME context; the last window carries done:true.
-function streamRun(context, windows, fileName = "workouts.csv") {
+function feedPhase1(session, windows, fileName) {
   let result;
   windows.forEach((text, seq) => {
-    result = runMain(context, {
-      stream: { seq, text, done: seq === windows.length - 1, fileName, totalBytes: text.length },
-    });
+    result = streamCall(session.context, seq, text, seq === windows.length - 1, fileName);
   });
   return result;
 }
 
-// Split at code-point boundaries — the host guarantees UTF-8-safe windows,
-// so a window never starts or ends inside a multibyte character.
+// Group spool records by identityKey: first-appearance group order, file
+// order within an identity (host memory, not VM).
+function groupSpool(spool) {
+  const groups = new Map();
+  for (const record of spool) {
+    if (!groups.has(record.identityKey)) groups.set(record.identityKey, []);
+    groups.get(record.identityKey).push(record.payload);
+  }
+  return [...groups.entries()].map(([identityKey, rows], groupIndex) => ({
+    identityKey,
+    rows,
+    groupIndex,
+    groupCount: groups.size,
+  }));
+}
+
+function runPhase2(context, groups, perWindow) {
+  const publish = [];
+  for (const g of groups) {
+    for (let i = 0; i < g.rows.length; i += perWindow) {
+      const rows = g.rows.slice(i, i + perWindow);
+      const done = i + perWindow >= g.rows.length;
+      const group = { identityKey: g.identityKey, rows, done };
+      group.groupIndex = g.groupIndex;
+      group.groupCount = g.groupCount;
+      const answer = runMain(context, { group });
+      if (answer.ok !== true) return { error: answer };
+      if (done) publish.push(answer);
+    }
+  }
+  return { publish };
+}
+
+// Publish: validate every envelope like connector_writes.rs, then apply ALL
+// in one atomic batch (all-or-nothing).
+function publishBatch(store, publish) {
+  const stored = publish.filter((a) => a.upsert).map((a) => validateWriteParams(a.upsert));
+  for (const object of stored) store.set(object.id, JSON.parse(JSON.stringify(object)));
+}
+
+function normalizeError(error) {
+  return {
+    ok: false,
+    connector: error.connector,
+    error: error.error,
+    problems: error.problems || [],
+    counts: null,
+    items: [],
+  };
+}
+
+// The host finish answer: counts aggregated from phase-2 decisions, items
+// from the publish-spool with the ~200 cap — the legacy one-shot result shape.
+function finishAnswer(connector, publish) {
+  const counts = { create: 0, update: 0, skip: 0, conflict: 0, failed: 0 };
+  const items = [];
+  for (const a of publish) {
+    counts[a.decision] += 1;
+    items.push(a.item);
+  }
+  const answer = { ok: true, connector, error: "", problems: [], counts };
+  answer.items = items.slice(0, 200);
+  if (items.length > 200) answer.totalItems = items.length;
+  return answer;
+}
+
+function completeSession(session, phase1, perWindow = Infinity) {
+  if (phase1.ok !== true) {
+    session.spool.length = 0;
+    return { answer: phase1, published: 0, decisions: [] };
+  }
+  const phase2 = runPhase2(session.context, groupSpool(session.spool), perWindow);
+  session.spool.length = 0;
+  if (phase2.error) return { answer: normalizeError(phase2.error), published: 0, decisions: [] };
+  try {
+    publishBatch(session.store, phase2.publish);
+  } catch (error) {
+    const answer = { ok: false, connector: phase1.connector, error: String(error.message) };
+    return { answer: normalizeError(answer), published: 0, decisions: [] };
+  }
+  return {
+    answer: finishAnswer(phase1.connector, phase2.publish),
+    published: phase2.publish.length,
+    decisions: phase2.publish,
+  };
+}
+
+function runSession(session, windows, fileName, perWindow) {
+  return completeSession(session, feedPhase1(session, windows, fileName), perWindow);
+}
+
+function oneShot(session, text, fileName = "workouts.csv") {
+  return runMain(session.context, { fileName, text });
+}
+
+// Deterministic store comparison (createdAt/updatedAt timestamps excluded).
+function storeSignature(store) {
+  return [...store.values()]
+    .map((o) => ({
+      id: o.id,
+      typeId: o.typeId,
+      title: o.title,
+      propsJson: o.propsJson,
+      contentJson: o.contentJson,
+    }))
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+// Split at code-point boundaries — the host guarantees UTF-8-safe windows.
 function windowsOf(text, size) {
   const points = Array.from(text);
   const windows = [];
   for (let i = 0; i < points.length; i += size) {
     windows.push(points.slice(i, i + size).join(""));
   }
-  if (windows.length === 0) windows.push(""); // the host's empty final window
+  if (windows.length === 0) windows.push("");
   return windows;
 }
 
@@ -73,203 +204,245 @@ function splitAt(text, point) {
 }
 
 test("chunked import equals one-shot at every single split position", () => {
-  const baseline = oneShot(harness().context, CSV);
+  const base = makeSession();
+  const baseline = oneShot(base, CSV);
   assert.equal(baseline.ok, true, baseline.error);
   assert.equal(baseline.counts.create, 2);
   for (let point = 1; point < CSV.length; point += 1) {
-    const { context, store } = harness();
-    const result = streamRun(context, splitAt(CSV, point));
-    assert.deepEqual(result, baseline, `split at ${point}`);
-    assert.equal(store.size, 2, `split at ${point}`);
+    const session = makeSession();
+    const { answer } = runSession(session, splitAt(CSV, point), "workouts.csv");
+    assert.deepEqual(answer, baseline, `split at ${point}`);
+    assert.deepEqual(
+      storeSignature(session.store),
+      storeSignature(base.store),
+      `split at ${point}`,
+    );
   }
-  // A single done window through the stream path is the one-shot result too.
-  const single = streamRun(harness().context, [CSV]);
-  assert.deepEqual(single, baseline);
+  const single = makeSession();
+  assert.deepEqual(runSession(single, [CSV], "workouts.csv").answer, baseline);
 });
 
 test("char-by-char windows parse CRLF, quoted newlines and escaped quotes identically", () => {
-  const baselineHarness = harness();
-  const baseline = oneShot(baselineHarness.context, TRICKY);
+  const base = makeSession();
+  const baseline = oneShot(base, TRICKY);
   assert.equal(baseline.ok, true, baseline.error);
-  // The embedded CRLF inside the quoted description survives as cell content.
-  const push = [...baselineHarness.store.values()].find((object) => object.title === "Push");
+  const push = [...base.store.values()].find((o) => o.title === "Push");
   assert.ok(push.contentJson.hevy.rows[1].includes("first line\r\nsecond, line"));
   assert.ok(push.contentJson.hevy.rows[1].includes('Bench "wide", incline'));
   for (const size of [1, 2, 3, 7, 64]) {
-    const { context, store } = harness();
-    const result = streamRun(context, windowsOf(TRICKY, size));
-    assert.deepEqual(result, baseline, `window size ${size}`);
-    assert.equal(store.size, 2, `window size ${size}`);
+    const session = makeSession();
+    const { answer } = runSession(session, windowsOf(TRICKY, size), "workouts.csv");
+    assert.deepEqual(answer, baseline, `window size ${size}`);
+    assert.deepEqual(
+      storeSignature(session.store),
+      storeSignature(base.store),
+      `window size ${size}`,
+    );
   }
 });
 
 test("multibyte characters split across windows parse identically", () => {
   const text = CSV.replaceAll("Push", "Жим 💪").replaceAll("Run", "Бег");
-  const baseline = oneShot(harness().context, text);
+  const base = makeSession();
+  const baseline = oneShot(base, text);
   assert.equal(baseline.ok, true, baseline.error);
   for (const size of [1, 2, 5, 31]) {
-    const { context, store } = harness();
-    const result = streamRun(context, windowsOf(text, size));
-    assert.deepEqual(result, baseline, `window size ${size}`);
-    assert.equal(store.size, 2, `window size ${size}`);
+    const session = makeSession();
+    const { answer } = runSession(session, windowsOf(text, size), "workouts.csv");
+    assert.deepEqual(answer, baseline, `window size ${size}`);
+    assert.equal(session.store.size, 2, `window size ${size}`);
   }
 });
 
 test("a BOM at the file start is stripped at any window split", () => {
   const text = "\uFEFF" + CSV;
-  const baseline = oneShot(harness().context, text);
+  const base = makeSession();
+  const baseline = oneShot(base, text);
   assert.equal(baseline.ok, true, baseline.error);
   for (const point of [1, 2, 5, 40]) {
-    const { context } = harness();
-    const result = streamRun(context, splitAt(text, point));
-    assert.deepEqual(result, baseline, `split at ${point}`);
+    const session = makeSession();
+    const { answer } = runSession(session, splitAt(text, point), "workouts.csv");
+    assert.deepEqual(answer, baseline, `split at ${point}`);
   }
 });
 
-test("a re-sent seq is a no-op and post-finish calls replay the cached result", () => {
-  const { context, calls, store } = harness();
+test("a re-sent seq is a no-op and post-done calls replay the cached result", () => {
+  const session = makeSession();
   const windows = windowsOf(CSV, 40);
-  const first = runMain(context, {
-    stream: { seq: 0, text: windows[0], done: false, fileName: "w.csv", totalBytes: CSV.length },
-  });
-  assert.equal(first.ok, true);
-  // Re-send seq 0 with different text: idempotent no-op, no state change.
-  const resent = runMain(context, {
-    stream: { seq: 0, text: "garbage", done: false, fileName: "w.csv", totalBytes: 7 },
-  });
+  assert.equal(streamCall(session.context, 0, windows[0], false).ok, true);
+  const stagedBefore = session.spool.length;
+  const resent = streamCall(session.context, 0, "garbage", false);
   assert.equal(resent.ok, true);
-  let result;
+  assert.equal(session.spool.length, stagedBefore, "a re-sent seq must not stage twice");
+  let phase1;
   for (let seq = 1; seq < windows.length; seq += 1) {
-    result = runMain(context, {
-      stream: {
-        seq,
-        text: windows[seq],
-        done: seq === windows.length - 1,
-        fileName: "w.csv",
-        totalBytes: CSV.length,
-      },
-    });
+    phase1 = streamCall(session.context, seq, windows[seq], seq === windows.length - 1);
   }
-  assert.equal(result.ok, true, result.error);
-  assert.equal(result.counts.create, 2);
-  assert.equal(store.size, 2);
-  const callsAfterFinish = calls.length;
-  // Post-finish calls replay the cached result and never touch the SDK.
-  const replay = runMain(context, {
-    stream: { seq: 99, text: "more", done: true, fileName: "w.csv", totalBytes: 4 },
-  });
-  assert.deepEqual(replay, result);
-  assert.equal(calls.length, callsAfterFinish);
+  assert.equal(phase1.ok, true, phase1.error);
+  const { answer } = completeSession(session, phase1);
+  assert.equal(answer.counts.create, 2);
+  assert.equal(session.store.size, 2);
+  const callsAfter = session.calls.length;
+  const replay = streamCall(session.context, 99, "more", true);
+  assert.deepEqual(replay, phase1);
+  assert.equal(session.calls.length, callsAfter, "replay must not touch the SDK");
 });
 
 test("chunked re-import and overlapping exports converge: no duplicates", () => {
   const store = makeStore();
-  const first = streamRun(harness(store).context, windowsOf(CSV, 50), "a.csv");
-  assert.equal(first.ok, true, first.error);
-  assert.equal(first.counts.create, 2);
+  const first = runSession(makeSession(store), windowsOf(CSV, 50), "a.csv");
+  assert.equal(first.answer.ok, true, first.answer.error);
+  assert.equal(first.answer.counts.create, 2);
   const idsBefore = [...store.keys()].sort();
-  // Same content under a different file name, different windowing, new VM.
-  const second = streamRun(harness(store).context, windowsOf(CSV, 17), "b.csv");
-  assert.equal(second.ok, true, second.error);
-  assert.equal(second.counts.create, 0);
-  assert.equal(second.counts.conflict, 0);
-  assert.equal(second.counts.failed, 0);
+  const second = runSession(makeSession(store), windowsOf(CSV, 17), "b.csv");
+  assert.equal(second.answer.ok, true, second.answer.error);
+  assert.equal(second.answer.counts.create, 0);
   assert.deepEqual([...store.keys()].sort(), idsBefore);
-  assert.equal(store.size, 2);
-  // Overlapping export: the shared Push rows plus one new Swim workout.
   const lines = CSV.split("\n");
-  const overlap = [
-    lines[0],
-    lines[1],
-    lines[2],
-    "Swim,2024-03-17 10:00:00,2024-03-17 10:45:00,Laps,1,0,1",
-  ].join("\n");
-  const third = streamRun(harness(store).context, windowsOf(overlap, 23), "c.csv");
-  assert.equal(third.ok, true, third.error);
-  assert.equal(third.counts.create, 1);
-  assert.equal(third.counts.conflict, 0);
+  const swim = "Swim,2024-03-17 10:00:00,2024-03-17 10:45:00,Laps,1,0,1";
+  const overlap = [lines[0], lines[1], lines[2], swim].join("\n");
+  const third = runSession(makeSession(store), windowsOf(overlap, 23), "c.csv");
+  assert.equal(third.answer.ok, true, third.answer.error);
+  assert.equal(third.answer.counts.create, 1);
   assert.equal(store.size, 3);
   for (const id of idsBefore) assert.ok(store.has(id), `shared object ${id} kept`);
 });
 
-test("a stream ending inside a quoted cell is refused, nothing is written", () => {
-  const { context, store } = harness();
-  const result = streamRun(context, windowsOf(CSV + '\n"unclosed', 30));
-  assert.equal(result.ok, false);
-  assert.match(result.error, /quoted cell/);
-  assert.equal(store.size, 0);
+test("a stream ending inside a quoted cell is refused, nothing is published", () => {
+  const session = makeSession();
+  const { answer, published } = runSession(session, windowsOf(CSV + '\n"unclosed', 30), "w.csv");
+  assert.equal(answer.ok, false);
+  assert.match(answer.error, /quoted cell/);
+  assert.equal(published, 0);
+  assert.equal(session.store.size, 0);
+  assert.equal(session.spool.length, 0, "the host discards the staged rows");
 });
 
-test("streaming writes enforce manifest permissions exactly like one-shot", () => {
-  const { context } = harness(makeStore(), ["objects.list"]);
-  const result = streamRun(context, windowsOf(CSV, 60));
-  assert.equal(result.ok, true);
-  assert.equal(result.counts.failed, 2);
-  assert.match(result.items[0].reason, /has not declared permission "objects\.upsert"/);
+test("streaming stages enforce the manifest permission with the SDK's stable message", () => {
+  const session = makeSession(makeStore(), ["objects.list"]);
+  const { answer, published } = runSession(session, windowsOf(CSV, 60), "w.csv");
+  assert.equal(answer.ok, false);
+  assert.match(answer.error, /has not declared permission "objects\.upsert"/);
+  assert.equal(published, 0);
+  assert.equal(session.store.size, 0);
+  assert.equal(session.spool.length, 0);
 });
 
 test("a one-shot run on the same VM does not disturb an open stream session", () => {
-  const { context, store } = harness();
+  const session = makeSession();
   const windows = windowsOf(CSV, 50);
-  const opened = runMain(context, {
-    stream: { seq: 0, text: windows[0], done: false, fileName: "s.csv", totalBytes: CSV.length },
-  });
-  assert.equal(opened.ok, true);
-  // One-shot uses local state: a full independent import on the same VM.
-  const solo = oneShot(context, CSV, "solo.csv");
+  assert.equal(streamCall(session.context, 0, windows[0], false, "s.csv").ok, true);
+  const solo = oneShot(session, CSV, "solo.csv");
   assert.equal(solo.ok, true, solo.error);
   assert.equal(solo.counts.create, 2);
-  // The stream session continues and converges onto the same objects.
-  let result;
+  assert.equal(session.store.size, 2);
+  let phase1;
   for (let seq = 1; seq < windows.length; seq += 1) {
-    result = runMain(context, {
-      stream: {
-        seq,
-        text: windows[seq],
-        done: seq === windows.length - 1,
-        fileName: "s.csv",
-        totalBytes: CSV.length,
-      },
-    });
+    phase1 = streamCall(session.context, seq, windows[seq], seq === windows.length - 1, "s.csv");
   }
-  assert.equal(result.ok, true, result.error);
-  assert.equal(result.counts.create, 0);
-  assert.equal(store.size, 2);
+  const { answer } = completeSession(session, phase1);
+  assert.equal(answer.ok, true, answer.error);
+  // fileName rides in content, so the shared workouts converge as updates.
+  assert.deepEqual(answer.counts, { create: 0, update: 2, skip: 0, conflict: 0, failed: 0 });
+  assert.equal(session.store.size, 2);
 });
 
 test("an empty done window flushes a trailing undecided CR", () => {
   const text = CSV.split("\n").join("\r\n");
-  const cut = text.indexOf("\r\n") + 1; // window 1 ends exactly at the first \r
-  const { context, store } = harness();
-  const first = runMain(context, {
-    stream: { seq: 0, text: text.slice(0, cut), done: false, fileName: "w.csv" },
-  });
-  assert.equal(first.ok, true);
-  const second = runMain(context, {
-    stream: { seq: 1, text: text.slice(cut), done: false, fileName: "w.csv" },
-  });
-  assert.equal(second.ok, true);
-  // The host's finish call may carry no new text: the pending record and the
-  // undecided CR must still flush into the same result as one-shot.
-  const done = runMain(context, {
-    stream: { seq: 2, text: "", done: true, fileName: "w.csv" },
-  });
-  const baseline = oneShot(harness().context, text);
-  assert.deepEqual(done, baseline);
-  assert.equal(store.size, 2);
+  const cut = text.indexOf("\r\n") + 1;
+  const session = makeSession();
+  const name = "workouts.csv";
+  assert.equal(streamCall(session.context, 0, text.slice(0, cut), false, name).ok, true);
+  assert.equal(streamCall(session.context, 1, text.slice(cut), false, name).ok, true);
+  const phase1 = streamCall(session.context, 2, "", true, name);
+  const { answer } = completeSession(session, phase1);
+  const base = makeSession();
+  const baseline = oneShot(base, text);
+  assert.deepEqual(answer, baseline);
+  assert.deepEqual(storeSignature(session.store), storeSignature(base.store));
 });
 
 test("remote activation on a VM with an open stream still answers ready", () => {
-  const { context, calls } = harness();
+  const session = makeSession();
   const windows = windowsOf(CSV, 50);
-  runMain(context, {
-    stream: { seq: 0, text: windows[0], done: false, fileName: "s.csv", totalBytes: CSV.length },
-  });
-  const callsBefore = calls.length;
-  assert.deepEqual(runMain(context, undefined), {
+  streamCall(session.context, 0, windows[0], false, "s.csv");
+  const callsBefore = session.calls.length;
+  assert.deepEqual(runMain(session.context, undefined), {
     status: "ready",
     connector: "hevy",
     version: manifest.version,
   });
-  assert.equal(calls.length, callsBefore, "activation must not call the SDK");
+  assert.equal(session.calls.length, callsBefore, "activation must not call the SDK");
+});
+
+test("A,B,A rows inside one CSV merge into two workouts, A keeping both set blocks", () => {
+  const lines = CSV.split("\n");
+  const aba = [lines[0], lines[1], lines[3], lines[2]].join("\n");
+  const session = makeSession();
+  const { answer, published, decisions } = runSession(session, windowsOf(aba, 25), "aba.csv", 1);
+  assert.equal(answer.ok, true, answer.error);
+  assert.deepEqual(answer.counts, { create: 2, update: 0, skip: 0, conflict: 0, failed: 0 });
+  assert.equal(published, 2);
+  assert.equal(session.store.size, 2);
+  const push = [...session.store.values()].find((o) => o.title === "Push");
+  const sets = push.propsJson.exercises.reduce((n, e) => n + e.sets.length, 0);
+  assert.equal(sets, 2, "both A blocks merged into one workout");
+  assert.equal(push.contentJson.hevy.rows.length, 3, "header plus both A row blocks");
+  const staged = session.calls.filter((c) => c.op === "import.stage").map((c) => c.params);
+  assert.equal(staged.length, 3);
+  assert.equal(new Set(staged.map((r) => r.identityKey)).size, 2);
+  assert.equal(decisions.length, 2);
+});
+
+test("phase 1 stages one record per row; phase 2 answers carry decision, upsert, item", () => {
+  const session = makeSession();
+  const { answer, decisions } = runSession(session, windowsOf(CSV, 50), "w.csv");
+  assert.equal(answer.ok, true, answer.error);
+  const staged = session.calls.filter((c) => c.op === "import.stage").map((c) => c.params);
+  assert.equal(staged.length, 3);
+  assert.deepEqual(
+    staged.map((r) => r.seq),
+    [0, 1, 2],
+  );
+  assert.equal(staged[0].identityKey, "Push\u00002024-03-15 07:32:00");
+  assert.equal(staged[2].identityKey, "Run\u00002024-03-16 09:00:00");
+  assert.equal(staged[0].payload.exerciseTitle, "Bench, wide");
+  assert.equal(staged[0].payload.setIndex, 1);
+  assert.ok(staged[0].payload.start.iso.endsWith("Z"));
+  assert.equal(decisions.length, 2);
+  for (const d of decisions) {
+    assert.equal(d.decision, "create");
+    assert.match(d.upsert.id, /^hevy-workout-[0-9a-f]{16}$/);
+    assert.equal(d.upsert.typeId, "core.workout");
+    assert.deepEqual(Object.keys(d.item).sort(), ["action", "id", "reason", "title"]);
+  }
+});
+
+test("a staged update preserves a user-side rename", () => {
+  const store = makeStore();
+  const first = runSession(makeSession(store), windowsOf(CSV, 50), "a.csv");
+  assert.equal(first.answer.ok, true, first.answer.error);
+  const target = [...store.values()].find((o) => o.title === "Push");
+  store.set(target.id, { ...target, title: "Renamed by user" });
+  const changed = CSV.replace("1,80,5", "1,82.5,5");
+  const second = runSession(makeSession(store), windowsOf(changed, 50), "a.csv");
+  assert.equal(second.answer.ok, true, second.answer.error);
+  assert.equal(second.answer.counts.update, 1);
+  const decision = second.decisions.find((d) => d.item.id === target.id);
+  assert.equal(decision.upsert.title, "Renamed by user");
+  assert.equal(store.get(target.id).title, "Renamed by user");
+});
+
+test("a phase-2 refusal publishes nothing, even for groups already decided", () => {
+  const lines = CSV.split("\n");
+  const pull = lines[1].replace("Push", "Pull").replace("08:00:00", "08:30:00");
+  const clash = [lines[0], lines[1], pull].join("\n");
+  const session = makeSession();
+  const { answer, published } = runSession(session, windowsOf(clash, 40), "clash.csv");
+  assert.equal(answer.ok, false);
+  assert.match(answer.error + " " + answer.problems.join(" "), /shares its start time/);
+  assert.equal(published, 0);
+  assert.equal(session.store.size, 0, "the first group's upsert is never published");
+  const base = makeSession();
+  assert.deepEqual(answer, oneShot(base, clash, "clash.csv"));
 });

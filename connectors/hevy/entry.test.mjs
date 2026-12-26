@@ -197,6 +197,21 @@ test("overlapping exports converge: shared records keep their objects", () => {
   assert.equal(pushObjects[0].id, pushIdBefore, "the shared workout keeps its object id");
 });
 
+test("A,B,A rows inside one CSV merge into two workouts, A keeping both set blocks", () => {
+  const lines = CSV.split("\n");
+  // Push set 1, Run, Push set 2 — the two Push blocks are NOT contiguous.
+  const aba = [lines[0], lines[1], lines[3], lines[2]].join("\n");
+  const { store, context } = harness();
+  const result = runMain(context, { fileName: "aba.csv", text: aba });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(result.counts, { create: 2, update: 0, skip: 0, conflict: 0, failed: 0 });
+  assert.equal(store.size, 2);
+  const push = [...store.values()].find((object) => object.title === "Push");
+  const sets = push.propsJson.exercises.reduce((n, e) => n + e.sets.length, 0);
+  assert.equal(sets, 2, "both A blocks merged into one workout");
+  assert.equal(push.contentJson.hevy.rows.length, 3, "header plus both A row blocks");
+});
+
 test("a re-export with edited metadata updates the same object, never duplicates", () => {
   const { store, context } = harness();
   const first = localRun(context);

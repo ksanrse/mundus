@@ -1,16 +1,27 @@
-// Streaming (contract v3) tests for the in-node huawei-health entry: main
-// receives {stream:{seq,text,done,fileName,totalBytes}} once per window on
-// ONE persisted VM — the harness reuses the same node:vm context across
-// calls, exactly like the host's load_entry once + call_main per window.
-// Proves chunked == one-shot at every split position, JSON string-escape and
-// nesting splits across windows, seq idempotency, post-done replay, and
-// no-duplicate convergence when a chunked import is repeated.
+// Streaming tests for the in-node huawei-health entry under contract v4
+// (variant Б, two-phase import). One node:vm context per session, like the
+// host's load_entry once + call_main per window, with the import-session host
+// simulated around the entry: phase 1 stream windows stage per-activity
+// records through mundus.import.stage into a spool (gated by the
+// objects.upsert permission); the host groups spool records by identityKey
+// (first-appearance order, file order within an identity); phase 2 group
+// windows via main({group:{...}}) answer {ok, decision, upsert?, item?};
+// publish validates every upsert like connector_writes.rs and applies ALL as
+// one atomic batch; the finish answer composes counts from the decisions plus
+// items (capped) — the legacy one-shot result shape, so chunked == one-shot
+// compares deepEqual. Any phase error discards the spool: published ZERO.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { loadEntry, makeMockMundus, makeStore, runMain } from "../lib/entry-harness.mjs";
+import {
+  loadEntry,
+  makeMockMundus,
+  makeStore,
+  runMain,
+  validateWriteParams,
+} from "../lib/entry-harness.mjs";
 
 const here = path.resolve(import.meta.dirname);
 const entryPath = path.join(here, "entry.js");
@@ -67,36 +78,143 @@ const TRICKY_TEXT = JSON.stringify(
   2,
 ).replace(/\n/g, "\r\n");
 
-function harness(store = makeStore(), permissions = manifest.permissions) {
+// --- simulated import-session host (same shape as the hevy suite) ---------
+
+function makeSession(store = makeStore(), permissions = manifest.permissions) {
   const calls = [];
   const mock = makeMockMundus({ store, permissions, connectorId: manifest.id, calls });
+  const spool = [];
+  mock.mundus.import = {
+    stage: (record) => {
+      if (!permissions.includes("objects.upsert")) {
+        throw new Error(`connector "${manifest.id}" has not declared permission "objects.upsert"`);
+      }
+      calls.push({ op: "import.stage", params: JSON.parse(JSON.stringify(record)) });
+      spool.push(JSON.parse(JSON.stringify(record)));
+      return { ok: true, staged: 1 };
+    },
+  };
   const { context } = loadEntry(entryPath, mock.mundus);
-  return { store, calls, context };
+  return { store, calls, spool, context };
 }
 
-function oneShot(context, text, fileName = "export.json") {
-  return runMain(context, { fileName, text });
+function streamCall(context, seq, text, done, fileName = "e.json") {
+  return runMain(context, { stream: { seq, text, done, fileName, totalBytes: text.length } });
 }
 
-// Feed every window on the SAME context; the last window carries done:true.
-function streamRun(context, windows, fileName = "export.json") {
+function feedPhase1(session, windows, fileName) {
   let result;
   windows.forEach((text, seq) => {
-    result = runMain(context, {
-      stream: { seq, text, done: seq === windows.length - 1, fileName, totalBytes: text.length },
-    });
+    result = streamCall(session.context, seq, text, seq === windows.length - 1, fileName);
   });
   return result;
 }
 
-// Split at code-point boundaries — the host guarantees UTF-8-safe windows.
+function groupSpool(spool) {
+  const groups = new Map();
+  for (const record of spool) {
+    if (!groups.has(record.identityKey)) groups.set(record.identityKey, []);
+    groups.get(record.identityKey).push(record.payload);
+  }
+  return [...groups.entries()].map(([identityKey, rows], groupIndex) => ({
+    identityKey,
+    rows,
+    groupIndex,
+    groupCount: groups.size,
+  }));
+}
+
+function runPhase2(context, groups, perWindow) {
+  const publish = [];
+  for (const g of groups) {
+    for (let i = 0; i < g.rows.length; i += perWindow) {
+      const rows = g.rows.slice(i, i + perWindow);
+      const done = i + perWindow >= g.rows.length;
+      const group = { identityKey: g.identityKey, rows, done };
+      group.groupIndex = g.groupIndex;
+      group.groupCount = g.groupCount;
+      const answer = runMain(context, { group });
+      if (answer.ok !== true) return { error: answer };
+      if (done) publish.push(answer);
+    }
+  }
+  return { publish };
+}
+
+function publishBatch(store, publish) {
+  const stored = publish.filter((a) => a.upsert).map((a) => validateWriteParams(a.upsert));
+  for (const object of stored) store.set(object.id, JSON.parse(JSON.stringify(object)));
+}
+
+function normalizeError(error) {
+  return {
+    ok: false,
+    connector: error.connector,
+    error: error.error,
+    problems: error.problems || [],
+    counts: null,
+    items: [],
+  };
+}
+
+function finishAnswer(connector, publish) {
+  const counts = { create: 0, update: 0, skip: 0, conflict: 0, failed: 0 };
+  const items = [];
+  for (const a of publish) {
+    counts[a.decision] += 1;
+    items.push(a.item);
+  }
+  const answer = { ok: true, connector, error: "", problems: [], counts };
+  answer.items = items.slice(0, 200);
+  if (items.length > 200) answer.totalItems = items.length;
+  return answer;
+}
+
+function completeSession(session, phase1, perWindow = Infinity) {
+  if (phase1.ok !== true) {
+    session.spool.length = 0;
+    return { answer: phase1, published: 0, decisions: [] };
+  }
+  const phase2 = runPhase2(session.context, groupSpool(session.spool), perWindow);
+  session.spool.length = 0;
+  if (phase2.error) return { answer: normalizeError(phase2.error), published: 0, decisions: [] };
+  try {
+    publishBatch(session.store, phase2.publish);
+  } catch (error) {
+    const answer = { ok: false, connector: phase1.connector, error: String(error.message) };
+    return { answer: normalizeError(answer), published: 0, decisions: [] };
+  }
+  return {
+    answer: finishAnswer(phase1.connector, phase2.publish),
+    published: phase2.publish.length,
+    decisions: phase2.publish,
+  };
+}
+
+function runSession(session, windows, fileName, perWindow) {
+  return completeSession(session, feedPhase1(session, windows, fileName), perWindow);
+}
+
+function oneShot(session, text, fileName = "export.json") {
+  return runMain(session.context, { fileName, text });
+}
+
+function storeSignature(store) {
+  return [...store.values()]
+    .map((o) => {
+      const { id, typeId, title, propsJson, contentJson } = o;
+      return { id, typeId, title, propsJson, contentJson };
+    })
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
 function windowsOf(text, size) {
   const points = Array.from(text);
   const windows = [];
   for (let i = 0; i < points.length; i += size) {
     windows.push(points.slice(i, i + size).join(""));
   }
-  if (windows.length === 0) windows.push(""); // the host's empty final window
+  if (windows.length === 0) windows.push("");
   return windows;
 }
 
@@ -105,112 +223,109 @@ function splitAt(text, point) {
 }
 
 test("chunked import equals one-shot at every single split position", () => {
-  const baseline = oneShot(harness().context, EXPORT_TEXT);
+  const base = makeSession();
+  const baseline = oneShot(base, EXPORT_TEXT);
   assert.equal(baseline.ok, true, baseline.error);
   assert.equal(baseline.counts.create, 2);
   for (let point = 1; point < EXPORT_TEXT.length; point += 1) {
-    const { context, store } = harness();
-    const result = streamRun(context, splitAt(EXPORT_TEXT, point));
-    assert.deepEqual(result, baseline, `split at ${point}`);
-    assert.equal(store.size, 2, `split at ${point}`);
+    const session = makeSession();
+    const { answer } = runSession(session, splitAt(EXPORT_TEXT, point), "export.json");
+    assert.deepEqual(answer, baseline, `split at ${point}`);
+    assert.deepEqual(
+      storeSignature(session.store),
+      storeSignature(base.store),
+      `split at ${point}`,
+    );
   }
-  const single = streamRun(harness().context, [EXPORT_TEXT]);
-  assert.deepEqual(single, baseline);
+  const single = makeSession();
+  assert.deepEqual(runSession(single, [EXPORT_TEXT], "export.json").answer, baseline);
 });
 
 test("char-by-char windows parse escapes, nesting and CRLF whitespace identically", () => {
-  const baseline = oneShot(harness().context, TRICKY_TEXT);
+  const base = makeSession();
+  const baseline = oneShot(base, TRICKY_TEXT);
   assert.equal(baseline.ok, true, baseline.error);
   assert.equal(baseline.counts.create, 2);
   for (const size of [1, 2, 3, 7, 64]) {
-    const { context, store } = harness();
-    const result = streamRun(context, windowsOf(TRICKY_TEXT, size));
-    assert.deepEqual(result, baseline, `window size ${size}`);
-    assert.equal(store.size, 2, `window size ${size}`);
+    const session = makeSession();
+    const { answer } = runSession(session, windowsOf(TRICKY_TEXT, size), "export.json");
+    assert.deepEqual(answer, baseline, `window size ${size}`);
+    assert.deepEqual(
+      storeSignature(session.store),
+      storeSignature(base.store),
+      `window size ${size}`,
+    );
   }
 });
 
 test("a BOM at the file start is stripped at any window split", () => {
   const text = "\uFEFF" + EXPORT_TEXT;
-  const baseline = oneShot(harness().context, text);
+  const base = makeSession();
+  const baseline = oneShot(base, text);
   assert.equal(baseline.ok, true, baseline.error);
   for (const point of [1, 2, 5, 40]) {
-    const { context } = harness();
-    const result = streamRun(context, splitAt(text, point));
-    assert.deepEqual(result, baseline, `split at ${point}`);
+    const session = makeSession();
+    const { answer } = runSession(session, splitAt(text, point), "export.json");
+    assert.deepEqual(answer, baseline, `split at ${point}`);
   }
 });
 
 test("an empty export array refuses identically one-shot and chunked", () => {
-  const baseline = oneShot(harness().context, "[ ]");
+  const base = makeSession();
+  const baseline = oneShot(base, "[ ]");
   assert.equal(baseline.ok, false);
   assert.match(baseline.error, /no activity/);
-  const chunked = streamRun(harness().context, windowsOf("[ ]", 1));
-  assert.deepEqual(chunked, baseline);
+  const session = makeSession();
+  const { answer, published } = runSession(session, windowsOf("[ ]", 1), "export.json");
+  assert.deepEqual(answer, baseline);
+  assert.equal(published, 0);
+  assert.equal(session.store.size, 0);
 });
 
-test("a re-sent seq is a no-op and post-finish calls replay the cached result", () => {
-  const { context, calls, store } = harness();
+test("a re-sent seq is a no-op and post-done calls replay the cached result", () => {
+  const session = makeSession();
   const windows = windowsOf(EXPORT_TEXT, 60);
-  const first = runMain(context, {
-    stream: { seq: 0, text: windows[0], done: false, fileName: "e.json", totalBytes: 1 },
-  });
-  assert.equal(first.ok, true);
-  const resent = runMain(context, {
-    stream: { seq: 0, text: "garbage", done: false, fileName: "e.json", totalBytes: 7 },
-  });
+  assert.equal(streamCall(session.context, 0, windows[0], false).ok, true);
+  const stagedBefore = session.spool.length;
+  const resent = streamCall(session.context, 0, "garbage", false);
   assert.equal(resent.ok, true);
-  let result;
+  assert.equal(session.spool.length, stagedBefore, "a re-sent seq must not stage twice");
+  let phase1;
   for (let seq = 1; seq < windows.length; seq += 1) {
-    result = runMain(context, {
-      stream: {
-        seq,
-        text: windows[seq],
-        done: seq === windows.length - 1,
-        fileName: "e.json",
-        totalBytes: EXPORT_TEXT.length,
-      },
-    });
+    phase1 = streamCall(session.context, seq, windows[seq], seq === windows.length - 1);
   }
-  assert.equal(result.ok, true, result.error);
-  assert.equal(result.counts.create, 2);
-  assert.equal(store.size, 2);
-  const callsAfterFinish = calls.length;
-  const replay = runMain(context, {
-    stream: { seq: 99, text: "more", done: true, fileName: "e.json", totalBytes: 4 },
-  });
-  assert.deepEqual(replay, result);
-  assert.equal(calls.length, callsAfterFinish);
+  assert.equal(phase1.ok, true, phase1.error);
+  const { answer } = completeSession(session, phase1);
+  assert.equal(answer.counts.create, 2);
+  assert.equal(session.store.size, 2);
+  const callsAfter = session.calls.length;
+  const replay = streamCall(session.context, 99, "more", true);
+  assert.deepEqual(replay, phase1);
+  assert.equal(session.calls.length, callsAfter, "replay must not touch the SDK");
 });
 
 test("chunked re-import and overlapping exports converge: no duplicates", () => {
   const store = makeStore();
-  const first = streamRun(harness(store).context, windowsOf(EXPORT_TEXT, 70), "a.json");
-  assert.equal(first.ok, true, first.error);
-  assert.equal(first.counts.create, 2);
+  const first = runSession(makeSession(store), windowsOf(EXPORT_TEXT, 70), "a.json");
+  assert.equal(first.answer.ok, true, first.answer.error);
+  assert.equal(first.answer.counts.create, 2);
   const idsBefore = [...store.keys()].sort();
-  // Same content under a different file name, different windowing, new VM.
-  const second = streamRun(harness(store).context, windowsOf(EXPORT_TEXT, 23), "b.json");
-  assert.equal(second.ok, true, second.error);
-  assert.equal(second.counts.create, 0);
-  assert.equal(second.counts.conflict, 0);
-  assert.equal(second.counts.failed, 0);
+  const second = runSession(makeSession(store), windowsOf(EXPORT_TEXT, 23), "b.json");
+  assert.equal(second.answer.ok, true, second.answer.error);
+  assert.equal(second.answer.counts.create, 0);
   assert.deepEqual([...store.keys()].sort(), idsBefore);
-  assert.equal(store.size, 2);
-  // Overlapping export: the shared run plus one new swim workout.
   const swim = JSON.stringify([
     JSON.parse(EXPORT_TEXT)[0],
     { sportType: 102, startTime: 1710633600000, totalTime: 1500000 },
   ]);
-  const third = streamRun(harness(store).context, windowsOf(swim, 31), "c.json");
-  assert.equal(third.ok, true, third.error);
-  assert.equal(third.counts.create, 1);
-  assert.equal(third.counts.conflict, 0);
+  const third = runSession(makeSession(store), windowsOf(swim, 31), "c.json");
+  assert.equal(third.answer.ok, true, third.answer.error);
+  assert.equal(third.answer.counts.create, 1);
   assert.equal(store.size, 3);
   for (const id of idsBefore) assert.ok(store.has(id), `shared object ${id} kept`);
 });
 
-test("malformed exports are refused chunked, nothing is written", () => {
+test("malformed exports are refused chunked, nothing is published", () => {
   const cases = [
     ["", /root is not an array|no activity/],
     ["{}", /root is not an array/],
@@ -220,60 +335,127 @@ test("malformed exports are refused chunked, nothing is written", () => {
     [EXPORT_TEXT.slice(0, -3), /not closed|ends inside/],
   ];
   for (const [text, pattern] of cases) {
-    const { context, store } = harness();
-    const result = streamRun(context, windowsOf(text, 5));
-    assert.equal(result.ok, false, `expected refusal for ${JSON.stringify(text).slice(0, 40)}`);
-    assert.match(result.error + " " + (result.problems || []).join(" "), pattern);
-    assert.equal(store.size, 0);
+    const session = makeSession();
+    const { answer, published } = runSession(session, windowsOf(text, 5), "e.json");
+    assert.equal(answer.ok, false, `expected refusal for ${JSON.stringify(text).slice(0, 40)}`);
+    assert.match(answer.error + " " + (answer.problems || []).join(" "), pattern);
+    assert.equal(published, 0);
+    assert.equal(session.store.size, 0);
+    assert.equal(session.spool.length, 0);
   }
 });
 
-test("streaming writes enforce manifest permissions exactly like one-shot", () => {
-  const { context } = harness(makeStore(), ["objects.list"]);
-  const result = streamRun(context, windowsOf(EXPORT_TEXT, 80));
-  assert.equal(result.ok, true);
-  assert.equal(result.counts.failed, 2);
-  assert.match(result.items[0].reason, /has not declared permission "objects\.upsert"/);
+test("streaming stages enforce the manifest permission with the SDK's stable message", () => {
+  const session = makeSession(makeStore(), ["objects.list"]);
+  const { answer, published } = runSession(session, windowsOf(EXPORT_TEXT, 80), "e.json");
+  assert.equal(answer.ok, false);
+  assert.match(answer.error, /has not declared permission "objects\.upsert"/);
+  assert.equal(published, 0);
+  assert.equal(session.store.size, 0);
 });
 
 test("a one-shot run on the same VM does not disturb an open stream session", () => {
-  const { context, store } = harness();
+  const session = makeSession();
   const windows = windowsOf(EXPORT_TEXT, 70);
-  const opened = runMain(context, {
-    stream: { seq: 0, text: windows[0], done: false, fileName: "s.json", totalBytes: 1 },
-  });
-  assert.equal(opened.ok, true);
-  const solo = oneShot(context, EXPORT_TEXT, "solo.json");
+  assert.equal(streamCall(session.context, 0, windows[0], false, "s.json").ok, true);
+  const solo = oneShot(session, EXPORT_TEXT, "solo.json");
   assert.equal(solo.ok, true, solo.error);
   assert.equal(solo.counts.create, 2);
-  let result;
+  assert.equal(session.store.size, 2);
+  let phase1;
   for (let seq = 1; seq < windows.length; seq += 1) {
-    result = runMain(context, {
-      stream: {
-        seq,
-        text: windows[seq],
-        done: seq === windows.length - 1,
-        fileName: "s.json",
-        totalBytes: EXPORT_TEXT.length,
-      },
-    });
+    phase1 = streamCall(session.context, seq, windows[seq], seq === windows.length - 1, "s.json");
   }
-  assert.equal(result.ok, true, result.error);
-  assert.equal(result.counts.create, 0);
-  assert.equal(store.size, 2);
+  const { answer } = completeSession(session, phase1);
+  assert.equal(answer.ok, true, answer.error);
+  // fileName rides in content, so the shared activities converge as updates.
+  assert.deepEqual(answer.counts, { create: 0, update: 2, skip: 0, conflict: 0, failed: 0 });
+  assert.equal(session.store.size, 2);
 });
 
 test("remote activation on a VM with an open stream still answers ready", () => {
-  const { context, calls } = harness();
+  const session = makeSession();
   const windows = windowsOf(EXPORT_TEXT, 70);
-  runMain(context, {
-    stream: { seq: 0, text: windows[0], done: false, fileName: "s.json", totalBytes: 1 },
-  });
-  const callsBefore = calls.length;
-  assert.deepEqual(runMain(context, undefined), {
+  streamCall(session.context, 0, windows[0], false, "s.json");
+  const callsBefore = session.calls.length;
+  assert.deepEqual(runMain(session.context, undefined), {
     status: "ready",
     connector: "huawei-health",
     version: manifest.version,
   });
-  assert.equal(calls.length, callsBefore, "activation must not call the SDK");
+  assert.equal(session.calls.length, callsBefore, "activation must not call the SDK");
+});
+
+test("phase 1 stages one record per activity with identityKey and parsed payload", () => {
+  const session = makeSession();
+  const { answer, decisions } = runSession(session, windowsOf(EXPORT_TEXT, 50), "e.json");
+  assert.equal(answer.ok, true, answer.error);
+  const staged = session.calls.filter((c) => c.op === "import.stage").map((c) => c.params);
+  assert.equal(staged.length, 2);
+  assert.deepEqual(
+    staged.map((r) => r.seq),
+    [0, 1],
+  );
+  assert.equal(staged[0].identityKey, `${START_RUN}\u00004`);
+  assert.equal(staged[1].identityKey, `${START_WALK}\u00005`);
+  assert.equal(staged[0].payload.label, "entry 1 activity 1");
+  assert.equal(staged[0].payload.recordDay, 20240315);
+  assert.equal(staged[0].payload.raw.sportType, 4);
+  assert.equal(staged[1].payload.label, "entry 2");
+  assert.equal(staged[1].payload.recordDay, null);
+  assert.equal(decisions.length, 2);
+  for (const d of decisions) {
+    assert.equal(d.decision, "create");
+    assert.match(d.upsert.id, /^huawei-health-workout-[0-9a-f]{16}$/);
+    assert.equal(d.upsert.typeId, "core.workout");
+  }
+});
+
+test("one wrapper element with two activities stages two records and two workouts", () => {
+  const text = JSON.stringify([
+    {
+      recordDay: 20240315,
+      motionPathData: [
+        { sportType: 4, startTime: START_RUN, totalTime: 2640000 },
+        { sportType: 5, startTime: START_WALK, totalTime: 1800000 },
+      ],
+    },
+  ]);
+  const session = makeSession();
+  const { answer } = runSession(session, windowsOf(text, 40), "e.json");
+  assert.equal(answer.ok, true, answer.error);
+  assert.deepEqual(answer.counts, { create: 2, update: 0, skip: 0, conflict: 0, failed: 0 });
+  assert.equal(session.store.size, 2);
+  const staged = session.calls.filter((c) => c.op === "import.stage").map((c) => c.params);
+  assert.equal(staged.length, 2);
+  assert.equal(staged[0].payload.label, "entry 1 activity 1");
+  assert.equal(staged[1].payload.label, "entry 1 activity 2");
+});
+
+test("a duplicate identity across elements is refused in phase 2, nothing published", () => {
+  const root = JSON.parse(EXPORT_TEXT);
+  const dup = JSON.stringify([root[1], root[1]]);
+  const session = makeSession();
+  const { answer, published } = runSession(session, windowsOf(dup, 40), "e.json");
+  assert.equal(answer.ok, false);
+  assert.match(answer.error + " " + answer.problems.join(" "), /duplicates/);
+  assert.equal(published, 0);
+  assert.equal(session.store.size, 0);
+  const base = makeSession();
+  assert.deepEqual(answer, oneShot(base, dup, "e.json"));
+});
+
+test("a staged update preserves a user-side rename", () => {
+  const store = makeStore();
+  const first = runSession(makeSession(store), windowsOf(EXPORT_TEXT, 50), "a.json");
+  assert.equal(first.answer.ok, true, first.answer.error);
+  const target = [...store.values()].find((o) => o.propsJson.activity === "run");
+  store.set(target.id, { ...target, title: "Renamed by user" });
+  const changed = EXPORT_TEXT.replace("2640000", "2700000");
+  const second = runSession(makeSession(store), windowsOf(changed, 50), "a.json");
+  assert.equal(second.answer.ok, true, second.answer.error);
+  assert.equal(second.answer.counts.update, 1);
+  const decision = second.decisions.find((d) => d.item.id === target.id);
+  assert.equal(decision.upsert.title, "Renamed by user");
+  assert.equal(store.get(target.id).title, "Renamed by user");
 });
