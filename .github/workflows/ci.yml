@@ -173,7 +173,7 @@ jobs:
         if: needs.plan.outputs.scope == 'js-connectors'
         run: |
           mkdir -p target
-          node --test "connectors/**/*.test.mjs" scripts/hevy-import.test.mjs
+          node --test "connectors/**/*.test.mjs" scripts/hevy-import.test.mjs scripts/build-connectors.test.mjs
 
       - name: Doc checks
         if: needs.plan.outputs.scope == 'docs'
