@@ -1,3 +1,4 @@
+use super::mgmt::{MgmtParamsWire, MgmtResultWire};
 use super::{default_sync_policy_active, SyncPolicyRuleWire};
 use crate::types::*;
 use serde::{Deserialize, Serialize};
@@ -227,9 +228,11 @@ pub enum LanSyncMessage {
     #[serde(rename = "pong")]
     Pong { ts: u64 },
 
-    /// P2P node-management request (v1 allowlist: `status` only). Never sent
-    /// to a peer that did not negotiate the `mgmt_v1` capability — old peers
-    /// drop unknown variants silently on deserialize.
+    /// P2P node-management request. Never sent to a peer that did not negotiate
+    /// the `mgmt_v1` capability — old peers drop unknown variants silently on
+    /// deserialize. The operation id is checked against the kernel's mgmt
+    /// allowlist on both sides; `params` is the closed bag defined in
+    /// `mgmt.rs`.
     #[serde(rename = "mgmt_request")]
     MgmtRequest {
         request_id: String,
@@ -250,34 +253,6 @@ pub enum LanSyncMessage {
         target_device_id: String,
         result: MgmtResultWire,
     },
-}
-
-/// Closed parameter bag for management operations. v1 carries no parameters;
-/// unknown fields are rejected so a future op cannot smuggle data past an
-/// old peer's parser.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(deny_unknown_fields)]
-pub struct MgmtParamsWire {}
-
-/// The `status` operation payload: the target's own identity and its
-/// authenticated peer set. Deliberately free of secrets — the CLI redacts
-/// before printing anyway.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MgmtStatusWire {
-    pub device_id: String,
-    pub device_name: String,
-    pub running: bool,
-    pub peers: Vec<String>,
-}
-
-/// Closed result bag: either an `ok` payload or an error code string.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MgmtResultWire {
-    pub ok: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub status: Option<MgmtStatusWire>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -341,71 +316,4 @@ pub fn generate_id() -> String {
         })
         .collect();
     format!("{ts}-{random}")
-}
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mgmt_request_round_trips_through_the_wire_format() {
-        let message = LanSyncMessage::MgmtRequest {
-            request_id: "req-1".to_string(),
-            target_device_id: "device-b".to_string(),
-            origin_device_id: "device-a".to_string(),
-            operation: "status".to_string(),
-            params: MgmtParamsWire::default(),
-            deadline_ms: 1_700_000_000_000,
-        };
-        let raw = serialize_message(&message);
-        assert!(raw.contains("\"type\":\"mgmt_request\""), "{raw}");
-        assert_eq!(deserialize_message(&raw), Some(message));
-    }
-
-    #[test]
-    fn mgmt_response_round_trips_with_status_and_error_results() {
-        let ok = LanSyncMessage::MgmtResponse {
-            request_id: "req-1".to_string(),
-            origin_device_id: "device-a".to_string(),
-            target_device_id: "device-b".to_string(),
-            result: MgmtResultWire {
-                ok: true,
-                status: Some(MgmtStatusWire {
-                    device_id: "device-b".to_string(),
-                    device_name: "B".to_string(),
-                    running: true,
-                    peers: vec!["device-a".to_string()],
-                }),
-                error: None,
-            },
-        };
-        let raw = serialize_message(&ok);
-        assert!(raw.contains("\"type\":\"mgmt_response\""), "{raw}");
-        assert_eq!(deserialize_message(&raw), Some(ok));
-
-        let err = LanSyncMessage::MgmtResponse {
-            request_id: "req-2".to_string(),
-            origin_device_id: "device-a".to_string(),
-            target_device_id: "device-b".to_string(),
-            result: MgmtResultWire {
-                ok: false,
-                status: None,
-                error: Some("unauthorized".to_string()),
-            },
-        };
-        assert_eq!(deserialize_message(&serialize_message(&err)), Some(err));
-    }
-
-    #[test]
-    fn mgmt_params_reject_unknown_fields() {
-        let raw = "{\"type\":\"mgmt_request\",\"request_id\":\"r\",\
-                   \"target_device_id\":\"t\",\"origin_device_id\":\"o\",\
-                   \"operation\":\"status\",\"params\":{\"smuggled\":true},\
-                   \"deadline_ms\":1}";
-        assert_eq!(deserialize_message(raw), None);
-    }
 }

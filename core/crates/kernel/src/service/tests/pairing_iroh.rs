@@ -390,4 +390,5 @@ async fn cancel_pairing_clears_responder_prompt() {
 
 mod accept_pairing;
 mod failure_cases;
+mod mgmt_pause_resume;
 mod recovery_tests;

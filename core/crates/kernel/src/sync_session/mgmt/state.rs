@@ -65,6 +65,7 @@ impl MgmtPendingMap {
                 let _ = pending.reply.send(MgmtResultWire {
                     ok: false,
                     status: None,
+                    payload: None,
                     error: Some("peer_offline".to_string()),
                 });
             }

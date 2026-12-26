@@ -23,6 +23,13 @@ impl SyncSession {
             eprintln!("{TAG} dropped pre-registry data frame from {from_device_id}");
             return;
         }
+        // A paused node freezes its replicated state: data-plane frames are
+        // dropped while every control frame (handshake, registry, ping/pong,
+        // management) keeps flowing, so the management channel survives.
+        if self.data_plane_paused() && ::domain::sync_contracts::wire::is_data_plane_frame(&msg) {
+            eprintln!("{TAG} dropping data-plane frame from {from_device_id} while paused");
+            return;
+        }
         match msg {
             LanSyncMessage::Hello {
                 protocol_version,
@@ -438,6 +445,9 @@ impl SyncSession {
     }
 
     pub(super) async fn send_local_version_vector(&self) {
+        if self.data_plane_paused() {
+            return;
+        }
         let vector = match load_version_vector(&self.storage).await {
             Ok(vector) => vector,
             Err(error) => {

@@ -1,6 +1,6 @@
-//! The `SyncSession` machinery of the management protocol: the origin-side
-//! request flow with its fail-closed prechecks, and the target-side
-//! validate-execute-answer flow.
+//! The origin-side `SyncSession` machinery of the management protocol: the
+//! request flow with its fail-closed prechecks, response correlation, and
+//! disconnect handling. The target-side flow lives in `target.rs`.
 
 use std::time::Instant;
 
@@ -16,14 +16,18 @@ impl SyncSession {
         &self,
         target_device_id: &str,
         operation: &str,
+        params: MgmtParamsWire,
     ) -> MgmtOutcome {
         let target = target_device_id.trim();
         if !mgmt_operation_allowed(operation) {
             return MgmtOutcome::err(
                 "unknown_operation",
                 None,
-                format!("operation '{operation}' is not in the v1 allowlist"),
+                format!("operation '{operation}' is not in the management allowlist"),
             );
+        }
+        if let Err(message) = validate_mgmt_params(operation, &params) {
+            return MgmtOutcome::err("bad_request", None, message);
         }
         if target.is_empty() || target == self.config.device_id {
             return MgmtOutcome::err(
@@ -59,7 +63,7 @@ impl SyncSession {
             target_device_id: target.to_string(),
             origin_device_id: self.config.device_id.clone(),
             operation: operation.to_string(),
-            params: MgmtParamsWire::default(),
+            params,
             deadline_ms: unix_ms_now() + MGMT_DEADLINE.as_millis() as u64,
         };
         if let Err(error) = session.send_to(target, frame).await {
@@ -150,91 +154,6 @@ impl SyncSession {
         ))
     }
 
-    /// Target side: validate, execute and answer one management request.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn handle_mgmt_request(
-        &self,
-        from_device_id: &str,
-        request_id: String,
-        target_device_id: String,
-        origin_device_id: String,
-        operation: String,
-        deadline_ms: u64,
-    ) {
-        eprintln!("{TAG} mgmt request from {from_device_id} op={operation} id={request_id}");
-        // The frame must be addressed to us and its claimed origin must match
-        // the transport-authenticated sender — a forged origin id is refused.
-        if target_device_id != self.config.device_id || origin_device_id != from_device_id {
-            self.send_mgmt_error(
-                from_device_id,
-                &request_id,
-                "bad_request",
-                "target or origin device id does not match the authenticated sender",
-            )
-            .await;
-            return;
-        }
-        if unix_ms_now() > deadline_ms.saturating_add(MGMT_STALE_HINT.as_millis() as u64) {
-            eprintln!("{TAG} dropping stale mgmt request {request_id} from {from_device_id}");
-            return;
-        }
-        let authorized = {
-            let peers = self.peers.lock().await;
-            peers.get(from_device_id).is_some_and(|peer| {
-                peer.authenticated
-                    && peer.negotiated_protocol.as_ref().is_some_and(|protocol| {
-                        protocol.capabilities.contains(&ProtocolCapability::MgmtV1)
-                    })
-            })
-        };
-        if !authorized {
-            self.send_mgmt_error(
-                from_device_id,
-                &request_id,
-                "unauthorized",
-                "sender is not an authenticated mgmt_v1 peer",
-            )
-            .await;
-            return;
-        }
-        {
-            let mut cache = self.mgmt_cache.lock().await;
-            if let Some(cached) = cache.get(from_device_id, &request_id, Instant::now()) {
-                drop(cache);
-                self.send_mgmt_result(from_device_id, &request_id, cached)
-                    .await;
-                return;
-            }
-        }
-        if !mgmt_operation_allowed(&operation) {
-            self.send_mgmt_error(
-                from_device_id,
-                &request_id,
-                "unknown_operation",
-                &format!("operation '{operation}' is not in the v1 allowlist"),
-            )
-            .await;
-            return;
-        }
-        if operation == MGMT_HOLD_OPERATION {
-            // Test-only fault injection: never answer. The origin's deadline
-            // produces the timeout error and its pending entry expires.
-            eprintln!("{TAG} holding mgmt request {request_id} past the deadline (test op)");
-            return;
-        }
-        let result = MgmtResultWire {
-            ok: true,
-            status: Some(self.local_mgmt_status().await),
-            error: None,
-        };
-        {
-            let mut cache = self.mgmt_cache.lock().await;
-            cache.insert(from_device_id, &request_id, result.clone(), Instant::now());
-        }
-        self.send_mgmt_result(from_device_id, &request_id, result)
-            .await;
-    }
-
     /// Origin side: complete the pending oneshot for a correlated response.
     pub(super) async fn handle_mgmt_response(
         &self,
@@ -267,52 +186,6 @@ impl SyncSession {
             eprintln!(
                 "{TAG} failing {failed} pending mgmt request(s) for disconnected {device_id}"
             );
-        }
-    }
-
-    async fn local_mgmt_status(&self) -> MgmtStatusWire {
-        let peers = {
-            let peers = self.peers.lock().await;
-            peers
-                .iter()
-                .filter(|(_, peer)| peer.authenticated)
-                .map(|(device_id, _)| device_id.clone())
-                .collect()
-        };
-        MgmtStatusWire {
-            device_id: self.config.device_id.clone(),
-            device_name: self.config.device_name.clone(),
-            running: true,
-            peers,
-        }
-    }
-
-    async fn send_mgmt_error(&self, target: &str, request_id: &str, code: &str, message: &str) {
-        eprintln!("{TAG} mgmt request {request_id} from {target} refused: {code} ({message})");
-        self.send_mgmt_result(
-            target,
-            request_id,
-            MgmtResultWire {
-                ok: false,
-                status: None,
-                error: Some(code.to_string()),
-            },
-        )
-        .await;
-    }
-
-    async fn send_mgmt_result(&self, target: &str, request_id: &str, result: MgmtResultWire) {
-        let Some(session) = self.transport.session() else {
-            return;
-        };
-        let frame = LanSyncMessage::MgmtResponse {
-            request_id: request_id.to_string(),
-            origin_device_id: target.to_string(),
-            target_device_id: self.config.device_id.clone(),
-            result,
-        };
-        if let Err(error) = session.send_to(target, frame).await {
-            eprintln!("{TAG} failed to send mgmt response {request_id} to {target}: {error}");
         }
     }
 }

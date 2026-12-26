@@ -53,7 +53,15 @@ pub(crate) fn announce_inbound_change(entity: SyncEntity) {
 }
 
 /// callback wiring applies regardless of which `SyncTransport` drives it.
-pub(super) async fn wire_sync_session_events(sync_session: &Arc<SyncSession>) {
+/// Also wires the target-side management executor so admitted management
+/// requests can run their wrapped kernel handlers (see `mgmt/executor.rs`).
+pub(super) async fn wire_sync_session_events(
+    state: &Arc<ServiceState>,
+    sync_session: &Arc<SyncSession>,
+) {
+    sync_session
+        .set_mgmt_executor(mgmt_executor(Arc::clone(state)))
+        .await;
     sync_session
         .set_on_change(Arc::new(announce_inbound_change))
         .await;
