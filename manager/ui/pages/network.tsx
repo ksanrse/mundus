@@ -4,6 +4,7 @@ import { Card, SectionLabel } from "../page";
 import type { CommandArgs, PageProps } from "../commands";
 import { Page } from "../page";
 import { ConnectorStore } from "./connectors";
+import { NodesSections } from "./nodes";
 import type { SyncMode, SyncPolicyRule } from "../state";
 
 /** The next mode in the cycle: full → metadata → none → full. Narrowing never
@@ -360,6 +361,12 @@ export function DevicesPage(props: PageProps) {
           />
         </Card>
       </View>
+      {/* The «Узлы» sections: the local node card, the paired remotes' relayed
+          status and diagnostics, through the existing node.* commands. They
+          are sections here because a route of their own is registered in the
+          bridge (manager/src), which this change may not touch — see the
+          component's doc. */}
+      <NodesSections {...props} />
     </Page>
   );
 }

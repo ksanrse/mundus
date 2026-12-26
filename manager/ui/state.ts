@@ -137,12 +137,39 @@ export type ReportResult =
   | { state: "done"; identifier: string; url: string }
   | { state: "failed"; error: string };
 
+/** The last answer to a `node.status` ask, as the bridge lands it in the
+ * state: the relayed status envelope's `data` on success, or the interpret()
+ * message on any failure. One slot, overwritten by every answer — the Nodes
+ * sections match answers to their asks by the node id and by what the slot
+ * held when the ask went out (`nodesAsk.ts`). */
+export type NodeStatusAnswer = {
+  node: string;
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+};
+
+/** The last answer to a `node.*` management ask (`node.peers`,
+ * `node.diag.summary`, `node.diag.storage` — dispatched by the bridge from
+ * PR #370 on), same one-slot shape with the command name attached. */
+export type NodeOpAnswer = {
+  command: string;
+  node: string;
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+};
+
 export type ManagerState = {
   /** Which keys the host has been answered for at least once this session: a
    * page draws a skeleton until its own key is here, so a read in flight never
    * reads as «nothing here». Absent without a host (`nsh dev`, the tests read
    * the demo state as already read). */
   read?: Record<string, boolean>;
+  /** The last `node.status` answer, landed by the bridge's node client. */
+  nodeStatus?: NodeStatusAnswer;
+  /** The last `node.*` management answer (PR #370 commands). */
+  nodeOp?: NodeOpAnswer;
   /** The last report this window sent; absent while none is being written. */
   report?: ReportResult | null;
   engine: { status: EngineStatus; version: string; channel: string; port: number };
