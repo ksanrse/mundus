@@ -1,3 +1,4 @@
+use super::am::{AmChangeChunk, AmDocHeads, AmDocKey};
 use super::mgmt::{MgmtParamsWire, MgmtResultWire};
 use super::{default_sync_policy_active, SyncPolicyRuleWire};
 use crate::types::*;
@@ -140,6 +141,31 @@ pub enum LanSyncMessage {
         batch_id: String,
         through_position: i64,
         policy_identity: crate::sync_policy::PolicyIdentity,
+    },
+
+    #[serde(rename = "am_hello")]
+    AmHello { doc_keys: Vec<AmDocHeads> },
+
+    #[serde(rename = "am_changes")]
+    AmChanges {
+        doc_key: AmDocKey,
+        type_version: String,
+        schema_hash: String,
+        base_heads: Vec<String>,
+        through_heads: Vec<String>,
+        changes: Vec<String>,
+        digest: String,
+        is_last: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chunk: Option<AmChangeChunk>,
+    },
+
+    #[serde(rename = "am_ack")]
+    AmAck {
+        doc_key: AmDocKey,
+        through_heads: Vec<String>,
+        applied: bool,
+        batch_digest: String,
     },
 
     /// Refuses an incompatible protocol offer before the peer is admitted.

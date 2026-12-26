@@ -1,5 +1,6 @@
 pub mod canonical_migrations;
 pub mod committed_feed;
+pub mod crdt_docs;
 pub mod data_platform;
 pub mod data_volume;
 pub mod database;

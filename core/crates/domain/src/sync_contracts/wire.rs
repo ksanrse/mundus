@@ -1,5 +1,7 @@
+mod am;
 mod messages;
 mod mgmt;
+pub use am::*;
 pub use messages::*;
 pub use mgmt::*;
 
@@ -32,6 +34,9 @@ pub fn requires_registry_admission(message: &LanSyncMessage) -> bool {
             | LanSyncMessage::LiveReceiptAck { .. }
             | LanSyncMessage::TaskMergeBatch { .. }
             | LanSyncMessage::TaskMergeBatchAck { .. }
+            | LanSyncMessage::AmHello { .. }
+            | LanSyncMessage::AmChanges { .. }
+            | LanSyncMessage::AmAck { .. }
             | LanSyncMessage::PeerList { .. }
             | LanSyncMessage::MgmtRequest { .. }
             | LanSyncMessage::MgmtResponse { .. }
@@ -53,6 +58,9 @@ pub fn is_data_plane_frame(message: &LanSyncMessage) -> bool {
             | LanSyncMessage::LiveReceiptAck { .. }
             | LanSyncMessage::TaskMergeBatch { .. }
             | LanSyncMessage::TaskMergeBatchAck { .. }
+            | LanSyncMessage::AmHello { .. }
+            | LanSyncMessage::AmChanges { .. }
+            | LanSyncMessage::AmAck { .. }
             | LanSyncMessage::PeerList { .. }
     )
 }
