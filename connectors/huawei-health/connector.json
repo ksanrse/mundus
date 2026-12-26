@@ -1,0 +1,7 @@
+{
+  "id": "huawei-health",
+  "name": "Huawei Health",
+  "version": "0.2.0",
+  "entry": "entry.js",
+  "permissions": ["objects.list", "objects.upsert"]
+}

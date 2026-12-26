@@ -1,0 +1,279 @@
+// The in-node huawei-health entry, exercised end to end under the turn-3
+// contract: main(input) takes {fileName, text, id?} — the raw export JSON
+// text — parses it minimally in-entry (JSON.parse), and writes through
+// mundus.objects.upsert({id, typeId, title?, props, content?}) into a
+// permission-enforcing mock whose write gate mirrors the PR #392 validating
+// host (type allowlist + the closed core.workout schema from the real
+// workout.json). Remote activation (no input) answers ready without
+// importing. Props parity with the Node path (workout.mjs
+// buildWorkoutDrafts) is asserted for the shapes the in-node slice reads;
+// the partTimeMap repair and the attribute-marker summary are Node-path
+// only and are asserted to be refused honestly in-node.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { readExport } from "./export.mjs";
+import { buildWorkoutDrafts } from "./workout.mjs";
+import {
+  SDK_OPERATIONS,
+  calledSdkOps,
+  findNodeApis,
+  loadEntry,
+  makeMockMundus,
+  makeStore,
+  runMain,
+} from "../lib/entry-harness.mjs";
+
+const here = path.resolve(import.meta.dirname);
+const root = path.resolve(here, "../..");
+const entryPath = path.join(here, "entry.js");
+const manifest = JSON.parse(readFileSync(path.join(here, "connector.json"), "utf8"));
+const workoutDefinition = JSON.parse(
+  readFileSync(path.join(root, "core/crates/domain/src/type/definitions/workout.json"), "utf8"),
+);
+
+const START_RUN = 1710466320000; // 2024-03-15T07:32:00.000Z
+const START_WALK = 1710552000000; // 2024-03-16T09:20:00.000Z
+
+// Non-empty synthetic export in the shapes the in-node slice reads: a
+// day-grouped entry (motionPathData) with flat fields, and a flat entry
+// whose summary travels as a JSON string in summaryData.
+const EXPORT_TEXT = JSON.stringify([
+  {
+    recordDay: 20240315,
+    motionPathData: [
+      {
+        sportType: 4,
+        startTime: START_RUN,
+        totalTime: 2640000,
+        timeZone: "+0300",
+        totalDistance: 7000,
+        totalCalories: 350000,
+      },
+    ],
+  },
+  {
+    sportType: 5,
+    startTime: START_WALK,
+    timeZone: "+0300",
+    summaryData: JSON.stringify({ totalTime: 1800000, totalDistance: 3000, totalCalories: 150000 }),
+  },
+]);
+
+// The partTimeMap quoting quirk: invalid JSON until the Node-path repair.
+const QUIRK_TEXT =
+  '[{"sportType":4,"startTime":' +
+  START_RUN +
+  ',"totalTime":2640000,"partTimeMap":{1710466320000:{hr:120}}}]';
+
+// A summary that exists only inside the attribute simplify marker — read by
+// the Node path, not in-node.
+const ATTRIBUTE_TEXT = JSON.stringify([
+  {
+    sportType: 4,
+    startTime: START_RUN,
+    attribute:
+      "HW_EXT_TRACK_DETAIL@isTRACK&&HW_EXT_TRACK_SIMPLIFY@is" +
+      JSON.stringify({ totalTime: 2640000 }).replace(/"/g, '\\"'),
+  },
+]);
+
+function nodeDrafts(text = EXPORT_TEXT) {
+  const parsed = readExport(text);
+  assert.deepEqual(parsed.problems, []);
+  return buildWorkoutDrafts(parsed.rows).drafts;
+}
+
+function harness(permissions = manifest.permissions) {
+  const store = makeStore();
+  const calls = [];
+  const mock = makeMockMundus({ store, permissions, connectorId: manifest.id, calls });
+  const { source, context } = loadEntry(entryPath, mock.mundus);
+  return { store, calls, source, context };
+}
+
+function localRun(context, text = EXPORT_TEXT, extra = {}) {
+  return runMain(context, { fileName: "export.json", text, ...extra });
+}
+
+test("connector.json carries the Rust package manifest shape", () => {
+  assert.equal(manifest.id, "huawei-health");
+  assert.equal(manifest.name, "Huawei Health");
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(manifest.entry, "entry.js");
+  assert.equal(typeof manifest.entrySha256, "undefined"); // computed at build time
+  assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.length > 0);
+  for (const permission of manifest.permissions) {
+    assert.ok(SDK_OPERATIONS.includes(permission), `unknown permission ${permission}`);
+  }
+  assert.ok(readFileSync(path.join(here, manifest.entry), "utf8").length > 0);
+});
+
+test("the entry is plain script: no Node APIs, and it defines main", () => {
+  const { source, context } = harness();
+  assert.deepEqual(findNodeApis(source), []);
+  assert.equal(typeof context.main, "function");
+});
+
+test("permissions declare exactly the SDK ops the entry calls", () => {
+  const { source } = harness();
+  assert.deepEqual(calledSdkOps(source), [...manifest.permissions].sort());
+});
+
+test("remote activation (no input) answers ready without importing", () => {
+  const { store, calls, context } = harness();
+  for (const input of [undefined, null, {}, { fileName: "export.json" }, "text", ["rows"]]) {
+    const result = runMain(context, input);
+    assert.deepEqual(result, {
+      status: "ready",
+      connector: "huawei-health",
+      version: manifest.version,
+    });
+  }
+  assert.equal(calls.length, 0, "activation must not call the SDK");
+  assert.equal(store.size, 0);
+});
+
+test("a local run parses the raw export text in-entry and writes workouts", () => {
+  const drafts = nodeDrafts();
+  assert.equal(drafts.length, 2);
+  const { store, context } = harness();
+  const result = localRun(context);
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(result.counts, { create: 2, update: 0, skip: 0, conflict: 0, failed: 0 });
+  assert.equal(store.size, 2);
+
+  for (const draft of drafts) {
+    const stored = [...store.values()].find((object) => object.title === draft.title);
+    assert.ok(stored, `missing workout titled ${draft.title}`);
+    assert.match(stored.id, /^huawei-health-workout-[0-9a-f]{16}$/);
+    assert.equal(stored.typeId, "core.workout");
+    assert.equal(stored.typeVersion, workoutDefinition.version);
+    // Props parity with the Node path, sourceId excepted (its digest
+    // differs from the Node path's sha256 — the documented id divergence).
+    const expectedProps = JSON.parse(JSON.stringify(draft.props));
+    assert.match(stored.propsJson.sourceId, /^huawei-health:[0-9a-f]{16}$/);
+    expectedProps.sourceId = stored.propsJson.sourceId;
+    assert.deepEqual(stored.propsJson, expectedProps);
+  }
+  const run = [...store.values()].find((object) => object.propsJson.activity === "run");
+  assert.equal(run.propsJson.durationSec, 44 * 60);
+  assert.equal(run.propsJson.distanceM, 7000);
+  assert.equal(run.propsJson.calories, 350);
+  assert.deepEqual(run.propsJson.exercises, []);
+  // Content carries the raw entry plus the extracted scalars.
+  assert.equal(run.contentJson.huaweiHealth.fileName, "export.json");
+  assert.equal(run.contentJson.huaweiHealth.workout.timeZone, "+0300");
+  assert.equal(run.contentJson.huaweiHealth.recordDay, 20240315);
+  assert.equal(run.contentJson.huaweiHealth.raw.sportType, 4);
+  const walk = [...store.values()].find((object) => object.propsJson.activity === "walk");
+  assert.equal(walk.propsJson.durationSec, 30 * 60);
+  assert.equal(walk.contentJson.huaweiHealth.recordDay, null);
+});
+
+test("the id seed namespaces object ids and repeat imports converge", () => {
+  const { store, context } = harness();
+  const first = localRun(context, EXPORT_TEXT, { id: "my-file" });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.counts.create, 2);
+  for (const id of store.keys()) assert.match(id, /^my-file-[0-9a-f]{16}$/);
+  const second = localRun(context, EXPORT_TEXT, { id: "my-file" });
+  assert.deepEqual(second.counts, { create: 0, update: 0, skip: 2, conflict: 0, failed: 0 });
+  assert.equal(store.size, 2);
+  const third = localRun(context, EXPORT_TEXT, { id: "other-file" });
+  assert.equal(third.counts.create, 2);
+  assert.equal(store.size, 4);
+});
+
+test("repeat import without a seed writes nothing: no duplicates", () => {
+  const { store, calls, context } = harness();
+  localRun(context);
+  const upsertsAfterFirst = calls.filter((call) => call.op === "objects.upsert").length;
+  assert.equal(upsertsAfterFirst, 2);
+  const second = localRun(context);
+  assert.equal(second.ok, true);
+  assert.deepEqual(second.counts, { create: 0, update: 0, skip: 2, conflict: 0, failed: 0 });
+  assert.equal(calls.filter((call) => call.op === "objects.upsert").length, upsertsAfterFirst);
+  assert.equal(store.size, 2);
+});
+
+test("changed data updates in place under the same ids", () => {
+  const { store, context } = harness();
+  localRun(context);
+  const ids = [...store.keys()].sort();
+  const changed = EXPORT_TEXT.replace("2640000", "2700000");
+  const second = localRun(context, changed);
+  assert.equal(second.ok, true, second.error);
+  assert.deepEqual(second.counts, { create: 0, update: 1, skip: 1, conflict: 0, failed: 0 });
+  assert.deepEqual([...store.keys()].sort(), ids);
+  assert.equal(store.size, 2);
+});
+
+test("an undeclared permission is refused with the SDK's stable message", () => {
+  const { context } = harness(["objects.list"]);
+  const result = localRun(context);
+  assert.equal(result.ok, true);
+  assert.equal(result.counts.failed, 2);
+  assert.match(result.items[0].reason, /has not declared permission "objects\.upsert"/);
+});
+
+test("Node-path-only file quirks are refused honestly in-node", () => {
+  const { store, calls, context } = harness();
+  const quirk = localRun(context, QUIRK_TEXT);
+  assert.equal(quirk.ok, false);
+  assert.match(quirk.error, /not readable JSON in-node/);
+  const attribute = localRun(context, ATTRIBUTE_TEXT);
+  assert.equal(attribute.ok, false);
+  assert.match(attribute.problems.join(" "), /totalTime is missing/);
+  assert.equal(store.size, 0);
+  assert.equal(calls.filter((call) => call.op === "objects.upsert").length, 0);
+});
+
+test("bad input is reported, nothing is written", () => {
+  const { store, calls, context } = harness();
+  const cases = [
+    ["", /not readable JSON in-node/],
+    ["{}", /root is not an array/],
+    [JSON.stringify([{ sportType: 4, startTime: START_RUN }]), /totalTime is missing/],
+    [JSON.stringify([{ sportType: 4, startTime: 120, totalTime: 1000 }]), /plausible/],
+    [
+      JSON.stringify([{ sportType: "run", startTime: START_RUN, totalTime: 1000 }]),
+      /cannot be imported/,
+    ],
+  ];
+  for (const [text, pattern] of cases) {
+    const result = localRun(context, text);
+    assert.equal(result.ok, false, `expected refusal for ${pattern}`);
+    assert.match(result.error + " " + (result.problems || []).join(" "), pattern);
+  }
+  assert.equal(store.size, 0);
+  assert.equal(calls.filter((call) => call.op === "objects.upsert").length, 0);
+});
+
+test("a foreign object at a draft id is a conflict, never taken over", () => {
+  const { store, context } = harness();
+  localRun(context);
+  const targetId = [...store.keys()].sort()[0];
+  const foreign = { ...store.get(targetId), propsJson: { source: "manual", sourceId: "manual:1" } };
+  store.set(targetId, foreign);
+  const result = localRun(context);
+  assert.equal(result.ok, true);
+  assert.equal(result.counts.conflict, 1);
+  assert.equal(result.counts.skip, 1);
+  assert.equal(store.get(targetId).propsJson.source, "manual");
+});
+
+test("the inline digest is deterministic (pinned vectors)", () => {
+  const { context } = harness();
+  const vectors = [
+    ["", "488bdcb81aee8d83"],
+    ["abc", "7a91f9f91ac18c8d"],
+    [`${START_RUN}\u00004`, "3e1b1091b0c6477e"],
+    ["Привет, мир", "21dcc05d54b44d04"],
+  ];
+  for (const [input, expected] of vectors) {
+    assert.equal(context.digestOf(input), expected, `vector ${JSON.stringify(input)}`);
+  }
+});

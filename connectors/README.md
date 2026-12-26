@@ -1,19 +1,60 @@
 # Connectors
 
 Внешние источники данных Mundus живут здесь, по одному каталогу на коннектор.
-Каталог коннектора содержит его код; манифест коннектора — его запись в
-`registry.json`:
+У коннектора два манифеста с разными ролями:
 
-- `id`, `name`, `description`, `icon` — карточка в магазине коннекторов (страница «Источники»);
-- `connection[]` — способы подключения. `type: "api"` — ключ в поле и сохранение
-  локально (`keyFile` в data dir, `keyEnv` для CLI); `type: "csv"` и другие
-  файловые/offline-типы — импорт командой (`run`). Веб-скрапинг-connector
-  объявляет `type: "scrape"` и описывает, что парсит.
+- `connectors/registry.json` — каталог магазина: карточка для страницы
+  «Источники» (`id`, `name`, `description`, `icon`, `connection[]` со способами
+  подключения: `api` с `keyFile`/`keyEnv`, файловые типы с командой `run`);
+- `connectors/<id>/connector.json` — пакетный манифест, источник истины для
+  runtime-установщика. Его форма — в точности Rust `ConnectorManifest`
+  (runtime/crates/mundus-connectors/src/manifest.rs) без `entrySha256`:
+  `{id, name, version (semver), entry, permissions[]}`. `entrySha256`
+  вычисляется сборкой и в исходник не записывается. `permissions[]` перечисляет
+  ровно те SDK-операции, которые вызывает entry.
 
-`registry.json` перечисляет каталоги коннекторов; страница «Источники» читает
-манифесты оттуда. Отдельного файла манифеста в каталоге коннектора нет — сборка
-материализует запись в `manifest.json` внутри собранного payload. CLI-обёртки
-вроде `scripts/hevy-import.mjs` тонкие и импортируют код из каталога коннектора.
+CLI-обёртки вроде `scripts/hevy-import.mjs` тонкие и импортируют код из
+каталога коннектора; Node-путь импорта остаётся прежним.
+
+## In-node entry (entry.js)
+
+Каждый коннектор дополнительно несёт `entry.js` — вариант для выполнения
+внутри QuickJS-VM узла (runtime/crates/mundus-connectors). Контракт
+(сверен с conn-runtime PR #392 и relay-контрактом удалённого запуска):
+
+- один самодостаточный файл без Node API (нет `require`/`process`/`fetch`/
+  `TextEncoder`; в VM нет и модульной системы — поэтому хеш id и ядро
+  сходимости инлайнятся в файл и pinned тестами векторами);
+- локальный запуск: глобальная `main(input)` получает `{fileName, text, id?}`
+  — сырой текст файла (CSV для Hevy, JSON экспорта для Huawei Health) плюс
+  необязательный id-seed. Парсинг минимальный, in-entry (CSV split с
+  учётом кавычек / `JSON.parse`); полный пайплайн канонизации (единицы,
+  именованные месяцы, repair причуд файла) остаётся Node CLI-путём —
+  расхождения задокументированы в шапке каждого `entry.js`;
+- удалённый запуск (активация) не передаёт input: `main(undefined)` — или
+  любой input без строкового `text` — возвращает `{status:"ready",
+  connector, version}` без импорта и без вызовов SDK; активация — проверка
+  здоровья, а не импорт;
+- чтение только через SDK-глобал `mundus` (`mundus.objects.list`), запись
+  через `mundus.objects.upsert({id, typeId, title?, props, content?})` —
+  форма PR #392: хост владеет конвертом (typeVersion, createdAt/updatedAt)
+  и валидирует `props` против закрытой схемы `core.workout`
+  (core/crates/domain/src/type/definitions/workout.json); каждый вызов
+  проверяется против `permissions[]` манифеста;
+- сходимость как в `connectors/lib/converge.mjs`: повторный импорт той же
+  выгрузки ничего не пишет (skip), изменённые данные обновляются под теми же
+  id, чужие объекты — conflict и не трогаются. id детерминированы из
+  идентичности записи компактным in-file хешем (53 бита) и неймспейсятся
+  seed'ом (`<seed>-<digest>`); они ОТЛИЧАЮТСЯ от sha256-id Node-пути —
+  пути не смешивать для одного файла (каждый сходится внутри себя);
+- результат импорта `main` — JSON-объект `{ok, connector, error, problems,
+  counts, items}`; проблемы данных сообщаются, а не бросаются.
+
+Живой API в in-node entry недоступен (в VM нет сети и ключа): live-импорт Hevy
+остаётся Node CLI-путём (`just hevy-import --live`, `HEVY_API_KEY`), а
+Huawei Health остаётся файловым источником (экспорт JSON), как и указано в
+каталоге магазина. Известные расхождения in-node entry задокументированы в
+шапке каждого `entry.js`.
 
 ## Каталог сейчас
 
@@ -34,8 +75,12 @@ node scripts/build-connectors.mjs --connector hevy --skip-tests
 node --test scripts/build-connectors.test.mjs  # тесты сборщика
 ```
 
-Сборщик использует только node и bun из toolchain.json — никакого Rust, никакой
-нативной пересборки и никакого менеджера пакетов. Для каждого коннектора из
+Сборщик (`scripts/build-connectors.mjs`) принадлежит conn-pack-воркеру и по
+зафиксированному контракту читает `connectors/<id>/connector.json`, подставляет
+`entrySha256` собранного entry и пишет `dist/<id>/connector.json` в точной
+Rust-форме рядом с payload и `integrity.json`. Он использует только node и bun
+из toolchain.json — никакого Rust, никакой нативной пересборки и никакого
+менеджера пакетов. Для каждого коннектора из
 `registry.json` он:
 
 1. проверяет манифест (форма записи; `api`-подключение обязано назвать
