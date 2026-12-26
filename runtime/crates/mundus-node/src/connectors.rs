@@ -17,6 +17,13 @@
 //!   execute against the real in-process kernel, permission-checked against
 //!   the installed manifest's `permissions[]`
 //!
+//! Run input contract (orchestrator-fixed): a local run relays the
+//! UI-supplied `{fileName, text, id?}` verbatim — raw file content as text,
+//! entries parse minimally in-entry (full canonicalization stays with the
+//! Node CLI path). With no input — the remote-activation relay contract —
+//! `main` receives `undefined` and answers a ready/status response instead
+//! of importing; real imports run locally where the data file is.
+//!
 //! Remote execution (the node-selection slice): the kernel management
 //! executor delegates `connectors.run` to [`NodeConnectorsRuntime`] through
 //! [`kernel::service::ConnectorRuntimeHost`], relayed by
@@ -329,3 +336,7 @@ mod tests;
 #[cfg(test)]
 #[path = "connectors_runtime_tests.rs"]
 mod runtime_tests;
+
+#[cfg(test)]
+#[path = "connectors_run_contract_tests.rs"]
+mod run_contract_tests;

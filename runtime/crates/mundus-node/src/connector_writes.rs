@@ -108,7 +108,7 @@ fn required_str<'a>(object: &'a Map<String, Value>, field: &str) -> Result<&'a s
 
 #[cfg(test)]
 #[path = "connector_writes_support.rs"]
-mod support;
+pub(crate) mod support;
 
 #[cfg(test)]
 #[path = "connector_writes_tests.rs"]
