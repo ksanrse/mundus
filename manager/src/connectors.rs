@@ -4,30 +4,22 @@
 //! `node/ops.rs`. Two execution targets, routed on the optional `node`:
 //! - LOCAL (no `node`): the PR #385 routes — `GET /v1/connectors`,
 //!   `POST /v1/connectors/install {path}`, `POST /v1/connectors/run
-//!   {id, input?}` — which answer plain messages;
-//! - REMOTE (`node` set): `connectors.run` only, relayed through the local
-//!   node's management channel — `POST /v1/node/connectors/run
-//!   {node, id, version}` (PR #387, `mundus-node` `node_ops`) — a
-//!   run-by-id-and-version of a package ALREADY INSTALLED on the target.
-//!   No code bytes, paths or install requests cross P2P, and the relay
-//!   route's closed body contract takes no `input`.
+//!   {id, input?}` — answering plain messages (this file);
+//! - REMOTE (`node` set): `connectors.run` only, via the management relay —
+//!   `POST /v1/node/connectors/run {node, id, version, input?}` — implemented
+//!   in `connectors/remote.rs` (contract v2 `{fileName, text}` input relayed
+//!   verbatim, 1 MiB text cap, availability check without input, verbatim
+//!   target errors; see its module doc).
 //!
-//! `version` is REQUIRED for a remote run (the target resolves only an
-//! exact installed version) and refused client-side when missing. A remote
-//! `connectors.list` is NOT supported — the relay has no list route (gap,
-//! routed by the orchestrator) — so a list ask naming a node is refused
-//! client-side rather than silently answered with the local list. Remote
-//! install is local-only by design and refused the same way.
+//! `version` is REQUIRED remotely, refused client-side when missing. Remote
+//! `connectors.list` is NOT supported (no relay list route — gap routed by
+//! the orchestrator) and remote install is local-only by design: both are
+//! refused client-side in `run` below, never silently answered with a local
+//! result.
 //!
-//! The answer lands in `state.connectorOp` with the envelope
-//! `{command, id?, node?, ok, data|error}` that
-//! `manager/ui/connectorsAsk.ts` files against: a run answer names its
-//! connector id, an install answer the installed id, a list answer none,
-//! and any answer to an ask that named a target node carries that node.
-//! Errors keep the target's own words: the relay answers `{ok: false,
-//! error: "code: message"}` and the message reaches the UI verbatim — a
-//! remote run's refusals carry the actionable detail (the version is not
-//! installed on the target) next to the stable code.
+//! Answers land in `state.connectorOp` as `{command, id?, node?, ok,
+//! data|error}` (the `connectorsAsk.ts` shape); errors keep the target's
+//! own words, verbatim.
 
 use std::sync::{Arc, Mutex};
 
@@ -40,8 +32,6 @@ use crate::node::{data_dir, NodeClient};
 const LIST: &str = "/v1/connectors";
 const INSTALL: &str = "/v1/connectors/install";
 const RUN: &str = "/v1/connectors/run";
-/// The management-channel relay route for a remote run (PR #387).
-const RELAY_RUN: &str = "/v1/node/connectors/run";
 
 /// The bridge commands this module answers. Listed here once so the bridge's
 /// dispatch and `run`'s mapping below cannot drift apart silently — the
@@ -79,43 +69,20 @@ impl NodeClient {
         let (status, value) = self.exchange(RUN, Some(body))?;
         interpret(status, &value)
     }
-
-    /// `POST /v1/node/connectors/run` `{node, id, version}`: run the connector
-    /// on a PAIRED node through the local node's management relay (PR #387).
-    /// `version` is required — the target resolves only an exact installed
-    /// version; no code, paths or `input` cross P2P.
-    pub fn connectors_run_remote(
-        &self,
-        node: &str,
-        id: &str,
-        version: &str,
-    ) -> Result<Value, String> {
-        require_field(node, "a target node id")?;
-        require_field(id, "a connector id")?;
-        if version.trim().is_empty() {
-            return Err("local: a remote run needs the exact installed version".to_owned());
-        }
-        let body = json!({ "node": node, "id": id, "version": version });
-        let (status, value) = self.exchange(RELAY_RUN, Some(body))?;
-        interpret_relay(status, &value)
-    }
 }
 
 /// A required string argument, refused before any discovery, so a broken
-/// press never touches the lock or the network.
-fn require_field(value: &str, what: &str) -> Result<(), String> {
+/// press never touches the lock or the network. Shared with `remote.rs`.
+pub(crate) fn require_field(value: &str, what: &str) -> Result<(), String> {
     if value.trim().is_empty() {
         return Err(format!("local: {what} is required"));
     }
     Ok(())
 }
 
-/// One local connector-route answer, interpreted: the route's `data` on
-/// success, a presentable message on any failure. The control plane wraps
-/// every route the same way (`{ok, data}` / `{ok, error}`), but the local
-/// connector routes answer plain messages rather than the relay's coded
-/// errors, so the mapping is simpler than the management one in `node.rs`.
-/// Pure, so it is tested without a running node.
+/// One local connector-route answer: the route's `data` on success, a
+/// presentable message on failure. The local routes answer plain messages,
+/// not the relay's coded errors. Pure, tested without a node.
 fn interpret(status: u16, value: &Value) -> Result<Value, String> {
     if status == 200 && value.get("ok").and_then(Value::as_bool) == Some(true) {
         return Ok(value.get("data").cloned().unwrap_or(Value::Null));
@@ -131,36 +98,9 @@ fn interpret(status: u16, value: &Value) -> Result<Value, String> {
     }
 }
 
-/// One relayed run answer, interpreted: the target's payload on success,
-/// the target's own words on any failure. The relay route answers the coded
-/// envelope the node management routes use (`{ok, data}` / `{ok, error:
-/// "code: message"}` under `mgmt_http_status`), but unlike the fixed wording
-/// in `node.rs` this mapping keeps the message verbatim: a remote run's
-/// refusals carry the actionable detail (the version is not installed on the
-/// target) next to the stable code, which the kernel's end-to-end contract
-/// protects. Route-level 400s answer plain messages; both reach the UI word
-/// for word. Pure, so it is tested without a running node.
-fn interpret_relay(status: u16, value: &Value) -> Result<Value, String> {
-    if status == 200 && value.get("ok").and_then(Value::as_bool) == Some(true) {
-        return Ok(value.get("data").cloned().unwrap_or(Value::Null));
-    }
-    let error = value
-        .get("error")
-        .and_then(Value::as_str)
-        .unwrap_or("unknown control error");
-    match status {
-        401 => Err("the local node rejected the Manager's token (a stale lock file?)".to_owned()),
-        404 => {
-            Err("the local node does not answer connector relay calls (older version?)".to_owned())
-        }
-        _ => Err(error.to_owned()),
-    }
-}
-
-/// The bridge's `connectors.*` commands: run the addressed operation on a
-/// thread of its own — a call must never stall the window — and land the
-/// answer in the state as `connectorOp` (`{command, id?, node?, ok, data}` or
-/// `{command, id?, node?, ok: false, error}`).
+/// The bridge's `connectors.*` commands: run the operation on a thread of
+/// its own — a call must never stall the window — and land the answer in
+/// the state as `connectorOp` (`{command, id?, node?, ok, data|error}`).
 pub fn ask(context: &ComponentContext, state: &Arc<Mutex<Value>>, command: &str, args: &Value) {
     let context = context.clone();
     let state = Arc::clone(state);
@@ -187,9 +127,8 @@ pub fn ask(context: &ComponentContext, state: &Arc<Mutex<Value>>, command: &str,
 }
 
 /// One command mapped to its client method, routed on the optional target
-/// node. The methods validate, so a broken press fails here before any
-/// discovery or network I/O. `pub(crate)` so the tests drive the mapping
-/// without a running node.
+/// node. The methods validate, so a broken press fails before any discovery
+/// or network I/O. `pub(crate)` so the tests drive the mapping directly.
 pub(crate) fn run(command: &str, args: &Value, client: &NodeClient) -> Result<Value, String> {
     match command {
         "connectors.list" => match node_arg(args) {
@@ -209,21 +148,12 @@ pub(crate) fn run(command: &str, args: &Value, client: &NodeClient) -> Result<Va
             None => client.connectors_install(string_arg(args, "path")),
         },
         "connectors.run" => match node_arg(args) {
-            Some(node) => {
-                // The relay route's closed body contract takes no input.
-                if !input_arg(args).is_null() {
-                    Err(
-                        "local: a remote run carries no input (relay takes node, id, version)"
-                            .to_owned(),
-                    )
-                } else {
-                    client.connectors_run_remote(
-                        node,
-                        string_arg(args, "id"),
-                        string_arg(args, "version"),
-                    )
-                }
-            }
+            Some(node) => client.connectors_run_remote(
+                node,
+                string_arg(args, "id"),
+                string_arg(args, "version"),
+                input_arg(args),
+            ),
             None => client.connectors_run(string_arg(args, "id"), input_arg(args)),
         },
         other => Err(format!("unknown connector command: {other}")),
@@ -239,9 +169,9 @@ fn node_arg(args: &Value) -> Option<&str> {
         .filter(|node| !node.is_empty())
 }
 
-/// The connector id an answer names: a run echoes the id it was asked for (so
-/// the UI can match the answer to its ask), an install names the id the node
-/// installed, a list names none.
+/// The connector id an answer names: a run echoes the id it was asked for
+/// (so the UI can match the answer to its ask), an install names the id the
+/// node installed, a list names none.
 fn answer_id(command: &str, requested_id: &str, outcome: &Result<Value, String>) -> String {
     match (command, outcome) {
         ("connectors.install", Ok(data)) => data
@@ -254,9 +184,9 @@ fn answer_id(command: &str, requested_id: &str, outcome: &Result<Value, String>)
 }
 
 /// The answer envelope the UI files: `{command, id?, node?, ok, data|error}`.
-/// The `id` key is present only when the answer names a connector, the `node`
-/// key only when the ask targeted a remote node — both absent, not null,
-/// because the UI matches on presence.
+/// `id` is present only when the answer names a connector, `node` only when
+/// the ask targeted a remote node — both absent, not null, because the UI
+/// matches on presence.
 fn envelope(command: &str, id: &str, node: &str, outcome: Result<Value, String>) -> Value {
     let mut object = Map::new();
     object.insert("command".to_owned(), json!(command));
@@ -285,11 +215,13 @@ fn string_arg<'a>(args: &'a Value, key: &str) -> &'a str {
     args.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// The run input the page sent; `Null` when it did not — the local client
-/// method then omits the field, and a present non-object is refused.
+/// The run input the page sent; `Null` when it did not — the client methods
+/// then omit the field (locally) or run the availability check (remotely).
 fn input_arg(args: &Value) -> Value {
     args.get("input").cloned().unwrap_or(Value::Null)
 }
+
+mod remote;
 
 #[cfg(test)]
 mod remote_tests;
