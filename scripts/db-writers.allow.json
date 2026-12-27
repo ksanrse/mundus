@@ -72,6 +72,11 @@
       "count": 2
     },
     {
+      "path": "core/crates/store/src/canonical_migrations/task_merge_bootstraps.rs",
+      "category": "SQLite mutation API",
+      "count": 1
+    },
+    {
       "path": "core/crates/store/src/committed_feed.rs",
       "category": "SQLite mutation API",
       "count": 8
@@ -80,6 +85,31 @@
       "path": "core/crates/store/src/committed_feed/progress.rs",
       "category": "SQLite mutation API",
       "count": 7
+    },
+    {
+      "path": "core/crates/store/src/crdt_docs/doc_io.rs",
+      "category": "SQLite mutation API",
+      "count": 1
+    },
+    {
+      "path": "core/crates/store/src/crdt_docs/enroll.rs",
+      "category": "SQLite mutation API",
+      "count": 1
+    },
+    {
+      "path": "core/crates/store/src/crdt_docs/inbound.rs",
+      "category": "SQLite mutation API",
+      "count": 2
+    },
+    {
+      "path": "core/crates/store/src/crdt_docs/progress.rs",
+      "category": "SQLite mutation API",
+      "count": 3
+    },
+    {
+      "path": "core/crates/store/src/crdt_docs/quarantine.rs",
+      "category": "SQLite mutation API",
+      "count": 1
     },
     {
       "path": "core/crates/store/src/data_platform.rs",
@@ -139,7 +169,7 @@
     {
       "path": "core/crates/store/src/open.rs",
       "category": "SQLite mutation API",
-      "count": 2
+      "count": 3
     },
     {
       "path": "core/crates/store/src/operation_receipt.rs",
