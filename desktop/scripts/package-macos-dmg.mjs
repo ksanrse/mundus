@@ -58,35 +58,16 @@ function findBinary(candidates, label) {
   die(`missing ${label}; looked in:\n  ${candidates.join("\n  ")}`);
 }
 
-function engineBinaryCandidates() {
-  const targetDir = process.env.CARGO_TARGET_DIR
-    ? path.resolve(process.env.CARGO_TARGET_DIR)
-    : path.join(cortexRoot, "target");
-  return [
-    path.join(targetDir, "release", ENGINE_BINARY_UNIX),
-    path.join(cortexRoot, "target", "release", ENGINE_BINARY_UNIX),
-  ];
+function binaryCandidates(relTarget, binName) {
+  if (process.env.CARGO_TARGET_DIR) {
+    return [path.join(path.resolve(process.env.CARGO_TARGET_DIR), "release", binName)];
+  }
+  return [path.join(cortexRoot, ...relTarget, "release", binName)];
 }
 
-function managerBinaryCandidates() {
-  const targetDir = process.env.CARGO_TARGET_DIR
-    ? path.resolve(process.env.CARGO_TARGET_DIR)
-    : path.join(cortexRoot, "manager", "target");
-  return [
-    path.join(targetDir, "release", "manager"),
-    path.join(cortexRoot, "manager", "target", "release", "manager"),
-  ];
-}
-
-function serverBinaryCandidates() {
-  const targetDir = process.env.CARGO_TARGET_DIR
-    ? path.resolve(process.env.CARGO_TARGET_DIR)
-    : path.join(cortexRoot, "target");
-  return [
-    path.join(targetDir, "release", SERVER_BINARY_UNIX),
-    path.join(cortexRoot, "target", "release", SERVER_BINARY_UNIX),
-  ];
-}
+const engineBinaryCandidates = () => binaryCandidates(["target"], ENGINE_BINARY_UNIX);
+const managerBinaryCandidates = () => binaryCandidates(["manager", "target"], "manager");
+const serverBinaryCandidates = () => binaryCandidates(["target"], SERVER_BINARY_UNIX);
 
 function run(cmd, args, opts = {}) {
   const result = spawnSync(cmd, args, { stdio: "inherit", ...opts });
