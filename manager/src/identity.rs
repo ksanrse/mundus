@@ -10,16 +10,13 @@ pub const PRODUCT_NAME: &str = "Mundus";
 
 /// True when running an unpackaged or debug binary (local dev / demo).
 pub fn is_dev_run() -> bool {
-    if cfg!(debug_assertions) {
-        return true;
-    }
     #[cfg(target_os = "macos")]
     {
-        !is_macos_app_bundle()
+        cfg!(debug_assertions) || !is_macos_app_bundle()
     }
     #[cfg(not(target_os = "macos"))]
     {
-        false
+        cfg!(debug_assertions)
     }
 }
 
