@@ -168,6 +168,9 @@ impl OutboundSnapshot {
             self.refresh_policy_identity(storage).await?;
 
             let mut load_vector = self.local_vector.clone();
+            // Keep local HLCs for ordinary entities, but select usage refs
+            // solely by the peer's cursors rather than our own progress.
+            load_vector.retain(|key, _| !key.starts_with("@usage:"));
             merge_usage_cursors(&mut load_vector, &self.remote_vector);
             let entities = match self.policy_identity.as_ref() {
                 Some(identity) => match storage

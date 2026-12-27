@@ -14,7 +14,7 @@ pub struct ObjectWriteSnapshot {
 
 #[derive(Clone, Debug)]
 pub struct RemoteObjectWrite {
-    pub object: crate::types::ArkObjectWrite,
+    pub object: crate::types::MundusCoreObjectWrite,
     pub links: Vec<crate::types::ObjectLink>,
     pub source_hlc: String,
     pub source_origin_device_id: Option<String>,
@@ -22,12 +22,12 @@ pub struct RemoteObjectWrite {
 
 #[derive(Serialize)]
 struct CanonicalObjectPayload<'a> {
-    object: &'a crate::types::ArkObject,
+    object: &'a crate::types::MundusCoreObject,
     links: &'a [crate::types::ObjectLink],
 }
 
 pub fn canonical_payload_digest(
-    object: &crate::types::ArkObject,
+    object: &crate::types::MundusCoreObject,
     links: &[crate::types::ObjectLink],
 ) -> Result<(String, String), String> {
     let value = serde_json::to_value(CanonicalObjectPayload { object, links })

@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-// Property-based invariant tests для ARK objects + sync layer.
+// Property-based invariant tests для Mundus Core objects + sync layer.
 //
 // Часть pre-in-process-hardening proof loop (см. .agent/tasks/2026-05-18-
 // pre-in-process-hardening/spec.md AC6). Random Upsert/Delete sequences
@@ -18,7 +18,7 @@
 // Test config: 64 iterations (CI-friendly), max sequence length 30.
 // Если будет flaky или slow — можно увеличить до 256 при ручном запуске.
 
-use domain::types::{ArkObject, ObjectType, VersionVector};
+use domain::types::{MundusCoreObject, ObjectType, VersionVector};
 use proptest::collection::vec;
 use proptest::prelude::*;
 use rusqlite::Connection;
@@ -68,9 +68,9 @@ fn setup_test_db() -> Connection {
     conn
 }
 
-fn make_obj(id: &str, title: &str) -> ArkObject {
+fn make_obj(id: &str, title: &str) -> MundusCoreObject {
     let now = "2026-05-18T00:00:00.000Z".to_string();
-    ArkObject {
+    MundusCoreObject {
         id: id.to_string(),
         type_id: TEST_TYPE_ID.to_string(),
         type_version: "0.0.0-legacy".to_string(),

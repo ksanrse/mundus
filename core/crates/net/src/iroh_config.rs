@@ -44,6 +44,12 @@ pub struct IrohConfig {
     /// (LAN/NAT traversal); `Loopback` — тесты: сокеты слушают только
     /// 127.0.0.1 / ::1 и не провоцируют firewall-промпт.
     pub bind: SyncBind,
+    /// UDP port the endpoint binds. `None` => ephemeral (port 0). A stable
+    /// port keeps the endpoint address — and therefore every peer's stored
+    /// ticket — valid across process restarts; without it a restarted
+    /// loopback node (relays disabled, no discovery) is unreachable at its
+    /// old ticket forever.
+    pub bind_port: Option<u16>,
 }
 
 // ---------------------------------------------------------------------------
@@ -69,6 +75,15 @@ pub fn from_ticket(ticket: &str) -> Result<EndpointAddr, String> {
     EndpointTicket::decode_string(ticket.trim())
         .map(|t| t.endpoint_addr().clone())
         .map_err(|e| format!("iroh transport: invalid ticket: {e}"))
+}
+
+/// Dispatch a transport-neutral pairing envelope to the iroh codec. The
+/// legacy `from_ticket` function above intentionally remains raw-iroh only.
+/// Non-iroh transports are rejected by the envelope parser itself.
+pub fn from_pairing_ticket(input: &str) -> Result<EndpointAddr, String> {
+    let domain::sync_contracts::pairing_ticket::PairingTicket::Iroh(ticket) =
+        domain::sync_contracts::pairing_ticket::parse_pairing_ticket(input)?;
+    from_ticket(&ticket)
 }
 
 // ---------------------------------------------------------------------------

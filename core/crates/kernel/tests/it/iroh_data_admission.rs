@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use kernel::sync_transport::IrohSessionTransport;
+use kernel::sync_transport::PeerSessionTransport;
 use std::time::Duration;
 
 use domain::sync_contracts::wire::LanSyncMessage;
@@ -64,6 +64,7 @@ async fn transport_blocks_outbound_and_inbound_data_until_peer_is_ready() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
     transport_b.start(b_events_tx).await.expect("start B");
 
@@ -78,6 +79,7 @@ async fn transport_blocks_outbound_and_inbound_data_until_peer_is_ready() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
     transport_a.start(a_events_tx).await.expect("start A");
 
@@ -149,4 +151,30 @@ async fn transport_blocks_outbound_and_inbound_data_until_peer_is_ready() {
 
     transport_a.stop().await;
     transport_b.stop().await;
+}
+
+#[test]
+fn iroh_transport_validates_transport_key_format() {
+    let transport = IrohTransport::new(IrohConfig {
+        device_id: "device-A".into(),
+        device_name: "Device A".into(),
+        space_id: "admission-test".into(),
+        secret_key: None,
+        peer_addr: None,
+        peer_ticket: None,
+        relay_mode: Some(RelayMode::Disabled),
+        auth_secret: None,
+        bind: SyncBind::Loopback,
+        bind_port: None,
+    });
+
+    assert!(transport
+        .bind_peer_for_control("device-B", "not-an-endpoint-id")
+        .is_err());
+    assert!(transport
+        .mark_peer_data_ready("device-B", "not-an-endpoint-id")
+        .is_err());
+    assert!(transport
+        .disconnect_transport_peer("not-an-endpoint-id")
+        .is_err());
 }

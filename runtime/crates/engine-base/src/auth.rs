@@ -59,7 +59,7 @@ pub fn validate_pid_belongs_to_current_user(pid: u32) -> Result<(), AuthError> {
     use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER};
     use windows::Win32::Security::EqualSid;
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetCurrentProcess, GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
     unsafe {
@@ -77,6 +77,18 @@ pub fn validate_pid_belongs_to_current_user(pid: u32) -> Result<(), AuthError> {
                 return Err(AuthError::PidNotFound { pid });
             }
         };
+
+        // OpenProcess успешен и для завершённого процесса, пока открыт хотя бы
+        // один handle на него (например handle родительского Child) — само
+        // существование объекта ещё не значит «процесс жив». STILL_ACTIVE (259) —
+        // код выхода ещё не завершившегося процесса; windows crate экспортирует
+        // его только как NTSTATUS-константу, поэтому число пишем явно (как в
+        // process_tree_tests.rs).
+        let mut exit_code = 0u32;
+        if GetExitCodeProcess(process_handle, &mut exit_code).is_ok() && exit_code != 259 {
+            let _ = CloseHandle(process_handle);
+            return Err(AuthError::PidNotFound { pid });
+        }
 
         let result = (|| -> Result<(), AuthError> {
             // Получить SID target процесса.

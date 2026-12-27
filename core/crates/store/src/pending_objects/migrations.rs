@@ -184,7 +184,7 @@ pub fn migrate_phase2_to_v3(conn: &Connection) -> Result<(), String> {
     for row in &snapshot {
         validate_row(row)?;
     }
-    conn.execute_batch("SAVEPOINT ark_phase3_pending")
+    conn.execute_batch("SAVEPOINT mundus_core_phase3_pending")
         .map_err(|e| e.to_string())?;
     let result = (|| {
         conn.execute_batch(concat!(
@@ -242,11 +242,12 @@ pub fn migrate_phase2_to_v3(conn: &Connection) -> Result<(), String> {
     })();
     match result {
         Ok(()) => conn
-            .execute_batch("RELEASE SAVEPOINT ark_phase3_pending")
+            .execute_batch("RELEASE SAVEPOINT mundus_core_phase3_pending")
             .map_err(|e| e.to_string()),
         Err(e) => {
             let _ = conn.execute_batch(
-                "ROLLBACK TO SAVEPOINT ark_phase3_pending; RELEASE SAVEPOINT ark_phase3_pending",
+                "ROLLBACK TO SAVEPOINT mundus_core_phase3_pending; \
+                 RELEASE SAVEPOINT mundus_core_phase3_pending",
             );
             Err(e)
         }

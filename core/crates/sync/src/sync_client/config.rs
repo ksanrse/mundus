@@ -10,6 +10,7 @@ pub struct DirectClientConfig {
     pub(super) own_addresses: Vec<String>,
     pub(super) auth_secret: Option<String>,
     pub(super) task_merge_bootstrap_v2: bool,
+    pub(super) automerge_sync_v1: bool,
     pub(super) platform: Option<String>,
     pub(super) app_version: Option<String>,
 }
@@ -31,6 +32,7 @@ impl DirectClientConfig {
             own_addresses,
             auth_secret,
             task_merge_bootstrap_v2: true,
+            automerge_sync_v1: false,
             platform: None,
             app_version: None,
         }
@@ -39,6 +41,11 @@ impl DirectClientConfig {
     pub fn with_platform(mut self, platform: Option<String>, app_version: Option<String>) -> Self {
         self.platform = platform;
         self.app_version = app_version;
+        self
+    }
+
+    pub fn with_automerge_sync_v1(mut self) -> Self {
+        self.automerge_sync_v1 = true;
         self
     }
 }

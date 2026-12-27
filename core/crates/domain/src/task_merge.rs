@@ -1,4 +1,4 @@
-use crate::types::{ArkObject, ObjectLink};
+use crate::types::{MundusCoreObject, ObjectLink};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -86,7 +86,7 @@ pub struct TaskLifecycleConflict {
 #[serde(rename_all = "camelCase")]
 pub struct TaskMergeBootstrap {
     pub id: OperationId,
-    pub object: ArkObject,
+    pub object: MundusCoreObject,
     pub links: Vec<ObjectLink>,
     pub source_hlc: String,
     pub baseline_ids: Vec<(TaskMergeUnit, OperationId)>,
@@ -96,7 +96,8 @@ impl TaskMergeBootstrap {
     pub fn baseline_operations(&self) -> Result<Vec<TaskMergeOperation>, MergeError> {
         let source_clock = crate::hlc::HLC::from_string(&self.source_hlc);
         if self.object.type_id != "core.task"
-            || !crate::r#type::definitions::is_supported_core_task_version(
+            || !crate::r#type::migration::is_readable_stored_version(
+                "core.task",
                 &self.object.type_version,
             )
             || self.object.id.trim().is_empty()

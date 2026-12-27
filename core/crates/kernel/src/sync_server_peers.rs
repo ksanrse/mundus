@@ -15,6 +15,23 @@ impl SyncServer {
         }
     }
 
+    pub async fn broadcast_am_changes(&self) {
+        if !self.enable_automerge_sync {
+            return;
+        }
+        let sessions = {
+            let peers = self.peers.lock().await;
+            peers
+                .values()
+                .filter(|peer| peer.is_ready())
+                .map(|peer| peer.session.clone())
+                .collect::<Vec<_>>()
+        };
+        for session in sessions {
+            let _ = session.try_send(::sync::server_session::ServerSessionIntent::WakeAmSync);
+        }
+    }
+
     /// Stop the server.
     pub async fn stop(&self) {
         if let Some(tx) = self.shutdown_tx.lock().await.take() {

@@ -9,6 +9,7 @@ mod assets;
 mod boot;
 mod bridge;
 mod chrome;
+mod connectors;
 mod data;
 mod engine;
 mod icon;
@@ -16,6 +17,7 @@ mod identity;
 mod lifecycle;
 mod log;
 mod menu;
+mod node;
 #[cfg(test)]
 mod op_names;
 mod report;

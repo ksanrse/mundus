@@ -15,7 +15,7 @@
 //!
 //! См. spec: `.agent/tasks/2026-06-16-iroh-transport/spec.md` §6.
 
-use kernel::sync_transport::IrohSessionTransport;
+use kernel::sync_transport::PeerSessionTransport;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -86,6 +86,7 @@ async fn iroh_round_trip() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
 
     transport_b
@@ -110,6 +111,7 @@ async fn iroh_round_trip() {
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     });
 
     transport_a

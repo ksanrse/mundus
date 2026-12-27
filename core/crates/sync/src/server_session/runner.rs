@@ -71,6 +71,20 @@ pub(super) async fn run_connected_server_session_controlled(
                         return DirectServerSessionEnd::Closed;
                     }
                 }
+                Some(super::ServerSessionIntent::WakeAmSync) => {
+                    let Some(mut connected) = actor.connected.take() else {
+                        return DirectServerSessionEnd::Failed(
+                            "server session actor is not configured".to_owned(),
+                        );
+                    };
+                    let keep_running = connected
+                        .pump_am_changes(actor, &session_io.sender())
+                        .await;
+                    actor.connected = Some(connected);
+                    if !keep_running {
+                        return DirectServerSessionEnd::Closed;
+                    }
+                }
                 None => return DirectServerSessionEnd::Closed,
             },
             _ = tokio::time::sleep_until(

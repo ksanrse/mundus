@@ -1,11 +1,11 @@
 //! Library-level event bus. Originally the sidecar binary wired an mpsc
-//! sender into stdout via `set_event_sender`; with ARK hosted in-process the
-//! bus is a process-wide `broadcast` channel. `ArkService::subscribe` hands
+//! sender into stdout via `set_event_sender`; with Mundus Core hosted in-process the
+//! bus is a process-wide `broadcast` channel. `MundusCoreService::subscribe` hands
 //! receivers to embedders; `emit_event` is also called from lib modules
 //! (notably `db::apply_entity_blocking` for schema-drift sync_error /
 //! sync_replay events) and from the background `db_backup` thread.
 //!
-//! The bus is shared by every `ArkService` instance in the process — the
+//! The bus is shared by every `MundusCoreService` instance in the process — the
 //! Engine hosts exactly one; multi-instance callers (tests) see all events.
 
 use std::sync::OnceLock;

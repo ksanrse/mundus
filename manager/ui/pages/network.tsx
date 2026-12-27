@@ -1,12 +1,17 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Icon, StatusDot } from "@/nsh-ui";
 import type { ApplicationTheme, IconName } from "@/nsh-ui";
 import { Button, SettingsRow, SettingsSection, Toggle, mixHex, rowDivider } from "@/kit";
 import { Page } from "@/page";
 import type { PageProps } from "@/commands";
 import { CONNECTORS, ConnectorStore } from "@/pages/connectors";
+import { NodesSections } from "@/pages/nodes";
+import { SyncPolicySection } from "@/pages/syncPolicy";
 import { effectivePeers } from "@/devDevices";
 import { platformLook } from "@/platforms";
+
+/** The device whose trust revocation awaits inline confirmation. */
+const confirmDisable = signal("");
 
 /** A device's platform glyph on a raised square, the row's anchor. */
 function DeviceTile(props: { colors: ApplicationTheme; icon: IconName }) {
@@ -85,6 +90,8 @@ export function DevicesPage(props: PageProps) {
   const peers = () => effectivePeers(state());
   const incoming = () => state().sync.incoming;
   const ownCode = () => state().sync.ownCode;
+  const trustOf = (id: string) =>
+    state().registry.devices.find((device) => device.deviceId === id)?.enabled ?? true;
 
   const pillBg = mixHex(props.colors.card, props.colors.foreground, 0.08);
   const pillHover = mixHex(props.colors.card, props.colors.foreground, 0.14);
@@ -132,6 +139,14 @@ export function DevicesPage(props: PageProps) {
           {peers().map((device, index) => {
             const look = platformLook(device.platform);
             const status = device.status === "online" ? "Онлайн" : "Не в сети";
+            const base = look.label ? `${look.label} · ${status}` : status;
+            const trusted = trustOf(device.id);
+            const confirming = confirmDisable() === device.id;
+            const description = confirming
+              ? "Отозвать доверие? Устройство не сможет синхронизироваться."
+              : trusted
+                ? `${base} · доверено`
+                : `${base} · Доверие отозвано`;
             return (
               <SettingsRow
                 key={device.id}
@@ -139,22 +154,56 @@ export function DevicesPage(props: PageProps) {
                 first={index === 0}
                 leading={<DeviceTile colors={props.colors} icon={look.icon} />}
                 title={device.name}
-                description={look.label ? `${look.label} · ${status}` : status}
+                description={description}
               >
-                <View class="flex-row items-center" style={{ gap: 10 }}>
+                <View class="flex-row items-center" style={{ gap: 8 }}>
                   <StatusDot
                     colors={props.colors}
-                    tone={device.status === "online" ? "success" : "muted"}
+                    tone={!trusted ? "danger" : device.status === "online" ? "success" : "muted"}
                   />
-                  <Button
-                    compact
-                    colors={props.colors}
-                    label="Отключить"
-                    textColor={unlinkInk}
-                    style={{ backgroundColor: unlinkBg }}
-                    hoverStyle={{ backgroundColor: unlinkHover }}
-                    onPress={() => props.onCommand("device.unlink", { id: device.id })}
-                  />
+                  {confirming ? (
+                    <>
+                      <Button
+                        compact
+                        colors={props.colors}
+                        label="Отмена"
+                        onPress={() => confirmDisable.set("")}
+                      />
+                      <Button
+                        compact
+                        colors={props.colors}
+                        label="Да, отозвать"
+                        textColor={unlinkInk}
+                        style={{ backgroundColor: unlinkBg }}
+                        hoverStyle={{ backgroundColor: unlinkHover }}
+                        onPress={() => {
+                          confirmDisable.set("");
+                          props.onCommand("device.disable", { id: device.id });
+                        }}
+                      />
+                    </>
+                  ) : trusted ? (
+                    <>
+                      <Button
+                        compact
+                        colors={props.colors}
+                        label="Отозвать"
+                        textColor={unlinkInk}
+                        style={{ backgroundColor: unlinkBg }}
+                        hoverStyle={{ backgroundColor: unlinkHover }}
+                        onPress={() => confirmDisable.set(device.id)}
+                      />
+                      <Button
+                        compact
+                        colors={props.colors}
+                        label="Отключить"
+                        textColor={unlinkInk}
+                        style={{ backgroundColor: unlinkBg }}
+                        hoverStyle={{ backgroundColor: unlinkHover }}
+                        onPress={() => props.onCommand("device.unlink", { id: device.id })}
+                      />
+                    </>
+                  ) : null}
                 </View>
               </SettingsRow>
             );
@@ -262,6 +311,9 @@ export function DevicesPage(props: PageProps) {
           </SettingsRow>
         ) : null}
       </SettingsSection>
+
+      <SyncPolicySection {...props} />
+      <NodesSections {...props} />
     </Page>
   );
 }

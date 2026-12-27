@@ -19,6 +19,10 @@ use crate::engine::{self, Engine};
 mod snapshot;
 use snapshot::snapshot;
 
+#[path = "bridge_helpers.rs"]
+mod helpers;
+use helpers::{is_busy, ticket};
+
 /// Which page the sidebar is on. The pages ask for it and mirror what we say.
 const ROUTES: &[&str] = &[
     "server",
@@ -187,37 +191,9 @@ impl ManagerBridge {
     }
 }
 
-/// A pairing ticket is opaque: the Engine answers a string or an object, and
-/// the page shows whatever came back as text.
-fn ticket(value: Value) -> Value {
-    match value {
-        Value::String(ticket) => json!(ticket),
-        Value::Null => json!(""),
-        other => json!(other.to_string()),
-    }
-}
-
 /// A page the sidebar can open: one of the listed routes.
 fn is_route(route: &str) -> bool {
     ROUTES.contains(&route)
-}
-
-/// Whether a page still has something in flight.
-fn is_busy(route: &str, state: &Arc<Mutex<Value>>) -> bool {
-    let state = match state.lock() {
-        Ok(state) => state,
-        Err(_) => return false,
-    };
-    match route {
-        "server" => {
-            let percent = state["updates"]["percent"].as_f64().unwrap_or(0.0);
-            let downloading = state["updates"]["state"]
-                .as_str()
-                .is_some_and(|state| state == "downloading");
-            downloading && percent < 100.0
-        }
-        _ => false,
-    }
 }
 
 impl NativeComponent for ManagerBridge {
@@ -314,6 +290,41 @@ impl NativeComponent for ManagerBridge {
                 json!({ "device_id": Self::id(args) }),
                 "devices",
             ),
+            "sync.policy.set" => loader.then_reload(
+                "syncPolicy",
+                "sync.policy.set",
+                json!({
+                    "profileId": args["profileId"].clone(),
+                    "name": args["name"].clone(),
+                    "active": args["active"].clone(),
+                    "expectedRevision": args["expectedRevision"].clone(),
+                    "rules": args["rules"].clone(),
+                }),
+                "devices",
+            ),
+            "device.disable" => loader.then_reload(
+                "registry",
+                "devices.disable",
+                json!({ "target_device_id": Self::id(args) }),
+                "devices",
+            ),
+
+            // A paired node's status, asked through the LOCAL node's P2P
+            // relay — not through the Engine, which carries no management
+            // slice. The answer lands in `state.nodeStatus`.
+            "node.status" => crate::node::ask_status(&self.context, &self.state, Self::id(args)),
+
+            // The other remote management families (mgmt-ops contract v2): the
+            // same relay as node.status, commands named after the CLI commands
+            // (the list is crate::node::COMMANDS); answer lands in `state.nodeOp`.
+            name if crate::node::COMMANDS.contains(&name) => {
+                crate::node::ask(&self.context, &self.state, name, args)
+            }
+            // The local connector runtime (/v1/connectors routes, PR #385): the
+            // answer lands in `state.connectorOp` ({command, id?, ok, data|error}).
+            name if crate::connectors::COMMANDS.contains(&name) => {
+                crate::connectors::ask(&self.context, &self.state, name, args)
+            }
 
             // Backups: create, then restore the one the user picked.
             "backups.create" => {
@@ -356,15 +367,7 @@ impl NativeComponent for ManagerBridge {
 
             // Switches the Engine owns: ask it, then show what it says.
             "settings.appIcon" => {
-                let variant = crate::icon::set_app_icon(
-                    args.get("value")
-                        .and_then(Value::as_str)
-                        .unwrap_or("dynamic"),
-                );
-                if let Ok(mut state) = self.state.lock() {
-                    state["settings"]["appIcon"] = json!(variant);
-                    self.context.emit("state", state.clone());
-                }
+                crate::icon::handle_app_icon_command(args, &self.state, &self.context);
             }
             "settings.autostart" => loader.then_reload(
                 "settings.autostart",
@@ -450,9 +453,7 @@ impl NativeComponent for ManagerBridge {
             "window.drag" => crate::chrome::start_move(window, cx),
             // The burger's system commands: the window's own controls, the same
             // ones the macOS menu binds (menu.rs).
-            "window.minimize" => {
-                window.minimize_window();
-            }
+            "window.minimize" => window.minimize_window(),
             "window.close" => crate::lifecycle::request_close(window, cx),
             "app.quit" => crate::lifecycle::quit_gui(cx),
             // The connector store's «Подключить»: the key goes to the Engine's

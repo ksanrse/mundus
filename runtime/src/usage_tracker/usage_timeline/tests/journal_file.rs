@@ -46,7 +46,7 @@ fn no_window_title_reaches_the_disk() {
 
     let mut timeline = timeline_in(dir.path());
     step(&mut timeline, Some(title.clone()), 1_000, true);
-    // ARK refuses the heartbeat, so the range is on disk or nowhere.
+    // Mundus Core refuses the heartbeat, so the range is on disk or nowhere.
     step(&mut timeline, Some(title), 1_060, false);
 
     let text = journalled_text(dir.path());

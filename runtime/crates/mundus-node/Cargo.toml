@@ -1,0 +1,55 @@
+[package]
+name = "mundus-node"
+version = "0.1.0"
+edition.workspace = true
+description = "Mundus Node — the shared Mundus Core node implementation (in-process host, identity, sync, loopback control plane) linked by the mundus-server and mundus-engine binaries"
+
+[lib]
+name = "mundus_node"
+path = "src/lib.rs"
+# No doc-tests in the workspace; disabling them removes an empty
+# `cargo test --doc` pass from the gate (KOS-291).
+doctest = false
+
+[dependencies]
+# The real Mundus Core runtime, hosted in-process exactly like the Desktop
+# Engine hosts it — same kernel/store/domain/sync/net code, no rewrite.
+# Default features keep desktop-net (iroh portmapper + metrics).
+kernel = { path = "../../../core/crates/kernel", package = "kernel" }
+domain = { path = "../../../core/crates/domain" }
+# Brand, auth tokens, singleton guard, owner-only lock files, redacting log
+# writer, build metadata — shared with the Desktop Engine via engine-base.
+engine-base = { path = "../engine-base" }
+# The connector runtime (isolated QuickJS VMs, SDK allowlist, manifest+sha256
+# install path) this node hosts: the local install/list/run control routes
+# and the host-side execution seam the kernel's management executor
+# delegates remote `connectors.run` to — src/connectors.rs.
+mundus-connectors = { path = "../mundus-connectors" }
+# Semver for the remote-run exact-version check in src/connectors.rs.
+semver.workspace = true
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "macros",
+  "net",
+  "time",
+  "sync",
+  "signal",
+  "io-util",
+] }
+# Loopback control API (HTTP/1.1). Same stack the Engine API uses.
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-appender = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

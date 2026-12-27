@@ -52,6 +52,153 @@ pub(super) async fn handle_task_merge_batch(
     Ok(())
 }
 
+async fn is_am_supported(authenticated_tx: &AuthenticatedTx, peer_device_id: &str) -> bool {
+    authenticated_tx
+        .lock()
+        .await
+        .as_ref()
+        .is_some_and(|session| {
+            session.peer_id == peer_device_id
+                && session.outbound_snapshot.has_been_sent()
+                && session
+                    .protocol
+                    .capabilities
+                    .contains(&ProtocolCapability::AutomergeSyncV1)
+        })
+}
+
+pub(super) async fn handle_am_client_message(
+    storage: &Arc<dyn SyncRuntimeStorage>,
+    peer_device_id: &str,
+    local_device_id: &str,
+    tx: &ClientMessageSender,
+    authenticated_tx: &AuthenticatedTx,
+    msg: crate::client_session::DirectClientMessage,
+) {
+    use crate::client_session::DirectClientMessage;
+    match msg {
+        DirectClientMessage::AmHello(doc_keys) => {
+            if let Err(error) =
+                handle_am_hello(storage, peer_device_id, tx, authenticated_tx, doc_keys).await
+            {
+                eprintln!("{TAG} am_hello rejected: {error}");
+            }
+        }
+        DirectClientMessage::AmChanges(frame) => {
+            if let Err(error) = handle_am_changes(
+                storage,
+                peer_device_id,
+                local_device_id,
+                tx,
+                authenticated_tx,
+                frame,
+            )
+            .await
+            {
+                eprintln!("{TAG} am_changes rejected: {error}");
+            }
+        }
+        DirectClientMessage::AmAck {
+            doc_key,
+            through_heads,
+            applied,
+            batch_digest,
+        } => {
+            if let Err(error) = handle_am_ack(
+                storage,
+                peer_device_id,
+                tx,
+                authenticated_tx,
+                doc_key,
+                through_heads,
+                applied,
+                batch_digest,
+            )
+            .await
+            {
+                eprintln!("{TAG} am_ack failed: {error}");
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(super) async fn handle_am_hello(
+    storage: &Arc<dyn SyncRuntimeStorage>,
+    peer_device_id: &str,
+    tx: &ClientMessageSender,
+    authenticated_tx: &AuthenticatedTx,
+    doc_keys: Vec<domain::sync_contracts::wire::AmDocHeads>,
+) -> Result<(), String> {
+    if !is_am_supported(authenticated_tx, peer_device_id).await {
+        return Ok(());
+    }
+    crate::am_delivery::handle_am_hello(storage.as_ref(), peer_device_id, &doc_keys).await?;
+    let messages =
+        crate::am_delivery::prepare_am_outbound_messages(storage.as_ref(), peer_device_id).await?;
+    for msg in messages {
+        send_msg(tx, msg).await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn handle_am_changes(
+    storage: &Arc<dyn SyncRuntimeStorage>,
+    peer_device_id: &str,
+    local_device_id: &str,
+    tx: &ClientMessageSender,
+    authenticated_tx: &AuthenticatedTx,
+    frame: domain::sync_storage::AmChangesFrame,
+) -> Result<(), String> {
+    if !is_am_supported(authenticated_tx, peer_device_id).await {
+        return Ok(());
+    }
+    if let Some(ack_msg) = crate::am_delivery::apply_am_inbound_changes(
+        storage.as_ref(),
+        peer_device_id,
+        local_device_id,
+        frame,
+    )
+    .await?
+    {
+        send_msg(tx, ack_msg).await?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn handle_am_ack(
+    storage: &Arc<dyn SyncRuntimeStorage>,
+    peer_device_id: &str,
+    tx: &ClientMessageSender,
+    authenticated_tx: &AuthenticatedTx,
+    doc_key: domain::sync_contracts::wire::AmDocKey,
+    through_heads: Vec<String>,
+    applied: bool,
+    batch_digest: String,
+) -> Result<(), String> {
+    if !applied || !is_am_supported(authenticated_tx, peer_device_id).await {
+        return Ok(());
+    }
+    let advanced = crate::am_delivery::acknowledge_am_outbound(
+        storage.as_ref(),
+        peer_device_id,
+        &doc_key,
+        &through_heads,
+        &batch_digest,
+    )
+    .await?;
+    if advanced {
+        let messages =
+            crate::am_delivery::prepare_am_outbound_messages(storage.as_ref(), peer_device_id)
+                .await?;
+        for msg in messages {
+            send_msg(tx, msg).await?;
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn handle_feed_ack_message(
     storage: &Arc<dyn SyncRuntimeStorage>,

@@ -1,24 +1,81 @@
 use super::*;
 use serde_json::Value;
 
+const DEFINITION_LITERALS: [&str; 11] = [
+    CORE_TASK_DEFINITION,
+    NOTE_DEFINITION,
+    PROJECT_DEFINITION,
+    TAG_DEFINITION,
+    PERSON_DEFINITION,
+    IMAGE_DEFINITION,
+    TIME_ENTRY_DEFINITION,
+    GAME_DEFINITION,
+    BOOK_DEFINITION,
+    FILE_DEFINITION,
+    WORKOUT_DEFINITION,
+];
+
 /// Return the current first-party registrations.
 pub fn canonical_type_registrations() -> Result<Vec<TypeRegistration>, String> {
-    [
-        CORE_TASK_DEFINITION,
-        NOTE_DEFINITION,
-        PROJECT_DEFINITION,
-        TAG_DEFINITION,
-        PERSON_DEFINITION,
-        IMAGE_DEFINITION,
-        TIME_ENTRY_DEFINITION,
-        GAME_DEFINITION,
-        BOOK_DEFINITION,
-        FILE_DEFINITION,
-        WORKOUT_DEFINITION,
-    ]
-    .into_iter()
-    .map(registration_from_literal)
-    .collect()
+    DEFINITION_LITERALS
+        .into_iter()
+        .map(registration_from_literal)
+        .collect()
+}
+
+/// One author-declared version transition: a payload written at `from_version`
+/// migrates onto `to_version`, the version of the definition that declares it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionTransition {
+    pub type_id: String,
+    pub from_version: String,
+    pub to_version: String,
+}
+
+/// Author-declared version transitions of the canonical types. The author of a
+/// new type version declares the previous versions it supersedes with the
+/// optional `migratesFrom` array in the definition file; the migration
+/// mechanism applies those transitions automatically instead of guessing.
+pub fn canonical_version_transitions() -> Result<Vec<VersionTransition>, String> {
+    let mut transitions = Vec::new();
+    for raw in DEFINITION_LITERALS {
+        transitions.extend(transitions_from_literal(raw)?);
+    }
+    Ok(transitions)
+}
+
+fn transitions_from_literal(raw: &str) -> Result<Vec<VersionTransition>, String> {
+    let definition: Value = serde_json::from_str(raw).map_err(|error| error.to_string())?;
+    let object = definition
+        .as_object()
+        .ok_or_else(|| "canonical definition must be a JSON object".to_owned())?;
+    let type_id = object
+        .get("typeId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "canonical definition field typeId must be a string".to_owned())?;
+    let to_version = object
+        .get("version")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "canonical definition field version must be a string".to_owned())?;
+    let Some(declared) = object.get("migratesFrom") else {
+        return Ok(Vec::new());
+    };
+    let entries = declared
+        .as_array()
+        .ok_or_else(|| "canonical definition migratesFrom must be an array".to_owned())?;
+    entries
+        .iter()
+        .map(|entry| {
+            let from_version = entry.as_str().ok_or_else(|| {
+                "canonical definition migratesFrom entries must be strings".to_owned()
+            })?;
+            Ok(VersionTransition {
+                type_id: type_id.to_owned(),
+                from_version: from_version.to_owned(),
+                to_version: to_version.to_owned(),
+            })
+        })
+        .collect()
 }
 
 /// Newest registered version of a canonical type. `None` for unknown types.

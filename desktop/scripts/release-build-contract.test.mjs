@@ -144,6 +144,33 @@ test("the installer and every shipped exe get VERSIONINFO", async () => {
   assert.match(script, /assertApplicationManifest\(outFile\)/);
   assert.match(script, /mundus-engine\.exe/);
   assert.match(script, /MANAGER_EXE/);
+  // The product CLI is a shipped exe too: staged at resources/cli and put
+  // through the same VERSIONINFO + manifest asserts (KOS-306, unblocked by
+  // the mundus-server build.rs that embeds both).
+  assert.match(script, /SERVER_BINARY_WIN/);
+});
+
+test("the product CLI is built with the release identity and staged fail-closed", async () => {
+  // build-backend.mjs compiles --bin mundus-server with the same
+  // releaseBuildIdentity env as the Engine (pe-version-info stamps
+  // MUNDUS_PRODUCT_VERSION into VERSIONINFO) and stages the fresh binary
+  // into .tmp/cli.next; build-desktop.mjs dies when it is absent.
+  assert.match(backend, /releaseBuildIdentity\(shellRoot\)/);
+  assert.match(backend, /"--bin", SERVER_BINARY_UNIX/);
+  assert.match(backend, /"cli\.next"/);
+  assert.match(script, /missing CLI artifact/);
+  const brand = await readFile(path.join(import.meta.dirname, "brand.mjs"), "utf8");
+  assert.match(brand, /SERVER_BINARY_WIN = "mundus-server\.exe"/);
+  assert.match(brand, /SERVER_BINARY_UNIX = "mundus-server"/);
+  // installer.nsi packs the whole resources tree, so resources/cli rides
+  // along with no .nsi change; the update swap and uninstall RMDir /r cover
+  // it as well.
+  const nsi = await readFile(
+    path.join(import.meta.dirname, "..", "build", "installer.nsi"),
+    "utf8",
+  );
+  assert.match(nsi, /File \/r "\$\{STAGE_DIR\}\\resources\\\*"/);
+  assert.match(nsi, /RMDir \/r "\$INSTDIR\\resources"/);
 });
 
 // KOS-306 round 2: the VERSIONINFO brand strings live in three places —

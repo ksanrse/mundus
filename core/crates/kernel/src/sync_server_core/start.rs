@@ -78,6 +78,7 @@ impl SyncServer {
         let own_addresses = self.own_addresses.clone();
         let auth_secret = self.auth_secret.clone();
         let task_merge_bootstrap_v2 = self.task_merge_bootstrap_v2;
+        let enable_automerge_sync = self.enable_automerge_sync;
         let known_peer_records = self.known_peer_records.clone();
         let on_change = self.on_change.clone();
         let on_peer_connect = self.on_peer_connect.clone();
@@ -173,6 +174,7 @@ impl SyncServer {
                                         addresses: own_addresses.read().await.clone(),
                                         auth_secret: auth_secret.read().await.clone(),
                                         task_merge_bootstrap_v2,
+                                        automerge_sync_v1: enable_automerge_sync,
                                         platform: Some(::net::host::local_platform()),
                                         app_version: ::net::host::app_version(),
                                     };

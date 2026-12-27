@@ -1,4 +1,4 @@
-//! Additive ARK-owned state for external mappings and device-local sync policy.
+//! Additive Mundus Core-owned state for external mappings and device-local sync policy.
 use rusqlite::{params, Connection, OptionalExtension};
 use std::fmt;
 

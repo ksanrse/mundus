@@ -100,6 +100,16 @@ build-mac:
     node desktop/scripts/build-macos-native.mjs
     node desktop/scripts/build-desktop.mjs --platform mac --skip-preflight
 
+# Headless Linux server tarball: mundus-server binary + install-linux.sh + unit.
+[linux]
+build-server:
+    node desktop/scripts/build-server-tarball.mjs
+
+# Headless Windows server zip: mundus-server binary + install-windows-server.ps1.
+[windows]
+build-server-windows:
+    node desktop/scripts/build-server-zip-windows.mjs
+
 # Engine binary and its sidecar files for the installer.
 build-backend:
     node desktop/scripts/build-backend.mjs
@@ -120,6 +130,10 @@ verify-channel:
 verify-channel-mac:
     node desktop/scripts/verify-release-channel.mjs --platform mac
 
+# The same assertion for the Linux server tarball of a release.
+verify-channel-linux:
+    node desktop/scripts/verify-release-channel.mjs --platform linux
+
 # Source and doc scans: file size, doc paths, brand, test skips.
 [private]
 test-source-size:
@@ -139,12 +153,12 @@ test-check-plan:
 
 [private]
 test-release-bom:
-    node --test desktop/scripts/release-bom.test.mjs desktop/scripts/release-build-contract.test.mjs desktop/scripts/release-pipeline.test.mjs desktop/scripts/release-preflight.test.mjs desktop/scripts/release-channel-local.test.mjs desktop/scripts/release-manifest.test.mjs desktop/scripts/release-plan.test.mjs desktop/scripts/release-version.test.mjs desktop/scripts/build-macos-native.test.mjs desktop/scripts/macos-dock-policy.test.mjs desktop/scripts/publish-release.test.mjs desktop/scripts/package-macos-dmg.test.mjs desktop/scripts/macos-codesign.test.mjs desktop/scripts/verify-manifest-retry.test.mjs desktop/scripts/defender-gate.test.mjs scripts/check-pr-title.test.mjs
+    node --test desktop/scripts/release-bom.test.mjs desktop/scripts/release-build-contract.test.mjs desktop/scripts/release-pipeline.test.mjs desktop/scripts/release-preflight.test.mjs desktop/scripts/release-channel-local.test.mjs desktop/scripts/release-manifest.test.mjs desktop/scripts/release-plan.test.mjs desktop/scripts/release-version.test.mjs desktop/scripts/build-macos-native.test.mjs desktop/scripts/macos-dock-policy.test.mjs desktop/scripts/publish-release.test.mjs desktop/scripts/package-macos-dmg.test.mjs desktop/scripts/macos-codesign.test.mjs desktop/scripts/verify-manifest-retry.test.mjs desktop/scripts/verify-release-channel.test.mjs desktop/scripts/defender-gate.test.mjs scripts/check-pr-title.test.mjs
 
 [private]
 test-desktop-contracts:
     node scripts/check-brand.mjs
-    node --test desktop/build/installer-shortcut.test.mjs desktop/build/installer-script.test.mjs desktop/build/installer-cwd-contract.test.mjs desktop/scripts/engine-distribution.test.mjs desktop/scripts/engine-bootstrap-contract.test.mjs desktop/scripts/build-package-components.test.mjs desktop/scripts/ensure-nsis.test.mjs
+    node --test desktop/build/installer-shortcut.test.mjs desktop/build/installer-script.test.mjs desktop/build/installer-cwd-contract.test.mjs desktop/scripts/engine-distribution.test.mjs desktop/scripts/engine-bootstrap-contract.test.mjs desktop/scripts/build-package-components.test.mjs desktop/scripts/ensure-nsis.test.mjs desktop/install-linux.test.mjs desktop/install-linux.fixture.test.mjs desktop/scripts/build-server-tarball.test.mjs desktop/install-windows-server.test.mjs desktop/install-windows-server.fixture.test.mjs desktop/scripts/build-server-zip-windows.test.mjs
 
 [private]
 test-native-build:

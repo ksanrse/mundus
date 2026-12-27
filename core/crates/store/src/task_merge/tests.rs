@@ -6,7 +6,7 @@ use domain::task_merge::{
     OperationId, TaskMergeBootstrap, TaskMergeOperation, TaskMergeUnit, TaskMergeValue,
 };
 use domain::task_merge_sync::TaskMergeJournalRecord;
-use domain::types::{ArkObject, ObjectLink};
+use domain::types::{MundusCoreObject, ObjectLink};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -134,7 +134,7 @@ fn operation() -> TaskMergeOperation {
 fn bootstrap() -> TaskMergeBootstrap {
     TaskMergeBootstrap {
         id: OperationId::parse("10000000000000000000000000000000").expect("valid id"),
-        object: ArkObject {
+        object: MundusCoreObject {
             id: "task-1".into(),
             type_id: "core.task".into(),
             type_version: "0.2.0".into(),
@@ -240,17 +240,6 @@ fn journal_page_rejects_invalid_cursor_limit_and_future_watermark() {
         matches!(future_watermark, TaskMergeStoreError::Invalid(ref error)
             if error == "task_merge_watermark_from_future")
     );
-}
-
-#[test]
-fn journal_page_rejects_mismatched_operation_payload() {
-    let connection = connection();
-    insert_operation(&connection, "wrong-hash");
-
-    let error =
-        read_journal_page(&connection, 0, 1, 10).expect_err("payload hash mismatch is rejected");
-    assert!(matches!(error, TaskMergeStoreError::Invalid(ref error)
-            if error == "task_merge_journal_payload_mismatch"));
 }
 
 #[test]
@@ -479,5 +468,9 @@ fn writer_append_rolls_back_when_the_journal_write_fails() {
 mod bootstrap_tests;
 #[path = "tests_inbound.rs"]
 mod inbound_tests;
+#[path = "tests_legacy_bootstrap.rs"]
+mod legacy_bootstrap_tests;
+#[path = "tests_legacy_wire.rs"]
+mod legacy_wire_tests;
 #[path = "tests_progress.rs"]
 mod progress_tests;

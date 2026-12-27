@@ -178,23 +178,26 @@ fn apply_inbound_entity(
     .map_err(|error| {
         AuthenticatedInboundEntityError::Receipt(InboxReceiptWriteError::Inbox(error))
     })?;
-    if state == InboxState::Applied || state == InboxState::Pending {
+    if state == InboxState::Applied {
         return Ok(AuthenticatedInboundEntityOutcome {
             state,
-            outcome: if state == InboxState::Applied {
-                InboundApplyOutcome::Applied
-            } else {
-                InboundApplyOutcome::Pending
-            },
+            outcome: InboundApplyOutcome::Applied,
             replay_notices: Vec::new(),
             pending_type_id: None,
         });
     }
-    if state != InboxState::Received {
+    if state != InboxState::Received && state != InboxState::Pending {
         return Err(AuthenticatedInboundEntityError::Receipt(
             InboxReceiptWriteError::Inbox("sync_inbox_payload_not_ready".into()),
         ));
     }
+    // A pending receipt re-attempts the apply instead of short-circuiting:
+    // the awaited type may have arrived since (replay_pending_for_type
+    // applies the parked object but cannot reach the receipt), and the
+    // re-delivery every sync session brings is the healing path that closes
+    // the receipt. Applied receipts still short-circuit above, and the
+    // digest guard inside receive_inbox_payload refuses a different body
+    // under the same key before any of this runs.
     if serde_json::to_string(&entity)
         .map_err(|error| AuthenticatedInboundEntityError::Mutation(error.to_string()))?
         != write.payload_json

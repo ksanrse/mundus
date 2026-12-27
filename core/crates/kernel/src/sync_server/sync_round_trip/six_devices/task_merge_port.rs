@@ -78,6 +78,9 @@ impl AuthenticatedEntityBackend for BackfillBarrier {
 }
 
 #[async_trait::async_trait]
+impl ::domain::sync_storage::AutomergeDeliveryPort for BackfillBarrier {}
+
+#[async_trait::async_trait]
 impl ::domain::sync_storage::PeerSyncPolicyPort for BackfillBarrier {
     async fn accepted_policy_identity_for_peer(
         &self,

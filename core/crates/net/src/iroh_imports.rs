@@ -6,7 +6,7 @@ use domain::sync_contracts::wire::LanSyncMessage;
 
 /// ALPN-идентификатор протокола sync поверх iroh QUIC-стримов.
 /// Версионируем отдельно от `protocol::PROTOCOL_VERSION` (см. spec §3.3).
-pub const ARK_SYNC_ALPN: &[u8] = b"sync/1";
+pub const MUNDUS_CORE_SYNC_ALPN: &[u8] = b"sync/1";
 
 /// Capacity for queued outbound messages.
 pub(super) const OUTGOING_BROADCAST_CAPACITY: usize = 256;

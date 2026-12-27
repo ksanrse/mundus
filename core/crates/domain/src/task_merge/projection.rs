@@ -1,10 +1,10 @@
 use super::{MergeError, TaskConflictSet, TaskMergeUnit, TaskMergeValue};
-use crate::types::ArkObject;
+use crate::types::MundusCoreObject;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
 pub fn value_for_unit(
-    object: &ArkObject,
+    object: &MundusCoreObject,
     unit: TaskMergeUnit,
 ) -> Result<TaskMergeValue, MergeError> {
     let value = match unit {
@@ -34,7 +34,7 @@ pub fn value_for_unit(
 }
 
 pub fn apply_unit_value(
-    object: &mut ArkObject,
+    object: &mut MundusCoreObject,
     unit: TaskMergeUnit,
     value: &TaskMergeValue,
 ) -> Result<(), MergeError> {
@@ -81,9 +81,9 @@ pub fn apply_unit_value(
 /// Materializes a deterministic visible task from each unit's current heads.
 /// Concurrent variants remain in the conflict sets for the caller to expose.
 pub fn materialize_task(
-    object: &ArkObject,
+    object: &MundusCoreObject,
     conflict_sets: &[TaskConflictSet],
-) -> Result<ArkObject, MergeError> {
+) -> Result<MundusCoreObject, MergeError> {
     let mut materialized = object.clone();
     let mut seen_units = BTreeSet::new();
 
@@ -124,8 +124,8 @@ mod tests {
     use crate::task_merge::{OperationId, TaskMergeBootstrap, TaskMergeUnit};
     use serde_json::json;
 
-    fn task() -> ArkObject {
-        ArkObject {
+    fn task() -> MundusCoreObject {
+        MundusCoreObject {
             id: "task-1".into(),
             type_id: "core.task".into(),
             type_version: "0.2.0".into(),
@@ -334,6 +334,66 @@ mod tests {
                 value_for_unit(&bootstrap.object, unit).unwrap()
             );
         }
+    }
+
+    #[test]
+    fn bootstrap_accepts_a_declared_legacy_snapshot_version() {
+        // A bootstrap written by an older engine carries the type version that
+        // was live when it was written. The author-declared transition
+        // (core.task 0.1.0 -> 0.2.0) keeps such a snapshot readable instead of
+        // rejecting the whole journal page that carries it.
+        let mut legacy = task();
+        legacy.type_version = "0.1.0".into();
+        let bootstrap = TaskMergeBootstrap {
+            id: OperationId::parse("10000000000000000000000000000000").unwrap(),
+            object: legacy,
+            links: Vec::new(),
+            source_hlc: "2026-10-28T21:44:25.483Z:000000:ark-core-rpc-local".into(),
+            baseline_ids: TaskMergeUnit::ALL
+                .iter()
+                .enumerate()
+                .map(|(index, unit)| {
+                    (
+                        *unit,
+                        OperationId::parse(format!("{:032x}", index + 1)).unwrap(),
+                    )
+                })
+                .collect(),
+        };
+
+        let baseline = bootstrap
+            .baseline_operations()
+            .expect("declared legacy snapshot version stays readable");
+        assert_eq!(baseline.len(), TaskMergeUnit::ALL.len());
+    }
+
+    #[test]
+    fn bootstrap_rejects_an_undeclared_snapshot_version() {
+        // Versions no author declared a transition from stay rejected: reading
+        // them would mean guessing a schema.
+        let mut unknown = task();
+        unknown.type_version = "0.0.9".into();
+        let bootstrap = TaskMergeBootstrap {
+            id: OperationId::parse("10000000000000000000000000000000").unwrap(),
+            object: unknown,
+            links: Vec::new(),
+            source_hlc: "2026-10-17T00:00:00.000Z:000001:device-1".into(),
+            baseline_ids: TaskMergeUnit::ALL
+                .iter()
+                .enumerate()
+                .map(|(index, unit)| {
+                    (
+                        *unit,
+                        OperationId::parse(format!("{:032x}", index + 1)).unwrap(),
+                    )
+                })
+                .collect(),
+        };
+
+        assert_eq!(
+            bootstrap.baseline_operations().unwrap_err(),
+            MergeError::InvalidBootstrap
+        );
     }
 
     #[test]

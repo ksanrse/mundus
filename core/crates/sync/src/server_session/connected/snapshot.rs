@@ -113,6 +113,12 @@ impl ConnectedServerSession {
         if !self.pump_committed_feed(actor, sender).await {
             return false;
         }
-        self.pump_task_merge(actor, sender).await
+        if !self.pump_task_merge(actor, sender).await {
+            return false;
+        }
+        if !self.send_am_hello(actor, sender).await {
+            return false;
+        }
+        self.pump_am_changes(actor, sender).await
     }
 }

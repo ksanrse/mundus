@@ -2,6 +2,7 @@
   "typeId": "core.note",
   "name": "Заметка",
   "version": "0.2.0",
+  "migratesFrom": ["0.1.0"],
   "ownerKind": "core",
   "ownerId": "core",
   "status": "active",

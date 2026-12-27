@@ -39,8 +39,8 @@ test("the devices page lists platforms and offers both ways to pair", async () =
   const app = await open("./App.tsx");
   await app.setViewport(1024, 700);
   await app.press("Девайсы");
-  await app.waitFor("Windows · Онлайн");
-  await app.waitFor("Android · Не в сети");
+  await app.waitFor("Windows · Онлайн · доверено");
+  await app.waitFor("Android · Не в сети · Доверие отозвано");
   await app.waitFor("Подключиться");
   await app.waitFor("Показать код");
   await app.press("Ввести код…");
@@ -83,12 +83,12 @@ test("typing 1-5 in the code dialog fills the page, and a row can be unlinked", 
     else await app.press("Подключить");
   }
   for (const label of ["Windows", "macOS", "Linux", "Android", "iOS"]) {
-    await app.waitFor(`${label} · Онлайн`);
+    await app.waitFor(`${label} · Онлайн · доверено`);
   }
   expect(app.shows("Нет связанных устройств")).toBe(false);
 
   await app.press("Отключить >> nth=0");
-  expect(app.shows("Windows · Онлайн")).toBe(false);
+  expect(app.shows("Windows · Онлайн · доверено")).toBe(false);
 
   await app.press("Показать код");
   await app.waitFor("MUNDUS-DEV-4829-1904");
@@ -143,4 +143,88 @@ test("sources page toggles activity and shows the illustrated external services 
   } else {
     expect(app.shows("Нет подключённых сервисов")).toBe(true);
   }
+});
+
+test("the devices page shows each peer's trust status from the registry", async () => {
+  const app = await open("./App.tsx");
+  await app.setViewport(1024, 700);
+  await app.press("Девайсы");
+  await app.waitFor("Мастерская");
+  await app.waitFor("Windows · Онлайн · доверено");
+  await app.waitFor("Android · Не в сети · Доверие отозвано");
+});
+
+test("a trusted peer offers revoke and disconnect; a revoked one offers neither", async () => {
+  const app = await open("./App.tsx");
+  await app.setViewport(1024, 700);
+  await app.press("Девайсы");
+  await app.waitFor("Мастерская");
+  await app.waitFor("Отозвать");
+  await app.waitFor("Отключить");
+});
+
+test("revoking trust asks first, inline on the row, and cancel restores it", async () => {
+  const app = await open("./App.tsx");
+  await app.setViewport(1024, 700);
+  await app.press("Девайсы");
+  await app.waitFor("Мастерская");
+  await app.press("Отозвать");
+  await app.waitFor("Да, отозвать");
+  await app.waitFor("Отмена");
+  await app.press("Отмена");
+  await app.waitFor("Отключить");
+});
+
+test("the sync policy lists its rules with their modes", async () => {
+  const app = await open("./App.tsx");
+  await app.setViewport(1024, 700);
+  await app.press("Девайсы");
+  await app.waitFor("Что этот компьютер получает");
+  await app.waitFor("core.task");
+  await app.waitFor("usage");
+  await app.waitFor("Полно");
+  await app.waitFor("Метаданные");
+});
+
+test("each rule row offers a mode cycle and a remove button", async () => {
+  const app = await open("./App.tsx");
+  await app.setViewport(1024, 700);
+  await app.press("Девайсы");
+  await app.waitFor("core.task");
+  await app.waitFor("Удалить");
+  await app.waitFor("Полно");
+  await app.waitFor("Метаданные");
+});
+
+test("an active profile with zero rules warns that nothing is received", async () => {
+  const app = await open("./devices.probe.tsx");
+  await app.setViewport(1024, 700);
+  await app.waitFor("Что этот компьютер получает");
+  await app.waitFor("Нет правил");
+  await app.waitFor("Профиль активен, но правил нет: данные не принимаются. Добавьте правило.");
+  await app.waitFor("Добавить правило");
+});
+
+test("the add-rule form opens from the zero-rules state and cancel closes it", async () => {
+  const app = await open("./devices.probe.tsx");
+  await app.setViewport(1024, 700);
+  await app.waitFor("Нет правил");
+  await app.press("Добавить");
+  await app.waitFor("ID ресурса");
+  await app.waitFor("Режим");
+  await app.press("Отмена");
+  await app.waitFor("Нет правил");
+});
+
+test("the add-rule form offers the kernel's resource kinds and modes", async () => {
+  const app = await open("./devices.probe.tsx");
+  await app.setViewport(1024, 700);
+  await app.waitFor("Нет правил");
+  await app.press("Добавить");
+  await app.waitFor("Тип");
+  await app.waitFor("Набор");
+  await app.waitFor("Блоб");
+  await app.waitFor("Полно");
+  await app.waitFor("Метаданные");
+  await app.waitFor("Нет");
 });

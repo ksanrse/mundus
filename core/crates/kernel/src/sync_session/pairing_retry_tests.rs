@@ -1,7 +1,7 @@
 use super::*;
 use crate::db::SqliteStorageBackend;
 use crate::replication_storage::{PeerIdentityBackend, SyncRuntimeStorage};
-use crate::sync_transport::{IrohSessionTransport, SyncTransport, TransportEvent};
+use crate::sync_transport::{PeerSessionTransport, SyncTransport, TransportEvent};
 use ::domain::sync_contracts::peer_control::{PeerControlSendOutcome, PeerSessionControl};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -48,7 +48,7 @@ impl SyncTransport for FailOncePairingAcceptedTransport {
 }
 
 #[async_trait::async_trait]
-impl IrohSessionTransport for FailOncePairingAcceptedTransport {
+impl PeerSessionTransport for FailOncePairingAcceptedTransport {
     async fn send_to(&self, _: &str, _: LanSyncMessage) -> Result<(), String> {
         Ok(())
     }
@@ -104,7 +104,7 @@ impl PeerSessionControl for FailOncePairingAcceptedTransport {
         endpoint: &str,
         message: LanSyncMessage,
     ) -> Result<PeerControlSendOutcome, String> {
-        let outcome = IrohSessionTransport::send_to_transport_peer(self, endpoint, message).await?;
+        let outcome = PeerSessionTransport::send_to_transport_peer(self, endpoint, message).await?;
         Ok(match outcome {
             crate::sync_transport::AddressedSendOutcome::Sent => PeerControlSendOutcome::Sent,
             crate::sync_transport::AddressedSendOutcome::PeerOffline => {
@@ -113,22 +113,22 @@ impl PeerSessionControl for FailOncePairingAcceptedTransport {
         })
     }
     fn mark_peer_data_ready(&self, peer: &str, endpoint: &str) -> Result<(), String> {
-        IrohSessionTransport::mark_peer_data_ready(self, peer, endpoint)
+        PeerSessionTransport::mark_peer_data_ready(self, peer, endpoint)
     }
     fn unbind_peer(&self, peer: &str) -> Result<(), String> {
-        IrohSessionTransport::unbind_peer(self, peer)
+        PeerSessionTransport::unbind_peer(self, peer)
     }
     fn disconnect_peer(
         &self,
         peer: &str,
     ) -> Result<::domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
-        IrohSessionTransport::disconnect_peer(self, peer)
+        PeerSessionTransport::disconnect_peer(self, peer)
     }
     fn disconnect_transport_endpoint(
         &self,
         endpoint: &str,
     ) -> Result<::domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
-        IrohSessionTransport::disconnect_transport_peer(self, endpoint)
+        PeerSessionTransport::disconnect_transport_peer(self, endpoint)
     }
 }
 
@@ -160,7 +160,7 @@ async fn persisted_pairing_retries_acceptance_after_send_failure_without_duplica
         data_ready: AtomicBool::new(false),
         registry_ready_digest: Mutex::new(None),
     });
-    let relay = SyncSession::with_iroh_transport(
+    let relay = SyncSession::with_peer_transport(
         storage.clone() as Arc<dyn SyncRuntimeStorage>,
         SyncSessionConfig {
             relay_url: String::new(),
@@ -269,7 +269,7 @@ async fn registry_ready_replay_is_idempotent_but_conflicting_digest_is_rejected(
         data_ready: AtomicBool::new(false),
         registry_ready_digest: Mutex::new(None),
     });
-    let relay = SyncSession::with_iroh_transport(
+    let relay = SyncSession::with_peer_transport(
         storage.clone() as Arc<dyn SyncRuntimeStorage>,
         SyncSessionConfig {
             relay_url: String::new(),
@@ -338,7 +338,7 @@ async fn applied_registry_events_are_not_lost_when_core_reports_a_later_error() 
         data_ready: AtomicBool::new(false),
         registry_ready_digest: Mutex::new(None),
     });
-    let relay = SyncSession::with_iroh_transport(
+    let relay = SyncSession::with_peer_transport(
         storage.clone() as Arc<dyn SyncRuntimeStorage>,
         SyncSessionConfig {
             relay_url: String::new(),

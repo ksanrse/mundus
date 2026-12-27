@@ -79,11 +79,17 @@ impl SyncSession {
             }
             None => (None, None),
         };
-        let offer = if self.transport.session().is_some() {
-            ProtocolOffer::current_with_registry_history(true).with_task_merge_bootstrap_v2()
+        let mut offer = if self.transport.session().is_some() {
+            ProtocolOffer::current_with_registry_history(true)
+                .with_task_merge_bootstrap_v2()
+                .with_mgmt_v1()
+                .with_pairing_negotiation_auth()
         } else {
             ProtocolOffer::current(self.auth_secret.is_some())
         };
+        if self.is_automerge_sync_enabled() {
+            offer = offer.with_automerge_sync_v1();
+        }
         let negotiation_hmac =
             self.auth_secret
                 .as_deref()
@@ -120,6 +126,9 @@ impl SyncSession {
         peer_device_id: &str,
         remote_vector: &VersionVector,
     ) {
+        if self.data_plane_paused() {
+            return;
+        }
         let mut load_vector = match load_version_vector(&self.storage).await {
             Ok(vector) => vector,
             Err(error) => {
@@ -127,6 +136,10 @@ impl SyncSession {
                 return;
             }
         };
+        // Entity HLCs come from the local vector, but usage cursors describe
+        // the peer's received prefix. Local cursors must not filter our own
+        // usage rows out of the page we send to that peer.
+        load_vector.retain(|key, _| !key.starts_with("@usage:"));
         merge_usage_cursors(&mut load_vector, remote_vector);
         // Hole-tolerant cursors: a relay must advertise these too —
         // it may itself have compacted refs the next hop still needs a claim
@@ -205,9 +218,18 @@ impl SyncSession {
         if let Err(error) = self.pump_task_merge_batch(peer_device_id).await {
             eprintln!("{TAG} task merge backfill failed for {peer_device_id}: {error}");
         }
+        if let Err(error) = self.send_am_hello(peer_device_id).await {
+            eprintln!("{TAG} am_hello backfill failed for {peer_device_id}: {error}");
+        }
+        if let Err(error) = self.pump_am_changes(peer_device_id).await {
+            eprintln!("{TAG} am_changes backfill failed for {peer_device_id}: {error}");
+        }
     }
 
     pub(super) async fn pump_task_merge_batch(&self, peer_device_id: &str) -> Result<(), String> {
+        if self.data_plane_paused() {
+            return Ok(());
+        }
         let (authenticated, supported) = {
             let peers = self.peers.lock().await;
             let Some(peer) = peers.get(peer_device_id) else {
@@ -350,6 +372,9 @@ impl SyncSession {
         through_position: i64,
         policy_identity: &::domain::sync_policy::PolicyIdentity,
     ) -> Result<(), String> {
+        if self.data_plane_paused() {
+            return Ok(());
+        }
         let authenticated_supported = {
             let peers = self.peers.lock().await;
             let authenticated_supported = peers.get(from_device_id).is_some_and(|peer| {

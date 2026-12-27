@@ -1,0 +1,128 @@
+[
+  {
+    "name": "setup: isolated dirs cleaned",
+    "ok": true
+  },
+  {
+    "name": "setup: A healthy",
+    "ok": true
+  },
+  {
+    "name": "setup: B healthy",
+    "ok": true
+  },
+  {
+    "name": "pair: B initiated connect via CLI",
+    "ok": true,
+    "detail": "pairing initiated: {\"endpoint\":\"[REDACTED-ENDPOINT-KEY]\",\"status\":\"pending\"}\nwaiting for the Manager to confirm the pairing on its side\n"
+  },
+  {
+    "name": "pair: A<->B paired over real network, NO secret",
+    "ok": true
+  },
+  {
+    "name": "replication: A->B over real network",
+    "ok": true
+  },
+  {
+    "name": "status: A->B via CLI no secret",
+    "ok": true,
+    "detail": "{\n  \"data\": {\n    \"ok\": true,\n    \"request_id\": \"1798247569188-8ex3lb\",\n    \"status\": {\n      \"device_id\": \"device-rabisu-wave2\",\n      \"device_name\": \"rabisu-wave2\",\n      \"peers\": [\n        \"device-pc-wave2\"\n      ],\n      \"running\": true\n    },\n    \"target\": \"device-rabisu-wave2\"\n  },\n  \"ok\": tru"
+  },
+  {
+    "name": "status: B->A via CLI no secret",
+    "ok": true,
+    "detail": "{\n  \"data\": {\n    \"ok\": true,\n    \"request_id\": \"1798247569823-iahwwm\",\n    \"status\": {\n      \"device_id\": \"device-pc-wave2\",\n      \"device_name\": \"pc-wave2\",\n      \"peers\": [\n        \"device-rabisu-wave2\"\n      ],\n      \"running\": true\n    },\n    \"target\": \"device-pc-wave2\"\n  },\n  \"ok\": true\n}\n"
+  },
+  {
+    "name": "pause: remote pause accepted",
+    "ok": true,
+    "detail": "{\n  \"paused\": true\n}\n"
+  },
+  {
+    "name": "pause: status still answers on the same session while paused",
+    "ok": true,
+    "detail": "{\n  \"data\": {\n    \"ok\": true,\n    \"request_id\": \"1798247570051-9a2e6v\",\n    \"status\": {\n      \"device_id\": \"device-rabisu-wave2\",\n      \"device_name\": \"rabisu-wave2\",\n      \"paused\": true,\n      \"peer"
+  },
+  {
+    "name": "pause: data plane gated (put during pause not replicated)",
+    "ok": true
+  },
+  {
+    "name": "resume: remote resume accepted",
+    "ok": true,
+    "detail": "{\n  \"resumed\": true\n}\n"
+  },
+  {
+    "name": "resume: replication restored (catch-up of paused-period write)",
+    "ok": true
+  },
+  {
+    "name": "policy: remote get via CLI answers",
+    "ok": true,
+    "detail": "{\n  \"ok\": true,\n  \"request_id\": \"1798247583601-h9l9v5\",\n  \"target\": \"device-rabisu-wave2\"\n}\n"
+  },
+  {
+    "name": "policy: remote set via CLI",
+    "ok": true,
+    "detail": "{\n  \"active\": true,\n  \"deviceId\": \"device-rabisu-wave2\",\n  \"digest\": \"[REDACTED]\",\n  \"name\": \"Net Wave2 Policy\",\n  \"profileId\": \"net-wave2\",\n  \"revision\": 1,\n  \"rules\": []\n}\n"
+  },
+  {
+    "name": "policy: get after set shows the active profile (HTTP)",
+    "ok": true,
+    "detail": "{\"active\":true,\"deviceId\":\"device-rabisu-wave2\",\"digest\":\"[REDACTED]\",\"name\":\"Net Wave2 Policy\",\"profileId\":\"net-wave2\",\"revision\":1,\"rules\":[]}"
+  },
+  {
+    "name": "policy: deactivate with expected_revision",
+    "ok": true,
+    "detail": "{\n  \"active\": false,\n  \"deviceId\": \"device-rabisu-wave2\",\n  \"digest\": \"[REDACTED]\",\n  \"name\": \"Net Wave2 Policy\",\n  \"profileId\": \"net-wave2\",\n  \"revision\": 2,\n  \"rules\": []\n}\n"
+  },
+  {
+    "name": "policy: data flow restored after deactivation",
+    "ok": true
+  },
+  {
+    "name": "peers: remote list via CLI shows A",
+    "ok": true,
+    "detail": "{\n  \"peers\": [\n    {\n      \"app_version\": \"0.1.0\",\n      \"device_id\": \"device-pc-wave2\",\n      \"device_name\": \"pc-wave2\",\n      \"platform\": \"windows\"\n    }\n  ]\n}\n"
+  },
+  {
+    "name": "diag: remote composite via CLI",
+    "ok": true,
+    "detail": "{\n  \"conflicts\": {\n    \"conflicts\": {\n      \"checklist\": {\n        \"conflictSet\": null,\n        \"dependenciesPending\": false\n      },\n      \"content\": {\n        \"conflictSet\": null,\n        \"dependenciesPending\": false\n      },\n      \"deadline\": {\n        \"conflictSet\": null,\n        \"dependenciesPe"
+  },
+  {
+    "name": "refusal: unpaired target refused (exit 4)",
+    "ok": true,
+    "detail": "{\n  \"error\": \"peer_offline: unknown target device-stranger-wave2; no route exists\",\n  \"ok\": false\n}\n"
+  },
+  {
+    "name": "refusal: revoke of stranger refused (exit 4)",
+    "ok": true,
+    "detail": "{\n  \"error\": \"target_error: target device-rabisu-wave2 answered with error 'target_error'\",\n  \"ok\": false\n}\n"
+  },
+  {
+    "name": "reconnect: B stopped via CLI",
+    "ok": true,
+    "detail": "mundus-server stopped\n"
+  },
+  {
+    "name": "reconnect: A->B status works after B restart, no re-pairing, no secret",
+    "ok": true,
+    "detail": "{\n  \"data\": {\n    \"ok\": true,\n    \"request_id\": \"1798247600994-kdn75i\",\n    \"status\": {\n      \"device_id\": \"device-rabisu-wave2\",\n      \"device_name\": \"rabisu-wave2\",\n      \"peers\": [\n        \"device-pc-wave2\"\n      ],\n      \"running\": true\n    },\n    \"target\": \"device-rabisu-wave2\"\n  },\n  \"ok\": tru"
+  },
+  {
+    "name": "devices disable: executed (ack may be lost as documented)",
+    "ok": true,
+    "detail": "{\n  \"error\": \"peer_offline: target device-rabisu-wave2 answered with error 'peer_offline'\",\n  \"ok\": false\n}\n"
+  },
+  {
+    "name": "devices disable: revoked peer refused on reconnect (exit 4)",
+    "ok": true,
+    "detail": "{\n  \"error\": \"peer_offline: device-rabisu-wave2 is paired but has no active session\",\n  \"ok\": false\n}\n"
+  },
+  {
+    "name": "devices disable: no data flow from disabled peer",
+    "ok": true
+  }
+]

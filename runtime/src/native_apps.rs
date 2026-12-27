@@ -192,19 +192,6 @@ fn executable_suffix_ok(_value: &str) -> bool {
     true
 }
 
-/// `%LOCALAPPDATA%\Mundus\Apps` — the single product-local root every native
-/// app installs under.
-pub fn native_apps_root() -> Result<PathBuf> {
-    crate::data_dir::mundus_local_data_dir()
-        .map(|dir| dir.join("Apps"))
-        .ok_or(NativeAppError::Invalid("no local data root"))
-}
-
-/// Open the store at the product-local root.
-pub fn default_store() -> Result<NativeAppStore> {
-    NativeAppStore::new(native_apps_root()?)
-}
-
 /// Components the product no longer has. Their install directory is deleted on
 /// start: with no descriptor and no manifest, nothing can list, launch or
 /// uninstall it, so leaving it is dead weight. User data stays untouched.

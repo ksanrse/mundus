@@ -1,5 +1,13 @@
 use super::*;
 
+#[path = "sync_client_start/am_sync_phase2_tests.rs"]
+pub(super) mod am_sync_phase2_tests;
+#[cfg(test)]
+#[path = "sync_client_start/am_sync_phase3_tests.rs"]
+pub(super) mod am_sync_phase3_tests;
+#[cfg(test)]
+#[path = "sync_client_start/am_sync_tests.rs"]
+pub(super) mod am_sync_tests;
 #[cfg(test)]
 #[path = "sync_client_start/registry_admission_tests.rs"]
 pub(super) mod registry_admission_tests;

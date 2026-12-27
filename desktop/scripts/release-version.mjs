@@ -116,6 +116,27 @@ export function readReleaseVersion({ root, platform = "win" } = {}) {
 }
 
 /**
+ * Version for a release channel that carries no committed pin of its own —
+ * the linux headless server (KOS-233: the server carries the product
+ * version, so the pin file gains no linux key and `planRelease` never
+ * writes one). Resolution order: `MUNDUS_BUILD_VERSION` (the release job
+ * env — the same override every other reader of this module honors), then
+ * the platform's key IF one is already present in the pin file (never
+ * invented here). Returns null when neither exists; the caller fails closed
+ * with its own message. Unlike readReleaseVersion this accepts any platform
+ * name and never throws on an absent key.
+ */
+export function readUnpinnedChannelVersion({ root, platform } = {}) {
+  const build = process.env.MUNDUS_BUILD_VERSION;
+  if (build !== undefined) return assertBuildVersion(build, "MUNDUS_BUILD_VERSION");
+  const file = versionsPath(root);
+  if (!existsSync(file)) return null;
+  const parsed = readParsed(file);
+  if (!Object.hasOwn(parsed, platform)) return null;
+  return assertStableVersion(parsed[platform], `release-versions.json ${platform}`);
+}
+
+/**
  * Update one channel. A missing file gains only that key — a Windows write
  * must not invent a mac version. An existing sibling key is preserved as-is
  * after validation, so the nightly win bump cannot drop or rewrite mac.

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use domain::types::{ArkObject, ObjectType, SyncEntity};
+use domain::types::{MundusCoreObject, ObjectType, SyncEntity};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -18,8 +18,8 @@ fn setup_db() -> Connection {
     connection
 }
 
-fn make_object(id: &str, type_id: &str, title: &str) -> ArkObject {
-    ArkObject {
+fn make_object(id: &str, type_id: &str, title: &str) -> MundusCoreObject {
+    MundusCoreObject {
         id: id.to_string(),
         type_id: type_id.to_string(),
         type_version: "0.0.0-legacy".to_string(),

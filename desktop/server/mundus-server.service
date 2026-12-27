@@ -1,0 +1,35 @@
+# Mundus Server — per-user systemd unit (systemd --user, no root).
+#
+# Installed by desktop/install-linux.sh to ~/.config/systemd/user/. %h expands
+# to the user's home directory in user units. See docs/linux-server.md.
+#
+# The data dir is distinct from the Desktop Engine profile on purpose:
+# exactly one SQLite writer per data dir, and the server must never open a
+# Desktop Engine data dir. MUNDUS_DATA_DIR pins the dir here so the unit
+# cannot drift onto the Desktop profile even if the binary's built-in
+# default changes. The server writes mundus-server.lock.json (pid, port,
+# auth token) into that dir — never the Desktop engine.lock.json.
+[Unit]
+Description=Mundus Server (headless Mundus Engine)
+Documentation=https://github.com/makekosmos/cortex/blob/main/docs/linux-server.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/mundus-server
+Environment=MUNDUS_DATA_DIR=%h/.local/share/mundus-server
+Environment=MUNDUS_HEADLESS=1
+# The official connector packages bundle, installed by install-linux.sh next
+# to the data dir; the node resolves MUNDUS_CONNECTORS_BUNDLE_DIR first and
+# falls back to <exe_dir>/connectors-bundle.
+Environment=MUNDUS_CONNECTORS_BUNDLE_DIR=%h/.local/share/mundus-server/connectors-bundle
+UMask=0077
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=default.target

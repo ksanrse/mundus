@@ -67,6 +67,7 @@ pub struct ResponderHelloRequest {
     pub addresses: Vec<String>,
     pub auth_secret: Option<String>,
     pub task_merge_bootstrap_v2: bool,
+    pub automerge_sync_v1: bool,
     pub platform: Option<String>,
     pub app_version: Option<String>,
 }
@@ -136,6 +137,9 @@ pub fn accept_client_hello(
     let mut local_offer = ProtocolOffer::current_with_registry_history(true);
     if request.task_merge_bootstrap_v2 {
         local_offer = local_offer.with_task_merge_bootstrap_v2();
+    }
+    if request.automerge_sync_v1 {
+        local_offer = local_offer.with_automerge_sync_v1();
     }
     if negotiated_capabilities.is_some() {
         return Err(protocol_rejection(

@@ -1,6 +1,8 @@
+pub mod crdt;
 pub mod migrations;
+pub use crdt::CREATE_CRDT_TABLES;
 
-/// SQL statements for creating the ARK core database schema.
+/// SQL statements for creating the Mundus Core core database schema.
 pub const CREATE_TABLES: &str = "
 CREATE TABLE IF NOT EXISTS tracked_apps (
     id TEXT PRIMARY KEY,

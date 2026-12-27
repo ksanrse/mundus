@@ -26,6 +26,7 @@ import {
 import { dmgName, installerName } from "./brand.mjs";
 import { isNightlyVersion } from "./release-version.mjs";
 import { buildReleaseNotes } from "./release-notes.mjs";
+import { serverTarballStem } from "./build-server-tarball.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -72,7 +73,9 @@ export function duplicateRelease(repository, version, run = spawnSync) {
 }
 
 function installerFileName(platform, version) {
-  return platform === "mac" ? dmgName(version) : installerName(version);
+  if (platform === "mac") return dmgName(version);
+  if (platform === "linux") return `${serverTarballStem(version)}.tar.gz`;
+  return installerName(version);
 }
 
 /**
@@ -223,7 +226,8 @@ export async function main() {
     ["platform", "receipt"],
   );
   const platform = args.platform;
-  if (platform !== "win" && platform !== "mac") die(`Unknown platform "${platform}"`);
+  if (platform !== "win" && platform !== "mac" && platform !== "linux")
+    die(`Unknown platform "${platform}"`);
   if (args["also-bridge-repo"] !== undefined)
     die("--also-bridge-repo was removed: makekosmos/desktop is deleted (KOS-316)");
 
@@ -323,11 +327,11 @@ export async function main() {
 
   if (dryRun) return;
 
-  if (platform === "mac") {
-    // Mac never creates the GitHub release or tag — that is Windows' job —
-    // so the two cannot race on refs/tags/vX. The nightly mac job waits for
-    // the release (and its manifest.json) to exist, then attaches the DMG and
-    // the merged manifest.
+  if (platform === "mac" || platform === "linux") {
+    // Mac and the Linux server never create the GitHub release or tag — that
+    // is Windows' job — so they cannot race on refs/tags/vX. The nightly
+    // jobs wait for the release (and its manifest.json) to exist, then
+    // attach their artifact and the merged manifest.
     ghRelease(
       ["release", "upload", `v${version}`, ...files, "--repo", repository, "--clobber"],
       false,

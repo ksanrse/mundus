@@ -12,7 +12,7 @@
 //!   которые всё равно конфигурируют DNS address lookup).
 //! - `.relay_mode(RelayMode::Disabled)` — явно выключает relay (хотя
 //!   `Minimal` и не включает его сам).
-//! - `.alpns(vec![ARK_SYNC_ALPN.to_vec()])` — ALPN нужен на стороне, которая
+//! - `.alpns(vec![MUNDUS_CORE_SYNC_ALPN.to_vec()])` — ALPN нужен на стороне, которая
 //!   будет принимать соединение (accept проверяет ALPN из этого списка).
 //! - `.bind().await` — биндит реальные UDP-сокеты.
 //! - `endpoint.bound_sockets()` — единственный надёжный способ получить
@@ -26,7 +26,7 @@
 use iroh::endpoint::{presets, BindOpts};
 use iroh::{Endpoint, EndpointAddr, RelayMode};
 
-const ARK_SYNC_ALPN: &[u8] = b"sync/1";
+const MUNDUS_CORE_SYNC_ALPN: &[u8] = b"sync/1";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn iroh_offline_loopback_round_trip() {
@@ -42,7 +42,7 @@ async fn run() {
     // соответствующего семейства: endpoint слушает только loopback.
     let endpoint_a = Endpoint::builder(presets::Minimal)
         .relay_mode(RelayMode::Disabled)
-        .alpns(vec![ARK_SYNC_ALPN.to_vec()])
+        .alpns(vec![MUNDUS_CORE_SYNC_ALPN.to_vec()])
         .bind_addr((std::net::Ipv4Addr::LOCALHOST, 0))
         .expect("endpoint A: invalid loopback bind")
         // Без этого остаётся дефолтный `[::]`-bind: bind_addr заменяет
@@ -124,7 +124,7 @@ async fn run() {
     // --- B: подключаемся напрямую к A по собранному EndpointAddr ---
     eprintln!("[smoke] B: connecting to A at {endpoint_a_addr:?}");
     let conn = endpoint_b
-        .connect(endpoint_a_addr, ARK_SYNC_ALPN)
+        .connect(endpoint_a_addr, MUNDUS_CORE_SYNC_ALPN)
         .await
         .expect("endpoint B: direct offline connect to A failed");
     eprintln!("[smoke] B: connected");

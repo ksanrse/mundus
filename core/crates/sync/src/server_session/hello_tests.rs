@@ -97,6 +97,7 @@ fn responder_request(auth_secret: Option<&str>) -> ResponderHelloRequest {
         addresses: vec!["127.0.0.1:9001".to_owned()],
         auth_secret: auth_secret.map(str::to_owned),
         task_merge_bootstrap_v2: true,
+        automerge_sync_v1: false,
         platform: Some("windows".to_owned()),
         app_version: Some("2.3.4".to_owned()),
     }

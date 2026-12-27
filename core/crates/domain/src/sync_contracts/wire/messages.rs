@@ -1,3 +1,5 @@
+use super::am::{AmChangeChunk, AmDocHeads, AmDocKey};
+use super::mgmt::{MgmtParamsWire, MgmtResultWire};
 use super::{default_sync_policy_active, SyncPolicyRuleWire};
 use crate::types::*;
 use serde::{Deserialize, Serialize};
@@ -141,6 +143,31 @@ pub enum LanSyncMessage {
         policy_identity: crate::sync_policy::PolicyIdentity,
     },
 
+    #[serde(rename = "am_hello")]
+    AmHello { doc_keys: Vec<AmDocHeads> },
+
+    #[serde(rename = "am_changes")]
+    AmChanges {
+        doc_key: AmDocKey,
+        type_version: String,
+        schema_hash: String,
+        base_heads: Vec<String>,
+        through_heads: Vec<String>,
+        changes: Vec<String>,
+        digest: String,
+        is_last: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chunk: Option<AmChangeChunk>,
+    },
+
+    #[serde(rename = "am_ack")]
+    AmAck {
+        doc_key: AmDocKey,
+        through_heads: Vec<String>,
+        applied: bool,
+        batch_digest: String,
+    },
+
     /// Refuses an incompatible protocol offer before the peer is admitted.
     /// Relay transports broadcast this frame and use both IDs for routing.
     #[serde(rename = "protocol_rejected")]
@@ -226,6 +253,32 @@ pub enum LanSyncMessage {
 
     #[serde(rename = "pong")]
     Pong { ts: u64 },
+
+    /// P2P node-management request. Never sent to a peer that did not negotiate
+    /// the `mgmt_v1` capability — old peers drop unknown variants silently on
+    /// deserialize. The operation id is checked against the kernel's mgmt
+    /// allowlist on both sides; `params` is the closed bag defined in
+    /// `mgmt.rs`.
+    #[serde(rename = "mgmt_request")]
+    MgmtRequest {
+        request_id: String,
+        target_device_id: String,
+        origin_device_id: String,
+        operation: String,
+        params: MgmtParamsWire,
+        /// Absolute unix-epoch milliseconds by which the origin stops
+        /// waiting; receivers drop frames stale by more than the 60s hint.
+        deadline_ms: u64,
+    },
+
+    /// Reply to a `mgmt_request`, correlated by (origin_device_id, request_id).
+    #[serde(rename = "mgmt_response")]
+    MgmtResponse {
+        request_id: String,
+        origin_device_id: String,
+        target_device_id: String,
+        result: MgmtResultWire,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -290,7 +343,3 @@ pub fn generate_id() -> String {
         .collect();
     format!("{ts}-{random}")
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------

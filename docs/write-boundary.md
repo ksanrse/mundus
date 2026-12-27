@@ -1,6 +1,8 @@
 # Write boundary
 
-The Engine process owns the user's SQLite database. `ArkService` preserves the
+A user's SQLite database is owned by exactly one host process per data dir:
+the Desktop Engine, or the autonomous `mundus-server` on its own server data
+dir — never both on the same dir. `MundusCoreService` preserves the
 request and response contract and composes the application, sync, transport,
 and storage components. `kernel` owns request admission, fairness, and the
 database actor lifecycle. `store` owns SQLite connections, schema and SQL
@@ -8,7 +10,7 @@ adapters, the single writer, transaction boundaries, and snapshot/restore.
 
 ## Allowed write paths
 
-1. **Engine to `ArkHost` to `ArkService`**: in-process calls through the stable
+1. **Engine to `MundusCoreHost` to `MundusCoreService`**: in-process calls through the stable
    Engine operation surface. The service routes writes through the Core actor
    to Store-owned operations.
 2. **Other processes to the Engine API**: HTTP and WebSocket clients submit
@@ -20,8 +22,11 @@ adapters, the single writer, transaction boundaries, and snapshot/restore.
 
 ## Bans
 
-- No process other than the Engine opens the user's database. No sidecar,
-  renderer, or package worker opens it directly.
+- No process other than the owning host (the Desktop Engine, or
+  `mundus-server` on the server data dir) opens the user's database, and the
+  two never open the same data dir concurrently — the server refuses a dir
+  holding a Desktop `engine.lock.json`. No sidecar, renderer, or package
+  worker opens it directly.
 - Application, domain, sync, and network code do not issue SQLite statements or
   retain SQLite connections. SQL belongs to `store`; transport code uses
   typed sync effects and application capabilities.

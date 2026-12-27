@@ -46,11 +46,11 @@ if (!source.includes(`"${subtreePath}"`))
   throw new Error("kernel source module does not point at the in-tree subtree");
 
 const lock = contents.get("Cargo.lock");
-const arkPackage = lock.match(/\[\[package\]\]\nname = "kernel"\n[^[]*/)?.[0];
-if (!arkPackage) throw new Error("Cargo.lock does not contain an kernel package");
+const mundusCorePackage = lock.match(/\[\[package\]\]\nname = "kernel"\n[^[]*/)?.[0];
+if (!mundusCorePackage) throw new Error("Cargo.lock does not contain an kernel package");
 if ((lock.match(/name = "kernel"/g) ?? []).length !== 1)
   throw new Error("Cargo.lock has an unexpected kernel package count");
-if (/source = /.test(arkPackage))
+if (/source = /.test(mundusCorePackage))
   throw new Error("Cargo.lock resolves kernel from a source other than the workspace path");
 console.log(
   "Core ownership passed: kernel is local Cortex source, without a nested Git repository.",

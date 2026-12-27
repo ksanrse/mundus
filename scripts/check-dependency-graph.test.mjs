@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   validateDependencyGraph,
-  validateArkNetSourceBoundary,
+  validateMundusCoreNetSourceBoundary,
   validateDesktopFeatureTree,
   validateMobileFeatureTree,
 } from "./check-dependency-graph.mjs";
@@ -10,10 +10,11 @@ import {
 function metadata(overrides = {}) {
   const graph = {
     domain: [],
-    store: ["domain"],
+    crdt: ["domain"],
+    store: ["crdt", "domain"],
     sync: ["domain"],
     net: ["domain"],
-    kernel: ["domain", "net", "store", "sync"],
+    kernel: ["crdt", "domain", "net", "store", "sync"],
     ...overrides,
   };
   return {
@@ -31,7 +32,7 @@ const desktopFeatures = [
   'iroh feature "portmapper"',
 ].join("\n");
 
-test("accepts the declared ARK dependency whitelist and ignores dev-only edges", () => {
+test("accepts the declared Mundus Core dependency whitelist and ignores dev-only edges", () => {
   const graph = metadata();
   graph.packages
     .find((pkg) => pkg.name === "kernel")
@@ -53,7 +54,7 @@ test("rejects an injected forbidden dependency edge", () => {
 
 test("leaves a parameter named store alone", () => {
   assert.deepEqual(
-    validateArkNetSourceBoundary([
+    validateMundusCoreNetSourceBoundary([
       {
         path: "iroh.rs",
         source: "fn send(store: &IrohStore) { let _ = store; }",
@@ -65,7 +66,7 @@ test("leaves a parameter named store alone", () => {
 
 test("rejects storage contracts and SQLite imports from net source", () => {
   assert.deepEqual(
-    validateArkNetSourceBoundary([
+    validateMundusCoreNetSourceBoundary([
       {
         path: "iroh.rs",
         source:

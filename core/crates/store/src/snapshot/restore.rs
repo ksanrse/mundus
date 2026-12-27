@@ -58,7 +58,7 @@ fn restore_snapshot_impl(
     let live_fp = schema_fingerprint(conn)?;
     if snapshot_fp != live_fp {
         cleanup_staging(&staging);
-        return Err("snapshot schema mismatch with live ARK DB".to_string());
+        return Err("snapshot schema mismatch with live Mundus Core DB".to_string());
     }
 
     // Restoring an older sync cursor can make a peer-observed feed position

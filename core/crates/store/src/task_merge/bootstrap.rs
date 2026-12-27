@@ -27,6 +27,12 @@ pub fn check_bootstrap(
     bootstrap: &TaskMergeBootstrap,
 ) -> Result<TaskMergeBootstrapCheck, TaskMergeStoreError> {
     let (bootstrap, bootstrap_json, payload_sha256) = canonical_bootstrap(bootstrap.clone())?;
+    if has_crdt_doc(connection, &bootstrap.object.id)? {
+        return Err(TaskMergeStoreError::Invalid(
+            "task_merge_crdt_active".into(),
+        ));
+    }
+
     let stored_hash = connection
         .query_row(
             "SELECT payload_sha256 FROM task_merge_bootstraps WHERE bootstrap_id = ?1",
@@ -120,6 +126,12 @@ pub fn apply_inbound_bootstrap(
         TaskMergeBootstrapCheck::New(prepared) => prepared,
     };
     let bootstrap = prepared.bootstrap().clone();
+    // The stored bootstrap keeps its original form and digest; the projected
+    // object is normalized onto the live type version through the
+    // author-declared transition, so a snapshot written by an older engine
+    // compares equal to an object this engine already migrated.
+    let mut projected_object = bootstrap.object.clone();
+    domain::r#type::migrate(&mut projected_object).map_err(TaskMergeStoreError::Invalid)?;
 
     if let Some(existing_object) =
         crate::objects::get_object(transaction, &bootstrap.object.id).map_err(storage_error)?
@@ -132,7 +144,7 @@ pub fn apply_inbound_bootstrap(
         existing_links.sort_by(|left, right| left.id.cmp(&right.id));
         let mut incoming_links = bootstrap.links.clone();
         incoming_links.sort_by(|left, right| left.id.cmp(&right.id));
-        if existing_object != bootstrap.object || existing_links != incoming_links {
+        if existing_object != projected_object || existing_links != incoming_links {
             return Err(TaskMergeStoreError::Invalid(
                 "task_merge_bootstrap_existing_object_mismatch".into(),
             ));
@@ -140,7 +152,7 @@ pub fn apply_inbound_bootstrap(
     }
 
     persist_bootstrap(transaction, prepared)?;
-    crate::objects::upsert_object(transaction, &bootstrap.object).map_err(storage_error)?;
+    crate::objects::upsert_object(transaction, &projected_object).map_err(storage_error)?;
     transaction
         .execute(
             "DELETE FROM object_links WHERE source_object_id = ?1",
@@ -187,6 +199,26 @@ pub fn has_bootstrap(
     connection
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM task_merge_bootstraps WHERE object_id = ?1)",
+            [object_id],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(storage_error)
+}
+
+pub fn has_crdt_doc(connection: &Connection, object_id: &str) -> Result<bool, TaskMergeStoreError> {
+    let has_table = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='crdt_docs')",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(storage_error)?;
+    if has_table == 0 {
+        return Ok(false);
+    }
+    connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM crdt_docs WHERE entity_id = ?1)",
             [object_id],
             |row| row.get::<_, bool>(0),
         )

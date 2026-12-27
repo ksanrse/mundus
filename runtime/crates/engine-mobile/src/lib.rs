@@ -1,8 +1,8 @@
 //! Minimal in-process Engine for Android: the desktop Engine's `/v1/rpc`
 //! op surface (`get_object`, `list_objects_by_type`, `upsert_object`,
 //! `start_sync`, ...) without the HTTP server, the lockfile, or a port.
-//! `MobileEngine` hosts `kernel::service::ArkService` in-process — the
-//! same worker-thread service the desktop Engine hosts via `ArkHost`.
+//! `MobileEngine` hosts `kernel::service::MundusCoreService` in-process — the
+//! same worker-thread service the desktop Engine hosts via `MundusCoreHost`.
 //!
 //! Kotlin drives it through UniFFI (library mode, no UDL): every method is
 //! synchronous, so the app calls it from a background dispatcher and wraps
@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use kernel::service::{ArkService, ArkServiceError};
+use kernel::service::{MundusCoreService, MundusCoreServiceError};
 use serde_json::{json, Map, Value};
 use tokio::sync::{broadcast, watch};
 
@@ -26,14 +26,14 @@ pub enum EngineError {
     Open(String),
     #[error("engine is closed")]
     Closed,
-    #[error("ark service unavailable: {0}")]
+    #[error("Mundus Core service unavailable: {0}")]
     Unavailable(String),
     #[error("invalid JSON: {0}")]
     BadJson(String),
 }
 
 /// Kotlin-implemented callback (`callbackFlow { ... }`). `event_json` is one
-/// ark event object — `{"event":"object_upserted","id":...}`,
+/// Mundus Core event object — `{"event":"object_upserted","id":...}`,
 /// `{"event":"entity_changed","entity":...}`, `peer_connected`, ...
 #[uniffi::export(callback_interface)]
 pub trait ChangeListener: Send + Sync {
@@ -48,16 +48,17 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
-/// Serialize one `ArkService::call` into the same `{ok,data,error}` wire
+/// Serialize one `MundusCoreService::call` into the same `{ok,data,error}` wire
 /// shape the desktop `/v1/rpc` returns.
-fn call_json(service: &ArkService, op: &str, params: Value) -> Result<String, EngineError> {
+fn call_json(service: &MundusCoreService, op: &str, params: Value) -> Result<String, EngineError> {
     let response = match block_on(service.call(op, params)) {
         Ok(data) => json!({"ok": true, "data": data, "error": Value::Null}),
-        Err(ArkServiceError::Request(error)) => {
+        Err(MundusCoreServiceError::Request(error)) => {
             json!({"ok": false, "data": Value::Null, "error": error})
         }
-        Err(ArkServiceError::Busy(error)) => {
-            json!({"ok": false, "data": Value::Null, "error": format!("ark service busy: {error}")})
+        Err(MundusCoreServiceError::Busy(error)) => {
+            let message = format!("Mundus Core service busy: {error}");
+            json!({"ok": false, "data": Value::Null, "error": message})
         }
         Err(error) => return Err(EngineError::Unavailable(error.to_string())),
     };
@@ -82,7 +83,7 @@ fn resolve_device_id(data_dir: &Path) -> Result<String, EngineError> {
 }
 
 /// The engine object the Kotlin app holds for the process lifetime.
-/// Drop order matters: `shutdown()` (or dropping the object) shuts the ark
+/// Drop order matters: `shutdown()` (or dropping the object) shuts the Mundus Core
 /// worker down before the process moves on.
 #[derive(uniffi::Object)]
 pub struct MobileEngine {
@@ -91,11 +92,11 @@ pub struct MobileEngine {
     /// block on the service — the lock only guards open/shutdown state,
     /// it is never held across a service call (a slow op must not make
     /// other callers wait on this mutex).
-    service: Mutex<Option<Arc<ArkService>>>,
+    service: Mutex<Option<Arc<MundusCoreService>>>,
 }
 
 impl MobileEngine {
-    fn service(&self) -> Result<MutexGuard<'_, Option<Arc<ArkService>>>, EngineError> {
+    fn service(&self) -> Result<MutexGuard<'_, Option<Arc<MundusCoreService>>>, EngineError> {
         Ok(self.service.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
@@ -119,15 +120,15 @@ impl MobileEngine {
         let data_dir = PathBuf::from(data_dir);
         std::fs::create_dir_all(&data_dir).map_err(|e| EngineError::Open(e.to_string()))?;
         let db_path = data_dir.join("ark.db").to_string_lossy().into_owned();
-        let service =
-            block_on(ArkService::open(db_path)).map_err(|e| EngineError::Open(e.to_string()))?;
+        let service = block_on(MundusCoreService::open(db_path))
+            .map_err(|e| EngineError::Open(e.to_string()))?;
         Ok(Arc::new(Self {
             data_dir,
             service: Mutex::new(Some(Arc::new(service))),
         }))
     }
 
-    /// Thin pass-through to the ark op surface. `params_json` is the op's
+    /// Thin pass-through to the Mundus Core op surface. `params_json` is the op's
     /// parameter object; returns the `{ok,data,error}` response as JSON.
     pub fn call(&self, op: String, params_json: String) -> Result<String, EngineError> {
         let params: Value =
@@ -135,7 +136,7 @@ impl MobileEngine {
         self.call_service(&op, params)
     }
 
-    /// Feed the ark event bus into a `ChangeListener`. Each subscription
+    /// Feed the Mundus Core event bus into a `ChangeListener`. Each subscription
     /// owns a pump thread; dropping the returned handle stops it.
     pub fn subscribe(
         &self,
@@ -197,7 +198,7 @@ impl MobileEngine {
 
     /// Escalate to a LAN-reachable bind and return our iroh pairing ticket
     /// (the desktop-side user action for pairing; `show_pairing_code` in
-    /// ark terms).
+    /// Mundus Core terms).
     pub fn show_pairing_code(&self) -> Result<String, EngineError> {
         self.call_service("sync.pair.show", json!({"bind": "all_interfaces"}))
     }
@@ -216,7 +217,7 @@ impl MobileEngine {
         )
     }
 
-    /// Shut the ark worker down. Idempotent; further calls return
+    /// Shut the Mundus Core worker down. Idempotent; further calls return
     /// `EngineError::Closed`. Named `shutdown` rather than `close` so the
     /// generated Kotlin `AutoCloseable.close()` destructor stays unique.
     pub fn shutdown(&self) {

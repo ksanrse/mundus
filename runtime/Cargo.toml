@@ -2,7 +2,7 @@
 name = "engine"
 version = "0.1.0"
 edition.workspace = true
-description = "Mundus Engine — headless ARK host (WS server, sidecar supervisor, sync)"
+description = "Mundus Engine — headless Mundus Core host (WS server, sidecar supervisor, sync)"
 autobins = false
 # `cargo run -p engine` starts the Engine; the other bins are test fixtures.
 default-run = "mundus-engine"
@@ -28,6 +28,9 @@ kernel = { path = "../core/crates/kernel", package = "kernel" }
 domain = { path = "../core/crates/domain" }
 engine-base = { path = "crates/engine-base" }
 engine-indexes = { path = "crates/engine-indexes" }
+# The shared node implementation; the Engine's Mundus Core host
+# (src/mundus_core_host.rs) is a thin adapter over mundus_node::host.
+mundus-node = { path = "crates/mundus-node" }
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "macros",

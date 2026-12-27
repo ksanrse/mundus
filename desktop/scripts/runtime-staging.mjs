@@ -40,7 +40,7 @@ export function acquireBuildLock(root) {
 }
 
 export function cleanBuildIntermediates(root) {
-  for (const relative of [".tmp/runtime.next", ".tmp/engine.next"]) {
+  for (const relative of [".tmp/runtime.next", ".tmp/engine.next", ".tmp/cli.next"]) {
     const target = path.resolve(root, relative);
     if (target.startsWith(path.resolve(root) + path.sep))
       rmSync(target, { recursive: true, force: true });

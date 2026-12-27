@@ -50,7 +50,8 @@ This repository owns the Engine and everything around it.
 |                  | Path                  | What it is                                                                                                                                                                          |
 | ---------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ⚙️ **Engine**    | `runtime/`            | `mundus-engine`: Engine API (`/v1/rpc`, WebSocket), package host and supervisor, focus, activity tracking, updater, tray, autostart. Privileged ops sit behind a one-time UAC grant |
-| 🗄️ **ARK**       | `core/crates/kernel/` | Rust + SQLite data core, hosted in-process by the Engine. Append-only schema, HLC clocks, p2p sync over iroh, relay, or LAN beacon                                                  |
+| 🖥️ **Server**    | `runtime/crates/mundus-server/` | `mundus-server`: autonomous headless Mundus Core host (iroh sync, loopback control API, `status`/`stop`/`pair` CLI) on its own data dir — never the Desktop profile |
+| 🗄️ **Mundus Core**  | `core/crates/kernel/` | Rust + SQLite data core, hosted in-process by the Engine. Append-only schema, HLC clocks, p2p sync over iroh, relay, or LAN beacon                                                  |
 | 🖥️ **Manager**   | `manager/`            | The Engine's control panel: a Rust/GPUI host (`nsh-platform-gpui`) running TSX pages. A separate Cargo workspace with its own `Cargo.lock`                                          |
 | 📦 **Packaging** | `desktop/`            | NSIS installer, macOS DMG, release BOM, manifest, and publishing                                                                                                                    |
 | 🧪 **Gate**      | `scripts/`            | Local check planner (`check-*.mjs`), `dev.mjs`, `justfile` and `hk.pkl` contracts                                                                                                   |
@@ -101,7 +102,7 @@ flowchart LR
         host["Package host<br/>+ supervisor"]
         priv["Privileged ops<br/><sub>focus · activity</sub>"]
         updater["Updater · tray · autostart"]
-        ark[("ARK<br/><sub>Rust + SQLite</sub>")]
+        mundus_core[("Mundus Core<br/><sub>Rust + SQLite</sub>")]
     end
 
     peers(["Other devices"])
@@ -109,8 +110,8 @@ flowchart LR
 
     atlas --> api
     manager --> api
-    api --> host & priv & ark
-    ark <-. "iroh · relay · beacon" .-> peers
+    api --> host & priv & mundus_core
+    mundus_core <-. "iroh · relay · beacon" .-> peers
     updater -. polls .-> feed
 ```
 
@@ -121,7 +122,7 @@ it gets a new Engine operation, never a bypass. See
 [`docs/write-boundary.md`](docs/write-boundary.md) and
 [`docs/exocortex.md`](docs/exocortex.md).
 
-The shipped package is `mundus-engine` with ARK in-process, plus GPUI
+The shipped package is `mundus-engine` with Mundus Core in-process, plus GPUI
 components under `resources/components/<name>/`.
 
 ## Quick start
@@ -324,7 +325,7 @@ BOM validator or the provenance emitter.
   (`scripts/check-source-size.mjs`).
 - **No silent skips:** no `#[ignore]` without a reason, and no test that
   "passes" through an early `return`.
-- **The ARK schema only grows.** No destructive migrations. Every write to
+- **The Mundus Core schema only grows.** No destructive migrations. Every write to
   synced data bumps the sync version vector.
 - **The product is Mundus.** `just check-fast` guards legacy names
   ([`docs/brand-legacy-identifiers.md`](docs/brand-legacy-identifiers.md)).
@@ -336,8 +337,10 @@ The full rule set for contributors and agents is in [`AGENTS.md`](AGENTS.md).
 
 | Topic                     | Doc                                                |
 | ------------------------- | -------------------------------------------------- |
-| ARK architecture          | [`docs/exocortex.md`](docs/exocortex.md)           |
+| Mundus Core architecture     | [`docs/exocortex.md`](docs/exocortex.md)           |
 | Sync: iroh, relay, beacon | [`docs/sync.md`](docs/sync.md)                     |
+| Remote node management    | [`docs/remote-management.md`](docs/remote-management.md) |
+| Connectors                | [`docs/connectors.md`](docs/connectors.md)         |
 | Write boundary            | [`docs/write-boundary.md`](docs/write-boundary.md) |
 | Linux development         | [`docs/linux-dev.md`](docs/linux-dev.md)           |
 | Packaging and releases    | [`desktop/DEV.md`](desktop/DEV.md)                 |

@@ -185,6 +185,28 @@ pub fn collect_entities_page(
         .collect::<Result<std::collections::HashSet<_>, _>>()
         .map_err(|error| error.to_string())?;
 
+    let has_crdt_docs: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='crdt_docs')",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(|error| error.to_string())?
+        != 0;
+    let crdt_object_ids = if has_crdt_docs {
+        let mut crdt_statement = conn
+            .prepare("SELECT entity_id FROM crdt_docs WHERE entity_type = 'object'")
+            .map_err(|error| error.to_string())?;
+        let ids = crdt_statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|error| error.to_string())?
+            .collect::<Result<std::collections::HashSet<_>, _>>()
+            .map_err(|error| error.to_string())?;
+        ids
+    } else {
+        std::collections::HashSet::new()
+    };
+
     fn to_data_map<T: serde::Serialize>(item: &T) -> serde_json::Map<String, Value> {
         match serde_json::to_value(item) {
             Ok(Value::Object(mut map)) => {
@@ -239,8 +261,39 @@ pub fn collect_entities_page(
         origin_seq: None,
     };
 
-    let fixed_count: usize = conn
-        .query_row(
+    let fixed_count: usize = if has_crdt_docs {
+        conn.query_row(
+            "SELECT
+                    (SELECT COUNT(*) FROM tracked_apps) +
+                    (SELECT COUNT(*) FROM object_types) +
+                    (SELECT COUNT(*) FROM objects AS object
+                     WHERE NOT EXISTS (
+                         SELECT 1 FROM task_merge_bootstraps AS bootstrap
+                         WHERE bootstrap.object_id = object.id
+                     ) AND NOT EXISTS (
+                         SELECT 1 FROM crdt_docs AS crdt_doc
+                         WHERE crdt_doc.entity_type = 'object'
+                           AND crdt_doc.entity_id = object.id
+                     )) +
+                    (SELECT COUNT(*) FROM object_links) +
+                    (SELECT COUNT(*) FROM sync_tombstones AS tombstone
+                     WHERE NOT (
+                         tombstone.entity_type = 'object' AND (
+                             EXISTS (
+                                 SELECT 1 FROM task_merge_bootstraps AS bootstrap
+                                 WHERE bootstrap.object_id = tombstone.id
+                             ) OR EXISTS (
+                                 SELECT 1 FROM crdt_docs AS crdt_doc
+                                 WHERE crdt_doc.entity_type = 'object'
+                                   AND crdt_doc.entity_id = tombstone.id
+                             )
+                         )
+                     ))",
+            [],
+            |row| row.get(0),
+        )
+    } else {
+        conn.query_row(
             "SELECT
                     (SELECT COUNT(*) FROM tracked_apps) +
                     (SELECT COUNT(*) FROM object_types) +
@@ -260,7 +313,8 @@ pub fn collect_entities_page(
             [],
             |row| row.get(0),
         )
-        .map_err(|error| error.to_string())?;
+    }
+    .map_err(|error| error.to_string())?;
     let mut fixed = Vec::new();
     macro_rules! add_entities {
         ($items:expr, $kind:literal) => {
@@ -277,14 +331,19 @@ pub fn collect_entities_page(
         let objects = crate::objects::list_objects(conn).map(|objects| {
             objects
                 .into_iter()
-                .filter(|object| !task_merge_object_ids.contains(&object.id))
+                .filter(|object| {
+                    !task_merge_object_ids.contains(&object.id)
+                        && !crdt_object_ids.contains(&object.id)
+                })
                 .collect::<Vec<_>>()
         });
         add_entities!(objects, "object");
         add_entities!(crate::objects::list_object_links(conn), "object_link");
         if let Ok(tombstones) = crate::sync_tombstones::load_all(conn) {
             fixed.extend(tombstones.into_iter().filter(|entity| {
-                entity.entity_type != "object" || !task_merge_object_ids.contains(&entity.id)
+                entity.entity_type != "object"
+                    || (!task_merge_object_ids.contains(&entity.id)
+                        && !crdt_object_ids.contains(&entity.id))
             }));
         }
         fixed.sort_by_key(|entity| (entity.entity_type.clone(), entity.id.clone()));

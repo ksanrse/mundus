@@ -1,4 +1,4 @@
-use kernel::service::ArkService;
+use kernel::service::MundusCoreService;
 use serde_json::json;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -33,7 +33,7 @@ async fn old_database_with_pomodoro_and_integration_rows_still_opens_and_reads()
     }
     drop(connection);
 
-    let service = ArkService::open(path)
+    let service = MundusCoreService::open(path)
         .await
         .expect("old database opens with the current service");
     let entries = service
@@ -54,6 +54,85 @@ async fn old_database_with_pomodoro_and_integration_rows_still_opens_and_reads()
         .await
         .expect("old manual entry reads");
     assert_eq!(manual["propsJson"]["source"], "manual");
+
+    service
+        .shutdown(Instant::now() + Duration::from_secs(5))
+        .await
+        .expect("service shuts down");
+}
+
+/// The rename must not orphan old-format databases: a fixture created by the
+/// previous brand still accepts writes through the current op surface, and
+/// every syncable write advances the sync version vector in the same
+/// transaction (docs/write-boundary.md).
+#[tokio::test]
+async fn old_database_accepts_writes_and_advances_the_sync_version() {
+    let (_directory, path) = copy_fixture();
+
+    let service = MundusCoreService::open(path)
+        .await
+        .expect("old database opens with the current service");
+
+    let version_key = "lan_sync.version_vector";
+    let before = service
+        .call("kv.get", json!({ "key": version_key }))
+        .await
+        .expect("sync version vector reads on the old database");
+    let before_text = before.to_string();
+    assert!(
+        before_text.contains("old-pomodoro-1"),
+        "old revisions are present before the write: {before_text}"
+    );
+    assert!(!before_text.contains("post-rename-write-1"));
+
+    service
+        .call(
+            "objects.upsert",
+            json!({
+                "object": {
+                    "id": "post-rename-write-1",
+                    "typeId": "core.time-entry",
+                    "typeVersion": "0.1.0",
+                    "title": "Post-rename write",
+                    "contentJson": {"type": "doc", "content": []},
+                    "propsJson": {
+                        "startedAt": "2026-11-06T10:00:00.000Z",
+                        "endedAt": "2026-11-06T10:25:00.000Z",
+                        "billable": false,
+                        "source": "manual",
+                        "taskTitle": "Post-rename write",
+                        "extensions": {}
+                    },
+                    "createdAt": "2026-11-06T10:00:00.000Z",
+                    "updatedAt": "2026-11-06T10:00:00.000Z",
+                    "deletedAt": null
+                }
+            }),
+        )
+        .await
+        .expect("a write lands on the old-format database");
+
+    let written = service
+        .call("objects.get", json!({ "id": "post-rename-write-1" }))
+        .await
+        .expect("the new object reads back");
+    assert_eq!(written["propsJson"]["source"], "manual");
+    assert_eq!(written["title"], "Post-rename write");
+
+    let after = service
+        .call("kv.get", json!({ "key": version_key }))
+        .await
+        .expect("sync version vector reads after the write");
+    let after_text = after.to_string();
+    assert!(
+        after_text.contains("post-rename-write-1"),
+        "the write advanced the sync version vector in the same transaction: {after_text}"
+    );
+    assert!(
+        after_text.contains("old-pomodoro-1"),
+        "old revisions survive the write: {after_text}"
+    );
+    assert_ne!(before_text, after_text, "the version vector changed");
 
     service
         .shutdown(Instant::now() + Duration::from_secs(5))

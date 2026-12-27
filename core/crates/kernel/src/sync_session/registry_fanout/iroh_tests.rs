@@ -69,16 +69,17 @@ fn iroh_config(
         relay_mode: Some(RelayMode::Disabled),
         auth_secret: None,
         bind: SyncBind::Loopback,
+        bind_port: None,
     }
 }
 
 async fn wait_for_registry_ready(transports: &[(&crate::iroh_transport::IrohTransport, String)]) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
-        if transports.iter().all(|(transport, peer)| {
-            peer.parse()
-                .is_ok_and(|endpoint| transport.registry().is_data_ready_endpoint(&endpoint))
-        }) {
+        if transports
+            .iter()
+            .all(|(transport, peer)| transport.registry().is_data_ready_endpoint(peer))
+        {
             return;
         }
         assert!(
@@ -126,7 +127,7 @@ async fn live_registry_events_reach_iroh_peers_and_disable_revokes_only_target()
         key_a.clone(),
         None,
     )));
-    let relay_a = SyncSession::with_iroh_transport(
+    let relay_a = SyncSession::with_peer_transport(
         storage_a.clone() as Arc<dyn SyncRuntimeStorage>,
         relay_config("device-A"),
         transport_a.clone(),
@@ -139,7 +140,7 @@ async fn live_registry_events_reach_iroh_peers_and_disable_revokes_only_target()
         key_b,
         transport_a.endpoint_addr(),
     )));
-    let relay_b = SyncSession::with_iroh_transport(
+    let relay_b = SyncSession::with_peer_transport(
         storage_b.clone() as Arc<dyn SyncRuntimeStorage>,
         relay_config("device-B"),
         transport_b.clone(),
@@ -152,7 +153,7 @@ async fn live_registry_events_reach_iroh_peers_and_disable_revokes_only_target()
         key_c,
         transport_a.endpoint_addr(),
     )));
-    let relay_c = SyncSession::with_iroh_transport(
+    let relay_c = SyncSession::with_peer_transport(
         storage_c.clone() as Arc<dyn SyncRuntimeStorage>,
         relay_config("device-C"),
         transport_c.clone(),
@@ -329,7 +330,9 @@ async fn live_registry_events_reach_iroh_peers_and_disable_revokes_only_target()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert!(!transport_a.registry().is_data_ready_endpoint(&endpoint_c));
+    assert!(!transport_a
+        .registry()
+        .is_data_ready_endpoint(&endpoint_c.to_string()));
 
     received_b.store(false, Ordering::Relaxed);
     received_c.store(false, Ordering::Relaxed);
@@ -429,7 +432,7 @@ async fn negotiated_sync_policy_is_sent_and_persisted_for_authenticated_iroh_pee
     let mut iroh_config_a = iroh_config("policy-A", key_a.clone(), None);
     iroh_config_a.auth_secret = Some(AUTH_SECRET.into());
     let transport_a = Arc::new(crate::iroh_transport::IrohTransport::new(iroh_config_a));
-    let relay_a = SyncSession::with_iroh_transport(
+    let relay_a = SyncSession::with_peer_transport(
         storage_a as Arc<dyn SyncRuntimeStorage>,
         relay_config_a,
         transport_a.clone(),
@@ -440,7 +443,7 @@ async fn negotiated_sync_policy_is_sent_and_persisted_for_authenticated_iroh_pee
     let mut iroh_config_b = iroh_config("policy-B", key_b, transport_a.endpoint_addr());
     iroh_config_b.auth_secret = Some(AUTH_SECRET.into());
     let transport_b = Arc::new(crate::iroh_transport::IrohTransport::new(iroh_config_b));
-    let relay_b = SyncSession::with_iroh_transport(
+    let relay_b = SyncSession::with_peer_transport(
         storage_b.clone() as Arc<dyn SyncRuntimeStorage>,
         relay_config_b,
         transport_b.clone(),

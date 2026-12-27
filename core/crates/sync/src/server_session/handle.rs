@@ -16,6 +16,7 @@ const CLOSE_NOW: u8 = 3;
 pub enum ServerSessionIntent {
     WakeCommittedFeed,
     WakeTaskMerge,
+    WakeAmSync,
     BroadcastRegistryEvent(Box<RegistryEvent>),
 }
 

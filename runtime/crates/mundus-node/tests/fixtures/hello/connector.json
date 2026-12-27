@@ -1,0 +1,8 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "version": "0.1.0",
+  "entry": "hello.js",
+  "entrySha256": "7b07b5f6413c354f0391ae6350b0c0fbd520917a97ab590fb132559e92138718",
+  "permissions": ["time.running"]
+}

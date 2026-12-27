@@ -17,6 +17,9 @@ pub(super) fn message_variant_name(msg: &LanSyncMessage) -> &'static str {
         LanSyncMessage::LiveReceiptAck { .. } => "LiveReceiptAck",
         LanSyncMessage::TaskMergeBatch { .. } => "TaskMergeBatch",
         LanSyncMessage::TaskMergeBatchAck { .. } => "TaskMergeBatchAck",
+        LanSyncMessage::AmHello { .. } => "AmHello",
+        LanSyncMessage::AmChanges { .. } => "AmChanges",
+        LanSyncMessage::AmAck { .. } => "AmAck",
         LanSyncMessage::ProtocolRejected { .. } => "ProtocolRejected",
         LanSyncMessage::PeerList { .. } => "PeerList",
         LanSyncMessage::Ping { .. } => "Ping",
@@ -30,6 +33,8 @@ pub(super) fn message_variant_name(msg: &LanSyncMessage) -> &'static str {
         LanSyncMessage::RegistrySyncStart { .. } => "RegistrySyncStart",
         LanSyncMessage::RegistrySyncReady { .. } => "RegistrySyncReady",
         LanSyncMessage::RegistryEventUpdate { .. } => "RegistryEventUpdate",
+        LanSyncMessage::MgmtRequest { .. } => "MgmtRequest",
+        LanSyncMessage::MgmtResponse { .. } => "MgmtResponse",
     }
 }
 

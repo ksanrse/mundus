@@ -18,7 +18,7 @@ pub fn check_integrity(connection: &Connection) -> Result<(), String> {
         .query_row("PRAGMA integrity_check", [], |row| row.get(0))
         .map_err(|error| format!("integrity_check query failed: {error}"))?;
     if result != "ok" {
-        return Err(format!("ARK DB integrity check failed: {result}"));
+        return Err(format!("Mundus Core DB integrity check failed: {result}"));
     }
     Ok(())
 }
@@ -33,9 +33,12 @@ pub fn init_schema_prerequisites(connection: &Connection) -> Result<(), String> 
     connection
         .execute_batch(crate::schema::CREATE_TABLES)
         .map_err(|error| error.to_string())?;
+    connection
+        .execute_batch(crate::schema::CREATE_CRDT_TABLES)
+        .map_err(|error| error.to_string())?;
     crate::schema::migrations::ensure_database_compatibility(connection)?;
     connection
-        .execute_batch("SAVEPOINT ark_phase2_init")
+        .execute_batch("SAVEPOINT mundus_core_phase2_init")
         .map_err(|error| error.to_string())?;
     let result = (|| {
         crate::type_registry::migrate_schema(connection)?;
@@ -47,18 +50,19 @@ pub fn init_schema_prerequisites(connection: &Connection) -> Result<(), String> 
     })();
     match result {
         Ok(()) => connection
-            .execute_batch("RELEASE ark_phase2_init")
+            .execute_batch("RELEASE mundus_core_phase2_init")
             .map_err(|error| error.to_string()),
         Err(error) => {
             let _ = connection.execute_batch(
-                "ROLLBACK TO SAVEPOINT ark_phase2_init; RELEASE SAVEPOINT ark_phase2_init",
+                "ROLLBACK TO SAVEPOINT mundus_core_phase2_init; \
+                 RELEASE SAVEPOINT mundus_core_phase2_init",
             );
             Err(error)
         }
     }
 }
 
-/// Initialize the complete ARK schema before the database actor becomes ready.
+/// Initialize the complete Mundus Core schema before the database actor becomes ready.
 pub fn init_schema(connection: &Connection) -> Result<(), String> {
     init_schema_prerequisites(connection)?;
     crate::canonical_migrations::objects::ensure_object_state_schema(connection).map_err(
@@ -72,6 +76,13 @@ pub fn init_schema(connection: &Connection) -> Result<(), String> {
     // type, after publishing a verified copy of the database to `backups/`.
     crate::canonical_migrations::core_objects::migrate_core_objects(connection)
         .map_err(|error| format!("core object migration during init_schema failed: {error}"))?;
+    // Task-merge bootstrap snapshots are immutable journal records the object
+    // pass never reached; rewrite them onto the live type version the same
+    // way so journal reads keep verifying.
+    crate::canonical_migrations::task_merge_bootstraps::migrate_task_merge_bootstraps(connection)
+        .map_err(|error| {
+        format!("task merge bootstrap migration during init_schema failed: {error}")
+    })?;
     Ok(())
 }
 

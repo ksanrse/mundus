@@ -200,15 +200,22 @@ fn validate_batch(
             "task_merge_inbound_batch_invalid".into(),
         ));
     }
-    let count = usize::try_from(batch.through_position - batch.after_position)
+    // Positions must be strictly increasing inside (after, through] and the
+    // last entry must land exactly on `through`. Entries may skip positions
+    // whose records were unreadable on the sender (skipped and logged there),
+    // so the entry count may be smaller than the position span; reordered,
+    // repeated, out-of-range or overshooting positions are still rejected.
+    let span = usize::try_from(batch.through_position - batch.after_position)
         .map_err(|_| TaskMergeStoreError::Invalid("task_merge_inbound_batch_invalid".into()))?;
-    if count != batch.entries.len()
-        || batch.entries.iter().enumerate().any(|(offset, entry)| {
-            i64::try_from(offset)
-                .ok()
-                .and_then(|offset| batch.after_position.checked_add(offset + 1))
-                != Some(entry.position)
+    if batch.entries.len() > span
+        || batch.entries.iter().any(|entry| {
+            entry.position <= batch.after_position || entry.position > batch.through_position
         })
+        || batch
+            .entries
+            .windows(2)
+            .any(|pair| pair[0].position >= pair[1].position)
+        || batch.entries.last().map(|entry| entry.position) != Some(batch.through_position)
     {
         return Err(TaskMergeStoreError::Invalid(
             "task_merge_inbound_positions_invalid".into(),

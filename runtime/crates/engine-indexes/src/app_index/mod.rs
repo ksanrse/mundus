@@ -4,9 +4,9 @@
 // Windows v1 sources: Start Menu (.lnk) + UWP (PackageManager).
 //
 // Storage: отдельный SQLite `app-index.db` рядом с `ark.db` (per-instance slot).
-// НЕ в ARK — app-индекс host-specific и regenerable, не должен синхронизироваться
+// НЕ в Mundus Core — app-индекс host-specific и regenerable, не должен синхронизироваться
 // между устройствами и не должен загрязнять sync_version_vector.
-// Frecency tracking остаётся в ARK (usage_event_obj) — join в-памяти.
+// Frecency tracking остаётся в Mundus Core (usage_event_obj) — join в-памяти.
 //
 // См. spec: `.agent/tasks/2026-05-22-app-launcher/spec.md`.
 
@@ -349,7 +349,7 @@ impl AppIndex {
     }
 
     /// Поиск приложений по query. Возвращает top-N результатов c score.
-    /// Frecency — отдельный аргумент (usage events из ARK), join в-памяти.
+    /// Frecency — отдельный аргумент (usage events из Mundus Core), join в-памяти.
     pub async fn search(
         &self,
         query: &str,

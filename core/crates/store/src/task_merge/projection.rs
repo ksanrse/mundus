@@ -1,6 +1,6 @@
 use super::{has_bootstrap, load_bootstrap, read_conflict_set, TaskMergeStoreError};
 use domain::task_merge::{materialize_task, TaskMergeUnit, TaskMergeValue};
-use domain::types::ArkObject;
+use domain::types::MundusCoreObject;
 use rusqlite::Connection;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -8,7 +8,7 @@ pub enum TaskMergeProjectionOutcome {
     NoBootstrap,
     DependenciesPending,
     Materialized {
-        object: Option<Box<ArkObject>>,
+        object: Option<Box<MundusCoreObject>>,
         hard_deleted: bool,
     },
 }
@@ -50,8 +50,14 @@ pub fn materialize_task_if_ready(
         }
     }
 
-    let materialized = materialize_task(&object, &conflict_sets)
+    let mut materialized = materialize_task(&object, &conflict_sets)
         .map_err(|error| TaskMergeStoreError::Invalid(error.to_string()))?;
+    // A bootstrap snapshot written by an older engine carries the type version
+    // that was live when it was written; the materialized projection lands on
+    // the live version through the author-declared transition. The stored
+    // bootstrap keeps its original form and digest — only the projection is
+    // normalized.
+    domain::r#type::migrate(&mut materialized).map_err(TaskMergeStoreError::Invalid)?;
     let existence = conflict_sets
         .iter()
         .find(|set| set.unit == TaskMergeUnit::ObjectExistence)

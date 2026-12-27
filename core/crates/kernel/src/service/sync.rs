@@ -7,6 +7,7 @@ use ::domain::sync_storage::SyncEntityMutationPort;
 
 mod disconnect;
 mod events;
+mod mgmt;
 mod pairing;
 mod start;
 pub(crate) use self::disconnect::handle_disconnect_peer;
@@ -15,6 +16,7 @@ pub(crate) use self::events::announce_inbound_change;
 use self::events::{
     wire_relay_registry_fanout, wire_server_registry_fanout, wire_sync_session_events,
 };
+pub(crate) use self::mgmt::{handle_node_op, handle_node_status, mgmt_executor};
 // Re-exported so `service.rs` can import it as `self::sync::handle_start_sync`.
 pub(crate) use self::start::handle_start_sync;
 // The pairing handlers; the param builders are exercised by tests only.
@@ -24,6 +26,8 @@ pub(crate) use self::pairing::{
     handle_accept_pairing, handle_cancel_pairing, handle_connect_with_pairing_code,
     handle_decline_pairing, handle_show_pairing_code,
 };
+
+pub(crate) use crate::sync_session::automerge_sync_enabled_from_env;
 
 #[derive(Clone)]
 struct ClientEnv {
@@ -36,6 +40,7 @@ struct ClientEnv {
     own_addresses: Vec<String>,
     auth_secret: Option<String>,
     relay: Option<Arc<SyncSession>>,
+    enable_automerge_sync: bool,
 }
 
 async fn spawn_sync_client(env: &ClientEnv, peer: PeerRecord) {
@@ -49,25 +54,31 @@ async fn spawn_sync_client(env: &ClientEnv, peer: PeerRecord) {
         own_addresses,
         auth_secret,
         relay,
+        enable_automerge_sync,
     } = env;
     if peer.device_id == *device_id {
         return;
     }
 
+    let mut cfg = crate::direct_client::DirectClientConfig::new(
+        peer.clone(),
+        device_id.clone(),
+        device_name.clone(),
+        space_id.clone(),
+        own_addresses.clone(),
+        auth_secret.clone(),
+    )
+    .with_platform(
+        Some(::net::host::local_platform()),
+        ::net::host::app_version(),
+    );
+    if *enable_automerge_sync {
+        cfg = cfg.with_automerge_sync_v1();
+    }
+
     let client = Arc::new(crate::direct_client::create_direct_client(
         storage.clone() as Arc<dyn SyncRuntimeStorage>,
-        crate::direct_client::DirectClientConfig::new(
-            peer.clone(),
-            device_id.clone(),
-            device_name.clone(),
-            space_id.clone(),
-            own_addresses.clone(),
-            auth_secret.clone(),
-        )
-        .with_platform(
-            Some(::net::host::local_platform()),
-            ::net::host::app_version(),
-        ),
+        cfg,
     ));
 
     client
@@ -474,6 +485,7 @@ pub(super) async fn handle_add_seed_peer(
         own_addresses: runtime.own_addresses.lock().await.clone(),
         auth_secret: runtime.auth_secret.clone(),
         relay: runtime.relay.clone(),
+        enable_automerge_sync: automerge_sync_enabled_from_env(),
     };
     start_seed_client(&env, addresses, runtime.start_params.bind).await;
     Ok(json!(true))

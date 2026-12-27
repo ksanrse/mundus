@@ -283,11 +283,11 @@ async fn storage_backend_pages_large_usage_history() {
 async fn storage_backend_roundtrip_object_entities() {
     let backend = make_backend().await;
     backend
-        .apply_entity(&sync_object("obj-sync-a", "core.note", "Ark note"))
+        .apply_entity(&sync_object("obj-sync-a", "core.note", "Mundus Core note"))
         .await
         .unwrap();
     backend
-        .apply_entity(&sync_object("obj-sync-b", "core.game", "Ark game"))
+        .apply_entity(&sync_object("obj-sync-b", "core.game", "Mundus Core game"))
         .await
         .unwrap();
     let empty_vector: VersionVector = std::collections::HashMap::new();
@@ -299,7 +299,7 @@ async fn storage_backend_roundtrip_object_entities() {
         .expect("inserted object should be loaded");
     assert_eq!(
         note.data.get("title").and_then(|v| v.as_str()),
-        Some("Ark note")
+        Some("Mundus Core note")
     );
 
     backend

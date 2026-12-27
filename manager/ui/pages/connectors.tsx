@@ -9,6 +9,7 @@ import { Modal, note } from "@/modal";
 import type { PageProps } from "@/commands";
 import { TITLEBAR_HEIGHT } from "@/chrome";
 import { CONNECTOR_LOGOS } from "@/assets/connectors";
+import { ConnectorRuntimeSection } from "@/pages/connectorRuntime";
 import registry from "@connectors/registry.json";
 
 /**
@@ -48,23 +49,12 @@ export const CONNECTORS = registry.connectors as Connector[];
 
 /** Search query filtering the connector store grid. */
 export const storeSearch = signal("");
-
-/** The connector whose connect dialog is open, and the key being typed. */
 export const connectFor = signal<string | null>(null);
 export const keyDraft = signal("");
-/** The nonce of the «Проверить» press the current answer belongs to, so a slow
- * answer to an old key is never read as the key being typed now. */
 export const checkNonce = signal(0);
-/** Set once «Сохранить ключ» went out: the dialog then only says it worked. */
 export const checkSaved = signal(false);
-/** Whether the key field is editable: a stored key shows masked and read-only
- * until the pencil beside it asks for a change. */
 export const keyEditing = signal(false);
-/** A «Проверить» press is in flight. */
 export const checking = signal(false);
-/** The Engine's answer to the last «Проверить», written by the App's state
- * handler: a signal of its own, because a child component's body does not
- * re-run on a state read through its props. */
 export const checkAnswer = signal<{ id: string; ok: boolean; nonce: number } | null>(null);
 
 /** Whether the Engine holds a credential for `id` (never the credential). */
@@ -277,6 +267,7 @@ export function ConnectorStorePage(props: PageProps) {
           </View>
         )}
       </SettingsSection>
+      <ConnectorRuntimeSection {...props} connectors={CONNECTORS} />
     </Page>
   );
 }
@@ -475,10 +466,13 @@ export function ConnectorDialog(props: PageProps) {
             <Text class="text-[12px] leading-[18px]" style={{ color: colors.success }}>
               Ключ сохранён — {connector.name} подключён.
             </Text>
-          ) : checkAnswer() !== null &&
-            checkAnswer()!.id === connector.id &&
-            checkAnswer()!.nonce === checkNonce() &&
-            checkAnswer()!.ok === false ? (
+          ) : !connected(props, connector.id) && !keyDraft().trim() ? (
+            <Text class="text-[12px] leading-[18px]" style={{ color: colors.muted }}>
+              Введите API-ключ — без него живая проверка невозможна.
+            </Text>
+          ) : checkAnswer()?.id === connector.id &&
+            checkAnswer()?.nonce === checkNonce() &&
+            checkAnswer()?.ok === false ? (
             <Text class="text-[12px] leading-[18px]" style={{ color: colors.danger }}>
               Ключ не подошёл — проверь его на странице сервиса.
             </Text>
@@ -487,11 +481,11 @@ export function ConnectorDialog(props: PageProps) {
       ) : other ? (
         <View style={{ gap: 8 }}>
           {note(colors, other.hint ?? "")}
-          {other.run ? (
+          {other.run && (
             <Text class="font-mono" style={{ fontSize: 11, color: colors.muted }}>
               {other.run}
             </Text>
-          ) : null}
+          )}
         </View>
       ) : null}
     </Modal>

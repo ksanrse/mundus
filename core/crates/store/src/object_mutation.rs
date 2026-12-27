@@ -157,12 +157,12 @@ fn insert_receipt(
 }
 
 use domain::object_write::ObjectWriteSnapshot;
-use domain::types::{ArkObject, ArkObjectWrite, SyncEntity};
+use domain::types::{MundusCoreObject, MundusCoreObjectWrite, SyncEntity};
 use serde_json::json;
 use std::fmt;
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct LocalObjectUpsert {
-    pub object: ArkObjectWrite,
+    pub object: MundusCoreObjectWrite,
     pub expected_snapshot: Option<ObjectWriteSnapshot>,
     pub device_id: String,
 }
@@ -283,7 +283,10 @@ impl std::error::Error for ObjectDeleteError {}
 
 impl std::error::Error for ObjectMutationError {}
 
-pub fn build_local_object_upsert_commit(object: ArkObject, hlc: String) -> ObjectUpsertCommit {
+pub fn build_local_object_upsert_commit(
+    object: MundusCoreObject,
+    hlc: String,
+) -> ObjectUpsertCommit {
     let id = object.id.clone();
     let type_id = object.type_id.clone();
     let mut data = serde_json::to_value(&object)
@@ -376,12 +379,12 @@ pub fn build_local_object_delete_commit(
 mod tests {
     use super::{validate_local_object_upsert, LocalObjectUpsert, ObjectMutationError};
     use domain::object_write::ObjectWriteSnapshot;
-    use domain::types::ArkObjectWrite;
+    use domain::types::MundusCoreObjectWrite;
     use serde_json::json;
 
     fn write(type_id: &str) -> LocalObjectUpsert {
         LocalObjectUpsert {
-            object: ArkObjectWrite {
+            object: MundusCoreObjectWrite {
                 id: "object-1".into(),
                 type_id: type_id.into(),
                 type_version: None,

@@ -34,7 +34,7 @@ async fn disabled_offline_device_reopens_sqlite_and_catches_up_before_data_admis
     let transport_a = Arc::new(crate::iroh_transport::IrohTransport::new(iroh_config(
         "device-A", key_a, None,
     )));
-    let relay_a = SyncSession::with_iroh_transport(
+    let relay_a = SyncSession::with_peer_transport(
         peer_a.storage.clone() as Arc<dyn SyncRuntimeStorage>,
         relay_config("device-A"),
         transport_a.clone(),
@@ -47,7 +47,7 @@ async fn disabled_offline_device_reopens_sqlite_and_catches_up_before_data_admis
         key_b,
         transport_a.endpoint_addr(),
     )));
-    let relay_b = SyncSession::with_iroh_transport(
+    let relay_b = SyncSession::with_peer_transport(
         peer_b.storage.clone() as Arc<dyn SyncRuntimeStorage>,
         relay_config("device-B"),
         transport_b.clone(),
@@ -55,8 +55,12 @@ async fn disabled_offline_device_reopens_sqlite_and_catches_up_before_data_admis
     .expect("Iroh SyncSession construction");
     relay_b.start().await.expect("start B transport");
     wait_until("initial registry admission", || async {
-        transport_a.registry().is_data_ready_endpoint(&endpoint_b)
-            && transport_b.registry().is_data_ready_endpoint(&endpoint_a)
+        transport_a
+            .registry()
+            .is_data_ready_endpoint(&endpoint_b.to_string())
+            && transport_b
+                .registry()
+                .is_data_ready_endpoint(&endpoint_a.to_string())
     })
     .await;
 
@@ -70,7 +74,9 @@ async fn disabled_offline_device_reopens_sqlite_and_catches_up_before_data_admis
     drop(transport_b);
     drop(peer_b);
     wait_until("A observes B disconnect", || async {
-        !transport_a.registry().is_data_ready_endpoint(&endpoint_b)
+        !transport_a
+            .registry()
+            .is_data_ready_endpoint(&endpoint_b.to_string())
     })
     .await;
 
@@ -105,7 +111,7 @@ async fn disabled_offline_device_reopens_sqlite_and_catches_up_before_data_admis
         peer_b.secret.clone(),
         transport_a.endpoint_addr(),
     )));
-    let relay_b = SyncSession::with_iroh_transport(
+    let relay_b = SyncSession::with_peer_transport(
         peer_b.storage.clone() as Arc<dyn SyncRuntimeStorage>,
         relay_config("device-B"),
         transport_b.clone(),
@@ -124,7 +130,7 @@ async fn disabled_offline_device_reopens_sqlite_and_catches_up_before_data_admis
                 ready_when_tombstone_seen_callback.store(
                     transport_b_callback
                         .registry()
-                        .is_data_ready_endpoint(&endpoint_a_callback),
+                        .is_data_ready_endpoint(&endpoint_a_callback.to_string()),
                     Ordering::SeqCst,
                 );
                 tombstone_seen_callback.store(true, Ordering::SeqCst);
@@ -153,11 +159,15 @@ async fn disabled_offline_device_reopens_sqlite_and_catches_up_before_data_admis
         "the disable tombstone must be applied before callback and before user-data admission"
     );
     assert!(
-        !transport_b.registry().is_data_ready_endpoint(&endpoint_a),
+        !transport_b
+            .registry()
+            .is_data_ready_endpoint(&endpoint_a.to_string()),
         "disabled device B must never become data-ready after catch-up"
     );
     assert!(
-        !transport_a.registry().is_data_ready_endpoint(&endpoint_b),
+        !transport_a
+            .registry()
+            .is_data_ready_endpoint(&endpoint_b.to_string()),
         "device A must not admit the disabled peer after reconnect"
     );
 

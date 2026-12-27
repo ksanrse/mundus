@@ -25,6 +25,7 @@ pub(super) struct Context<'a> {
     pub(super) own_addresses: &'a [String],
     pub(super) auth_secret: Option<&'a str>,
     pub(super) task_merge_bootstrap_v2: bool,
+    pub(super) automerge_sync_v1: bool,
     pub(super) platform: &'a Option<String>,
     pub(super) app_version: &'a Option<String>,
     pub(super) stopped: &'a Arc<AtomicBool>,
@@ -61,6 +62,7 @@ pub(super) async fn run<'a>(
         own_addresses,
         auth_secret,
         task_merge_bootstrap_v2,
+        automerge_sync_v1,
         platform,
         app_version,
         stopped,
@@ -99,6 +101,7 @@ pub(super) async fn run<'a>(
                     addresses: own_addresses,
                     auth_secret,
                     task_merge_bootstrap_v2,
+                    automerge_sync_v1,
                     platform: platform.clone(),
                     app_version: app_version.clone(),
                 },
@@ -373,6 +376,20 @@ pub(super) async fn run<'a>(
                                 }
 
                                 ClientMessage::TaskMergeBatchAck => {}
+
+                                msg @ (ClientMessage::AmHello(_)
+                                | ClientMessage::AmChanges(_)
+                                | ClientMessage::AmAck { .. }) => {
+                                    live_messages::handle_am_client_message(
+                                        storage,
+                                        client_session.peer_device_id(),
+                                        device_id,
+                                        &tx,
+                                        authenticated_tx,
+                                        msg,
+                                    )
+                                    .await;
+                                }
 
                                 ClientMessage::Ping { ts } => {
                                     let _ = send_msg(&tx, LanSyncMessage::Pong { ts }).await;

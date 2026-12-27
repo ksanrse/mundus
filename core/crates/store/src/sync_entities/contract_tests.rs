@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use domain::sync_storage::InboundApplyOutcome;
-use domain::types::{ArkObject, SyncEntity, VersionVector};
+use domain::types::{MundusCoreObject, SyncEntity, VersionVector};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -12,7 +12,7 @@ fn setup_db() -> Connection {
 }
 
 fn seed_object(connection: &Connection, id: &str, type_id: &str, title: &str, hlc: &str) {
-    let object = ArkObject {
+    let object = MundusCoreObject {
         id: id.to_owned(),
         type_id: type_id.to_owned(),
         type_version: domain::r#type::definitions::current_canonical_version(type_id)

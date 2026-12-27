@@ -1,5 +1,6 @@
 pub mod canonical_migrations;
 pub mod committed_feed;
+pub mod crdt_docs;
 pub mod data_platform;
 pub mod data_volume;
 pub mod database;
@@ -13,6 +14,7 @@ pub mod object_write_receipts;
 pub mod objects;
 pub mod open;
 pub mod operation_receipt;
+pub mod peer_transport;
 pub mod pending_objects;
 mod read_capabilities;
 pub mod read_snapshot;
@@ -40,8 +42,9 @@ pub mod writer;
 pub mod test_support;
 
 pub use read_capabilities::{
-    ObjectReadCapabilities, ReadCapabilities, SyncReadCapabilities, SystemReadCapabilities,
-    TaskMergeReadCapabilities, TypeRegistryReadCapabilities, UsageReadCapabilities,
+    CrdtReadCapabilities, ObjectReadCapabilities, ReadCapabilities, SyncReadCapabilities,
+    SystemReadCapabilities, TaskMergeReadCapabilities, TypeRegistryReadCapabilities,
+    UsageReadCapabilities,
 };
 
 pub const VERSION_VECTOR_KEY: &str = "lan_sync.version_vector";
@@ -50,6 +53,8 @@ pub const VERSION_VECTOR_KEY: &str = "lan_sync.version_vector";
 mod core_storage_tests;
 #[cfg(test)]
 mod data_platform_tests;
+#[cfg(test)]
+mod ingress_compat_tests;
 #[cfg(test)]
 mod load_all_json_tests;
 #[cfg(test)]

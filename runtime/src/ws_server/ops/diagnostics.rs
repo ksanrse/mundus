@@ -1,7 +1,7 @@
 use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(in crate::ws_server) async fn build_diagnostics_snapshot(
-    ark_host: &Arc<ArkHost>,
+    mundus_core_host: &Arc<MundusCoreHost>,
     rpc_diagnostics: &SharedRpcDiagnostics,
     file_index: &Arc<FileIndex>,
     usage_diagnostics: &Arc<UsageTrackerDiagnosticsState>,
@@ -21,7 +21,7 @@ pub(in crate::ws_server) async fn build_diagnostics_snapshot(
         "correlation_id": correlation_id,
         "kernel": {
             "mode": "in-process",
-            "panics_recovered": ark_host.panic_count(),
+            "panics_recovered": mundus_core_host.panic_count(),
         },
         "engine_supervisor": crate::engine_supervisor::diagnostics_snapshot(data_dir),
         "background_workers": {

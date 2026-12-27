@@ -66,10 +66,11 @@ impl SyncServer {
             storage,
             space_id: Arc::new(RwLock::new(String::new())),
             device_id: Arc::new(RwLock::new(String::new())),
-            device_name: Arc::new(RwLock::new("ArkSync".to_string())),
+            device_name: Arc::new(RwLock::new("MundusCoreSync".to_string())),
             own_addresses: Arc::new(RwLock::new(Vec::new())),
             auth_secret: Arc::new(RwLock::new(None)),
             task_merge_bootstrap_v2: true,
+            enable_automerge_sync: false,
             peers: Arc::new(Mutex::new(HashMap::new())),
             known_peer_records: Arc::new(Mutex::new(Vec::new())),
             shutdown_tx: Arc::new(Mutex::new(None)),
@@ -88,6 +89,11 @@ impl SyncServer {
     #[cfg(test)]
     pub(crate) fn with_task_merge_bootstrap_v2(mut self) -> Self {
         self.task_merge_bootstrap_v2 = true;
+        self
+    }
+
+    pub fn with_automerge_sync(mut self, enabled: bool) -> Self {
+        self.enable_automerge_sync = enabled;
         self
     }
 

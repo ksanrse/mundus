@@ -6,24 +6,24 @@ use std::sync::Arc;
 
 /// The selected transport family and the capabilities guaranteed by it.
 ///
-/// Relay has only shared lifecycle/broadcast operations. Iroh carries the
-/// complete peer-session contract. Transport-specific callers must match the
+/// Relay has only shared lifecycle/broadcast operations. A peer session carries
+/// the complete peer-session contract. Transport-specific callers must match the
 /// variant before invoking peer-session operations.
 #[derive(Clone)]
 pub enum SyncTransportHandle {
     Relay(Arc<dyn SyncTransport>),
-    Iroh {
-        transport: Arc<dyn IrohSessionTransport>,
+    Session {
+        transport: Arc<dyn PeerSessionTransport>,
         peer_control: Arc<dyn PeerSessionControl>,
     },
 }
 
 impl SyncTransportHandle {
-    pub fn iroh_with_peer_control(
-        transport: Arc<dyn IrohSessionTransport>,
+    pub fn session_with_peer_control(
+        transport: Arc<dyn PeerSessionTransport>,
         peer_control: Arc<dyn PeerSessionControl>,
     ) -> Self {
-        Self::Iroh {
+        Self::Session {
             transport,
             peer_control,
         }
@@ -36,14 +36,14 @@ impl SyncTransportHandle {
     pub fn peer_control(&self) -> Option<Arc<dyn PeerSessionControl>> {
         match self {
             Self::Relay(_) => None,
-            Self::Iroh { peer_control, .. } => Some(peer_control.clone()),
+            Self::Session { peer_control, .. } => Some(peer_control.clone()),
         }
     }
 
-    pub fn session(&self) -> Option<Arc<dyn IrohSessionTransport>> {
+    pub fn session(&self) -> Option<Arc<dyn PeerSessionTransport>> {
         match self {
             Self::Relay(_) => None,
-            Self::Iroh { transport, .. } => Some(transport.clone()),
+            Self::Session { transport, .. } => Some(transport.clone()),
         }
     }
 
@@ -53,21 +53,21 @@ impl SyncTransportHandle {
     ) -> Result<(), String> {
         match self {
             Self::Relay(transport) => transport.start(events).await,
-            Self::Iroh { transport, .. } => transport.start(events).await,
+            Self::Session { transport, .. } => transport.start(events).await,
         }
     }
 
     pub fn send(&self, message: LanSyncMessage) -> Result<(), String> {
         match self {
             Self::Relay(transport) => transport.send(message),
-            Self::Iroh { transport, .. } => transport.send(message),
+            Self::Session { transport, .. } => transport.send(message),
         }
     }
 
     pub async fn stop(&self) {
         match self {
             Self::Relay(transport) => transport.stop().await,
-            Self::Iroh { transport, .. } => transport.stop().await,
+            Self::Session { transport, .. } => transport.stop().await,
         }
     }
 }

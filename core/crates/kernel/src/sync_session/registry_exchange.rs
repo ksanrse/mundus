@@ -193,6 +193,9 @@ impl SyncSession {
     }
 
     async fn send_local_version_vector_to_peer(&self, endpoint: &str) -> Result<(), String> {
+        if self.data_plane_paused() {
+            return Ok(());
+        }
         let vector = load_version_vector(&self.storage).await?;
         self.send_registry_control(
             endpoint,

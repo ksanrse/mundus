@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use domain::types::{ArkObject, ArkObjectWrite};
+use domain::types::{MundusCoreObject, MundusCoreObjectWrite};
 use rusqlite::{Connection, OptionalExtension};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub struct TombstoneState {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectRevisionState {
-    pub object: Option<ArkObject>,
+    pub object: Option<MundusCoreObject>,
     pub tombstone: Option<TombstoneState>,
     pub receipt_count: i64,
     pub link_count: i64,
@@ -47,9 +47,9 @@ impl ObjectRevisionFixture {
 
     pub fn seed_legacy_object(
         &self,
-        object: ArkObjectWrite,
+        object: MundusCoreObjectWrite,
         revision: LegacyRevisionSeed,
-    ) -> Result<ArkObject, String> {
+    ) -> Result<MundusCoreObject, String> {
         let prepared = crate::object_write::prepare_object(&self.connection, object)
             .map_err(|error| error.to_string())?;
         crate::objects::upsert_object_compat(&self.connection, &prepared)?;
@@ -75,14 +75,17 @@ impl ObjectRevisionFixture {
         Ok(prepared)
     }
 
-    pub fn seed_object(&self, object: ArkObjectWrite) -> Result<ArkObject, String> {
+    pub fn seed_object(&self, object: MundusCoreObjectWrite) -> Result<MundusCoreObject, String> {
         let prepared = crate::object_write::prepare_object(&self.connection, object)
             .map_err(|error| error.to_string())?;
         crate::objects::upsert_object_compat(&self.connection, &prepared)?;
         Ok(prepared)
     }
 
-    pub fn prepare_object(&self, object: ArkObjectWrite) -> Result<ArkObject, String> {
+    pub fn prepare_object(
+        &self,
+        object: MundusCoreObjectWrite,
+    ) -> Result<MundusCoreObject, String> {
         crate::object_write::prepare_object(&self.connection, object)
             .map_err(|error| error.to_string())
     }

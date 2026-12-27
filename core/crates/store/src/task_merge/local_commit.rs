@@ -2,7 +2,7 @@ use domain::object_write::ObjectWriteSnapshot;
 use domain::task_merge::{
     value_for_unit, OperationId, TaskMergeBootstrap, TaskMergeOperation, TaskMergeUnit,
 };
-use domain::types::{ArkObject, ObjectLink, SyncEntity};
+use domain::types::{MundusCoreObject, ObjectLink, SyncEntity};
 use rusqlite::Connection;
 use std::collections::BTreeSet;
 
@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 /// the request's expected object revision in the same actor transaction.
 pub(crate) fn commit_local_task_upsert(
     connection: &Connection,
-    object: &ArkObject,
+    object: &MundusCoreObject,
     links: &[ObjectLink],
     device_id: &str,
     expected_snapshot: Option<&ObjectWriteSnapshot>,
@@ -67,7 +67,7 @@ pub(crate) fn commit_local_task_delete(
 
 fn commit_local_task_upsert_with_existence(
     connection: &Connection,
-    object: &ArkObject,
+    object: &MundusCoreObject,
     links: &[ObjectLink],
     device_id: &str,
     expected_snapshot: Option<&ObjectWriteSnapshot>,
@@ -77,6 +77,10 @@ fn commit_local_task_upsert_with_existence(
         || !domain::r#type::definitions::is_supported_core_task_version(&object.type_version)
     {
         return Err("object_write_slice_unsupported_type".into());
+    }
+
+    if super::bootstrap::has_crdt_doc(connection, &object.id).map_err(|error| error.to_string())? {
+        return Err("task_merge_crdt_active".into());
     }
 
     let state = super::load_local_mutation_state(connection, &object.id)
@@ -274,7 +278,7 @@ fn commit_local_task_upsert_with_existence(
     Ok(entities)
 }
 
-fn is_supported_core_task(object: &ArkObject) -> bool {
+fn is_supported_core_task(object: &MundusCoreObject) -> bool {
     object.type_id == "core.task"
         && domain::r#type::definitions::is_supported_core_task_version(&object.type_version)
 }
@@ -291,7 +295,7 @@ fn next_operation_id() -> OperationId {
         .expect("random u128 is a valid task merge operation ID")
 }
 
-fn validate_materialized_task(object: &ArkObject) -> Result<(), String> {
+fn validate_materialized_task(object: &MundusCoreObject) -> Result<(), String> {
     let registration = domain::r#type::definitions::canonical_type_registrations()?
         .into_iter()
         .find(|registration| {

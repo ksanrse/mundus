@@ -1,6 +1,6 @@
 # `usage.timeline` — one UTC day of compact usage spans
 
-`usage.timeline` is a read-only ARK operation. It returns the spans already
+`usage.timeline` is a read-only Mundus Core operation. It returns the spans already
 stored in the compact `usage_days` rows for one UTC day, in chronological
 order, paged. It reads existing data only: no migration, no new table, no
 write.
@@ -89,7 +89,7 @@ treat `offset` as a durable cursor. Re-reading from `0` is always safe.
 
 ## Examples
 
-Through the Engine's ARK host (`ArkHost::request` wraps the same JSON):
+Through the Engine's Mundus Core host (`MundusCoreHost::request` wraps the same JSON):
 
 ```json
 { "operation": "usage.timeline", "day": "2026-05-04" }

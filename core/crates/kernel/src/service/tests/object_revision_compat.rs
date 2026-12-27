@@ -45,7 +45,7 @@ async fn apply_authenticated(
         .unwrap()
 }
 
-fn full_task_entity(object: &ArkObject, hlc: &str) -> SyncEntity {
+fn full_task_entity(object: &MundusCoreObject, hlc: &str) -> SyncEntity {
     let Value::Object(mut data) = serde_json::to_value(object).unwrap() else {
         panic!("canonical object must serialize as a map")
     };
@@ -61,14 +61,14 @@ fn full_task_entity(object: &ArkObject, hlc: &str) -> SyncEntity {
     }
 }
 
-fn task(id: &str, title: &str) -> ArkObjectWrite {
+fn task(id: &str, title: &str) -> MundusCoreObjectWrite {
     let mut object = canonical_task_object(Some("0.2.0"), canonical_task_props());
     object.id = id.to_string();
     object.title = title.to_string();
     object
 }
 
-fn remote_entity(object: &ArkObject, title: &str) -> SyncEntity {
+fn remote_entity(object: &MundusCoreObject, title: &str) -> SyncEntity {
     let value = serde_json::to_value(object).unwrap();
     let Value::Object(mut data) = value else {
         panic!("expected JSON object, got {value:?}")

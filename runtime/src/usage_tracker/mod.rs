@@ -1,6 +1,6 @@
 // Usage tracker module — портированно из services/usage-tracker (Phase E1
 // refactor). Запускается как tokio task внутри mundus-engine, пишет
-// активность в ARK через ArkHost (in-process), без WS round-trip и без
+// активность в Mundus Core через MundusCoreHost (in-process), без WS round-trip и без
 // отдельного singleton-процесса.
 //
 // Что этот слой пишет:
@@ -53,7 +53,7 @@ use crate::app_index::{
     app::{App, AppKind},
     icons,
 };
-use crate::ark_host::ArkHost;
+use crate::mundus_core_host::MundusCoreHost;
 
 #[cfg(target_os = "windows")]
 use usage_timeline::{UsageTimeline, UsageTimelineKey};
@@ -369,7 +369,7 @@ impl UsageTrackerHandle {
 /// остановки с flush'ем tail journal'а.
 #[cfg(target_os = "windows")]
 pub fn spawn(
-    ark: Arc<ArkHost>,
+    mundus_core: Arc<MundusCoreHost>,
     opts: UsageTrackerOpts,
     diagnostics: Arc<UsageTrackerDiagnosticsState>,
 ) -> UsageTrackerHandle {
@@ -381,7 +381,7 @@ pub fn spawn(
                 break;
             }
             match run(
-                Arc::clone(&ark),
+                Arc::clone(&mundus_core),
                 opts.clone(),
                 diagnostics.clone(),
                 shutdown_rx.clone(),
@@ -412,7 +412,7 @@ impl UsageTrackerHandle {
 
 #[cfg(not(target_os = "windows"))]
 pub fn spawn(
-    _ark: Arc<ArkHost>,
+    _mundus_core: Arc<MundusCoreHost>,
     _opts: UsageTrackerOpts,
     _diagnostics: Arc<UsageTrackerDiagnosticsState>,
 ) -> UsageTrackerHandle {
@@ -422,13 +422,13 @@ pub fn spawn(
 
 #[cfg(target_os = "windows")]
 async fn run(
-    ark: Arc<ArkHost>,
+    mundus_core: Arc<MundusCoreHost>,
     opts: UsageTrackerOpts,
     diagnostics_state: Arc<UsageTrackerDiagnosticsState>,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) -> Result<(), String> {
     let identity = TrackerIdentity {
-        device_id: load_or_create_tracker_device_id(&ark).await?,
+        device_id: load_or_create_tracker_device_id(&mundus_core).await?,
         device_name: resolve_device_name(),
     };
     eprintln!(
@@ -446,7 +446,7 @@ async fn run(
 
     Tracker {
         timeline: UsageTimeline::new(opts.poll_interval).with_gap_markers(),
-        ark,
+        mundus_core,
         opts,
         identity,
         signals,
@@ -466,7 +466,7 @@ async fn run(
 /// loop is a tick followed by a sleep instead of a block of locals.
 #[cfg(target_os = "windows")]
 struct Tracker {
-    ark: Arc<ArkHost>,
+    mundus_core: Arc<MundusCoreHost>,
     opts: UsageTrackerOpts,
     identity: TrackerIdentity,
     timeline: UsageTimeline,
@@ -510,7 +510,7 @@ impl Tracker {
         let updated_at = now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         eprintln!("[usage-tracker] shutdown: flushing tail journal");
         self.timeline
-            .shutdown(&self.ark, &self.identity, now_unix, &updated_at)
+            .shutdown(&self.mundus_core, &self.identity, now_unix, &updated_at)
             .await;
         self.diagnostics.state.mark_stopped();
     }
@@ -611,7 +611,7 @@ impl Tracker {
                     // last_seen_at: one write per switch, not per tick.
                     if let Some(session) = previous {
                         if let Err(error) = persist_tracked_app(
-                            &self.ark,
+                            &self.mundus_core,
                             &session.tracked_app,
                             &self.identity.device_id,
                         )
@@ -634,7 +634,7 @@ impl Tracker {
         match self
             .timeline
             .record_tick(
-                &self.ark,
+                &self.mundus_core,
                 &self.identity,
                 current,
                 captured_at_unix,
@@ -761,7 +761,7 @@ impl Tracker {
 
         if self.registered.insert(tracked_app.id.clone()) {
             if let Err(error) =
-                persist_tracked_app(&self.ark, &tracked_app, &self.identity.device_id).await
+                persist_tracked_app(&self.mundus_core, &tracked_app, &self.identity.device_id).await
             {
                 eprintln!("[usage-tracker] register tracked app failed: {error}");
                 // Retry on the next sighting instead of losing the app.
@@ -1052,24 +1052,35 @@ fn percentile(samples: &mut [i64], percentile: usize) -> i64 {
     samples[rank]
 }
 
-// ----- ARK access helpers (через ArkHost) -----
+// ----- Mundus Core access helpers (через MundusCoreHost) -----
 
-async fn ark_request(ark: &Arc<ArkHost>, op: &str, params: Value) -> Result<Value, String> {
-    let resp = ark
+async fn mundus_core_request(
+    mundus_core: &Arc<MundusCoreHost>,
+    op: &str,
+    params: Value,
+) -> Result<Value, String> {
+    let resp = mundus_core
         .request(op, params)
         .await
-        .map_err(|e| format!("ark_host {op}: {e}"))?;
+        .map_err(|e| format!("mundus_core_host {op}: {e}"))?;
     if !resp.ok {
         return Err(format!(
-            "ark_host {op}: {}",
+            "mundus_core_host {op}: {}",
             resp.error.unwrap_or_else(|| "unknown error".to_string())
         ));
     }
     Ok(resp.data)
 }
 
-async fn load_or_create_tracker_device_id(ark: &Arc<ArkHost>) -> Result<String, String> {
-    let existing = ark_request(ark, "kv.get", json!({ "key": TRACKER_DEVICE_ID_KEY })).await?;
+async fn load_or_create_tracker_device_id(
+    mundus_core: &Arc<MundusCoreHost>,
+) -> Result<String, String> {
+    let existing = mundus_core_request(
+        mundus_core,
+        "kv.get",
+        json!({ "key": TRACKER_DEVICE_ID_KEY }),
+    )
+    .await?;
     if let Some(value) = existing.as_str() {
         let trimmed = value.trim();
         if !trimmed.is_empty() {
@@ -1078,8 +1089,8 @@ async fn load_or_create_tracker_device_id(ark: &Arc<ArkHost>) -> Result<String, 
     }
 
     let generated = format!("usage-tracker-{}", new_uuid_simple());
-    ark_request(
-        ark,
+    mundus_core_request(
+        mundus_core,
         "kv.set",
         json!({ "key": TRACKER_DEVICE_ID_KEY, "value": generated }),
     )
@@ -1089,7 +1100,7 @@ async fn load_or_create_tracker_device_id(ark: &Arc<ArkHost>) -> Result<String, 
 
 #[cfg(target_os = "windows")]
 async fn persist_tracked_app(
-    ark: &Arc<ArkHost>,
+    mundus_core: &Arc<MundusCoreHost>,
     tracked_app: &TrackedAppFields,
     device_id: &str,
 ) -> Result<(), String> {
@@ -1104,8 +1115,8 @@ async fn persist_tracked_app(
         "firstSeenAt": tracked_app.first_seen_at,
         "lastSeenAt": tracked_app.last_seen_at,
     });
-    ark_request(
-        ark,
+    mundus_core_request(
+        mundus_core,
         "usage.apps.upsert",
         json!({ "tracked_app": payload, "device_id": device_id }),
     )
@@ -1292,7 +1303,10 @@ mod tests {
         ));
         assert!(!is_system_sample(
             "Microsoft.Start.exe",
-            r"C:\Program Files\WindowsApps\Microsoft.Windows.StartMenuExperienceHost_1.0\Microsoft.Start.exe"
+            concat!(
+                r"C:\Program Files\WindowsApps\Microsoft.Windows.StartMenuExperienceHost_1.0\",
+                r"Microsoft.Start.exe"
+            )
         ));
         assert!(!is_system_sample(
             "Code.exe",

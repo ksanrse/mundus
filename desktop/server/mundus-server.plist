@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd user-agent template for the headless Mundus Server (mundus-server).
+  The installer (desktop/install-macos-server.sh) copies this file to
+  ~/Library/LaunchAgents/mundus-server.plist and replaces every @TOKEN@ with
+  the per-user absolute path (sed substitution, then plutil -lint). Tokens:
+    @MUNDUS_SERVER_BIN@       ~/.local/bin/mundus-server
+    @MUNDUS_SERVER_DATA_DIR@  ~/.local/share/mundus-server
+    @MUNDUS_SERVER_LOG_DIR@   <data>/logs
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>computer.mundus.server</string>
+  <!-- Runs the binary directly: no shell wrapper, no second manual process. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>@MUNDUS_SERVER_BIN@</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- Pins the server to its own data dir, distinct from the Desktop engine. -->
+    <key>MUNDUS_DATA_DIR</key>
+    <string>@MUNDUS_SERVER_DATA_DIR@</string>
+    <key>PATH</key>
+    <string>/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <!-- Restrictive umask 0077 (63 decimal): every file the server creates is
+       owner-only, including the control lock mundus-server.lock.json. -->
+  <key>Umask</key>
+  <integer>63</integer>
+  <!-- Restart on failure only: a clean exit (mundus-server stop, launchctl
+       bootout) stays down; a crash is restarted by launchd. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>@MUNDUS_SERVER_LOG_DIR@/mundus-server.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>@MUNDUS_SERVER_LOG_DIR@/mundus-server.err.log</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

@@ -1,0 +1,16 @@
+[package]
+name = "crdt"
+version = "0.1.0"
+edition.workspace = true
+description = "Pure-Rust CRDT type adapters and Automerge document contracts for Mundus Core"
+
+[dependencies]
+automerge.workspace = true
+domain = { path = "../domain" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -37,7 +37,10 @@ fn table_group(table: &str) -> (&'static str, String) {
             "Наследие прежней версии (нечитаемое имя таблицы)",
         )
     } else if table.starts_with("ark_") {
-        ("ark_tables", "Служебные журналы и счётчики данных ARK")
+        (
+            "ark_tables",
+            "Служебные журналы и счётчики данных Mundus Core",
+        )
     } else {
         return ("table", format!("Таблица «{table}»"));
     };

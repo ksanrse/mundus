@@ -93,6 +93,17 @@ test("mac publishability consults cortex and allows the same product version (KO
   ]);
 });
 
+test("linux server publishability allows the same product version like mac (KOS-233)", async () => {
+  const fetchImpl = async () => ({ ok: true, json: async () => [{ tag_name: "v0.10.4" }] });
+  await assert.doesNotReject(() =>
+    assertVersionIsPublishable({ platform: "linux", version: "0.10.4", fetchImpl }),
+  );
+  await assert.rejects(
+    () => assertVersionIsPublishable({ platform: "linux", version: "0.10.3", fetchImpl }),
+    /must be greater than or equal to the latest published 0\.10\.4 on makekosmos\/cortex/,
+  );
+});
+
 test("mac preflight derives a BOM and skips the Windows engine check", async () => {
   const source = await readFile(path.join(import.meta.dirname, "release-preflight.mjs"), "utf8");
   assert.match(source, /if \(platform === "win"\) verifyEngineArtifact/);

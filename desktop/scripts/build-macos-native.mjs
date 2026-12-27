@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// macOS product build: Swift tray helper, then the Engine and Manager
-// with the product version baked in (release-build-env.mjs). Off macOS this
-// is a no-op — the Windows installer never ships these binaries, and a
-// Windows host has no swiftc. The desktop `build` script still invokes this
-// step so a Mac checkout produces them without a second recipe.
+// macOS product build: Swift tray helper, then the Engine, the Manager and
+// the mundus-server CLI with the product version baked in
+// (release-build-env.mjs). Off macOS this is a no-op — the Windows installer
+// never ships these binaries, and a Windows host has no swiftc. The desktop
+// `build` script still invokes this step so a Mac checkout produces them
+// without a second recipe.
 import { mkdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -69,6 +70,21 @@ cargo(
     path.join(cortexRoot, "Cargo.toml"),
     "--bin",
     "mundus-engine",
+  ],
+  desktopRoot,
+);
+// The mundus-server binary is the product CLI and ships inside Mundus.app
+// (package-macos-dmg.mjs stages it into Contents/MacOS next to the Engine),
+// so the macOS product build compiles it together with the Engine.
+cargo(
+  [
+    "build",
+    "--release",
+    "--locked",
+    "--manifest-path",
+    path.join(cortexRoot, "Cargo.toml"),
+    "--bin",
+    "mundus-server",
   ],
   desktopRoot,
 );

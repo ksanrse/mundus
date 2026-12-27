@@ -1,23 +1,29 @@
 use super::*;
 
-async fn fixture() -> (tempfile::TempDir, Arc<ArkHost>, ManagerState) {
+async fn fixture() -> (tempfile::TempDir, Arc<MundusCoreHost>, ManagerState) {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("ark.db");
-    let ark = Arc::new(ArkHost::open(db_path.to_str().unwrap()).await.unwrap());
+    let mundus_core = Arc::new(
+        MundusCoreHost::open(db_path.to_str().unwrap())
+            .await
+            .unwrap(),
+    );
     let state = ManagerState::new(dir.path().to_path_buf());
-    (dir, ark, state)
+    (dir, mundus_core, state)
 }
 
-async fn shutdown_ark(ark: Arc<ArkHost>) {
-    let ark = Arc::try_unwrap(ark).unwrap_or_else(|_| panic!("manager test released ARK handles"));
-    ark.shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
+async fn shutdown_mundus_core(mundus_core: Arc<MundusCoreHost>) {
+    let mundus_core = Arc::try_unwrap(mundus_core)
+        .unwrap_or_else(|_| panic!("manager test released Mundus Core handles"));
+    mundus_core
+        .shutdown(std::time::Instant::now() + std::time::Duration::from_secs(30))
         .await
         .unwrap();
 }
 
 #[tokio::test]
 async fn data_page_counts_core_objects() {
-    let (_dir, ark, state) = fixture().await;
+    let (_dir, mundus_core, state) = fixture().await;
     for (id, type_id, props) in [
         (
             "task-1",
@@ -45,7 +51,7 @@ async fn data_page_counts_core_objects() {
             json!({"description":null,"kind":"note","voice":null}),
         ),
     ] {
-        let result = ark
+        let result = mundus_core
             .request(
                 "objects.upsert",
                 json!({"object": {
@@ -65,7 +71,7 @@ async fn data_page_counts_core_objects() {
         assert!(result.ok, "{result:?}");
     }
 
-    let types = state.data_types(&ark).await.unwrap();
+    let types = state.data_types(&mundus_core).await.unwrap();
     let types = types.as_array().unwrap();
     let count_of = |id: &str| {
         types
@@ -78,7 +84,7 @@ async fn data_page_counts_core_objects() {
 
     for queried in ["core.task", "core.note"] {
         let list = state
-            .data_list(&ark, &json!({"type_id": queried, "limit": 50}))
+            .data_list(&mundus_core, &json!({"type_id": queried, "limit": 50}))
             .await
             .unwrap();
         let items = list["items"].as_array().unwrap();
@@ -87,10 +93,10 @@ async fn data_page_counts_core_objects() {
         assert!(items.iter().all(|item| item["type_id"] == queried));
     }
 
-    let all = state.data_list(&ark, &json!({})).await.unwrap();
+    let all = state.data_list(&mundus_core, &json!({})).await.unwrap();
     assert_eq!(all["items"].as_array().unwrap().len(), 3);
 
-    let summary = state.data_summary(&ark).await.unwrap();
+    let summary = state.data_summary(&mundus_core).await.unwrap();
     let task = summary["types"]
         .as_array()
         .unwrap()
@@ -100,15 +106,15 @@ async fn data_page_counts_core_objects() {
         .clone();
     assert_eq!(task["name"], "Задача");
     assert_eq!(task["count"], 2);
-    shutdown_ark(ark).await;
+    shutdown_mundus_core(mundus_core).await;
 }
 
 /// `search_objects` returns `{entryId, line, text}` hits, not object
 /// rows — the page used to discard all of them.
 #[tokio::test]
 async fn data_search_resolves_hits_back_to_objects() {
-    let (_dir, ark, state) = fixture().await;
-    let created = ark
+    let (_dir, mundus_core, state) = fixture().await;
+    let created = mundus_core
         .request(
             "objects.upsert",
             json!({"object": {
@@ -131,7 +137,7 @@ async fn data_search_resolves_hits_back_to_objects() {
         .unwrap();
     assert!(created.ok, "{created:?}");
     let found = state
-        .data_search(&ark, &json!({"query": "orchidee"}))
+        .data_search(&mundus_core, &json!({"query": "orchidee"}))
         .await
         .unwrap();
     let items = found["items"].as_array().unwrap();
@@ -140,10 +146,10 @@ async fn data_search_resolves_hits_back_to_objects() {
     assert_eq!(items[0]["type_id"], "core.note");
     assert!(!items[0]["excerpt"].as_str().unwrap().is_empty());
     assert!(state
-        .data_search(&ark, &json!({"query": "   "}))
+        .data_search(&mundus_core, &json!({"query": "   "}))
         .await
         .is_err());
-    shutdown_ark(ark).await;
+    shutdown_mundus_core(mundus_core).await;
 }
 
 #[test]

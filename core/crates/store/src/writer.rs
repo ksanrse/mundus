@@ -127,7 +127,7 @@ impl ObjectWrites<'_, '_> {
     }
 }
 
-/// The single SQLite connection used by ARK's production writer.
+/// The single SQLite connection used by Mundus Core's production writer.
 ///
 /// The caller owns scheduling and must ensure only one writer task runs at a
 /// time. This type owns SQLite transaction boundaries and synchronous

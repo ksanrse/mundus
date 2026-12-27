@@ -1,6 +1,6 @@
 // SQLite store для app-index.
 //
-// Отдельная база `<data_dir>/app-index.db`, НЕ ARK. См. spec.md → Architecture
+// Отдельная база `<data_dir>/app-index.db`, НЕ Mundus Core. См. spec.md → Architecture
 // decisions: app-индекс host-specific и regenerable, не синхронизируется.
 
 use crate::app_index::app::{App, AppKind, IconSource};

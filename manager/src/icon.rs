@@ -42,6 +42,23 @@ pub fn set_app_icon(choice: &str) -> &'static str {
     variant
 }
 
+/// Handles the `settings.appIcon` bridge command: persists, applies, and emits the updated state.
+pub fn handle_app_icon_command(
+    args: &serde_json::Value,
+    state: &std::sync::Mutex<serde_json::Value>,
+    context: &manager_nsh::ComponentContext,
+) {
+    let choice = args
+        .get("value")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("dynamic");
+    let variant = set_app_icon(choice);
+    if let Ok(mut guard) = state.lock() {
+        guard["settings"]["appIcon"] = serde_json::json!(variant);
+        context.emit("state", guard.clone());
+    }
+}
+
 /// Applies the persisted app icon choice on startup.
 pub fn apply_saved_app_icon() {
     let variant = saved_app_icon();
