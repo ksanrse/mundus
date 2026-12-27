@@ -1,163 +1,339 @@
 import { Text, View } from "nsh";
-import { CardRow, PillButton, StatusDot } from "../nsh-ui";
-import { Card, SectionLabel } from "../page";
-import type { PageProps } from "../commands";
-import { Page } from "../page";
-import { ConnectorStore } from "./connectors";
+import { Icon, StatusDot } from "@/nsh-ui";
+import type { ApplicationTheme, IconName } from "@/nsh-ui";
+import { Button, SettingsRow, SettingsSection, Toggle, mixHex, rowDivider } from "@/kit";
+import { Page } from "@/page";
+import type { PageProps } from "@/commands";
+import { CONNECTORS, ConnectorStore } from "@/pages/connectors";
+import { effectivePeers } from "@/devDevices";
+import { platformLook } from "@/platforms";
+
+/** A device's platform glyph on a raised square, the row's anchor. */
+function DeviceTile(props: { colors: ApplicationTheme; icon: IconName }) {
+  return (
+    <View
+      class="items-center justify-center shrink-0"
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: 9,
+        backgroundColor: mixHex(props.colors.card, props.colors.foreground, 0.08),
+      }}
+    >
+      <Icon name={props.icon} size={20} color={props.colors.foreground} />
+    </View>
+  );
+}
+
+/** One half of the pairing card, after Rex's «Install on Other Devices». */
+function PairOption(props: {
+  colors: ApplicationTheme;
+  icons: IconName[];
+  title: string;
+  description: string;
+  action: string;
+  onPress: () => void;
+}) {
+  const pillBg = mixHex(props.colors.card, props.colors.foreground, 0.08);
+  const pillHover = mixHex(props.colors.card, props.colors.foreground, 0.14);
+  return (
+    <View class="min-w-0 flex-1 items-center" style={{ paddingHorizontal: 20 }}>
+      <View class="flex-row items-center justify-center" style={{ height: 32, gap: 14 }}>
+        {props.icons.map((name) => (
+          <Icon name={name} size={props.icons.length > 1 ? 24 : 30} color={props.colors.muted} />
+        ))}
+      </View>
+      <Text
+        style={{
+          marginTop: 12,
+          color: props.colors.foreground,
+          fontSize: 13.5,
+          fontWeight: 600,
+          lineHeight: 19,
+          textAlign: "center",
+        }}
+      >
+        {props.title}
+      </Text>
+      <Text
+        style={{
+          marginTop: 3,
+          marginBottom: 14,
+          maxWidth: 220,
+          color: props.colors.muted,
+          fontSize: 12,
+          lineHeight: 17,
+          textAlign: "center",
+        }}
+      >
+        {props.description}
+      </Text>
+      <Button
+        compact
+        colors={props.colors}
+        label={props.action}
+        style={{ backgroundColor: pillBg, paddingLeft: 14, paddingRight: 14 }}
+        hoverStyle={{ backgroundColor: pillHover }}
+        onPress={props.onPress}
+      />
+    </View>
+  );
+}
 
 export function DevicesPage(props: PageProps) {
   const state = () => props.state();
-  const peers = () => state().sync.peers;
+  const peers = () => effectivePeers(state());
+  const incoming = () => state().sync.incoming;
+  const ownCode = () => state().sync.ownCode;
+
+  const pillBg = mixHex(props.colors.card, props.colors.foreground, 0.08);
+  const pillHover = mixHex(props.colors.card, props.colors.foreground, 0.14);
+  const unlinkRed = "#ef4444";
+  const unlinkBg = mixHex(props.colors.card, unlinkRed, 0.24);
+  const unlinkHover = mixHex(props.colors.card, unlinkRed, 0.36);
+  const unlinkInk = mixHex(unlinkRed, props.colors.foreground, 0.22);
+
   return (
-    <Page
-      colors={props.colors}
-      title="Девайсы"
-      hint="Другие компьютеры, подключённые к этому Mundus"
-    >
-      <View>
-        <SectionLabel colors={props.colors}>Этот компьютер</SectionLabel>
-        <Card colors={props.colors}>
-          <CardRow
-            colors={props.colors}
-            icon="monitor"
-            iconFill={props.colors.raised}
-            accent={props.colors.accent}
-            title={state().client.name}
-            subtitle={
-              state().sync.running
-                ? "Текущее устройство · синхронизация включена"
-                : "Текущее устройство"
-            }
-            right={
-              <StatusDot colors={props.colors} tone={state().sync.running ? "success" : "muted"} />
-            }
-            last
-          />
-        </Card>
-      </View>
-      <View>
-        <SectionLabel colors={props.colors}>Связанные</SectionLabel>
-        <Card colors={props.colors}>
-          {peers().length ? (
-            peers().map((device, index, list) => (
-              <CardRow
+    <Page colors={props.colors} title="Девайсы">
+      {incoming().length ? (
+        <SettingsSection colors={props.colors} title="Запросы на подключение">
+          {incoming().map((req, index) => (
+            <SettingsRow
+              key={req.id}
+              colors={props.colors}
+              first={index === 0}
+              leading={<DeviceTile colors={props.colors} icon={platformLook(req.platform).icon} />}
+              title={req.name}
+              description="Хочет подключиться к этому компьютеру"
+            >
+              <View class="flex-row items-center" style={{ gap: 8 }}>
+                <Button
+                  compact
+                  colors={props.colors}
+                  label="Отклонить"
+                  onPress={() => props.onCommand("sync.decline", { id: req.id })}
+                />
+                <Button
+                  compact
+                  colors={props.colors}
+                  primary
+                  selected
+                  label="Принять"
+                  onPress={() => props.onCommand("sync.accept", { id: req.id })}
+                />
+              </View>
+            </SettingsRow>
+          ))}
+        </SettingsSection>
+      ) : null}
+
+      {peers().length ? (
+        <SettingsSection colors={props.colors} title="Связанные устройства">
+          {peers().map((device, index) => {
+            const look = platformLook(device.platform);
+            const status = device.status === "online" ? "Онлайн" : "Не в сети";
+            return (
+              <SettingsRow
                 key={device.id}
                 colors={props.colors}
-                icon="monitor"
-                iconFill={props.colors.raised}
+                first={index === 0}
+                leading={<DeviceTile colors={props.colors} icon={look.icon} />}
                 title={device.name}
-                subtitle={device.status === "online" ? "Онлайн" : "Не в сети"}
-                last={index === list.length - 1}
-                right={
-                  <View class="flex-row items-center gap-2">
-                    <StatusDot
-                      colors={props.colors}
-                      tone={device.status === "online" ? "success" : "muted"}
-                    />
-                    <PillButton
-                      colors={props.colors}
-                      tone="danger"
-                      label="Отключить"
-                      onPress={() => props.onCommand("device.unlink", { id: device.id })}
-                    />
-                  </View>
-                }
-              />
-            ))
-          ) : (
-            <CardRow
-              colors={props.colors}
-              title="Пока никого"
-              subtitle="Подключите второе устройство, чтобы делиться задачами и заметками"
-              last
-            />
-          )}
-        </Card>
-      </View>
-      <View>
-        <Card colors={props.colors}>
-          <CardRow
-            colors={props.colors}
-            icon="plus"
-            iconFill={props.colors.raised}
-            title="Подключить устройство"
-            subtitle="Введите код, который показывает другое устройство"
-            last
-            right={
-              <PillButton
+                description={look.label ? `${look.label} · ${status}` : status}
+              >
+                <View class="flex-row items-center" style={{ gap: 10 }}>
+                  <StatusDot
+                    colors={props.colors}
+                    tone={device.status === "online" ? "success" : "muted"}
+                  />
+                  <Button
+                    compact
+                    colors={props.colors}
+                    label="Отключить"
+                    textColor={unlinkInk}
+                    style={{ backgroundColor: unlinkBg }}
+                    hoverStyle={{ backgroundColor: unlinkHover }}
+                    onPress={() => props.onCommand("device.unlink", { id: device.id })}
+                  />
+                </View>
+              </SettingsRow>
+            );
+          })}
+        </SettingsSection>
+      ) : (
+        <SettingsSection colors={props.colors}>
+          <View
+            class="items-center"
+            style={{
+              paddingTop: 30,
+              paddingBottom: 28,
+              paddingLeft: 24,
+              paddingRight: 24,
+            }}
+          >
+            <Icon name="globe" size={34} color={props.colors.muted} />
+            <Text
+              style={{
+                marginTop: 12,
+                color: props.colors.foreground,
+                fontSize: 15,
+                fontWeight: 600,
+                lineHeight: 20,
+                textAlign: "center",
+              }}
+            >
+              Нет связанных устройств
+            </Text>
+            <Text
+              style={{
+                marginTop: 4,
+                maxWidth: 340,
+                color: props.colors.muted,
+                fontSize: 12.5,
+                lineHeight: 18,
+                textAlign: "center",
+              }}
+            >
+              Подключите другое устройство по коду, чтобы синхронизировать задачи, заметки и
+              активность.
+            </Text>
+            <View style={{ marginTop: 14 }}>
+              <Button
+                compact
                 colors={props.colors}
-                tone="accent"
-                label="Подключить"
+                label="Подключить устройство…"
+                style={{ backgroundColor: pillBg, paddingLeft: 16, paddingRight: 16 }}
+                hoverStyle={{ backgroundColor: pillHover }}
                 onPress={() => props.onCommand("connect.open")}
               />
-            }
+            </View>
+          </View>
+        </SettingsSection>
+      )}
+
+      <SettingsSection colors={props.colors} title="Новое устройство">
+        <View class="flex-row" style={{ paddingTop: 24, paddingBottom: 24 }}>
+          <PairOption
+            colors={props.colors}
+            icons={["devices"]}
+            title="Подключиться"
+            description="К этому компьютеру, по его коду"
+            action={ownCode() ? "Скрыть код" : "Показать код"}
+            onPress={() => props.onCommand(ownCode() ? "pairing.hide" : "pairing.code")}
           />
-        </Card>
-      </View>
+          <View
+            style={{
+              width: 1,
+              marginTop: 4,
+              marginBottom: 4,
+              backgroundColor: rowDivider(props.colors),
+            }}
+          />
+          <PairOption
+            colors={props.colors}
+            icons={["windows", "apple", "linux"]}
+            title="Подключить по коду"
+            description="Код показывает другое устройство"
+            action="Ввести код…"
+            onPress={() => props.onCommand("connect.open")}
+          />
+        </View>
+        {ownCode() ? (
+          <SettingsRow
+            colors={props.colors}
+            leading={<Icon name="key" size={16} color={props.colors.muted} />}
+            title="Код этого компьютера"
+            description="Введите этот код на другом устройстве"
+          >
+            <View
+              style={{
+                paddingLeft: 10,
+                paddingRight: 10,
+                paddingTop: 4,
+                paddingBottom: 4,
+                borderRadius: 6,
+                backgroundColor: pillBg,
+              }}
+            >
+              <Text style={{ color: props.colors.foreground, fontSize: 12.5, fontWeight: 500 }}>
+                {ownCode()}
+              </Text>
+            </View>
+          </SettingsRow>
+        ) : null}
+      </SettingsSection>
     </Page>
   );
 }
 
 /**
- * Where Mundus gets what it knows. The one source this Engine answers for is
- * the activity it records on this machine; it has no operation for an outside
- * service, so the page names no service and offers no switch that would write
- * nowhere — it says what is there and links to it.
+ * Where Mundus gets what it knows: local activity tracking (with its live
+ * Engine toggle) and connected external services.
  */
 export function SourcesPage(props: PageProps) {
+  const state = () => props.state();
+  const activityOn = () => state().settings.telemetry;
+  const hasExternal = () =>
+    CONNECTORS.some((connector) => state().connectors?.[connector.id]?.connected === true);
+
   return (
     <Page
       colors={props.colors}
       title="Источники"
       hint="Откуда Mundus берёт данные на этом компьютере"
       footer={
-        <View
-          onPress={() => props.onCommand("route", { route: "connectors" })}
-          role="button"
-          accessibilityLabel="Перейти в магазин коннекторов"
-          hoverStyle={{ opacity: 0.9 }}
-          class="items-center justify-center rounded-[10px]"
-          style={{
-            paddingTop: 10,
-            paddingBottom: 10,
-            backgroundColor: props.colors.accent,
-            cursor: "pointer",
-          }}
-        >
-          <Text
+        hasExternal() ? (
+          <View
+            onPress={() => props.onCommand("route", { route: "connectors" })}
+            role="button"
+            accessibilityLabel="Перейти в магазин коннекторов"
+            hoverStyle={{ opacity: 0.9 }}
+            class="items-center justify-center rounded-[10px]"
             style={{
-              fontSize: 14,
-              lineHeight: 16,
-              fontWeight: "500",
-              color: props.colors.accentText,
+              paddingTop: 10,
+              paddingBottom: 10,
+              backgroundColor: props.colors.accent,
+              cursor: "pointer",
             }}
           >
-            Перейти в магазин коннекторов
-          </Text>
-        </View>
+            <Text
+              style={{
+                fontSize: 14,
+                lineHeight: 16,
+                fontWeight: "500",
+                color: props.colors.accentText,
+              }}
+            >
+              Перейти в магазин коннекторов
+            </Text>
+          </View>
+        ) : undefined
       }
     >
-      <View>
-        <SectionLabel colors={props.colors}>На этом компьютере</SectionLabel>
-        <Card colors={props.colors}>
-          <CardRow
-            colors={props.colors}
-            icon="pulse"
-            iconFill={props.colors.raised}
-            accent={props.colors.accent}
-            title="Активность"
-            subtitle="Время работы в приложениях"
-            last
-            right={
-              <PillButton
-                colors={props.colors}
-                label="Открыть"
-                onPress={() => props.onCommand("route", { route: "activity" })}
-              />
-            }
-          />
-        </Card>
-      </View>
+      <SettingsSection colors={props.colors} title="На этом компьютере">
+        <SettingsRow
+          colors={props.colors}
+          first
+          leading={<DeviceTile colors={props.colors} icon="pulse" />}
+          title="Активность"
+          description={activityOn() ? "Время работы в приложениях" : "Сбор активности выключен"}
+        >
+          <View class="flex-row items-center" style={{ gap: 10 }}>
+            <Button
+              compact
+              colors={props.colors}
+              label="Открыть"
+              onPress={() => props.onCommand("route", { route: "activity" })}
+            />
+            <Toggle
+              colors={props.colors}
+              label="Активность"
+              on={activityOn()}
+              onPress={() => props.onCommand("settings.telemetry", { value: !activityOn() })}
+            />
+          </View>
+        </SettingsRow>
+      </SettingsSection>
       {ConnectorStore(props)}
     </Page>
   );

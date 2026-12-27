@@ -7,7 +7,7 @@
 // opened. Several instances run side by side.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -276,6 +276,101 @@ async function startPages() {
   }
 }
 
+/**
+ * On macOS, Dock and Menu Bar read the process name and adaptive Liquid Glass
+ * icon (`Assets.car` + `CFBundleIconName`) from the `.app` bundle. Wrap the
+ * debug binary in `Mundus Dev.app` and compile `Mundus.icon` into its
+ * `Resources/Assets.car` when the icon source is newer.
+ */
+async function macosDevAppBinary(binaryPath, managerTarget) {
+  if (process.platform !== "darwin") return binaryPath;
+  const appBundle = path.join(managerTarget, "debug", "Mundus Dev.app");
+  const appDir = path.join(appBundle, "Contents");
+  const macosDir = path.join(appDir, "MacOS");
+  const resourcesDir = path.join(appDir, "Resources");
+  const bundledBin = path.join(macosDir, "Mundus Dev");
+  await mkdir(macosDir, { recursive: true });
+  await mkdir(resourcesDir, { recursive: true });
+  await copyFile(binaryPath, bundledBin);
+
+  const iconSource = path.join(ROOT, "desktop", "build", "macos", "Mundus.icon");
+  const assetsCar = path.join(resourcesDir, "Assets.car");
+  let hasIconCatalog = existsSync(assetsCar);
+  if (existsSync(iconSource)) {
+    const srcMtime = Math.max(
+      (await stat(path.join(iconSource, "icon.json"))).mtimeMs,
+      (await stat(path.join(iconSource, "Assets", "mundus.svg"))).mtimeMs,
+    );
+    const carMtime = hasIconCatalog ? (await stat(assetsCar)).mtimeMs : 0;
+    if (srcMtime > carMtime) {
+      const partialPlist = path.join(resourcesDir, "icon-partial.plist");
+      const compiled = spawnSync(
+        "xcrun",
+        [
+          "actool",
+          iconSource,
+          "--compile",
+          resourcesDir,
+          "--output-format",
+          "human-readable-text",
+          "--notices",
+          "--warnings",
+          "--errors",
+          "--output-partial-info-plist",
+          partialPlist,
+          "--app-icon",
+          "Mundus",
+          "--include-all-app-icons",
+          "--enable-on-demand-resources",
+          "NO",
+          "--development-region",
+          "en",
+          "--target-device",
+          "mac",
+          "--minimum-deployment-target",
+          "15.0",
+          "--platform",
+          "macosx",
+        ],
+        { cwd: ROOT, stdio: "ignore" },
+      );
+      await rm(partialPlist, { force: true });
+      hasIconCatalog = compiled.status === 0 && existsSync(assetsCar);
+    }
+  }
+
+  const iconKeys = hasIconCatalog
+    ? `  <key>CFBundleIconFile</key>
+  <string>Mundus</string>
+  <key>CFBundleIconName</key>
+  <string>Mundus</string>
+`
+    : "";
+  const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>Mundus Dev</string>
+  <key>CFBundleDisplayName</key>
+  <string>Mundus Dev</string>
+  <key>CFBundleExecutable</key>
+  <string>Mundus Dev</string>
+  <key>CFBundleIdentifier</key>
+  <string>computer.mundus.dev</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+${iconKeys}  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+`;
+  await writeFile(path.join(appDir, "Info.plist"), plist, "utf8");
+  const now = new Date();
+  await utimes(appBundle, now, now);
+  return bundledBin;
+}
+
 async function main() {
   let values;
   try {
@@ -355,7 +450,11 @@ async function main() {
   }
   // No MUNDUS_SKIP_ENGINE_BOOT: the Engine above is already answering, and the
   // Manager reuses a healthy one instead of spawning a second.
-  const manager = spawn(path.join(managerTarget, "debug", `manager${EXE}`), [], {
+  const managerBin = await macosDevAppBinary(
+    path.join(managerTarget, "debug", `manager${EXE}`),
+    managerTarget,
+  );
+  const manager = spawn(managerBin, [], {
     stdio: "inherit",
     cwd: ROOT,
     env,

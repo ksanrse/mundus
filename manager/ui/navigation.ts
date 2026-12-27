@@ -1,13 +1,10 @@
-import type { NavGroup } from "./nsh-ui";
+import type { NavGroup } from "@/nsh-ui";
 
 /**
- * Sidebar groups of the Manager. The first group answers "is my Mundus well",
- * the second where its data comes from and what that data weighs, the third the
- * machines and their data, and the last the app's own configuration.
+ * Sidebar groups of the Manager, structured after Rex: Server stands alone at
+ * the top, followed by General + Devices, and then the data/activity pages.
  */
 export const navigation: NavGroup[] = [
-  // The server on its own: whether Mundus is well is a different question
-  // from what it holds, so it sits above the first group.
   {
     id: "server",
     entries: [
@@ -17,6 +14,25 @@ export const navigation: NavGroup[] = [
         icon: "server",
         accent: "#3b82f6",
         accentTo: "#359ecb",
+      },
+    ],
+  },
+  {
+    id: "general",
+    entries: [
+      {
+        route: "settings",
+        label: "Общие",
+        icon: "gear",
+        accent: "#777777",
+        accentTo: "#777777",
+      },
+      {
+        route: "devices",
+        label: "Девайсы",
+        icon: "monitor",
+        accent: "#1784fc",
+        accentTo: "#15b8a4",
       },
     ],
   },
@@ -55,28 +71,13 @@ export const navigation: NavGroup[] = [
       },
     ],
   },
-  {
-    id: "machines",
-    entries: [
-      {
-        route: "devices",
-        label: "Девайсы",
-        icon: "monitor",
-        accent: "#1784fc",
-        accentTo: "#15b8a4",
-      },
-    ],
-  },
-  {
-    id: "config",
-    entries: [
-      {
-        route: "settings",
-        label: "Настройки",
-        icon: "gear",
-        accent: "#777777",
-        accentTo: "#777777",
-      },
-    ],
-  },
 ];
+
+/** The human-readable title of a route for the top titlebar. */
+export function routeTitle(page: string): string {
+  for (const group of navigation) {
+    const match = group.entries.find((entry) => entry.route === page);
+    if (match) return match.label;
+  }
+  return "Сервер";
+}

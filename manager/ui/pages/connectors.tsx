@@ -1,13 +1,15 @@
 import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ImageAsset } from "nsh";
-import { CardRow, Icon, PillButton } from "../nsh-ui";
-import { Card, Page, SectionLabel } from "../page";
-import { Modal, note } from "../modal";
-import type { PageProps } from "../commands";
-import { TITLEBAR_HEIGHT } from "../chrome";
-import hevyLogo from "../assets/connectors/hevy.png";
-import registry from "../../../connectors/registry.json";
+import { SettingsSection, rowDivider } from "@/kit";
+import { Icon, PillButton } from "@/nsh-ui";
+import { Card, CardRow, Page, SectionLabel } from "@/page";
+import { ConnectorSearchBar, EmptyExternalServicesCard } from "@/serviceBadges";
+import { Modal, note } from "@/modal";
+import type { PageProps } from "@/commands";
+import { TITLEBAR_HEIGHT } from "@/chrome";
+import { CONNECTOR_LOGOS } from "@/assets/connectors";
+import registry from "@connectors/registry.json";
 
 /**
  * The connector store: one card per connector of `connectors/registry.json`,
@@ -44,11 +46,8 @@ export type Connector = {
 
 export const CONNECTORS = registry.connectors as Connector[];
 
-/** The marks the registry names, bundled by a static import apiece — the
- * bundler resolves an asset at build time, not from a path in JSON. */
-const LOGOS: Record<string, ImageAsset> = {
-  "connectors/hevy/icon.png": hevyLogo,
-};
+/** Search query filtering the connector store grid. */
+export const storeSearch = signal("");
 
 /** The connector whose connect dialog is open, and the key being typed. */
 export const connectFor = signal<string | null>(null);
@@ -73,46 +72,42 @@ function connected(props: PageProps, id: string): boolean {
   return props.state().connectors?.[id]?.connected === true;
 }
 
-/** The store's section on the Sources page: only the connectors that are on,
- * no description under the name — a source is a name and its state here. */
+/** The store's section on the Sources page: enabled connectors when present,
+ * or an illustrated empty card leading into the connector store. */
 export function ConnectorStore(props: PageProps) {
   const colors = props.colors;
   const enabled = CONNECTORS.filter((connector) => connected(props, connector.id));
+  if (!enabled.length) {
+    return (
+      <EmptyExternalServicesCard
+        colors={colors}
+        onOpenStore={() => props.onCommand("route", { route: "connectors" })}
+      />
+    );
+  }
   return (
     <View>
       <SectionLabel colors={colors}>Внешние сервисы</SectionLabel>
       <Card colors={colors}>
-        {enabled.length ? (
-          enabled.map((connector, index) => (
-            <CardRow
-              key={connector.id}
-              colors={colors}
-              icon={(connector.icon ?? "plug") as never}
-              iconFill={colors.raised}
-              accent={colors.accent}
-              title={connector.name}
-              last={index === enabled.length - 1}
-              right={
-                <PillButton
-                  colors={colors}
-                  tone="neutral"
-                  label="Подключено"
-                  onPress={() => openConnector(connector.id)}
-                />
-              }
-            />
-          ))
-        ) : (
+        {enabled.map((connector, index) => (
           <CardRow
+            key={connector.id}
             colors={colors}
-            icon="globe"
+            icon={(connector.icon ?? "plug") as never}
             iconFill={colors.raised}
-            accent={colors.muted}
-            title="Пока ничего не подключено"
-            subtitle="Магазин коннекторов — кнопкой внизу"
-            last
+            accent={colors.accent}
+            title={connector.name}
+            last={index === enabled.length - 1}
+            right={
+              <PillButton
+                colors={colors}
+                tone="neutral"
+                label="Подключено"
+                onPress={() => openConnector(connector.id)}
+              />
+            }
           />
-        )}
+        ))}
       </Card>
     </View>
   );
@@ -128,7 +123,7 @@ const LOGO_SIZE = 28;
 
 /** The bundled mark of `connector`, when the registry names one. */
 function LOGO_OF(connector: Connector): ImageAsset | undefined {
-  return connector.logo ? LOGOS[connector.logo] : undefined;
+  return connector.logo ? CONNECTOR_LOGOS[connector.logo] : undefined;
 }
 
 /** An arrow glyph of the store's own: the kit has no arrows, only chevrons. */
@@ -157,112 +152,131 @@ function rows(connectors: Connector[]): Connector[][] {
   return out;
 }
 
-/** The store page: the connectors as a grid of tiles. The sidebar is slid away
- * on this route (`App.tsx`), and the page starts below the window's own chrome. */
+/** The store page: search bar at the top plus the connectors as a grid of tiles.
+ * The sidebar is slid away on this route (`App.tsx`), and the page starts below
+ * the window's own chrome. */
 export function ConnectorStorePage(props: PageProps) {
   const colors = props.colors;
   const open = (connector: Connector) => openConnector(connector.id);
+  const filtered = () => {
+    const q = storeSearch().trim().toLowerCase();
+    if (!q) return CONNECTORS;
+    return CONNECTORS.filter(
+      (c) => c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q),
+    );
+  };
   return (
-    <Page colors={colors} title="Магазин коннекторов" top={TITLEBAR_HEIGHT}>
-      <Card colors={colors}>
-        {rows(CONNECTORS).map((row, rowIndex, all) => {
-          const spans = columnSpans(row.length);
-          return (
-            <View
-              key={rowIndex}
-              class="flex-row"
-              style={{
-                height: CELL_HEIGHT,
-                borderBottomWidth: rowIndex === all.length - 1 ? 0 : 1,
-                borderColor: colors.border,
-              }}
-            >
-              {row.map((connector, cellIndex) => (
-                <View
-                  key={connector.id}
-                  class="relative flex-col items-center justify-center"
-                  role="button"
-                  accessibilityLabel={connector.name}
-                  onPress={() => open(connector)}
-                  hoverStyle={{ backgroundColor: colors.raised }}
-                  style={{
-                    flexGrow: spans[cellIndex],
-                    flexBasis: 0,
-                    gap: 6,
-                    cursor: "pointer",
-                    borderRightWidth: cellIndex === row.length - 1 ? 0 : 1,
-                    borderColor: colors.border,
-                  }}
-                >
-                  {connected(props, connector.id) ? (
-                    <View
-                      class="absolute items-center justify-center rounded-full"
-                      style={{
-                        top: 6,
-                        right: 8,
-                        paddingLeft: 8,
-                        paddingRight: 8,
-                        paddingTop: 2,
-                        paddingBottom: 2,
-                        backgroundColor: colors.success,
-                      }}
-                    >
-                      <Text
+    <Page colors={colors} title="Магазин коннекторов" top={12}>
+      <ConnectorSearchBar
+        colors={colors}
+        value={storeSearch()}
+        onChange={(next) => storeSearch.set(next)}
+      />
+      <SettingsSection colors={colors}>
+        {filtered().length ? (
+          rows(filtered()).map((row, rowIndex, all) => {
+            const spans = columnSpans(row.length);
+            return (
+              <View
+                key={rowIndex}
+                class="flex-row"
+                style={{
+                  height: CELL_HEIGHT,
+                  borderBottomWidth: rowIndex === all.length - 1 ? 0 : 1,
+                  borderColor: rowDivider(colors),
+                }}
+              >
+                {row.map((connector, cellIndex) => (
+                  <View
+                    key={connector.id}
+                    class="relative flex-col items-center justify-center"
+                    role="button"
+                    accessibilityLabel={connector.name}
+                    onPress={() => open(connector)}
+                    hoverStyle={{ backgroundColor: colors.raised }}
+                    style={{
+                      flexGrow: spans[cellIndex],
+                      flexBasis: 0,
+                      gap: 6,
+                      cursor: "pointer",
+                      borderRightWidth: cellIndex === row.length - 1 ? 0 : 1,
+                      borderColor: rowDivider(colors),
+                    }}
+                  >
+                    {connected(props, connector.id) ? (
+                      <View
+                        class="absolute items-center justify-center rounded-full"
                         style={{
-                          fontSize: 10,
-                          lineHeight: 12,
-                          fontWeight: "600",
-                          color: colors.background,
+                          top: 6,
+                          right: 8,
+                          paddingLeft: 8,
+                          paddingRight: 8,
+                          paddingTop: 2,
+                          paddingBottom: 2,
+                          backgroundColor: colors.success,
                         }}
                       >
-                        Подключено
-                      </Text>
-                    </View>
-                  ) : null}
-                  {LOGO_OF(connector) ? (
-                    <Image
-                      src={LOGO_OF(connector)}
-                      style={{ width: LOGO_SIZE, height: LOGO_SIZE, borderRadius: 6 }}
-                    />
-                  ) : (
-                    <Icon
-                      name={(connector.icon ?? "plug") as never}
-                      size={16}
-                      color={connected(props, connector.id) ? colors.accent : colors.muted}
-                    />
-                  )}
-                  <Text style={{ fontSize: 13, color: colors.foreground }}>{connector.name}</Text>
-                  {/* The tile's right end: the key when a credential is stored,
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            lineHeight: 12,
+                            fontWeight: "600",
+                            color: colors.background,
+                          }}
+                        >
+                          Подключено
+                        </Text>
+                      </View>
+                    ) : null}
+                    {LOGO_OF(connector) ? (
+                      <Image
+                        src={LOGO_OF(connector)}
+                        style={{ width: LOGO_SIZE, height: LOGO_SIZE, borderRadius: 6 }}
+                      />
+                    ) : (
+                      <Icon
+                        name={(connector.icon ?? "plug") as never}
+                        size={16}
+                        color={connected(props, connector.id) ? colors.accent : colors.muted}
+                      />
+                    )}
+                    <Text style={{ fontSize: 13, color: colors.foreground }}>{connector.name}</Text>
+                    {/* The tile's right end: the key when a credential is stored,
                       and the arrows of the data's direction. */}
-                  <View class="absolute flex-row items-center" style={{ right: 12, gap: 8 }}>
-                    {connected(props, connector.id) ? (
-                      <View accessibilityLabel="Ключ подключён">
-                        <Icon name="key" size={14} color={colors.accent} />
-                      </View>
-                    ) : null}
-                    {(connector.sync ?? []).includes("in") ? (
-                      <View accessibilityLabel="Мы принимаем данные от сервиса">
-                        <Image
-                          src={ARROW_DOWN}
-                          style={{ width: 14, height: 14, tintColor: colors.muted }}
-                        />
-                      </View>
-                    ) : null}
-                    {(connector.sync ?? []).includes("out") ? (
-                      <View accessibilityLabel="Мы отдаём сервису данные">
-                        <Image
-                          src={ARROW_UP}
-                          style={{ width: 14, height: 14, tintColor: colors.muted }}
-                        />
-                      </View>
-                    ) : null}
+                    <View class="absolute flex-row items-center" style={{ right: 12, gap: 8 }}>
+                      {connected(props, connector.id) ? (
+                        <View accessibilityLabel="Ключ подключён">
+                          <Icon name="key" size={14} color={colors.accent} />
+                        </View>
+                      ) : null}
+                      {(connector.sync ?? []).includes("in") ? (
+                        <View accessibilityLabel="Мы принимаем данные от сервиса">
+                          <Image
+                            src={ARROW_DOWN}
+                            style={{ width: 14, height: 14, tintColor: colors.muted }}
+                          />
+                        </View>
+                      ) : null}
+                      {(connector.sync ?? []).includes("out") ? (
+                        <View accessibilityLabel="Мы отдаём сервису данные">
+                          <Image
+                            src={ARROW_UP}
+                            style={{ width: 14, height: 14, tintColor: colors.muted }}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
                   </View>
-                </View>
-              ))}
-            </View>
-          );
-        })}
-      </Card>
+                ))}
+              </View>
+            );
+          })
+        ) : (
+          <View class="items-center justify-center" style={{ paddingTop: 28, paddingBottom: 28 }}>
+            <Text style={{ fontSize: 13, color: colors.muted }}>Ничего не найдено</Text>
+          </View>
+        )}
+      </SettingsSection>
     </Page>
   );
 }

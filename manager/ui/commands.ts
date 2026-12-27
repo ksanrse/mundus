@@ -1,4 +1,4 @@
-import type { ActivityPeriod, ManagerState } from "./state";
+import type { ActivityPeriod, ManagerState } from "@/state";
 
 /**
  * A press, as the pages hand it to the app: the operation's name and the few
@@ -48,7 +48,7 @@ export type CommandArgs = {
 export type Command = (name: string, args?: CommandArgs) => void;
 
 export type PageProps = {
-  colors: import("./nsh-ui").ApplicationTheme;
+  colors: import("@/nsh-ui").ApplicationTheme;
   state: () => ManagerState;
   onCommand: Command;
 };

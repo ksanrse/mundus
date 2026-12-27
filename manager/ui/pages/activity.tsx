@@ -1,11 +1,11 @@
-import { effect, signal, Text, View } from "nsh";
-import { CardRow, PillButton } from "../nsh-ui";
-import { Card, Page, Pending, SectionLabel } from "../page";
-import { ActivityChart, chartLeft } from "../ditherChart";
-import { pointOf } from "../dither";
-import type { PageProps } from "../commands";
-import type { ActivityApp, ActivityInterval, ActivityPeriod } from "../state";
-import { activityByPeriod, activityDetail, duration, isRead } from "../state";
+import { computed, signal, Text, View } from "nsh";
+import { PillButton } from "@/nsh-ui";
+import { Card, CardRow, Page, Pending, SectionLabel } from "@/page";
+import { ActivityChart, chartLeft } from "@/ditherChart";
+import { pointOf } from "@/dither";
+import type { PageProps } from "@/commands";
+import type { ActivityApp, ActivityInterval, ActivityPeriod } from "@/state";
+import { activityByPeriod, activityDetail, duration, isRead } from "@/state";
 
 /**
  * Время в приложениях. The Engine keeps usage as compact spans of one UTC day
@@ -195,6 +195,7 @@ export function ActivityPage(props: PageProps) {
    * reads all four periods as it opens, so switching shows the cached read
    * at once while a fresh one loads behind it. */
   const activity = () => activityByPeriod()[chosen()] ?? props.state().activity;
+  const activityError = computed(() => activity().error ?? "");
   const apps = () => activity().apps;
   const total = () => activity().activeMs + activity().idleMs;
   /** The spans of a month are summed before the page shows a number, so the
@@ -207,13 +208,9 @@ export function ActivityPage(props: PageProps) {
     props.onCommand("activity.load", { period, fromMs: range.fromMs, toMs: range.toMs });
   };
 
-  // The page asks for its period itself: the route table cannot guess a range,
-  // and the answer the host would send for a guessed one is the wrong month.
-  effect(() => {
-    const period = chosen();
-    const range = rangeFor(period);
-    props.onCommand("activity.load", { period, fromMs: range.fromMs, toMs: range.toMs });
-  });
+  // Defer the initial range load until after the page mounts so the native
+  // bridge command never runs inside the route-switch reactive insert.
+  queueMicrotask(() => load(chosen()));
 
   const pick = (period: ActivityPeriod) => {
     if (period === chosen()) return;
@@ -222,6 +219,7 @@ export function ActivityPage(props: PageProps) {
     expanded.set("");
     activityDetail.set(null);
     chosen.set(period);
+    load(period);
   };
 
   const toggle = (app: ActivityApp) => {
@@ -235,14 +233,14 @@ export function ActivityPage(props: PageProps) {
 
   return (
     <Page colors={props.colors} title="Активность">
-      {activity().error ? (
+      {activityError() ? (
         <Card colors={props.colors} padded>
           <View style={{ gap: 8 }}>
             <Text style={{ fontSize: 13, fontWeight: "600", color: props.colors.foreground }}>
               Активность не прочитана
             </Text>
             <Text style={{ fontSize: 12, lineHeight: 17, color: props.colors.muted }}>
-              {activity().error}
+              {activityError()}
             </Text>
             <View class="flex-row" style={{ gap: 8 }}>
               <PillButton

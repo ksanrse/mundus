@@ -102,7 +102,10 @@ test("dmgbuild settings carry the drag-to-Applications layout", async () => {
 });
 
 test("gatekeeper check uses the packaged Mundus.app bundle name", async () => {
-  const source = await readFile(path.join(import.meta.dirname, "macos-gatekeeper-check.mjs"), "utf8");
+  const source = await readFile(
+    path.join(import.meta.dirname, "macos-gatekeeper-check.mjs"),
+    "utf8",
+  );
   assert.match(source, /const APP_NAME = `\$\{PRODUCT_NAME\}\.app`;/);
   assert.doesNotMatch(source, /PRODUCT_NAME\} Manager\.app/);
 });

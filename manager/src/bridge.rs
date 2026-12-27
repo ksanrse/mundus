@@ -355,6 +355,17 @@ impl NativeComponent for ManagerBridge {
             "updates.skip" => loader.then_reload("updates", "updater.skip", json!({}), "server"),
 
             // Switches the Engine owns: ask it, then show what it says.
+            "settings.appIcon" => {
+                let variant = crate::icon::set_app_icon(
+                    args.get("value")
+                        .and_then(Value::as_str)
+                        .unwrap_or("dynamic"),
+                );
+                if let Ok(mut state) = self.state.lock() {
+                    state["settings"]["appIcon"] = json!(variant);
+                    self.context.emit("state", state.clone());
+                }
+            }
             "settings.autostart" => loader.then_reload(
                 "settings.autostart",
                 "engine.autostart.set",

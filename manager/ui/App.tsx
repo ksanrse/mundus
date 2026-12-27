@@ -1,20 +1,26 @@
 import { effect, mount, nativeComponent, signal, Text, View } from "nsh";
-import { currentWindow } from "nsh/desktop";
-import { Window as DesktopWindow } from "nsh/desktop";
-import { TextInput, cobaltFoundry, settingsMetrics } from "./nsh-ui";
-import type { ApplicationTheme, NavGroup } from "./nsh-ui";
-import { navigation } from "./navigation";
-import { currentRoute as route, back, canBack, go } from "./history";
-import { TITLEBAR_HEIGHT, drawsWindowMenu, sidebarTopInset } from "./chrome";
-import { Sidebar } from "./sidebar";
-import { sidebarWidth, slideSidebar } from "./sidebarSlide";
-import { PageBar, Sheet } from "./page";
-import { connectHost, dragBinding } from "./host";
-import { activityByPeriod, activityDetail, demoState } from "./state";
-import type { ActivityDetail, ActivityPeriod, ManagerState } from "./state";
-import { rangeFor } from "./pages/activity";
-import type { CommandArgs } from "./commands";
-import { Cancel, Confirm, Modal, note } from "./modal";
+import { TitleBar } from "nsh/base";
+import { currentWindow, Window as DesktopWindow } from "nsh/desktop";
+import { cobaltFoundry, settingsMetrics, type ApplicationTheme, type NavGroup } from "@/nsh-ui";
+import { navigation, routeTitle } from "@/navigation";
+import { currentRoute as route, back, canBack, canForward, forward, go } from "@/history";
+import { TITLEBAR_HEIGHT, drawsWindowMenu, sidebarTopInset } from "@/chrome";
+import { Sidebar } from "@/sidebar";
+import { sidebarWidth, slideSidebar } from "@/sidebarSlide";
+import { PageBar, Sheet } from "@/page";
+import { connectHost, dragBinding } from "@/host";
+import {
+  activityDetail,
+  demoState,
+  rememberActivity,
+  type ActivityDetail,
+  type ActivityPeriod,
+  type ManagerState,
+} from "@/state";
+import { rangeFor } from "@/pages/activity";
+import type { CommandArgs } from "@/commands";
+import { AppDialogs, confirmInstall, confirmStop, connectOpen, restoreId } from "@/dialogs";
+import { Cancel, Confirm, Modal, note } from "@/modal";
 import {
   lastReportRequestId,
   noteReportRequest,
@@ -22,28 +28,31 @@ import {
   ReportDialog,
   reportComposing,
   reportResult,
-} from "./report";
-import type { ReportPorts } from "./report";
-import { BackButton, burgerOpen, BurgerButton, WindowMenu } from "./windowMenu";
-import { ServerPage } from "./pages/server";
-import { PreferencesPage } from "./pages/system";
-import { ActivityPage } from "./pages/activity";
-import { checkAnswer, ConnectorDialog, ConnectorStorePage, connectFor } from "./pages/connectors";
-import { StoragePage } from "./pages/storage";
-import { DevicesPage, SourcesPage } from "./pages/network";
+  type ReportPorts,
+} from "@/report";
+import { burgerOpen, BurgerButton, WindowMenu } from "@/windowMenu";
+import { UpdateNotice } from "@/updateNotice";
+import {
+  effectiveUpdates,
+  handleDevUpdateCommand,
+  isDevBuild,
+  resetDevUpdateSim,
+  updateNoticeVisible,
+} from "@/updateModel";
+import { handleDevDeviceCommand } from "@/devDevices";
+import { ServerPage } from "@/pages/server";
+import { PreferencesPage } from "@/pages/system";
+import { ActivityPage } from "@/pages/activity";
+import { checkAnswer, ConnectorDialog, ConnectorStorePage, connectFor } from "@/pages/connectors";
+import { StoragePage } from "@/pages/storage";
+import { DevicesPage, SourcesPage } from "@/pages/network";
 
 const state = signal<ManagerState>(globalThis.__MUNDUS_MANAGER_INITIAL__ ?? demoState);
+// Kept apart from `state` so sidebar rows do not remount when unrelated state
+// (activity, storage, updates) arrives while a pointer press is in flight.
+const engineStatus = signal(state().engine.status);
 // The history owns the route: the sidebar and the Engine's `navigate` push
 // onto it, and the header's anchors walk it (`history.ts`).
-
-/// The two questions the Manager asks before doing something irreversible:
-/// stopping the Engine, and restoring a backup over the live database.
-const confirmStop = signal(false);
-const confirmInstall = signal(false);
-const restoreId = signal("");
-/// The pairing code the user types to reach another device.
-const connectOpen = signal(false);
-const connectCode = signal("");
 
 const Bridge = nativeComponent<
   { route: string },
@@ -70,6 +79,15 @@ function patch(next: Partial<ManagerState>) {
 /** Sends an Engine operation. Without a host the call goes nowhere, and the
  * pages keep their demo values so the interface still reads in `nsh dev`. */
 function dispatch(name: string, args: CommandArgs = {}) {
+  // Never read `state()` for unrelated commands: mount-time `effect()` calls
+  // `dispatch("activity.load", ...)` and reading `state()` there creates an
+  // infinite prefetch loop that remounts views mid-click.
+  if (
+    (name === "connect.code" || name === "device.unlink") &&
+    handleDevDeviceCommand(name, args, state())
+  ) {
+    return;
+  }
   try {
     session?.command(name, args);
   } catch {
@@ -82,26 +100,22 @@ const settingsToggleValue: Record<string, (pressed: boolean) => boolean | string
   updateChannel: (pressed) => (pressed ? "nightly" : "stable"),
 };
 
-/**
- * What a press means. Irreversible Engine operations ask first, and everything
- * else is a plain call.
- */
 function command(name: string, args: CommandArgs = {}) {
-  // A settings press that carries a boolean is a toggle: patch the key its
-  // name carries, then forward the call. A toggle whose stored value is not
-  // the pressed boolean declares its mapping in `settingsToggleValue`; any
-  // other toggle needs no case below. A press that carries something else —
-  // the backup-retention stepper sends a count — is not a toggle: it takes
-  // the plain dispatch path and the Engine's answer patches the state.
-  if (name.startsWith("settings.") && typeof args.value === "boolean") {
+  if (
+    name.startsWith("settings.") &&
+    (typeof args.value === "boolean" || typeof args.value === "string")
+  ) {
     const key = name.slice("settings.".length);
-    const map = settingsToggleValue[key] ?? ((pressed: boolean) => pressed);
-    patch({
-      settings: { ...state().settings, [key]: map(args.value) } as ManagerState["settings"],
-    });
+    const val =
+      typeof args.value === "boolean"
+        ? (settingsToggleValue[key]?.(args.value) ?? args.value)
+        : args.value;
+    patch({ settings: { ...state().settings, [key]: val } as ManagerState["settings"] });
+    if (key === "updateChannel") resetDevUpdateSim();
     dispatch(name, args);
     return;
   }
+  if (handleDevUpdateCommand(name, state())) return;
   switch (name) {
     case "server.stop":
       confirmStop.set(true);
@@ -120,12 +134,22 @@ function command(name: string, args: CommandArgs = {}) {
       // Прошлый ответ больше не нужен: диалог открывается пустым.
       dispatch("report.dismiss");
       return;
+    case "pairing.code":
+      if (!state().sync.running && isDevBuild(state())) {
+        patch({ sync: { ...state().sync, ownCode: "MUNDUS-DEV-4829-1904" } });
+        return;
+      }
+      dispatch(name, args);
+      return;
     case "pairing.hide":
       patch({ sync: { ...state().sync, ownCode: "" } });
       return;
-    case "route":
-      go(String(args.route));
+    case "route": {
+      const target = String(args.route);
+      if (target === "connectors" && openConnectorsWindow()) return;
+      go(target);
       return;
+    }
     default:
       dispatch(name, args);
   }
@@ -140,6 +164,44 @@ function useHiddenChrome() {
   // NSH 0.5 dropped the module-level `Window` helper: the running window's
   // attributes are set through its `WindowRef`.
   effect(() => currentWindow().set({ titleBar: { style: "hidden", height: TITLEBAR_HEIGHT } }));
+}
+
+/** Opens the Connector Store in its own sidebar-less OS window (matching
+ * Atlas's Settings window). Returns false when multi-window is unavailable
+ * (such as in headless `nsh test`), so the caller falls back to the route. */
+function openConnectorsWindow(): boolean {
+  try {
+    const win = DesktopWindow.open(
+      () => (
+        <View class="h-full w-full flex-col" style={{ backgroundColor: colors().shell }}>
+          <TitleBar style={{ height: TITLEBAR_HEIGHT, backgroundColor: colors().shell }} />
+          <View class="min-h-0 flex-1">
+            <ConnectorStorePage colors={colors()} state={() => state()} onCommand={command} />
+          </View>
+          {connectFor() ? (
+            <ConnectorDialog colors={colors()} state={() => state()} onCommand={command} />
+          ) : null}
+        </View>
+      ),
+      {
+        id: "connectors",
+        title: "Магазин коннекторов",
+        defaultSize: { width: 760, height: 580 },
+        minSize: { width: 560, height: 420 },
+        titleBar: { style: "hidden", height: TITLEBAR_HEIGHT },
+        closeOnEscape: true,
+        restoreBounds: true,
+      },
+    );
+    setTimeout(() => {
+      win.set({
+        titleBar: { style: "hidden", height: TITLEBAR_HEIGHT, controlsOffset: { x: 18, y: 18 } },
+      });
+    }, 50);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function renderPage(page: string) {
@@ -167,7 +229,7 @@ function renderPage(page: string) {
  * row is a page the Manager was built around.
  */
 function sidebarGroups(): NavGroup[] {
-  const status = state().engine.status;
+  const status = engineStatus();
   const caption =
     status === "running"
       ? "Работает"
@@ -290,14 +352,18 @@ function App() {
           // again.
           const before = state().engine.status;
           state.set(next);
+          if (engineStatus() !== next.engine.status) engineStatus.set(next.engine.status);
           reportResult.set(next.report ?? null);
           checkAnswer.set(next.connectors?.check ?? null);
-          activityByPeriod.set({ ...activityByPeriod(), [next.activity.period]: next.activity });
+          rememberActivity(next.activity);
           if (before !== "running" && next.engine.status === "running") {
             dispatch("route.reload");
           }
         }}
-        onNavigate={(event: { route: string }) => go(event.route)}
+        onNavigate={(event: { route: string }) => {
+          if (event.route === "connectors" && openConnectorsWindow()) return;
+          go(event.route);
+        }}
         onActivity={(event: ActivityDetail) => activityDetail.set(event)}
       />
 
@@ -313,56 +379,62 @@ function App() {
             // layouts do: the content is clipped, and the column's width walks
             // to zero frame by frame (`sidebarSlide.ts`).
             width: sidebarWidth(),
-            backgroundColor: colors().shell,
+            backgroundColor: colors().background,
           }}
-          {...dragBinding()}
         >
           <View class="absolute inset-0" {...dragBinding()} />
           <Sidebar
             colors={colors()}
             groups={sidebarGroups()}
             current={route()}
-            updates={state().updates}
             topInset={sidebarTopInset()}
             onNavigate={(next) => go(next)}
-            onCommand={command}
           />
         </View>
-        {/* The band the window's title row lives in, then the sheet: Atlas rounds
-            its page off from the shell the same way, and Mundus keeps the bar
-            always open instead of hiding it behind a burger. */}
+        {/* The sheet carries its own titlebar (history pill + active section
+            title) above the scrolling page, matching Atlas's Settings layout. */}
         <View class="relative min-h-0 min-w-0 flex-1">
-          <Sheet colors={colors()}>{renderPage(route())}</Sheet>
-          <PageBar />
+          <Sheet colors={colors()}>
+            <PageBar
+              colors={colors()}
+              title={routeTitle(route())}
+              leftInset={route() === "connectors" ? (drawsWindowMenu() ? 36 : 74) : 0}
+              canBack={canBack()}
+              canForward={canForward()}
+              onBack={() => (canBack() ? back() : go("sources"))}
+              onForward={forward}
+            />
+            <View class="min-h-0 flex-1">{renderPage(route())}</View>
+          </Sheet>
         </View>
       </View>
 
-      {/* The window's own chrome, drawn over the shell, so it stays put when the
-          sidebar goes: the burger where the platform gives the window no menu
-          bar of its own, and on the store the way back. */}
-      <View
-        class="absolute flex-row items-center"
-        style={{
-          left: 16,
-          top: sidebarTopInset(),
-          height: TITLEBAR_HEIGHT,
-          gap: 6,
-          zIndex: 20,
-        }}
-      >
-        {drawsWindowMenu() ? <BurgerButton colors={colors()} /> : null}
-        {route() === "connectors" ? (
-          <BackButton colors={colors()} onPress={() => (canBack() ? back() : go("sources"))} />
-        ) : null}
-      </View>
+      {/* The window's own burger menu on platforms without a system menu bar. */}
+      {drawsWindowMenu() ? (
+        <View
+          class="absolute flex-row items-center"
+          style={{
+            left: 16,
+            top: sidebarTopInset(),
+            height: TITLEBAR_HEIGHT,
+            gap: 6,
+            zIndex: 20,
+          }}
+        >
+          <BurgerButton colors={colors()} />
+        </View>
+      ) : null}
 
       <PairingModal colors={colors()} />
+      {updateNoticeVisible(effectiveUpdates(state())) ? (
+        <UpdateNotice
+          colors={colors()}
+          updates={() => effectiveUpdates(state())}
+          onCommand={command}
+        />
+      ) : null}
 
       {reportComposing() ? <ReportDialog colors={colors()} ports={reportPorts} /> : null}
-      {/* The connect dialog lives here, not on its page: a modal drawn inside
-          the sheet is centered on the sheet and dims only it. A component,
-          not a call: its body reads the key and check signals, and a plain call
-          would freeze them at the App's last render. */}
       {connectFor() ? (
         <ConnectorDialog colors={colors()} state={() => state()} onCommand={command} />
       ) : null}
@@ -370,121 +442,7 @@ function App() {
         <WindowMenu colors={colors()} onCommand={command} />
       ) : null}
 
-      {confirmStop() ? (
-        <Modal
-          title="Остановить Mundus?"
-          colors={colors()}
-          onDismiss={() => confirmStop.set(false)}
-          footer={
-            <>
-              <Cancel colors={colors()} onPress={() => confirmStop.set(false)} />
-              <Confirm
-                colors={colors()}
-                tone="danger"
-                label="Остановить"
-                onPress={() => {
-                  confirmStop.set(false);
-                  dispatch("server.stop");
-                }}
-              />
-            </>
-          }
-        >
-          {note(
-            colors(),
-            "Atlas потеряет связь с этим компьютером до следующего запуска. Данные останутся на месте.",
-          )}
-        </Modal>
-      ) : null}
-
-      {confirmInstall() ? (
-        <Modal
-          title="Установить обновление?"
-          colors={colors()}
-          onDismiss={() => confirmInstall.set(false)}
-          footer={
-            <>
-              <Cancel colors={colors()} onPress={() => confirmInstall.set(false)} />
-              <Confirm
-                colors={colors()}
-                label="Установить"
-                onPress={() => {
-                  confirmInstall.set(false);
-                  dispatch("updates.install");
-                }}
-              />
-            </>
-          }
-        >
-          {note(
-            colors(),
-            "Mundus закроется, поставит новую версию и запустится снова. Это займёт около минуты.",
-          )}
-        </Modal>
-      ) : null}
-
-      {restoreId() ? (
-        <Modal
-          title="Восстановить копию?"
-          colors={colors()}
-          onDismiss={() => restoreId.set("")}
-          footer={
-            <>
-              <Cancel colors={colors()} onPress={() => restoreId.set("")} />
-              <Confirm
-                colors={colors()}
-                tone="danger"
-                label="Восстановить"
-                onPress={() => {
-                  const id = restoreId();
-                  restoreId.set("");
-                  dispatch("backups.restore", { id });
-                }}
-              />
-            </>
-          }
-        >
-          {note(
-            colors(),
-            `База заменится копией ${restoreId()}. Всё, что записано после неё, пропадёт.`,
-          )}
-        </Modal>
-      ) : null}
-
-      {connectOpen() ? (
-        <Modal
-          title="Подключить устройство"
-          colors={colors()}
-          onDismiss={() => connectOpen.set(false)}
-          footer={
-            <>
-              <Cancel colors={colors()} onPress={() => connectOpen.set(false)} />
-              <Confirm
-                colors={colors()}
-                label="Подключить"
-                onPress={() => {
-                  const code = connectCode();
-                  connectOpen.set(false);
-                  connectCode.set("");
-                  dispatch("connect.code", { value: code });
-                }}
-              />
-            </>
-          }
-        >
-          {note(
-            colors(),
-            "Откройте Mundus на другом устройстве, покажите там код и введите его здесь.",
-          )}
-          <TextInput
-            colors={colors()}
-            value={connectCode()}
-            placeholder="Код подключения"
-            accessibilityLabel="Код подключения"
-            onChange={(value) => connectCode.set(value)}
-          />
-        </Modal>
-      ) : null}
+      <AppDialogs colors={colors()} dev={isDevBuild(state())} onDispatch={dispatch} />
     </View>
   );
 }

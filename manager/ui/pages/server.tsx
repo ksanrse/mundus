@@ -1,107 +1,115 @@
-import { Text } from "nsh";
-import type { PageProps } from "../commands";
-import { Page } from "../page";
-import { Button, SettingsRow, SettingsSection, Toggle } from "../kit";
-import { Icon } from "../nsh-ui";
-import type { IconName } from "../nsh-ui";
-import { productVersion, statusLabel } from "../state";
+import { Text, View } from "nsh";
+import type { PageProps } from "@/commands";
+import { Page } from "@/page";
+import { Button, SettingsRow, SettingsSection, Toggle, mixHex } from "@/kit";
+import { Icon } from "@/nsh-ui";
+import type { IconName } from "@/nsh-ui";
+import { effectivePeers } from "@/devDevices";
+import { statusLabel } from "@/state";
+import { MundusServerBadge } from "@/appIconPicker";
 
-// Ink for the filled stop button: a light pink that stays readable on every
-// palette's danger fill, which all sit in the mid-dark red range. A theme token
-// would need a full reformat of types.ts, so it lives here until one is wanted.
-const STOP_LABEL_INK = "#f9e4e1";
-
-/** The page of the reference: what the Engine is doing right now. */
+/** The Server screen: Engine lifecycle, runtime settings, sync summary link
+ * to Devices, and engine diagnostics. Device pairing itself lives on Devices. */
 export function ServerPage(props: PageProps) {
   const state = () => props.state();
-  const code = state().sync.ownCode;
   const engineRunning = () => state().engine.status === "running";
   const engineBusy = () =>
     state().engine.status === "starting" || state().engine.status === "stopping";
   const lead = (name: IconName) => <Icon name={name} size={16} color={props.colors.muted} />;
+
+  // Rex's soft danger pill for "Stop Server...": muted red wash on the card
+  // surface with light coral ink rather than a harsh solid red block.
+  const stopBg = mixHex(props.colors.card, props.colors.danger, 0.22);
+  const stopHover = mixHex(props.colors.card, props.colors.danger, 0.32);
+  const stopInk = mixHex(props.colors.danger, "#ffffff", 0.38);
+
+  const syncSummary = () => {
+    const count = effectivePeers(state()).length;
+    const syncText = state().sync.running ? "Синхронизация включена" : "Синхронизация выключена";
+    const peersText = count ? `${count} в списке` : "Пока ни одного";
+    return `${syncText} · ${peersText}`;
+  };
+
+  const toggle = (
+    label: string,
+    value: boolean,
+    command: string,
+    description?: string,
+    first?: boolean,
+  ) => (
+    <SettingsRow colors={props.colors} title={label} description={description} first={first}>
+      <Toggle
+        colors={props.colors}
+        label={label}
+        on={value}
+        onPress={() => props.onCommand(command, { value: !value })}
+      />
+    </SettingsRow>
+  );
+
   return (
-    <Page colors={props.colors} title="Сервер" hint="Движок Mundus и подключение к нему">
+    <Page colors={props.colors} title="Сервер">
       <SettingsSection colors={props.colors}>
-        <SettingsRow
-          colors={props.colors}
-          first
-          title={productVersion(state()) ? `Mundus ${productVersion(state())}` : "Mundus"}
-          description={
-            productVersion(state())
-              ? `${statusLabel(state().engine.status)} · канал ${state().engine.channel}`
-              : statusLabel(state().engine.status)
-          }
+        <View
+          class="flex-row items-center"
+          style={{
+            paddingLeft: 14,
+            paddingRight: 14,
+            paddingTop: 12,
+            paddingBottom: 12,
+            gap: 12,
+          }}
         >
+          <MundusServerBadge size={40} />
+          <View class="min-w-0 flex-1" style={{ gap: 2 }}>
+            <Text style={{ color: props.colors.foreground, fontSize: 13, fontWeight: 600 }}>
+              Mundus Server
+            </Text>
+            <Text style={{ color: props.colors.muted, fontSize: 12 }}>
+              {statusLabel(state().engine.status)}
+            </Text>
+          </View>
           <Button
+            compact
             colors={props.colors}
             primary
+            disabled={engineBusy()}
             selected={!engineRunning()}
             label={engineRunning() ? "Остановить" : "Запустить"}
             onPress={() => props.onCommand(engineRunning() ? "server.stop" : "server.start")}
-            textColor={engineRunning() ? STOP_LABEL_INK : undefined}
-            style={
-              engineRunning()
-                ? { backgroundColor: props.colors.danger, borderColor: props.colors.danger }
-                : undefined
-            }
+            textColor={engineRunning() ? stopInk : undefined}
+            hoverStyle={engineRunning() ? { backgroundColor: stopHover } : undefined}
+            style={engineRunning() ? { backgroundColor: stopBg } : undefined}
           />
-        </SettingsRow>
-        <SettingsRow colors={props.colors} title="Запуск при входе">
-          <Toggle
-            colors={props.colors}
-            label="Запуск при входе"
-            on={state().settings.autostart}
-            onPress={() =>
-              props.onCommand("settings.autostart", { value: !state().settings.autostart })
-            }
-          />
-        </SettingsRow>
+        </View>
       </SettingsSection>
 
-      <SettingsSection colors={props.colors} title="Коннектор">
+      <SettingsSection colors={props.colors} title="Движок">
+        {toggle(
+          "Запуск при входе",
+          state().settings.autostart,
+          "settings.autostart",
+          "Движок стартует сам при входе, без Manager",
+          true,
+        )}
+        {toggle(
+          "Отчёты о сбоях",
+          state().settings.autoCrashReport,
+          "settings.autoCrashReport",
+          "Автоматическая отправка при падении Engine",
+        )}
+      </SettingsSection>
+
+      <SettingsSection colors={props.colors} title="Синхронизация">
         <SettingsRow
           colors={props.colors}
           first
-          leading={lead("globe")}
-          title="Подключить другие устройства"
-          description={state().sync.running ? "Синхронизация включена" : "Синхронизация выключена"}
-        >
-          <Button
-            colors={props.colors}
-            primary
-            selected
-            label="Подключить"
-            onPress={() => props.onCommand("connect.open")}
-          />
-        </SettingsRow>
-        <SettingsRow
-          colors={props.colors}
-          leading={lead("key")}
-          title="Код этого компьютера"
-          description={
-            code ? "Введите его на другом устройстве" : "Покажите код тому, кого подключаете"
-          }
-        >
-          <Button
-            colors={props.colors}
-            label={code ? "Скрыть" : "Показать"}
-            onPress={() => props.onCommand(code ? "pairing.hide" : "pairing.code")}
-          />
-        </SettingsRow>
-        {code ? (
-          <SettingsRow colors={props.colors} flush title="Код">
-            <Text style={{ fontSize: 12, color: props.colors.muted }}>{code}</Text>
-          </SettingsRow>
-        ) : null}
-        <SettingsRow
-          colors={props.colors}
           leading={lead("monitor")}
-          title="Девайсов подключено"
-          description={
-            state().sync.peers.length ? `${state().sync.peers.length} в списке` : "Пока ни одного"
-          }
+          title="Связанные устройства"
+          description={syncSummary()}
         >
           <Button
+            compact
             colors={props.colors}
             label="Открыть"
             onPress={() => props.onCommand("route", { route: "devices" })}
@@ -109,12 +117,14 @@ export function ServerPage(props: PageProps) {
         </SettingsRow>
       </SettingsSection>
 
-      <SettingsSection colors={props.colors} title="Компьютер">
-        <SettingsRow colors={props.colors} first title="Имя">
-          <Text style={{ fontSize: 13, color: props.colors.foreground }}>
-            {state().client.name}
-          </Text>
-        </SettingsRow>
+      <SettingsSection colors={props.colors} title="Диагностика">
+        <SettingsRow
+          colors={props.colors}
+          first
+          title="Сообщить об ошибке"
+          description="Приложит логи движка за выбранное время и заведёт тикет"
+          onPress={() => props.onCommand("report.open", {})}
+        />
       </SettingsSection>
     </Page>
   );

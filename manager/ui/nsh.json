@@ -3,5 +3,17 @@
   "id": "computer.mundus.app",
   "version": "0.1.0",
   "build": 1,
-  "theme": "./theme.json"
+  "capabilities": {
+    "application": true,
+    "clipboard": true,
+    "openUrl": true,
+    "windows": { "max": 2 }
+  },
+  "theme": "./theme.json",
+  "resolve": {
+    "alias": {
+      "@": "./",
+      "@connectors": "../../connectors/"
+    }
+  }
 }

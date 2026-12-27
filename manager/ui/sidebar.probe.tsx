@@ -1,23 +1,23 @@
 import { mount, signal, Text, View } from "nsh";
-import { Sidebar } from "./sidebar";
-import { demoState } from "./state";
-import type { ManagerState } from "./state";
-import { cobaltFoundry } from "./nsh-ui";
-import { navigation } from "./navigation";
+import { Sidebar } from "@/sidebar";
+import { UpdateNotice } from "@/updateNotice";
+import { updateNoticeVisible } from "@/updateModel";
+import { demoState } from "@/state";
+import type { ManagerState } from "@/state";
+import { cobaltFoundry } from "@/nsh-ui";
+import { navigation } from "@/navigation";
 
 const state = signal<ManagerState>(demoState);
 
 function Probe() {
   return (
-    <View class="h-full w-full flex-row" style={{ backgroundColor: cobaltFoundry.shell }}>
+    <View class="relative h-full w-full flex-row" style={{ backgroundColor: cobaltFoundry.shell }}>
       <Sidebar
         colors={cobaltFoundry}
         groups={navigation}
         current="server"
-        updates={state().updates}
         topInset={40}
         onNavigate={() => {}}
-        onCommand={() => {}}
       />
       <View class="flex-1 flex-col" style={{ gap: 8, padding: 16 }}>
         <Text>{`direct: ${state().updates.state} ${state().updates.percent}`}</Text>
@@ -51,6 +51,9 @@ function Probe() {
           <Text>probe-downloaded</Text>
         </View>
       </View>
+      {updateNoticeVisible(state().updates) ? (
+        <UpdateNotice colors={cobaltFoundry} updates={() => state().updates} onCommand={() => {}} />
+      ) : null}
     </View>
   );
 }

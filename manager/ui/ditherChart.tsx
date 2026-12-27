@@ -13,9 +13,9 @@
 // not hovered. The area is «всё время»: the running total of the period's
 // columns, drawn as a mountain with `trend`'s stepped tones below its ridge.
 import { Image, signal, View } from "nsh";
-import { CELL, faint, inked, pointOf } from "./dither";
-import type { Frame } from "./dither";
-import type { ActivityBucket, ActivityPeriod } from "./state";
+import { CELL, faint, inked, pointOf } from "@/dither";
+import type { Frame } from "@/dither";
+import type { ActivityBucket, ActivityPeriod } from "@/state";
 
 /** `charts.rs`'s bar shading: solid-ish at the top, fading to the floor. */
 const BAR_LEVEL = 0.75;
@@ -345,7 +345,7 @@ export function ActivityChart(props: {
  * around the chart reports moves the chart itself never sees. */
 export function chartLeft(point: { x: number; y: number }): boolean {
   const frame = chartFrame();
-  if (!frame || hovered() < 0) return false;
+  if (!frame?.origin || !frame?.size || hovered() < 0) return false;
   const inside =
     point.x >= frame.origin.x &&
     point.x <= frame.origin.x + frame.size.width &&

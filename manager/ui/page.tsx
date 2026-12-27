@@ -1,18 +1,21 @@
-import { Scroll, Text, View } from "nsh";
-import { settingsMetrics as M, SkeletonCard } from "./nsh-ui";
-import type { ApplicationTheme } from "./nsh-ui";
+import { Image, Scroll, Text, View } from "nsh";
+import { CardRow as BaseCardRow, settingsMetrics as M, SkeletonCard } from "@/nsh-ui";
+import type { ApplicationTheme } from "@/nsh-ui";
 import {
-  CARD_GAP,
   CARD_PADDING_X,
-  CARD_RADIUS,
-  LABEL_GAP,
+  PAGE_BODY_TOP,
   PAGE_GUTTER,
-  PAGE_TOP,
   SECTION_GAP,
   captionStrip,
   headerHeight,
-} from "./chrome";
-import { dragBinding } from "./host";
+} from "@/chrome";
+import { dragBinding } from "@/host";
+import { mixHex, rowDivider } from "@/kit";
+
+const ARROW_LEFT_GLYPH =
+  "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M14.5%2018L8.5%2012L14.5%206%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
+const ARROW_RIGHT_GLYPH =
+  "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M9.5%206L15.5%2012L9.5%2018%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 
 /**
  * A page's body while its data has not arrived: skeleton cards instead of the
@@ -39,56 +42,116 @@ export function Pending(props: {
 }
 
 /**
- * The band over the sheet: an empty row the window is dragged by, floating over
- * the sheet's top edge the way Atlas keeps its bar over a page without tabs.
- * Nothing of the pages lives here — no back and forward buttons, the sidebar
- * owns the route — and it stops where the caption buttons start, so a press on
- * one of them is never a titlebar press.
+ * The sheet's top titlebar, modeled after Atlas's standalone Settings header:
+ * a draggable band carrying the back/forward history pill and the active
+ * section title. Stops short of the Windows caption buttons so presses there
+ * never turn into a window drag.
  */
-export function PageBar() {
+export function PageBar(props: {
+  colors: ApplicationTheme;
+  title: string;
+  leftInset?: number;
+  canBack: boolean;
+  canForward: boolean;
+  onBack: () => void;
+  onForward: () => void;
+}) {
+  const ink = (amount: number) => mixHex(props.colors.background, props.colors.foreground, amount);
   return (
     <View
-      class="absolute left-0 right-0 top-0 flex-row items-center"
+      class="flex-row items-center"
       style={{
         height: headerHeight(),
-        marginRight: captionStrip(),
+        flexShrink: 0,
+        paddingLeft: (props.leftInset ?? 0) + PAGE_GUTTER,
+        paddingRight: PAGE_GUTTER + captionStrip(),
+        gap: 12,
       }}
       {...dragBinding()}
-    />
+    >
+      <View
+        desktop={{ windowDrag: false }}
+        class="flex-row items-center"
+        style={{
+          height: 28,
+          borderRadius: 999,
+          backgroundColor: ink(0.06),
+          borderWidth: 1,
+          borderColor: props.colors.border,
+          paddingHorizontal: 2,
+        }}
+      >
+        <View
+          role="button"
+          accessibilityLabel="Назад"
+          accessibilityState={{ disabled: !props.canBack }}
+          onPress={props.canBack ? () => props.onBack() : undefined}
+          class="items-center justify-center"
+          hoverStyle={props.canBack ? { backgroundColor: ink(0.08) } : undefined}
+          style={{
+            width: 26,
+            height: 24,
+            borderRadius: 999,
+            cursor: props.canBack ? "pointer" : "default",
+            opacity: props.canBack ? 1 : 0.35,
+          }}
+        >
+          <Image
+            src={ARROW_LEFT_GLYPH}
+            style={{ width: 13, height: 13, tintColor: props.colors.foreground }}
+          />
+        </View>
+        <View style={{ width: 1, height: 14, backgroundColor: props.colors.border }} />
+        <View
+          role="button"
+          accessibilityLabel="Вперёд"
+          accessibilityState={{ disabled: !props.canForward }}
+          onPress={props.canForward ? () => props.onForward() : undefined}
+          class="items-center justify-center"
+          hoverStyle={props.canForward ? { backgroundColor: ink(0.08) } : undefined}
+          style={{
+            width: 26,
+            height: 24,
+            borderRadius: 999,
+            cursor: props.canForward ? "pointer" : "default",
+            opacity: props.canForward ? 1 : 0.35,
+          }}
+        >
+          <Image
+            src={ARROW_RIGHT_GLYPH}
+            style={{ width: 13, height: 13, tintColor: props.colors.foreground }}
+          />
+        </View>
+      </View>
+      <Text
+        style={{
+          color: props.colors.foreground,
+          fontWeight: 600,
+          fontSize: 14,
+        }}
+      >
+        {props.title}
+      </Text>
+    </View>
   );
 }
 
 /**
- * The sheet the page lies on: rounded off from the sidebar and the window's
- * edges, with a hairline border, so the shell's tone shows in the gap around it.
- * Atlas's own shape, carried by every page of the Manager.
+ * The right-hand page pane, separated from the sidebar by a single vertical
+ * hairline divider (no floating rounded chrome frame).
  */
 export function Sheet(props: { colors: ApplicationTheme; children: any }) {
   return (
     <View
-      class="relative min-h-0 min-w-0 flex-1"
+      class="relative min-h-0 min-w-0 flex-1 flex-col"
       style={{
-        marginLeft: CARD_GAP,
-        marginTop: CARD_GAP,
-        marginRight: CARD_GAP,
-        marginBottom: CARD_GAP,
-        borderRadius: CARD_RADIUS,
-        borderWidth: 1,
-        borderColor: props.colors.border,
-        backgroundColor: props.colors.background,
+        borderLeftWidth: 1,
+        borderColor: rowDivider(props.colors),
+        backgroundColor: props.colors.shell,
         overflow: "hidden",
       }}
     >
       {props.children}
-      {/* Keep the caption area opaque. The fade ends before the resting heading. */}
-      <View
-        class="absolute left-0 right-0 top-0"
-        style={{
-          height: PAGE_TOP,
-          pointerEvents: "none",
-          backgroundImage: `linear-gradient(180deg, ${props.colors.background} 0%, ${props.colors.background} 80%, ${props.colors.background}00 100%)`,
-        }}
-      />
     </View>
   );
 }
@@ -99,56 +162,31 @@ export function Page(props: {
   hint?: string;
   actions?: any;
   footer?: any;
-  /** The air above the heading; a page under the window's own chrome asks for
-   * more than `PAGE_TOP`, which is what the sheet's band already leaves. */
+  /** Optional extra air above the first card. */
   top?: number;
   children: any;
 }) {
   return (
-    <View class="min-h-0 flex-1 flex-col" style={{ backgroundColor: props.colors.background }}>
+    <View class="min-h-0 flex-1 flex-col" style={{ backgroundColor: props.colors.shell }}>
       <Scroll
         scrollbar={false}
         class="min-h-0 flex-1"
-        style={{ backgroundColor: props.colors.background }}
+        style={{ backgroundColor: props.colors.shell }}
       >
         <View
           class="w-full"
           style={{
             paddingLeft: PAGE_GUTTER,
             paddingRight: PAGE_GUTTER,
-            paddingTop: props.top ?? PAGE_TOP,
+            paddingTop: props.top ?? PAGE_BODY_TOP,
             paddingBottom: M.pageBottom,
           }}
         >
-          <View class="flex-row items-center" style={{ marginBottom: LABEL_GAP * 2, gap: 12 }}>
-            <View class="min-w-0 flex-col" style={{ gap: 4 }}>
-              {props.title ? (
-                <Text
-                  style={{
-                    fontSize: 24,
-                    lineHeight: 30,
-                    fontWeight: "700",
-                    color: props.colors.foreground,
-                  }}
-                >
-                  {props.title}
-                </Text>
-              ) : null}
-              {props.hint ? (
-                <Text
-                  style={{
-                    fontSize: 13,
-                    lineHeight: 19,
-                    color: props.colors.muted,
-                  }}
-                >
-                  {props.hint}
-                </Text>
-              ) : null}
+          {props.actions ? (
+            <View class="flex-row items-center justify-end" style={{ marginBottom: 14, gap: 12 }}>
+              {props.actions}
             </View>
-            <View class="flex-1" />
-            {props.actions ?? null}
-          </View>
+          ) : null}
           <View style={{ gap: SECTION_GAP }}>{props.children}</View>
         </View>
       </Scroll>
@@ -192,14 +230,18 @@ export function SectionLabel(props: { children: string; colors: ApplicationTheme
 export function Card(props: { colors: ApplicationTheme; children?: any; padded?: boolean }) {
   return (
     <View
-      class="rounded-xl border overflow-hidden"
+      class="rounded-xl overflow-hidden"
       style={{
         backgroundColor: props.colors.card,
-        borderColor: props.colors.border,
         padding: props.padded ? 12 : 0,
       }}
     >
       {props.children}
     </View>
   );
+}
+
+/** `CardRow` from `nsh-ui` with the softer `rowDivider` between rows. */
+export function CardRow(props: Parameters<typeof BaseCardRow>[0]) {
+  return <BaseCardRow {...props} colors={{ ...props.colors, border: rowDivider(props.colors) }} />;
 }

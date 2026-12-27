@@ -1,7 +1,7 @@
 import { mount, View } from "nsh";
-import { cobaltFoundry } from "../nsh-ui";
-import { demoState } from "../state";
-import { ActivityPage } from "../pages/activity";
+import { cobaltFoundry } from "@/nsh-ui";
+import { demoState } from "@/state";
+import { ActivityPage } from "@/pages/activity";
 
 const state = { ...demoState };
 

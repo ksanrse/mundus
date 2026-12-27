@@ -63,8 +63,12 @@ export function captionStrip(): number {
 export const MAC_LIGHTS_LEFT = 20;
 export const MAC_LIGHTS_TOP = 18;
 
-/** Below the lights: the three buttons, then air, so the two bands read apart. */
-const MAC_LIGHTS_INSET = MAC_LIGHTS_TOP + 12 + 18;
+/** Top breathing room above a page's first card, shared with the sidebar so
+ * the first sidebar row («Сервер») and the top card («Mundus Server») align. */
+export const PAGE_BODY_TOP = 10;
+
+/** Below the lights: aligns the first sidebar row with the page's top card. */
+const MAC_LIGHTS_INSET = MAC_LIGHTS_TOP + 30 + PAGE_BODY_TOP;
 
 /**
  * The page header's height. macOS puts the traffic lights a shade lower than

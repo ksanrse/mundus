@@ -1,5 +1,5 @@
 import { test } from "nsh/test";
-import { demoState, isRead } from "./state";
+import { demoState, isRead } from "@/state";
 
 /**
  * A page whose data has not arrived must not read as an empty page. These are

@@ -8,6 +8,40 @@
 /// Window title, About heading and the packaged binary's description.
 pub const PRODUCT_NAME: &str = "Mundus";
 
+/// True when running an unpackaged or debug binary (local dev / demo).
+pub fn is_dev_run() -> bool {
+    if cfg!(debug_assertions) {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        !is_macos_app_bundle()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// True when the current executable lives inside a macOS `.app` bundle.
+#[cfg(target_os = "macos")]
+pub fn is_macos_app_bundle() -> bool {
+    std::env::current_exe()
+        .ok()
+        .map(|path| path.to_string_lossy().contains(".app/Contents/MacOS/"))
+        .unwrap_or(false)
+}
+
+/// Display name used for the window title and menu bar: `Mundus Dev` in local
+/// development, `Mundus` in packaged releases.
+pub fn app_name() -> &'static str {
+    if is_dev_run() {
+        "Mundus Dev"
+    } else {
+        PRODUCT_NAME
+    }
+}
+
 /// The window's title: the product's name, unless the run names its own.
 ///
 /// A demo instance and a soak run both set `MUNDUS_WINDOW_TITLE`. The
@@ -25,7 +59,7 @@ pub fn window_title() -> String {
             }
         }
     }
-    PRODUCT_NAME.to_owned()
+    app_name().to_owned()
 }
 
 /// Identity the pages and the platform use (nsh.json carries the same id).

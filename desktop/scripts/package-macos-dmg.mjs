@@ -105,6 +105,48 @@ function buildIcns(appContents, workDir) {
   mkdirSync(resources, { recursive: true });
   run("iconutil", ["-c", "icns", iconset, "-o", path.join(resources, "mundus.icns")]);
   rmSync(iconset, { recursive: true, force: true });
+  buildAdaptiveIcon(resources, workDir);
+}
+
+/**
+ * Compile `desktop/build/macos/Mundus.icon` (Apple Icon Composer bundle) into
+ * `Contents/Resources/Assets.car` when `actool` is available, so macOS 26+
+ * renders the adaptive Liquid Glass icon (Light / Dark / Tinted / Clear) while
+ * `mundus.icns` stays as fallback for older macOS releases.
+ */
+function buildAdaptiveIcon(resources, workDir) {
+  const iconBundle = path.join(desktopRoot, "build", "macos", "Mundus.icon");
+  if (!existsSync(iconBundle)) return;
+  const probe = spawnSync("xcrun", ["--find", "actool"], { encoding: "utf8" });
+  if (probe.status !== 0) return;
+  const partialPlist = path.join(workDir, "icon-partial.plist");
+  run("xcrun", [
+    "actool",
+    iconBundle,
+    "--compile",
+    resources,
+    "--output-format",
+    "human-readable-text",
+    "--notices",
+    "--warnings",
+    "--errors",
+    "--output-partial-info-plist",
+    partialPlist,
+    "--app-icon",
+    "Mundus",
+    "--include-all-app-icons",
+    "--enable-on-demand-resources",
+    "NO",
+    "--development-region",
+    "en",
+    "--target-device",
+    "mac",
+    "--minimum-deployment-target",
+    "15.0",
+    "--platform",
+    "macosx",
+  ]);
+  rmSync(partialPlist, { force: true });
 }
 
 /// Apple wants dotted integers in the bundle version keys, so a nightly
@@ -135,6 +177,8 @@ function writeInfoPlist(appContents, version) {
   <string>${MANAGER_MAC_BIN}</string>
   <key>CFBundleIconFile</key>
   <string>mundus</string>
+  <key>CFBundleIconName</key>
+  <string>Mundus</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <!-- Run as an agent by default so mundus-engine doesn't leave a Dock tile

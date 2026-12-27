@@ -1,6 +1,6 @@
 import { open, test } from "nsh/test";
-import { rangeFor } from "./pages/activity";
-import { duration } from "./state";
+import { rangeFor } from "@/pages/activity";
+import { duration } from "@/state";
 
 /**
  * «Активность»: the period pills, the total, and the row that opens into the

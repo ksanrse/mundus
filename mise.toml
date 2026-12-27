@@ -1,0 +1,75 @@
+# Единый тулчеин (зеркало toolchain.json; Rust управляется через rust-toolchain.toml)
+# и короткие задачи запуска/проверок по аналогии с atlas/mise.toml.
+
+[tools]
+node = "24.15.0"
+just = "1.59.0"
+bun = "1.4.5"
+
+[tasks.demo]
+description = "Демо Manager и Engine на временной базе с hot reload страниц"
+run = "node scripts/demo.mjs"
+
+[tasks.demo-reset]
+description = "Демо с пересозданием временной базы с нуля"
+run = "node scripts/demo.mjs --reset"
+
+[tasks.dev]
+description = "Собрать Engine и запустить Manager на общем data-dir"
+run = "node scripts/dev.mjs"
+
+[tasks.engine]
+description = "Запустить только Engine в dev-режиме"
+run = "node scripts/dev.mjs --engine-only"
+
+[tasks.watch-engine]
+description = "Watch-цикл пересборки и перезапуска Engine"
+run = "./dev-watch.sh engine"
+
+[tasks.watch-manager]
+description = "Watch-цикл пересборки и перезапуска Manager"
+run = "./dev-watch.sh manager"
+
+[tasks.check]
+description = "Полный локальный гейт"
+run = "node scripts/check-plan.mjs --full --run"
+
+[tasks.check-affected]
+description = "Проверки только по изменённым файлам ветки"
+run = "node scripts/check-plan.mjs --mode worktree --run"
+
+[tasks.check-fast]
+description = "Быстрая часть гейта без компиляции"
+run = "just check-fast"
+
+[tasks.check-manager]
+description = "Проверки workspace Manager (fmt, clippy, test)"
+run = "just check-manager"
+
+[tasks.fmt]
+description = "Отформатировать изменённые файлы и Rust-workspace"
+run = "just fmt"
+
+[tasks.test]
+description = "Все тесты: статические Node и Rust workspace"
+run = "just test"
+
+[tasks.test-rust]
+description = "Rust-тесты workspace через nextest"
+run = "node runtime/scripts/test-lib.mjs --workspace"
+
+[tasks.test-static]
+description = "Статические Node-тесты без компиляции"
+run = "just test-static"
+
+[tasks.ui-test]
+description = "Headless-тесты и проверка типов UI Manager (nsh check + nsh test)"
+run = "cd manager/ui && nsh check && nsh test"
+
+[tasks.ui-build]
+description = "Пересобрать вшитый бандл manager/ui/bundle.js"
+run = "cd manager/ui && nsh build . && cp .nsh/out/bundle.js bundle.js"
+
+[tasks.hooks]
+description = "Установить git-хуки hk"
+run = "hk install"
