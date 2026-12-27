@@ -22,17 +22,17 @@
  * All reactive reads stand in the returned JSX (nsh bodies run once).
  */
 import { Input } from "nsh/base";
-import { CardRow, PillButton } from "../nsh-ui";
-import type { PageProps } from "../commands";
-import { fileInput, isJsonFile } from "../connectorFiles";
-import { activeConnectorAsk, connectorAnswerFor, runConnector } from "../connectorsAsk";
+import { CardRow, PillButton } from "@/nsh-ui";
+import type { PageProps } from "@/commands";
+import { fileInput, isJsonFile } from "@/connectorFiles";
+import { activeConnectorAsk, connectorAnswerFor, runConnector } from "@/connectorsAsk";
 import {
   pickErrors,
   pickedFiles,
   pickFileFor,
   remoteTextRefusal,
   versionDrafts,
-} from "./connectorRunState";
+} from "@/pages/connectorRunState";
 
 export function RemoteActivateRows(props: {
   colors: PageProps["colors"];

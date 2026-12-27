@@ -42,13 +42,22 @@ export function inked(col: number, row: number, tone: number): boolean {
   return tone > (BAYER[(row & 3) * 4 + (col & 3)] + 0.5) / 16;
 }
 
+/** Minimum visual share a non-zero slice receives on a multi-slice ring so
+ * grouped small items ("Другое") stay clearly visible and hoverable. */
+const MIN_SLICE_SHARE = 0.035;
+
 /** Where each slice starts, in radians from twelve o'clock, clockwise. */
 function edgesOf(parts: DonutPart[]): number[] {
-  const total = parts.reduce((sum, part) => sum + Math.max(part.bytes, 0), 0);
+  const positive = parts.map((part) => Math.max(part.bytes, 0));
+  const total = positive.reduce((sum, value) => sum + value, 0);
+  const shown = positive.filter((value) => value > 0).length;
+  const floor = shown > 1 && total > 0 ? total * MIN_SLICE_SHARE : 0;
+  const weights = positive.map((value) => (value > 0 ? Math.max(value, floor) : 0));
+  const weightTotal = weights.reduce((sum, value) => sum + value, 0);
   let running = 0;
-  return parts.map((part) => {
-    const edge = total > 0 ? (running / total) * TURN : 0;
-    running += Math.max(part.bytes, 0);
+  return weights.map((weight) => {
+    const edge = weightTotal > 0 ? (running / weightTotal) * TURN : 0;
+    running += weight;
     return edge;
   });
 }
@@ -178,10 +187,12 @@ function holeOf(props: { parts: DonutPart[]; active: string | null; figure: stri
   const part = props.parts.find((entry) => entry.id === props.active) ?? null;
   const total = props.parts.reduce((sum, entry) => sum + Math.max(entry.bytes, 0), 0);
   const share = part && total > 0 ? Math.round((part.bytes / total) * 100) : null;
+  const shareLabel =
+    share === null ? "" : share === 0 && part && part.bytes > 0 ? "< 1%" : `${share}%`;
   return {
     caption: part ? part.label.toUpperCase().slice(0, 18) : "",
     figure: part ? part.size : props.figure,
-    share: share === null ? "" : `${share}%`,
+    share: shareLabel,
   };
 }
 

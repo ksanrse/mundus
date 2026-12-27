@@ -1,6 +1,6 @@
 import { open, test } from "nsh/test";
 import { platform } from "os";
-import { drawsWindowMenu } from "./chrome";
+import { drawsWindowMenu } from "@/chrome";
 
 /**
  * The burger is the window's menu where the platform gives the app no menu bar
@@ -27,7 +27,7 @@ test("the window menu is drawn only where the platform has no menu bar of its ow
 /// The app follows that rule on the platform it is opened on.
 test("the window draws the menu button the rule asks for", async () => {
   const app = await open("./App.tsx");
-  await app.waitFor("Настройки");
+  await app.waitFor("Общие");
   const drawn = app.accessibility("label:Меню") !== null;
   if (drawn !== drawsWindowMenu()) {
     throw new Error(

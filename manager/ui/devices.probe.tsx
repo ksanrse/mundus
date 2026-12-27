@@ -1,8 +1,8 @@
 import { mount, signal, View } from "nsh";
-import { DevicesPage } from "./pages/network";
-import { demoState } from "./state";
-import type { ManagerState } from "./state";
-import { cobaltFoundry } from "./nsh-ui";
+import { DevicesPage } from "@/pages/network";
+import { demoState } from "@/state";
+import type { ManagerState } from "@/state";
+import { cobaltFoundry } from "@/nsh-ui";
 
 /**
  * A probe for the Devices page with an active sync profile that has zero

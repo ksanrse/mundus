@@ -1,436 +1,391 @@
 import { signal, Text, View } from "nsh";
-import { CardRow, PillButton, StatusDot, TextInput } from "../nsh-ui";
-import { Card, SectionLabel } from "../page";
-import type { CommandArgs, PageProps } from "../commands";
-import { Page } from "../page";
-import { ConnectorStore } from "./connectors";
-import { NodesSections } from "./nodes";
-import type { SyncMode, SyncPolicyRule } from "../state";
+import { Icon, StatusDot } from "@/nsh-ui";
+import type { ApplicationTheme, IconName } from "@/nsh-ui";
+import { Button, SettingsRow, SettingsSection, Toggle, mixHex, rowDivider } from "@/kit";
+import { Page } from "@/page";
+import type { PageProps } from "@/commands";
+import { CONNECTORS, ConnectorStore } from "@/pages/connectors";
+import { NodesSections } from "@/pages/nodes";
+import { SyncPolicySection } from "@/pages/syncPolicy";
+import { effectivePeers } from "@/devDevices";
+import { platformLook } from "@/platforms";
 
-/** The next mode in the cycle: full → metadata → none → full. Narrowing never
- * deletes local data; widening uses the kernel's existing backfill. */
-const NEXT_MODE: Record<SyncMode, SyncMode> = {
-  full: "metadata",
-  metadata: "none",
-  none: "full",
-};
-
-/** The mode as the page reads it. */
-const MODE_LABEL: Record<SyncMode, string> = {
-  full: "Полно",
-  metadata: "Метаданные",
-  none: "Нет",
-};
-
-/** The resource kinds the kernel accepts for sync policy rules. */
-const RESOURCE_KINDS = [
-  { id: "type", label: "Тип" },
-  { id: "dataset", label: "Набор" },
-  { id: "blob", label: "Блоб" },
-] as const;
-
-/** The device whose trust revocation awaits confirmation. Registry
- * revocation (`devices.disable`) is destructive and separate from
- * `sync.disconnect`: the device loses its trust anchor, not just the live
- * connection. The confirmation lives on the page, not in App.tsx, which is
- * already at its file-size limit. */
+/** The device whose trust revocation awaits inline confirmation. */
 const confirmDisable = signal("");
 
-/** The add-rule form state. The form doubles as profile creation: submitting
- * the first rule against a null profile creates it. */
-const addingRule = signal(false);
-const newRuleKind = signal<string>("type");
-const newRuleId = signal("");
-const newRuleMode = signal<SyncMode>("full");
+/** A device's platform glyph on a raised square, the row's anchor. */
+function DeviceTile(props: { colors: ApplicationTheme; icon: IconName }) {
+  return (
+    <View
+      class="items-center justify-center shrink-0"
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: 9,
+        backgroundColor: mixHex(props.colors.card, props.colors.foreground, 0.08),
+      }}
+    >
+      <Icon name={props.icon} size={20} color={props.colors.foreground} />
+    </View>
+  );
+}
+
+/** One half of the pairing card, after Rex's «Install on Other Devices». */
+function PairOption(props: {
+  colors: ApplicationTheme;
+  icons: IconName[];
+  title: string;
+  description: string;
+  action: string;
+  onPress: () => void;
+}) {
+  const pillBg = mixHex(props.colors.card, props.colors.foreground, 0.08);
+  const pillHover = mixHex(props.colors.card, props.colors.foreground, 0.14);
+  return (
+    <View class="min-w-0 flex-1 items-center" style={{ paddingHorizontal: 20 }}>
+      <View class="flex-row items-center justify-center" style={{ height: 32, gap: 14 }}>
+        {props.icons.map((name) => (
+          <Icon name={name} size={props.icons.length > 1 ? 24 : 30} color={props.colors.muted} />
+        ))}
+      </View>
+      <Text
+        style={{
+          marginTop: 12,
+          color: props.colors.foreground,
+          fontSize: 13.5,
+          fontWeight: 600,
+          lineHeight: 19,
+          textAlign: "center",
+        }}
+      >
+        {props.title}
+      </Text>
+      <Text
+        style={{
+          marginTop: 3,
+          marginBottom: 14,
+          maxWidth: 220,
+          color: props.colors.muted,
+          fontSize: 12,
+          lineHeight: 17,
+          textAlign: "center",
+        }}
+      >
+        {props.description}
+      </Text>
+      <Button
+        compact
+        colors={props.colors}
+        label={props.action}
+        style={{ backgroundColor: pillBg, paddingLeft: 14, paddingRight: 14 }}
+        hoverStyle={{ backgroundColor: pillHover }}
+        onPress={props.onPress}
+      />
+    </View>
+  );
+}
 
 export function DevicesPage(props: PageProps) {
   const state = () => props.state();
-  const peers = () => state().sync.peers;
-  const registry = () => state().registry;
-  const policy = () => state().syncPolicy;
-  /** The trust status of one device, from the registry. A peer the registry
-   * does not know reads as trusted: an older Engine may not answer the
-   * registry call at all. */
+  const peers = () => effectivePeers(state());
+  const incoming = () => state().sync.incoming;
+  const ownCode = () => state().sync.ownCode;
   const trustOf = (id: string) =>
-    registry().devices.find((device) => device.deviceId === id)?.enabled ?? true;
-  /** Builds the sync.policy.set args. `expectedRevision` is sent only when
-   * updating an existing profile — the kernel treats `Some(0)` as a stale
-   * expectation for a first save, so a null profile sends none. */
-  const buildPolicyArgs = (rules: SyncPolicyRule[]): CommandArgs => {
-    const p = policy();
-    const args: CommandArgs = {
-      profileId: p.profileId || "local-profile",
-      name: p.name || state().client.name || "Это устройство",
-      active: true,
-      rules,
-    };
-    if (p.profileId) {
-      args.expectedRevision = p.revision;
-    }
-    return args;
-  };
-  /** Sends the policy with one rule's mode cycled. The Engine owns the
-   * revision check; the page sends what it last read. */
-  const cycleMode = (rule: SyncPolicyRule) => {
-    const rules = policy().rules.map((existing) =>
-      existing.resourceKind === rule.resourceKind && existing.resourceId === rule.resourceId
-        ? { ...existing, mode: NEXT_MODE[existing.mode] }
-        : existing,
-    );
-    props.onCommand("sync.policy.set", buildPolicyArgs(rules));
-  };
-  /** Removes one rule from the policy. */
-  const removeRule = (rule: SyncPolicyRule) => {
-    const rules = policy().rules.filter(
-      (existing) =>
-        !(existing.resourceKind === rule.resourceKind && existing.resourceId === rule.resourceId),
-    );
-    props.onCommand("sync.policy.set", buildPolicyArgs(rules));
-  };
-  /** Adds the rule from the form, creating the profile on first use. A rule
-   * with the same kind and ID replaces the existing one. */
-  const addRule = () => {
-    const id = newRuleId().trim();
-    if (!id) return;
-    const rule: SyncPolicyRule = {
-      resourceKind: newRuleKind(),
-      resourceId: id,
-      mode: newRuleMode(),
-      filter: {},
-    };
-    const rules = [
-      ...policy().rules.filter(
-        (existing) =>
-          !(existing.resourceKind === rule.resourceKind && existing.resourceId === rule.resourceId),
-      ),
-      rule,
-    ];
-    addingRule.set(false);
-    newRuleId.set("");
-    props.onCommand("sync.policy.set", buildPolicyArgs(rules));
-  };
-  const ruleKey = (rule: SyncPolicyRule) => `${rule.resourceKind}:${rule.resourceId}`;
+    state().registry.devices.find((device) => device.deviceId === id)?.enabled ?? true;
+
+  const pillBg = mixHex(props.colors.card, props.colors.foreground, 0.08);
+  const pillHover = mixHex(props.colors.card, props.colors.foreground, 0.14);
+  const unlinkRed = "#ef4444";
+  const unlinkBg = mixHex(props.colors.card, unlinkRed, 0.24);
+  const unlinkHover = mixHex(props.colors.card, unlinkRed, 0.36);
+  const unlinkInk = mixHex(unlinkRed, props.colors.foreground, 0.22);
+
   return (
-    <Page
-      colors={props.colors}
-      title="Девайсы"
-      hint="Другие компьютеры, подключённые к этому Mundus"
-    >
-      <View>
-        <SectionLabel colors={props.colors}>Этот компьютер</SectionLabel>
-        <Card colors={props.colors}>
-          <CardRow
-            colors={props.colors}
-            icon="monitor"
-            iconFill={props.colors.raised}
-            accent={props.colors.accent}
-            title={state().client.name}
-            subtitle={
-              state().sync.running
-                ? "Текущее устройство · синхронизация включена"
-                : "Текущее устройство"
-            }
-            right={
-              <StatusDot colors={props.colors} tone={state().sync.running ? "success" : "muted"} />
-            }
-            last
-          />
-        </Card>
-      </View>
-      <View>
-        <SectionLabel colors={props.colors}>Связанные</SectionLabel>
-        <Card colors={props.colors}>
-          {peers().length ? (
-            peers().map((device, index, list) => {
-              const trusted = trustOf(device.id);
-              const confirming = confirmDisable() === device.id;
-              return (
-                <CardRow
-                  key={device.id}
+    <Page colors={props.colors} title="Девайсы">
+      {incoming().length ? (
+        <SettingsSection colors={props.colors} title="Запросы на подключение">
+          {incoming().map((req, index) => (
+            <SettingsRow
+              key={req.id}
+              colors={props.colors}
+              first={index === 0}
+              leading={<DeviceTile colors={props.colors} icon={platformLook(req.platform).icon} />}
+              title={req.name}
+              description="Хочет подключиться к этому компьютеру"
+            >
+              <View class="flex-row items-center" style={{ gap: 8 }}>
+                <Button
+                  compact
                   colors={props.colors}
-                  icon="monitor"
-                  iconFill={props.colors.raised}
-                  title={device.name}
-                  subtitle={
-                    confirming
-                      ? "Отозвать доверие? Устройство не сможет синхронизироваться."
-                      : trusted
-                        ? device.status === "online"
-                          ? "Онлайн · доверено"
-                          : "Не в сети · доверено"
-                        : "Доверие отозвано"
-                  }
-                  last={index === list.length - 1}
-                  right={
-                    <View class="flex-row items-center gap-2">
-                      <StatusDot
-                        colors={props.colors}
-                        tone={
-                          !trusted ? "danger" : device.status === "online" ? "success" : "muted"
-                        }
-                      />
-                      {confirming ? (
-                        <>
-                          <PillButton
-                            colors={props.colors}
-                            label="Отмена"
-                            onPress={() => confirmDisable.set("")}
-                          />
-                          <PillButton
-                            colors={props.colors}
-                            tone="danger"
-                            label="Да, отозвать"
-                            onPress={() => {
-                              confirmDisable.set("");
-                              props.onCommand("device.disable", { id: device.id });
-                            }}
-                          />
-                        </>
-                      ) : trusted ? (
-                        <>
-                          <PillButton
-                            colors={props.colors}
-                            tone="danger"
-                            label="Отозвать"
-                            onPress={() => confirmDisable.set(device.id)}
-                          />
-                          <PillButton
-                            colors={props.colors}
-                            tone="danger"
-                            label="Отключить"
-                            onPress={() => props.onCommand("device.unlink", { id: device.id })}
-                          />
-                        </>
-                      ) : null}
-                    </View>
-                  }
+                  label="Отклонить"
+                  onPress={() => props.onCommand("sync.decline", { id: req.id })}
                 />
-              );
-            })
-          ) : (
-            <CardRow
-              colors={props.colors}
-              title="Пока никого"
-              subtitle="Подключите второе устройство, чтобы делиться задачами и заметками"
-              last
-            />
-          )}
-        </Card>
-      </View>
-      <View>
-        <SectionLabel colors={props.colors}>Что этот компьютер получает</SectionLabel>
-        <Card colors={props.colors}>
-          {policy().rules.length ? (
-            policy().rules.map((rule, index, list) => (
-              <CardRow
-                key={ruleKey(rule)}
+                <Button
+                  compact
+                  colors={props.colors}
+                  primary
+                  selected
+                  label="Принять"
+                  onPress={() => props.onCommand("sync.accept", { id: req.id })}
+                />
+              </View>
+            </SettingsRow>
+          ))}
+        </SettingsSection>
+      ) : null}
+
+      {peers().length ? (
+        <SettingsSection colors={props.colors} title="Связанные устройства">
+          {peers().map((device, index) => {
+            const look = platformLook(device.platform);
+            const status = device.status === "online" ? "Онлайн" : "Не в сети";
+            const base = look.label ? `${look.label} · ${status}` : status;
+            const trusted = trustOf(device.id);
+            const confirming = confirmDisable() === device.id;
+            const description = confirming
+              ? "Отозвать доверие? Устройство не сможет синхронизироваться."
+              : trusted
+                ? `${base} · доверено`
+                : `${base} · Доверие отозвано`;
+            return (
+              <SettingsRow
+                key={device.id}
                 colors={props.colors}
-                title={rule.resourceId}
-                subtitle={`${rule.resourceKind} · ${MODE_LABEL[rule.mode] ?? rule.mode}`}
-                last={index === list.length - 1 && !addingRule()}
-                right={
-                  <View class="flex-row items-center gap-2">
-                    <PillButton
-                      colors={props.colors}
-                      label={MODE_LABEL[rule.mode] ?? rule.mode}
-                      onPress={() => cycleMode(rule)}
-                    />
-                    <PillButton
-                      colors={props.colors}
-                      tone="danger"
-                      label="Удалить"
-                      onPress={() => removeRule(rule)}
-                    />
-                  </View>
-                }
-              />
-            ))
-          ) : (
-            <CardRow
-              colors={props.colors}
-              title={policy().profileId ? "Нет правил" : "Профиль не настроен"}
-              subtitle={
-                policy().profileId && policy().active
-                  ? "Профиль активен, но правил нет: данные не принимаются. Добавьте правило."
-                  : "Добавьте правило, чтобы выбрать, какие данные этот компьютер принимает от связанных устройств."
-              }
-              last={!addingRule()}
-            />
-          )}
-          {addingRule() ? (
-            <View
+                first={index === 0}
+                leading={<DeviceTile colors={props.colors} icon={look.icon} />}
+                title={device.name}
+                description={description}
+              >
+                <View class="flex-row items-center" style={{ gap: 8 }}>
+                  <StatusDot
+                    colors={props.colors}
+                    tone={!trusted ? "danger" : device.status === "online" ? "success" : "muted"}
+                  />
+                  {confirming ? (
+                    <>
+                      <Button
+                        compact
+                        colors={props.colors}
+                        label="Отмена"
+                        onPress={() => confirmDisable.set("")}
+                      />
+                      <Button
+                        compact
+                        colors={props.colors}
+                        label="Да, отозвать"
+                        textColor={unlinkInk}
+                        style={{ backgroundColor: unlinkBg }}
+                        hoverStyle={{ backgroundColor: unlinkHover }}
+                        onPress={() => {
+                          confirmDisable.set("");
+                          props.onCommand("device.disable", { id: device.id });
+                        }}
+                      />
+                    </>
+                  ) : trusted ? (
+                    <>
+                      <Button
+                        compact
+                        colors={props.colors}
+                        label="Отозвать"
+                        textColor={unlinkInk}
+                        style={{ backgroundColor: unlinkBg }}
+                        hoverStyle={{ backgroundColor: unlinkHover }}
+                        onPress={() => confirmDisable.set(device.id)}
+                      />
+                      <Button
+                        compact
+                        colors={props.colors}
+                        label="Отключить"
+                        textColor={unlinkInk}
+                        style={{ backgroundColor: unlinkBg }}
+                        hoverStyle={{ backgroundColor: unlinkHover }}
+                        onPress={() => props.onCommand("device.unlink", { id: device.id })}
+                      />
+                    </>
+                  ) : null}
+                </View>
+              </SettingsRow>
+            );
+          })}
+        </SettingsSection>
+      ) : (
+        <SettingsSection colors={props.colors}>
+          <View
+            class="items-center"
+            style={{
+              paddingTop: 30,
+              paddingBottom: 28,
+              paddingLeft: 24,
+              paddingRight: 24,
+            }}
+          >
+            <Icon name="globe" size={34} color={props.colors.muted} />
+            <Text
               style={{
-                paddingLeft: 16,
-                paddingRight: 16,
-                paddingTop: 10,
-                paddingBottom: 10,
-                gap: 8,
-                borderTopWidth: policy().rules.length ? 1 : 0,
-                borderColor: props.colors.border,
+                marginTop: 12,
+                color: props.colors.foreground,
+                fontSize: 15,
+                fontWeight: 600,
+                lineHeight: 20,
+                textAlign: "center",
               }}
             >
-              <View class="flex-row items-center gap-2">
-                <Text style={{ fontSize: 12, color: props.colors.muted, width: 40 }}>Тип</Text>
-                {RESOURCE_KINDS.map((kind) => (
-                  <PillButton
-                    key={kind.id}
-                    colors={props.colors}
-                    tone={newRuleKind() === kind.id ? "accent" : "neutral"}
-                    label={kind.label}
-                    onPress={() => newRuleKind.set(kind.id)}
-                  />
-                ))}
-              </View>
-              <View class="flex-row items-center gap-2">
-                <Text style={{ fontSize: 12, color: props.colors.muted, width: 40 }}>ID</Text>
-                <View class="flex-1">
-                  <TextInput
-                    colors={props.colors}
-                    value={newRuleId()}
-                    placeholder="core.task"
-                    accessibilityLabel="ID ресурса"
-                    onChange={(value) => newRuleId.set(value)}
-                  />
-                </View>
-              </View>
-              <View class="flex-row items-center gap-2">
-                <Text style={{ fontSize: 12, color: props.colors.muted, width: 40 }}>Режим</Text>
-                {(["full", "metadata", "none"] as SyncMode[]).map((mode) => (
-                  <PillButton
-                    key={mode}
-                    colors={props.colors}
-                    tone={newRuleMode() === mode ? "accent" : "neutral"}
-                    label={MODE_LABEL[mode]}
-                    onPress={() => newRuleMode.set(mode)}
-                  />
-                ))}
-              </View>
-              <View class="flex-row items-center justify-end gap-2">
-                <PillButton
-                  colors={props.colors}
-                  label="Отмена"
-                  onPress={() => {
-                    addingRule.set(false);
-                    newRuleId.set("");
-                  }}
-                />
-                <PillButton
-                  colors={props.colors}
-                  tone="accent"
-                  label="Добавить"
-                  disabled={!newRuleId().trim()}
-                  onPress={addRule}
-                />
-              </View>
-            </View>
-          ) : (
-            <CardRow
-              colors={props.colors}
-              title="Добавить правило"
-              subtitle="Выберите тип данных и режим получения."
-              last
-              right={
-                <PillButton
-                  colors={props.colors}
-                  tone="accent"
-                  label="Добавить"
-                  onPress={() => addingRule.set(true)}
-                />
-              }
-            />
-          )}
-        </Card>
-      </View>
-      <View>
-        <Card colors={props.colors}>
-          <CardRow
-            colors={props.colors}
-            icon="plus"
-            iconFill={props.colors.raised}
-            title="Подключить устройство"
-            subtitle="Введите код, который показывает другое устройство"
-            last
-            right={
-              <PillButton
+              Нет связанных устройств
+            </Text>
+            <Text
+              style={{
+                marginTop: 4,
+                maxWidth: 340,
+                color: props.colors.muted,
+                fontSize: 12.5,
+                lineHeight: 18,
+                textAlign: "center",
+              }}
+            >
+              Подключите другое устройство по коду, чтобы синхронизировать задачи, заметки и
+              активность.
+            </Text>
+            <View style={{ marginTop: 14 }}>
+              <Button
+                compact
                 colors={props.colors}
-                tone="accent"
-                label="Подключить"
+                label="Подключить устройство…"
+                style={{ backgroundColor: pillBg, paddingLeft: 16, paddingRight: 16 }}
+                hoverStyle={{ backgroundColor: pillHover }}
                 onPress={() => props.onCommand("connect.open")}
               />
-            }
+            </View>
+          </View>
+        </SettingsSection>
+      )}
+
+      <SettingsSection colors={props.colors} title="Новое устройство">
+        <View class="flex-row" style={{ paddingTop: 24, paddingBottom: 24 }}>
+          <PairOption
+            colors={props.colors}
+            icons={["devices"]}
+            title="Подключиться"
+            description="К этому компьютеру, по его коду"
+            action={ownCode() ? "Скрыть код" : "Показать код"}
+            onPress={() => props.onCommand(ownCode() ? "pairing.hide" : "pairing.code")}
           />
-        </Card>
-      </View>
-      {/* The «Узлы» sections: the local node card, the paired remotes' relayed
-          status and diagnostics, through the existing node.* commands. They
-          are sections here because a route of their own is registered in the
-          bridge (manager/src), which this change may not touch — see the
-          component's doc. */}
+          <View
+            style={{
+              width: 1,
+              marginTop: 4,
+              marginBottom: 4,
+              backgroundColor: rowDivider(props.colors),
+            }}
+          />
+          <PairOption
+            colors={props.colors}
+            icons={["windows", "apple", "linux"]}
+            title="Подключить по коду"
+            description="Код показывает другое устройство"
+            action="Ввести код…"
+            onPress={() => props.onCommand("connect.open")}
+          />
+        </View>
+        {ownCode() ? (
+          <SettingsRow
+            colors={props.colors}
+            leading={<Icon name="key" size={16} color={props.colors.muted} />}
+            title="Код этого компьютера"
+            description="Введите этот код на другом устройстве"
+          >
+            <View
+              style={{
+                paddingLeft: 10,
+                paddingRight: 10,
+                paddingTop: 4,
+                paddingBottom: 4,
+                borderRadius: 6,
+                backgroundColor: pillBg,
+              }}
+            >
+              <Text style={{ color: props.colors.foreground, fontSize: 12.5, fontWeight: 500 }}>
+                {ownCode()}
+              </Text>
+            </View>
+          </SettingsRow>
+        ) : null}
+      </SettingsSection>
+
+      <SyncPolicySection {...props} />
       <NodesSections {...props} />
     </Page>
   );
 }
 
 /**
- * Where Mundus gets what it knows. The one source this Engine answers for is
- * the activity it records on this machine; it has no operation for an outside
- * service, so the page names no service and offers no switch that would write
- * nowhere — it says what is there and links to it.
+ * Where Mundus gets what it knows: local activity tracking (with its live
+ * Engine toggle) and connected external services.
  */
 export function SourcesPage(props: PageProps) {
+  const state = () => props.state();
+  const activityOn = () => state().settings.telemetry;
+  const hasExternal = () =>
+    CONNECTORS.some((connector) => state().connectors?.[connector.id]?.connected === true);
+
   return (
     <Page
       colors={props.colors}
       title="Источники"
       hint="Откуда Mundus берёт данные на этом компьютере"
       footer={
-        <View
-          onPress={() => props.onCommand("route", { route: "connectors" })}
-          role="button"
-          accessibilityLabel="Перейти в магазин коннекторов"
-          hoverStyle={{ opacity: 0.9 }}
-          class="items-center justify-center rounded-[10px]"
-          style={{
-            paddingTop: 10,
-            paddingBottom: 10,
-            backgroundColor: props.colors.accent,
-            cursor: "pointer",
-          }}
-        >
-          <Text
+        hasExternal() ? (
+          <View
+            onPress={() => props.onCommand("route", { route: "connectors" })}
+            role="button"
+            accessibilityLabel="Перейти в магазин коннекторов"
+            hoverStyle={{ opacity: 0.9 }}
+            class="items-center justify-center rounded-[10px]"
             style={{
-              fontSize: 14,
-              lineHeight: 16,
-              fontWeight: "500",
-              color: props.colors.accentText,
+              paddingTop: 10,
+              paddingBottom: 10,
+              backgroundColor: props.colors.accent,
+              cursor: "pointer",
             }}
           >
-            Перейти в магазин коннекторов
-          </Text>
-        </View>
+            <Text
+              style={{
+                fontSize: 14,
+                lineHeight: 16,
+                fontWeight: "500",
+                color: props.colors.accentText,
+              }}
+            >
+              Перейти в магазин коннекторов
+            </Text>
+          </View>
+        ) : undefined
       }
     >
-      <View>
-        <SectionLabel colors={props.colors}>На этом компьютере</SectionLabel>
-        <Card colors={props.colors}>
-          <CardRow
-            colors={props.colors}
-            icon="pulse"
-            iconFill={props.colors.raised}
-            accent={props.colors.accent}
-            title="Активность"
-            subtitle="Время работы в приложениях"
-            last
-            right={
-              <PillButton
-                colors={props.colors}
-                label="Открыть"
-                onPress={() => props.onCommand("route", { route: "activity" })}
-              />
-            }
-          />
-        </Card>
-      </View>
+      <SettingsSection colors={props.colors} title="На этом компьютере">
+        <SettingsRow
+          colors={props.colors}
+          first
+          leading={<DeviceTile colors={props.colors} icon="pulse" />}
+          title="Активность"
+          description={activityOn() ? "Время работы в приложениях" : "Сбор активности выключен"}
+        >
+          <View class="flex-row items-center" style={{ gap: 10 }}>
+            <Button
+              compact
+              colors={props.colors}
+              label="Открыть"
+              onPress={() => props.onCommand("route", { route: "activity" })}
+            />
+            <Toggle
+              colors={props.colors}
+              label="Активность"
+              on={activityOn()}
+              onPress={() => props.onCommand("settings.telemetry", { value: !activityOn() })}
+            />
+          </View>
+        </SettingsRow>
+      </SettingsSection>
       {ConnectorStore(props)}
     </Page>
   );

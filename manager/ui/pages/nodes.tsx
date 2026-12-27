@@ -1,8 +1,8 @@
 import { cleanup, effect, Text, View, untracked } from "nsh";
-import { CardRow, PillButton, StatusDot } from "../nsh-ui";
-import { Card, SectionLabel } from "../page";
-import type { PageProps } from "../commands";
-import { statusLabel } from "../state";
+import { CardRow, PillButton, StatusDot } from "@/nsh-ui";
+import { Card, SectionLabel } from "@/page";
+import type { PageProps } from "@/commands";
+import { statusLabel } from "@/state";
 import {
   answerFor,
   disposeNodes,
@@ -11,12 +11,12 @@ import {
   refreshNodes,
   setDiagTarget,
   syncNodes,
-} from "../nodesAsk";
-import { localNodeReachability, reachLine, remotesOf } from "../nodesFormat";
-import { NodeDevicesSection } from "./nodeDevices";
-import { DiagCard } from "./nodeDiag";
-import { NodePolicySection } from "./nodePolicy";
-import { PeerRows } from "./nodePeers";
+} from "@/nodesAsk";
+import { localNodeReachability, reachLine, remotesOf } from "@/nodesFormat";
+import { NodeDevicesSection } from "@/pages/nodeDevices";
+import { DiagCard } from "@/pages/nodeDiag";
+import { NodePolicySection } from "@/pages/nodePolicy";
+import { PeerRows } from "@/pages/nodePeers";
 
 /**
  * The «Узлы» sections: the local node card, the paired remotes with their

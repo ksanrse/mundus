@@ -133,9 +133,10 @@ test("documentation selects the doc checks; isolated assets stay a no-op", () =>
     assert.equal(plan("--files", file).json.full, true, file);
 });
 
-test("README.md is a contract doc read by the package-manager test", () => {
+test("README.md is a contract doc read by package-manager and toolchain tests", () => {
   assert.deepEqual(plan("--files", "README.md").json.checks, [
     "package-manager",
+    "toolchain",
     "doc-paths",
     "doc-unicode",
     "format",

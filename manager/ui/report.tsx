@@ -5,11 +5,11 @@
 // own `Modal`/`Button`, with the same markup.
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Button } from "./kit";
-import { Modal, ModalGhost, ModalPrimary } from "./modal";
-import type { ApplicationTheme } from "./nsh-ui";
-import type { Command } from "./commands";
-import type { ReportResult } from "./state";
+import { Button } from "@/kit";
+import { Modal, ModalGhost, ModalPrimary } from "@/modal";
+import type { ApplicationTheme } from "@/nsh-ui";
+import type { Command } from "@/commands";
+import type { ReportResult } from "@/state";
 
 export type ReportWindow = "1h" | "3h" | "24h";
 
@@ -183,9 +183,7 @@ export function ReportDialog(props: { colors: ApplicationTheme; ports: ReportPor
               : answer()!.error}
           </Text>
           {answer()!.ok && answer()!.url ? (
-            <Text style={{ marginTop: 8, color: colors.muted, fontSize: 12 }}>
-              {answer()!.url}
-            </Text>
+            <Text style={{ marginTop: 8, color: colors.muted, fontSize: 12 }}>{answer()!.url}</Text>
           ) : null}
         </View>
       ) : (
@@ -244,7 +242,9 @@ function WindowSelect(props: {
         style={{
           height: 34,
           borderColor: colors.border,
-          backgroundColor: expanded() ? mixHex(colors.card, colors.foreground, 0.06) : "transparent",
+          backgroundColor: expanded()
+            ? mixHex(colors.card, colors.foreground, 0.06)
+            : "transparent",
           cursor: "pointer",
         }}
       >

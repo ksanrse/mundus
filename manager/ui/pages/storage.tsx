@@ -1,14 +1,14 @@
 import { Text, View, signal } from "nsh";
-import { CardRow, PillButton } from "../nsh-ui";
-import { DitherDonut, DitherSwatch, pointOf, sliceAt } from "../dither";
-import type { Frame } from "../dither";
-import { Card, SectionLabel } from "../page";
-import { Cancel, Confirm, Modal, note } from "../modal";
-import type { PageProps } from "../commands";
-import type { StoragePart } from "../state";
-import { isRead } from "../state";
-import { Page, Pending } from "../page";
-import { BackupRow, stamp } from "./storageBackups";
+import { PillButton } from "@/nsh-ui";
+import { DitherDonut, DitherSwatch, pointOf, sliceAt } from "@/dither";
+import type { Frame } from "@/dither";
+import { Card, CardRow, SectionLabel } from "@/page";
+import { Cancel, Confirm, Modal, note } from "@/modal";
+import type { PageProps } from "@/commands";
+import type { StoragePart } from "@/state";
+import { isRead } from "@/state";
+import { Page, Pending } from "@/page";
+import { BackupRow, groupSmallParts, sizeText, stamp } from "@/pages/storageBackups";
 
 /**
  * One hue per part, stable by id so a part keeps its colour when the sizes
@@ -59,6 +59,8 @@ function partColor(id: string, light: boolean): string {
     case "sqlite_reserved":
     case "backups":
       return pick("#e2c541", "#8a6d00");
+    case "other":
+      return pick("#8b919a", "#6b7280");
     default: {
       let hash = 0;
       for (const letter of id) hash = (hash * 31 + letter.charCodeAt(0)) | 0;
@@ -73,19 +75,6 @@ function lightSurface(background: string): boolean {
   if (!/^#[0-9a-f]{6}$/i.test(background)) return false;
   const channel = (at: number) => parseInt(background.slice(at, at + 2), 16);
   return (0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)) / 255 > 0.5;
-}
-
-/** Bytes as a row reads them: a decimal unit and one significance step. */
-function sizeText(bytes: number): string {
-  const units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit += 1;
-  }
-  if (unit === 0) return `${bytes} Б`;
-  return value >= 10 ? `${Math.round(value)} ${units[unit]}` : `${value.toFixed(1)} ${units[unit]}`;
 }
 
 /** Biggest first, so the bar leads with what fills the disk. */
@@ -142,7 +131,8 @@ function toggle(id: string) {
 
 export function StoragePage(props: PageProps) {
   const state = () => props.state();
-  const parts = () => segments(state().storage.parts, databaseOnly());
+  const rawParts = () => segments(state().storage.parts, databaseOnly());
+  const parts = () => groupSmallParts(rawParts());
   const total = () => parts().reduce((sum, part) => sum + part.bytes, 0);
   const inks = () =>
     parts().map((part) => partColor(part.id, lightSurface(props.colors.background)));
@@ -313,40 +303,56 @@ export function StoragePage(props: PageProps) {
                 </View>
                 {open(part.id) && part.detail?.length ? (
                   <View style={{ paddingLeft: 32, paddingBottom: 8 }}>
-                    {part.detail.map((item, index) => (
-                      <View
-                        key={`${part.id}-${item.id}-${index}`}
-                        class="flex-row items-center"
-                        style={{ gap: 10, paddingVertical: 4 }}
-                      >
-                        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              lineHeight: 16,
-                              color: props.colors.muted,
-                            }}
-                          >
-                            {item.label || item.id}
-                          </Text>
-                          {item.description ? (
+                    {part.detail.map((item, index) => {
+                      const cleanable =
+                        part.id === "other" &&
+                        Boolean(rawParts().find((entry) => entry.id === item.id)?.cleanable);
+                      return (
+                        <View
+                          key={`${part.id}-${item.id}-${index}`}
+                          class="flex-row items-center"
+                          style={{ gap: 10, paddingVertical: 4 }}
+                        >
+                          <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
                             <Text
                               style={{
-                                fontSize: 11,
-                                lineHeight: 14,
+                                fontSize: 12,
+                                lineHeight: 16,
                                 color: props.colors.muted,
-                                opacity: 0.8,
                               }}
                             >
-                              {item.description}
+                              {item.label || item.id}
                             </Text>
+                            {item.description ? (
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  lineHeight: 14,
+                                  color: props.colors.muted,
+                                  opacity: 0.8,
+                                }}
+                              >
+                                {item.description}
+                              </Text>
+                            ) : null}
+                          </View>
+                          {cleanable ? (
+                            <PillButton
+                              colors={props.colors}
+                              tone="danger"
+                              label="Очистить"
+                              onPress={() => pendingClean.set(item.id)}
+                            />
                           ) : null}
+                          <Text
+                            class="font-mono"
+                            style={{ fontSize: 12, color: props.colors.muted }}
+                          >
+                            {sizeText(item.bytes)}
+                          </Text>
                         </View>
-                        <Text class="font-mono" style={{ fontSize: 12, color: props.colors.muted }}>
-                          {sizeText(item.bytes)}
-                        </Text>
-                      </View>
-                    ))}
+                      );
+                    })}
                   </View>
                 ) : null}
               </View>

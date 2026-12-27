@@ -11,6 +11,7 @@
       "chip": "cpu",
       "code": "code",
       "database": "database",
+      "devices": "monitor-smartphone",
       "display": "sun-medium",
       "external": "external-link",
       "gear": "settings",
@@ -23,6 +24,7 @@
       "more": "more-horizontal",
       "nextWeek": "calendar-days",
       "palette": "palette",
+      "phone": "smartphone",
       "plug": "plug",
       "plus": "plus",
       "power": "power",
@@ -44,6 +46,10 @@
     "mundus": "mundus.svg",
     "windowMin": "window-min.svg",
     "windowMax": "window-max.svg",
-    "windowClose": "window-close.svg"
+    "windowClose": "window-close.svg",
+    "windows": "windows.svg",
+    "apple": "apple.svg",
+    "linux": "linux.svg",
+    "android": "android.svg"
   }
 }

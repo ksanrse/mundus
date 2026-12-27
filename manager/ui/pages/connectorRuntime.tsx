@@ -1,10 +1,10 @@
 import { cleanup, effect, signal, Text, View, untracked } from "nsh";
 import { Input } from "nsh/base";
-import { CardRow, PillButton } from "../nsh-ui";
-import { Card, SectionLabel } from "../page";
-import type { PageProps } from "../commands";
-import type { DeviceRow } from "../state";
-import { remotesOf } from "../nodesFormat";
+import { CardRow, PillButton } from "@/nsh-ui";
+import { Card, SectionLabel } from "@/page";
+import type { PageProps } from "@/commands";
+import type { DeviceRow } from "@/state";
+import { remotesOf } from "@/nodesFormat";
 import {
   activeConnectorAsk,
   askConnectorList,
@@ -13,12 +13,12 @@ import {
   initConnectors,
   installConnector,
   syncConnectors,
-} from "../connectorsAsk";
-import type { ConnectorAnswer } from "../connectorsAsk";
-import { LocalImportRows, NodePills, ResultRow } from "./connectorRun";
-import { RemoteActivateRows } from "./connectorRemote";
-import { nodePick } from "./connectorRunState";
-import registry from "../../../connectors/registry.json";
+} from "@/connectorsAsk";
+import type { ConnectorAnswer } from "@/connectorsAsk";
+import { LocalImportRows, NodePills, ResultRow } from "@/pages/connectorRun";
+import { RemoteActivateRows } from "@/pages/connectorRemote";
+import { nodePick } from "@/pages/connectorRunState";
+import registry from "@connectors/registry.json";
 
 /** Which registry connectors carry an API-key connection — the flag the rows
  * label honestly (a live check needs the key; a file import does not). A

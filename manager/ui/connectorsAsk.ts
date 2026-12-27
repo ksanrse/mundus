@@ -26,7 +26,7 @@
  * honest timeout/stale labels. An install ok enqueues a list refresh.
  */
 import { signal } from "nsh";
-import type { ConnectorOpAnswer, ManagerState } from "./state";
+import type { ConnectorOpAnswer, ManagerState } from "@/state";
 
 /** One connectors ask. `forId` keys the stored answer (which connector the
  * press was about) — the answer slot itself carries only command and id. */

@@ -13,9 +13,9 @@
  * Driven from the page's effect through `syncNodes`, untracked.
  */
 import { signal } from "nsh";
-import type { ManagerState, NodeOpAnswer, NodeStatusAnswer } from "./state";
-import type { RemotePolicy } from "./commands";
-import { effectiveTarget, remotesOf } from "./nodesFormat";
+import type { ManagerState, NodeOpAnswer, NodeStatusAnswer } from "@/state";
+import type { RemotePolicy } from "@/commands";
+import { effectiveTarget, remotesOf } from "@/nodesFormat";
 
 /** One relayed ask: the command, the node, and the operation's own fields
  * (the peer device for revoke/disable, the policy document for policy.set).

@@ -269,6 +269,7 @@ fn main() {
                     // A run that brought its own icon wears it, so a demo window
                     // is not mistaken for the installed app in the taskbar.
                     icon::apply(window);
+                    icon::apply_saved_app_icon();
                     lifecycle::guard_close(window, cx);
                 });
                 boot_trace(&boot, "guard close");

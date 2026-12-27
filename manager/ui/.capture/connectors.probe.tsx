@@ -1,12 +1,12 @@
 import { effect, mount, signal, Text, View } from "nsh";
-import { cobaltFoundry, settingsMetrics } from "../nsh-ui";
-import { demoState } from "../state";
-import { SourcesPage } from "../pages/network";
-import { checkAnswer, ConnectorDialog, ConnectorStorePage, connectFor } from "../pages/connectors";
-import { BackButton, BurgerButton } from "../windowMenu";
-import { TITLEBAR_HEIGHT, sidebarTopInset } from "../chrome";
-import { back, currentRoute as route, go } from "../history";
-import { sidebarWidth, slideSidebar } from "../sidebarSlide";
+import { cobaltFoundry, settingsMetrics } from "@/nsh-ui";
+import { demoState } from "@/state";
+import { SourcesPage } from "@/pages/network";
+import { checkAnswer, ConnectorDialog, ConnectorStorePage, connectFor } from "@/pages/connectors";
+import { BackButton, BurgerButton } from "@/windowMenu";
+import { TITLEBAR_HEIGHT, sidebarTopInset } from "@/chrome";
+import { back, currentRoute as route, go } from "@/history";
+import { sidebarWidth, slideSidebar } from "@/sidebarSlide";
 
 // The history's own route, so the frame change is the one the App arms its
 // layout animation for.

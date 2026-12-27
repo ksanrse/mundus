@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { settingsMetrics } from "./nsh-ui";
+import { settingsMetrics } from "@/nsh-ui";
 
 /**
  * The sidebar's drawn width, walked over the couple of hundred milliseconds the

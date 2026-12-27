@@ -19,7 +19,7 @@ thread_local! {
 
 /// Places the menu bar and binds the shortcuts a person expects.
 pub fn install(cx: &mut App) {
-    let name = crate::identity::PRODUCT_NAME;
+    let name = crate::identity::app_name();
     cx.bind_keys([
         KeyBinding::new("cmd-q", QuitApp, None),
         KeyBinding::new("cmd-w", CloseWindow, None),

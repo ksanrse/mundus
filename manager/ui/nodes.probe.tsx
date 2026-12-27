@@ -1,10 +1,10 @@
 import { mount, signal, Text, View } from "nsh";
-import { NodesSections } from "./pages/nodes";
-import { Page } from "./page";
-import { demoState } from "./state";
-import type { ManagerState } from "./state";
-import { cobaltFoundry } from "./nsh-ui";
-import { activeAsk } from "./nodesAsk";
+import { NodesSections } from "@/pages/nodes";
+import { Page } from "@/page";
+import { demoState } from "@/state";
+import type { ManagerState } from "@/state";
+import { cobaltFoundry } from "@/nsh-ui";
+import { activeAsk } from "@/nodesAsk";
 
 /**
  * A probe for the «Узлы» sections with the bridge simulated by hand: the

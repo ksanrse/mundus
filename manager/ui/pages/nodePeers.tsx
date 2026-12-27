@@ -1,9 +1,9 @@
 import { Text, View } from "nsh";
-import { CardRow, PillButton, StatusDot } from "../nsh-ui";
-import type { PageProps } from "../commands";
-import type { NodeAnswer } from "../nodesAsk";
-import { enqueueControl, latestAnswer } from "../nodesAsk";
-import { controlLine, dotTone, peersLine, statusFlag, statusLine } from "../nodesFormat";
+import { CardRow, PillButton, StatusDot } from "@/nsh-ui";
+import type { PageProps } from "@/commands";
+import type { NodeAnswer } from "@/nodesAsk";
+import { enqueueControl, latestAnswer } from "@/nodesAsk";
+import { controlLine, dotTone, peersLine, statusFlag, statusLine } from "@/nodesFormat";
 
 /** One paired remote: its relayed status row with the sync control (pause /
  * resume — never stop or start, see the module doc of `nodes.tsx`), the row

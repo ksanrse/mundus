@@ -1,11 +1,11 @@
 import { signal, Text, View } from "nsh";
-import { CardRow, PillButton } from "../nsh-ui";
-import { Card, SectionLabel } from "../page";
-import type { PageProps } from "../commands";
-import type { NodeAnswer } from "../nodesAsk";
-import { enqueueControl, latestAnswer } from "../nodesAsk";
-import { controlLine, peerEntries } from "../nodesFormat";
-import type { RemotePeerEntry } from "../nodesFormat";
+import { CardRow, PillButton } from "@/nsh-ui";
+import { Card, SectionLabel } from "@/page";
+import type { PageProps } from "@/commands";
+import type { NodeAnswer } from "@/nodesAsk";
+import { enqueueControl, latestAnswer } from "@/nodesAsk";
+import { controlLine, peerEntries } from "@/nodesFormat";
+import type { RemotePeerEntry } from "@/nodesFormat";
 
 /**
  * The devices section for the selected node: the target's own peer list

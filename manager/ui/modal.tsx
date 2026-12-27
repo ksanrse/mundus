@@ -1,11 +1,12 @@
-import { Text, View } from "nsh";
-import { Button } from "./kit";
-import type { ApplicationTheme } from "./nsh-ui";
+import { Text, View, keymap } from "nsh";
+import { Button, mixHex } from "@/kit";
+import type { ApplicationTheme } from "@/nsh-ui";
 
 /**
  * The one modal shell of the Manager, at Atlas's Dialog: a dimmed page, a
  * 440-point card rounded-xl with a 14-point title. The backdrop is the card's
  * sibling, not its ancestor — a press inside the card must not close it.
+ * Binds Escape with `overFocused` so Escape dismisses even from a focused input.
  */
 export function Modal(props: {
   title: string;
@@ -17,6 +18,7 @@ export function Modal(props: {
   /** A control at the title's right end — a link out of the app, say. */
   titleRight?: any;
 }) {
+  keymap.bind("escape", () => props.onDismiss(), { when: "always", overFocused: true });
   return (
     <View class="absolute inset-0 items-center justify-center bg-[#00000080] px-4">
       <View
@@ -41,7 +43,7 @@ export function Modal(props: {
         </View>
         <View style={{ gap: 10 }}>{props.children}</View>
         {props.footer ? (
-          <View class="mt-4 flex-row items-center justify-end" style={{ gap: 12 }}>
+          <View class="mt-4 flex-row items-center justify-end" style={{ gap: 8 }}>
             {props.footer}
           </View>
         ) : null}
@@ -99,7 +101,18 @@ export function note(colors: ApplicationTheme, text: string) {
 }
 
 export function Cancel(props: { colors: ApplicationTheme; onPress: () => void; label?: string }) {
-  return <Button colors={props.colors} label={props.label ?? "Отмена"} onPress={props.onPress} />;
+  const bg = mixHex(props.colors.card, props.colors.foreground, 0.08);
+  const hover = mixHex(props.colors.card, props.colors.foreground, 0.14);
+  return (
+    <Button
+      compact
+      colors={props.colors}
+      label={props.label ?? "Отмена"}
+      style={{ backgroundColor: bg }}
+      hoverStyle={{ backgroundColor: hover }}
+      onPress={props.onPress}
+    />
+  );
 }
 
 export function Confirm(props: {
@@ -108,15 +121,30 @@ export function Confirm(props: {
   label: string;
   tone?: "accent" | "danger";
 }) {
+  if (props.tone === "danger") {
+    const bg = mixHex(props.colors.card, props.colors.danger, 0.2);
+    const hover = mixHex(props.colors.card, props.colors.danger, 0.3);
+    const ink = mixHex(props.colors.danger, "#ffffff", 0.36);
+    return (
+      <Button
+        compact
+        colors={props.colors}
+        label={props.label}
+        textColor={ink}
+        style={{ backgroundColor: bg }}
+        hoverStyle={{ backgroundColor: hover }}
+        onPress={props.onPress}
+      />
+    );
+  }
   return (
     <Button
+      compact
       colors={props.colors}
       primary
-      selected={props.tone !== "danger"}
+      selected
       label={props.label}
       onPress={props.onPress}
-      textColor={props.tone === "danger" ? props.colors.danger : undefined}
-      style={props.tone === "danger" ? { borderColor: props.colors.danger } : undefined}
     />
   );
 }

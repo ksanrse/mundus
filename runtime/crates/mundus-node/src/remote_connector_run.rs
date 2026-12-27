@@ -16,7 +16,8 @@
 //!   target when present. Without input, `main` receives `undefined` and the
 //!   run is an activation/availability check, never an import.
 //! - The input is validated here against the wire contract (shape + the
-//!   1 MiB UTF-8 text limit, [`domain::sync_contracts::wire::CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES`])
+//!   1 MiB UTF-8 text limit,
+//!   [`domain::sync_contracts::wire::CONNECTOR_RUN_INPUT_TEXT_LIMIT_BYTES`])
 //!   as defense in depth behind the kernel's parameter matrix, which
 //!   enforces the same rules on the origin (fail fast) and on this target
 //!   (authoritative gate) before the executor ever runs.

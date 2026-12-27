@@ -3,9 +3,9 @@
 // (`ui/chrome.tsx`'s `WindowMenuRows`): a header, hairlines and items, the same
 // system commands the macOS menu binds (`manager/src/menu.rs`).
 import { Image, signal, Text, View } from "nsh";
-import type { ApplicationTheme } from "./nsh-ui";
-import type { Command } from "./commands";
-import { sidebarTopInset } from "./chrome";
+import type { ApplicationTheme } from "@/nsh-ui";
+import type { Command } from "@/commands";
+import { sidebarTopInset } from "@/chrome";
 
 // Atlas's own chrome sizes (`ui/chrome.tsx`): the burger is a 24-point square
 // of radius 6 at the bar's left end (16 in), the glyph 14, and the menu hangs 4
@@ -67,39 +67,6 @@ export function BurgerButton(props: { colors: ApplicationTheme }) {
     >
       <Image
         src={BURGER_GLYPH}
-        style={{ width: GLYPH, height: GLYPH, tintColor: props.colors.muted }}
-      />
-    </View>
-  );
-}
-
-/**
- * The way back beside the burger: the store has no sidebar to walk out of, so
- * the window's own chrome carries the press that returns to the page the
- * store was opened from. The glyph is the kit's chevron with its points
- * mirrored (the set has no left one) — a mirrored `transform` on the image is
- * not applied, so the left arrow is drawn as its own path.
- */
-const BACK_GLYPH =
-  "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M14.5%2018L8.5%2012L14.5%206%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
-
-export function BackButton(props: { colors: ApplicationTheme; onPress: () => void }) {
-  return (
-    <View
-      role="button"
-      accessibilityLabel="Назад"
-      onPress={props.onPress}
-      class="items-center justify-center"
-      hoverStyle={{ backgroundColor: hoverWash(props.colors) }}
-      style={{
-        width: TOGGLE_SIZE,
-        height: TOGGLE_SIZE,
-        borderRadius: CONTROL_RADIUS,
-        cursor: "pointer",
-      }}
-    >
-      <Image
-        src={BACK_GLYPH}
         style={{ width: GLYPH, height: GLYPH, tintColor: props.colors.muted }}
       />
     </View>

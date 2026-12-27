@@ -1,6 +1,6 @@
 import { mount, View } from "nsh";
-import { cobaltFoundry } from "../nsh-ui";
-import { BurgerButton, burgerOpen, WindowMenu } from "../windowMenu";
+import { cobaltFoundry } from "@/nsh-ui";
+import { BurgerButton, burgerOpen, WindowMenu } from "@/windowMenu";
 
 function Probe() {
   return (

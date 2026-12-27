@@ -136,7 +136,8 @@ class Endpoint {
     const health = await this.request("/v1/health");
     assert.equal(health.status, 200, JSON.stringify(health.body));
     assert.equal(health.body.data.device_id, this.deviceId);
-  }  async request(path, { method, body, token, timeoutMs } = {}) {
+  }
+  async request(path, { method, body, token, timeoutMs } = {}) {
     const lock =
       this.lock ?? JSON.parse(await readFile(join(this.dir, "mundus-server.lock.json"), "utf8"));
     this.lock = lock;
@@ -248,18 +249,24 @@ try {
   await d.start();
   await d.put("obj-compat-full", "fully upgraded");
   await waitFor(() => object(e.dir, "obj-compat-full"), "sync after both upgraded", 60000);
-  await waitFor(async () => {
-    const snapshot = await d.snapshot();
-    const peer = snapshot.peers.find((p) => p.device_id === "device-e");
-    return peer && peer.status === "online";
-  }, "D sees E online after both upgraded", 60000);
+  await waitFor(
+    async () => {
+      const snapshot = await d.snapshot();
+      const peer = snapshot.peers.find((p) => p.device_id === "device-e");
+      return peer && peer.status === "online";
+    },
+    "D sees E online after both upgraded",
+    60000,
+  );
   const fullDe = nodeStatusCli(d, "device-e");
   assert.equal(fullDe.code, 0, `upgraded D->E exit ${fullDe.code}: ${fullDe.stdout}`);
   assert.equal(fullDe.body?.data?.status?.device_id, "device-e", fullDe.stdout);
   const fullEd = nodeStatusCli(e, "device-d");
   assert.equal(fullEd.code, 0, `upgraded E->D exit ${fullEd.code}: ${fullEd.stdout}`);
   assert.equal(fullEd.body?.data?.status?.device_id, "device-d", fullEd.stdout);
-  console.log("PASS 3 both sides upgraded in place: mgmt works both ways, no secret, no re-pairing");
+  console.log(
+    "PASS 3 both sides upgraded in place: mgmt works both ways, no secret, no re-pairing",
+  );
 
   // ── Scenario 4: one-sided late secret must not break re-admission/mgmt. ─
   await d.stopViaCli();

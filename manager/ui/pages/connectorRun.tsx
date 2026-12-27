@@ -16,13 +16,13 @@
  * All reactive reads stand in the returned JSX (nsh bodies run once).
  */
 import { View } from "nsh";
-import { CardRow, PillButton } from "../nsh-ui";
-import type { PageProps } from "../commands";
-import type { DeviceRow } from "../state";
-import { fileInput, isJsonFile } from "../connectorFiles";
-import { activeConnectorAsk, connectorAnswerFor, runConnector } from "../connectorsAsk";
-import { installLine, runLine } from "../connectorsFormat";
-import { nodePick, pickErrors, pickedFiles, pickFileFor } from "./connectorRunState";
+import { CardRow, PillButton } from "@/nsh-ui";
+import type { PageProps } from "@/commands";
+import type { DeviceRow } from "@/state";
+import { fileInput, isJsonFile } from "@/connectorFiles";
+import { activeConnectorAsk, connectorAnswerFor, runConnector } from "@/connectorsAsk";
+import { installLine, runLine } from "@/connectorsFormat";
+import { nodePick, pickErrors, pickedFiles, pickFileFor } from "@/pages/connectorRunState";
 
 /** The node pills of one card: the local node and every paired remote. */
 export function NodePills(props: {

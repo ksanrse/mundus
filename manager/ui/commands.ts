@@ -1,4 +1,4 @@
-import type { ActivityPeriod, ManagerState, SyncPolicyRule } from "./state";
+import type { ActivityPeriod, ManagerState, SyncPolicyRule } from "@/state";
 
 /** One rule of the remote policy wire document (`node.policy.set`): the
  * kernel's `SyncPolicyRuleWire`, snake_case, `deny_unknown_fields` — the
@@ -97,7 +97,7 @@ export type CommandArgs = {
 export type Command = (name: string, args?: CommandArgs) => void;
 
 export type PageProps = {
-  colors: import("./nsh-ui").ApplicationTheme;
+  colors: import("@/nsh-ui").ApplicationTheme;
   state: () => ManagerState;
   onCommand: Command;
 };

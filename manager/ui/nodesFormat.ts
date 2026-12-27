@@ -8,8 +8,8 @@
  * contract's own words for offline / unauthorized / capability_missing /
  * stranger-refused, and the brief asks for exactly those, never a stack.
  */
-import type { ManagerState } from "./state";
-import type { NodeAnswer } from "./nodesAsk";
+import type { ManagerState } from "@/state";
+import type { NodeAnswer } from "@/nodesAsk";
 
 /** The paired remotes the local node knows, from the Engine's sync snapshot —
  * the only in-scope source that enumerates them (see the module doc of

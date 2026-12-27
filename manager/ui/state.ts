@@ -107,6 +107,8 @@ export type ActivityBucket = {
   apps?: { id: string; activeMs: number }[];
 };
 
+export type AppIconVariant = "dynamic" | "light" | "dark" | "color";
+
 /** One app's stretches, sliced from the read the page already made. */
 export type ActivityDetail = { id: string; intervals: ActivityInterval[] };
 
@@ -236,6 +238,7 @@ export type ManagerState = {
     updateChannel: string;
     /// Сколько снимков базы держит Engine в `backups/` (ротация по количеству).
     backupRetentionCount: number;
+    appIcon?: AppIconVariant;
   };
 };
 
@@ -362,6 +365,7 @@ export const demoState: ManagerState = {
     autoCrashReport: true,
     updateChannel: "stable",
     backupRetentionCount: 7,
+    appIcon: "dynamic",
   },
 };
 
@@ -418,3 +422,24 @@ export const activityDetail = signal<ActivityDetail | null>(null);
  * four: switching the period shows the cached read at once, while a fresh one
  * loads behind it. */
 export const activityByPeriod = signal<Partial<Record<ActivityPeriod, ActivityState>>>({});
+
+/** Caches one activity read only when it actually differs, so unrelated state
+ * pushes do not trigger reactive churn on the Activity page. */
+export function rememberActivity(next: ActivityState): void {
+  const current = activityByPeriod();
+  const prev = current[next.period];
+  if (
+    prev &&
+    prev.activeMs === next.activeMs &&
+    prev.idleMs === next.idleMs &&
+    prev.error === next.error &&
+    prev.warning === next.warning &&
+    prev.fromMs === next.fromMs &&
+    prev.toMs === next.toMs &&
+    (prev.buckets?.length ?? 0) === (next.buckets?.length ?? 0) &&
+    prev.apps.length === next.apps.length
+  ) {
+    return;
+  }
+  activityByPeriod.set({ ...current, [next.period]: next });
+}

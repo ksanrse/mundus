@@ -366,6 +366,9 @@ impl NativeComponent for ManagerBridge {
             "updates.skip" => loader.then_reload("updates", "updater.skip", json!({}), "server"),
 
             // Switches the Engine owns: ask it, then show what it says.
+            "settings.appIcon" => {
+                crate::icon::handle_app_icon_command(args, &self.state, &self.context);
+            }
             "settings.autostart" => loader.then_reload(
                 "settings.autostart",
                 "engine.autostart.set",
@@ -450,9 +453,7 @@ impl NativeComponent for ManagerBridge {
             "window.drag" => crate::chrome::start_move(window, cx),
             // The burger's system commands: the window's own controls, the same
             // ones the macOS menu binds (menu.rs).
-            "window.minimize" => {
-                window.minimize_window();
-            }
+            "window.minimize" => window.minimize_window(),
             "window.close" => crate::lifecycle::request_close(window, cx),
             "app.quit" => crate::lifecycle::quit_gui(cx),
             // The connector store's «Подключить»: the key goes to the Engine's

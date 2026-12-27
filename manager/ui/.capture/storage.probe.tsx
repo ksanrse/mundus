@@ -1,8 +1,8 @@
 import { mount, View } from "nsh";
-import { cobaltFoundry } from "../nsh-ui";
-import { demoState } from "../state";
-import type { ManagerState, StoragePart } from "../state";
-import { StoragePage } from "../pages/storage";
+import { cobaltFoundry } from "@/nsh-ui";
+import { demoState } from "@/state";
+import type { ManagerState, StoragePart } from "@/state";
+import { StoragePage } from "@/pages/storage";
 
 /** The Engine's own parts, as the demo machine would have them. */
 const parts: StoragePart[] = [

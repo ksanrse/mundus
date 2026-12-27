@@ -11,7 +11,7 @@
  * the raw JSON when none of those apply. Nothing is ever presented as an
  * import that did not happen.
  */
-import type { ConnectorAnswer } from "./connectorsAsk";
+import type { ConnectorAnswer } from "@/connectorsAsk";
 
 /** The import counts a connector's result may carry, at the top level or one
  * level nested (`summary`, `counts`, `stats`, `payload`, `result`). */

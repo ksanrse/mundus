@@ -53,6 +53,7 @@ pub(super) fn snapshot() -> Value {
             "autoCrashReport": true,
             "updateChannel": "stable",
             "backupRetentionCount": 7,
+            "appIcon": crate::icon::saved_app_icon(),
         },
     })
 }

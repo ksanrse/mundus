@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { cobaltFoundry, PillButton } from "../nsh-ui";
+import { cobaltFoundry, PillButton } from "@/nsh-ui";
 import {
   lastReportRequestId,
   noteReportRequest,
@@ -7,8 +7,8 @@ import {
   ReportDialog,
   reportComposing,
   reportResult,
-} from "../report";
-import type { ReportPorts } from "../report";
+} from "@/report";
+import type { ReportPorts } from "@/report";
 
 // The App re-renders on every state event; this stands in for that.
 const tick = signal(0);

@@ -8,12 +8,50 @@ export type ThemeColors = {
 };
 
 export type IconName =
-  | "about" | "check" | "inbox" | "logbook" | "more" | "nextWeek"
-  | "plus" | "project" | "settings" | "someday" | "statistics" | "trash" | "week"
-  | "sidebar" | "display" | "windowMin" | "windowMax" | "windowClose"
-  | "server" | "info" | "palette" | "apps" | "plug" | "database" | "pulse"
-  | "monitor" | "globe" | "key" | "chip" | "gear" | "code" | "search"
-  | "power" | "chevron" | "refresh" | "shield" | "external" | "mundus";
+  | "about"
+  | "check"
+  | "inbox"
+  | "logbook"
+  | "more"
+  | "nextWeek"
+  | "plus"
+  | "project"
+  | "settings"
+  | "someday"
+  | "statistics"
+  | "trash"
+  | "week"
+  | "sidebar"
+  | "display"
+  | "windowMin"
+  | "windowMax"
+  | "windowClose"
+  | "server"
+  | "info"
+  | "palette"
+  | "apps"
+  | "plug"
+  | "database"
+  | "pulse"
+  | "monitor"
+  | "globe"
+  | "key"
+  | "chip"
+  | "gear"
+  | "code"
+  | "search"
+  | "power"
+  | "chevron"
+  | "refresh"
+  | "shield"
+  | "external"
+  | "mundus"
+  | "devices"
+  | "phone"
+  | "windows"
+  | "apple"
+  | "linux"
+  | "android";
 
 /**
  * Settings surfaces read more tokens than the six of `ThemeColors`: a window
@@ -113,5 +151,18 @@ export const defaultColors: ThemeColors = {
   card: "#131216",
 };
 
-export const accentChoices = ["#8ec07c", "#d79921", "#b18aff", "#83a598", "#fb4934", "#d3869b", "#458588", "#fabd2f"] as const;
-export const densityChoices = [[12, "Компактная"], [13, "Обычная"], [15, "Свободная"]] as const;
+export const accentChoices = [
+  "#8ec07c",
+  "#d79921",
+  "#b18aff",
+  "#83a598",
+  "#fb4934",
+  "#d3869b",
+  "#458588",
+  "#fabd2f",
+] as const;
+export const densityChoices = [
+  [12, "Компактная"],
+  [13, "Обычная"],
+  [15, "Свободная"],
+] as const;

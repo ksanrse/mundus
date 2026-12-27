@@ -58,35 +58,16 @@ function findBinary(candidates, label) {
   die(`missing ${label}; looked in:\n  ${candidates.join("\n  ")}`);
 }
 
-function engineBinaryCandidates() {
-  const targetDir = process.env.CARGO_TARGET_DIR
-    ? path.resolve(process.env.CARGO_TARGET_DIR)
-    : path.join(cortexRoot, "target");
-  return [
-    path.join(targetDir, "release", ENGINE_BINARY_UNIX),
-    path.join(cortexRoot, "target", "release", ENGINE_BINARY_UNIX),
-  ];
+function binaryCandidates(relTarget, binName) {
+  if (process.env.CARGO_TARGET_DIR) {
+    return [path.join(path.resolve(process.env.CARGO_TARGET_DIR), "release", binName)];
+  }
+  return [path.join(cortexRoot, ...relTarget, "release", binName)];
 }
 
-function managerBinaryCandidates() {
-  const targetDir = process.env.CARGO_TARGET_DIR
-    ? path.resolve(process.env.CARGO_TARGET_DIR)
-    : path.join(cortexRoot, "manager", "target");
-  return [
-    path.join(targetDir, "release", "manager"),
-    path.join(cortexRoot, "manager", "target", "release", "manager"),
-  ];
-}
-
-function serverBinaryCandidates() {
-  const targetDir = process.env.CARGO_TARGET_DIR
-    ? path.resolve(process.env.CARGO_TARGET_DIR)
-    : path.join(cortexRoot, "target");
-  return [
-    path.join(targetDir, "release", SERVER_BINARY_UNIX),
-    path.join(cortexRoot, "target", "release", SERVER_BINARY_UNIX),
-  ];
-}
+const engineBinaryCandidates = () => binaryCandidates(["target"], ENGINE_BINARY_UNIX);
+const managerBinaryCandidates = () => binaryCandidates(["manager", "target"], "manager");
+const serverBinaryCandidates = () => binaryCandidates(["target"], SERVER_BINARY_UNIX);
 
 function run(cmd, args, opts = {}) {
   const result = spawnSync(cmd, args, { stdio: "inherit", ...opts });
@@ -128,6 +109,36 @@ function buildIcns(appContents, workDir) {
   mkdirSync(resources, { recursive: true });
   run("iconutil", ["-c", "icns", iconset, "-o", path.join(resources, "mundus.icns")]);
   rmSync(iconset, { recursive: true, force: true });
+  buildAdaptiveIcon(resources, workDir);
+}
+
+/** Compiles `Mundus.icon` into `Assets.car` when `actool` is available (macOS 26+ Liquid Glass). */
+function buildAdaptiveIcon(resources, workDir) {
+  const iconBundle = path.join(desktopRoot, "build", "macos", "Mundus.icon");
+  if (!existsSync(iconBundle)) return;
+  if (spawnSync("xcrun", ["--find", "actool"], { encoding: "utf8" }).status !== 0) return;
+  const partialPlist = path.join(workDir, "icon-partial.plist");
+  const opts = Object.entries({
+    "--compile": resources,
+    "--output-format": "human-readable-text",
+    "--output-partial-info-plist": partialPlist,
+    "--app-icon": "Mundus",
+    "--enable-on-demand-resources": "NO",
+    "--development-region": "en",
+    "--target-device": "mac",
+    "--minimum-deployment-target": "15.0",
+    "--platform": "macosx",
+  }).flat();
+  run("xcrun", [
+    "actool",
+    iconBundle,
+    "--notices",
+    "--warnings",
+    "--errors",
+    "--include-all-app-icons",
+    ...opts,
+  ]);
+  rmSync(partialPlist, { force: true });
 }
 
 /// Apple wants dotted integers in the bundle version keys, so a nightly
@@ -158,6 +169,8 @@ function writeInfoPlist(appContents, version) {
   <string>${MANAGER_MAC_BIN}</string>
   <key>CFBundleIconFile</key>
   <string>mundus</string>
+  <key>CFBundleIconName</key>
+  <string>Mundus</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <!-- Run as an agent by default so mundus-engine doesn't leave a Dock tile

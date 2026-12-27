@@ -41,10 +41,7 @@ test("linux resolves --version first, ahead of env and pin", async () => {
   const root = await pinRoot({ win: "1.2.3", mac: "1.2.3", linux: "4.5.6" });
   try {
     await withBuildVersion("7.8.9", async () => {
-      assert.equal(
-        resolveChannelVersion({ version: "0.12.0", platform: "linux", root }),
-        "0.12.0",
-      );
+      assert.equal(resolveChannelVersion({ version: "0.12.0", platform: "linux", root }), "0.12.0");
     });
   } finally {
     await rm(root, { recursive: true, force: true });

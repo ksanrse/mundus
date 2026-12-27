@@ -1,8 +1,8 @@
-import { CardRow } from "../nsh-ui";
-import { Card } from "../page";
-import type { PageProps } from "../commands";
-import type { NodeAnswer } from "../nodesAsk";
-import { dataRows, diagStateLine } from "../nodesFormat";
+import { CardRow } from "@/nsh-ui";
+import { Card } from "@/page";
+import type { PageProps } from "@/commands";
+import type { NodeAnswer } from "@/nodesAsk";
+import { dataRows, diagStateLine } from "@/nodesFormat";
 
 /** One diagnostics read: its state line, then the answer's own fields as
  * rows — the diag payload shapes belong to the ops contract, so they are

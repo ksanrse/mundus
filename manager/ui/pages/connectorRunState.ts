@@ -13,8 +13,8 @@
  * is sent.
  */
 import { signal } from "nsh";
-import { pickConnectorFile } from "../connectorFiles";
-import type { PickedInput } from "../connectorFiles";
+import { pickConnectorFile } from "@/connectorFiles";
+import type { PickedInput } from "@/connectorFiles";
 
 /** The node each connector card runs on: `""` is the local node, else a
  * paired remote's device id. */

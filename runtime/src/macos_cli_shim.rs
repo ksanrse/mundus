@@ -40,7 +40,10 @@ pub fn ensure_cli_shim() {
             tracing::warn!("~/.local/bin/mundus exists and is not a symlink; leaving untouched");
         }
         Ok(ShimOutcome::RefusedUnrelatedSymlink(existing)) => {
-            tracing::warn!(existing = %existing.display(), "~/.local/bin/mundus points to an unrelated binary; leaving untouched");
+            tracing::warn!(
+                existing = %existing.display(),
+                "~/.local/bin/mundus points to an unrelated binary; leaving untouched"
+            );
         }
         Ok(ShimOutcome::Unchanged | ShimOutcome::Skipped) => {}
         Err(error) => {

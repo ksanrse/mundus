@@ -21,6 +21,7 @@ export const CONNECTOR_TEST_ARGS = [
 const COMMANDS_BY_CHECK = {
   fast: ["just", ["check-fast"]],
   "core-pin": ["node", ["scripts/check-core-pin.mjs"]],
+  toolchain: ["node", ["scripts/check-toolchain.mjs"]],
   "test-skips": ["node", ["scripts/check-test-skips.mjs"]],
   "source-size": ["node", ["scripts/check-source-size.mjs"]],
   "package-manager": ["just", ["test-package-manager"]],

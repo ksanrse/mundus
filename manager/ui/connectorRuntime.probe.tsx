@@ -1,12 +1,12 @@
 import { mount, signal, Text, View } from "nsh";
-import { ConnectorRuntimeSection } from "./pages/connectorRuntime";
-import { Page } from "./page";
-import { demoState } from "./state";
-import type { ManagerState } from "./state";
-import { cobaltFoundry } from "./nsh-ui";
-import { activeConnectorAsk } from "./connectorsAsk";
-import { setConnectorFilePicker } from "./connectorFiles";
-import type { PickedInput } from "./connectorFiles";
+import { ConnectorRuntimeSection } from "@/pages/connectorRuntime";
+import { Page } from "@/page";
+import { demoState } from "@/state";
+import type { ManagerState } from "@/state";
+import { cobaltFoundry } from "@/nsh-ui";
+import { activeConnectorAsk } from "@/connectorsAsk";
+import { setConnectorFilePicker } from "@/connectorFiles";
+import type { PickedInput } from "@/connectorFiles";
 
 /**
  * A probe for the connectors runtime section with the bridge simulated by

@@ -19,6 +19,7 @@ check-fast:
     node scripts/check-brand.mjs
     node scripts/check-test-skips.mjs
     node scripts/check-source-size.mjs
+    node scripts/check-ui-import-aliases.mjs
     node scripts/check-skills.mjs
     node scripts/check-doc-unicode.mjs
     node scripts/check-format.mjs
@@ -136,7 +137,7 @@ verify-channel-linux:
 # Source and doc scans: file size, doc paths, brand, test skips.
 [private]
 test-source-size:
-    node --test scripts/check-source-size.test.mjs scripts/check-doc-paths.test.mjs
+    node --test scripts/check-source-size.test.mjs scripts/check-doc-paths.test.mjs scripts/check-ui-import-aliases.test.mjs
 
 [private]
 test-formatting:

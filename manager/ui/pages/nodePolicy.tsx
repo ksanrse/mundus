@@ -1,11 +1,11 @@
 import { signal, Text, View } from "nsh";
-import { CardRow, PillButton } from "../nsh-ui";
-import { Card, SectionLabel } from "../page";
-import type { PageProps } from "../commands";
-import type { RemotePolicy } from "../commands";
-import type { NodeAnswer } from "../nodesAsk";
-import { enqueueControl, latestAnswer } from "../nodesAsk";
-import { controlLine, diagStateLine } from "../nodesFormat";
+import { CardRow, PillButton } from "@/nsh-ui";
+import { Card, SectionLabel } from "@/page";
+import type { PageProps } from "@/commands";
+import type { RemotePolicy } from "@/commands";
+import type { NodeAnswer } from "@/nodesAsk";
+import { enqueueControl, latestAnswer } from "@/nodesAsk";
+import { controlLine, diagStateLine } from "@/nodesFormat";
 
 /**
  * The policy section for the selected node: view the target's active profile

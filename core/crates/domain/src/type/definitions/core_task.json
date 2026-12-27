@@ -20,27 +20,16 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": [
-              "open",
-              "inProgress",
-              "done",
-              "canceled"
-            ],
+            "enum": ["open", "inProgress", "done", "canceled"],
             "default": "open"
           },
           "at": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time",
             "default": null
           }
         },
-        "required": [
-          "kind",
-          "at"
-        ]
+        "required": ["kind", "at"]
       },
       "planning": {
         "type": "object",
@@ -48,43 +37,24 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": [
-              "inbox",
-              "anytime",
-              "someday",
-              "today",
-              "date"
-            ],
+            "enum": ["inbox", "anytime", "someday", "today", "date"],
             "default": "inbox"
           },
           "period": {
             "type": "string",
-            "enum": [
-              "any",
-              "evening"
-            ],
+            "enum": ["any", "evening"],
             "default": "any"
           },
           "date": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date",
             "default": null
           }
         },
-        "required": [
-          "kind",
-          "period",
-          "date"
-        ]
+        "required": ["kind", "period", "date"]
       },
       "deadline": {
-        "type": [
-          "string",
-          "null"
-        ],
+        "type": ["string", "null"],
         "format": "date",
         "default": null
       },
@@ -97,53 +67,31 @@
           "properties": {
             "kind": {
               "type": "string",
-              "enum": [
-                "floating",
-                "local",
-                "instant"
-              ]
+              "enum": ["floating", "local", "instant"]
             },
             "at": {
               "type": "string"
             },
             "timeZone": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": ["string", "null"],
               "default": null
             }
           },
-          "required": [
-            "kind",
-            "at",
-            "timeZone"
-          ]
+          "required": ["kind", "at", "timeZone"]
         }
       },
       "recurrence": {
-        "type": [
-          "object",
-          "null"
-        ],
+        "type": ["object", "null"],
         "default": null,
         "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
-            "enum": [
-              "calendar",
-              "afterCompletion"
-            ]
+            "enum": ["calendar", "afterCompletion"]
           },
           "frequency": {
             "type": "string",
-            "enum": [
-              "daily",
-              "weekly",
-              "monthly",
-              "yearly"
-            ]
+            "enum": ["daily", "weekly", "monthly", "yearly"]
           },
           "interval": {
             "type": "integer",
@@ -151,10 +99,7 @@
             "default": 1
           },
           "daysOfWeek": {
-            "type": [
-              "array",
-              "null"
-            ],
+            "type": ["array", "null"],
             "items": {
               "type": "integer",
               "minimum": 1,
@@ -164,69 +109,37 @@
             "default": null
           },
           "timeZone": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "default": null
           },
           "end": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "default": null,
             "additionalProperties": false,
             "properties": {
               "kind": {
                 "type": "string",
-                "enum": [
-                  "until",
-                  "count"
-                ]
+                "enum": ["until", "count"]
               },
               "date": {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": ["string", "null"],
                 "format": "date",
                 "default": null
               },
               "count": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
+                "type": ["integer", "null"],
                 "minimum": 1,
                 "default": null
               }
             },
-            "required": [
-              "kind",
-              "date",
-              "count"
-            ]
+            "required": ["kind", "date", "count"]
           }
         },
-        "required": [
-          "kind",
-          "frequency",
-          "interval",
-          "daysOfWeek",
-          "timeZone",
-          "end"
-        ]
+        "required": ["kind", "frequency", "interval", "daysOfWeek", "timeZone", "end"]
       },
       "priority": {
         "type": "string",
-        "enum": [
-          "none",
-          "low",
-          "medium",
-          "high",
-          "urgent"
-        ],
+        "enum": ["none", "low", "medium", "high", "urgent"],
         "default": "none"
       },
       "checklist": {
@@ -252,12 +165,7 @@
               "minLength": 1
             }
           },
-          "required": [
-            "id",
-            "text",
-            "done",
-            "rank"
-          ]
+          "required": ["id", "text", "done", "rank"]
         }
       },
       "extensions": {
@@ -279,11 +187,7 @@
   },
   "uiSchema": {
     "collectionName": "Задачи",
-    "featuredFields": [
-      "state",
-      "planning",
-      "priority"
-    ],
+    "featuredFields": ["state", "planning", "priority"],
     "visibleFields": [
       "state",
       "planning",
@@ -293,9 +197,7 @@
       "priority",
       "checklist"
     ],
-    "hiddenFields": [
-      "extensions"
-    ],
+    "hiddenFields": ["extensions"],
     "readOnlyFields": [],
     "fieldOrder": [
       "state",
@@ -330,14 +232,7 @@
       "taskItem",
       "image"
     ],
-    "allowedMarks": [
-      "bold",
-      "italic",
-      "strike",
-      "code",
-      "link",
-      "underline"
-    ],
+    "allowedMarks": ["bold", "italic", "strike", "code", "link", "underline"],
     "attributes": {
       "heading": {
         "level": {
@@ -355,10 +250,7 @@
       },
       "codeBlock": {
         "language": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": ["string", "null"],
           "default": null
         }
       },
@@ -367,47 +259,29 @@
           "type": "string"
         },
         "target": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": ["string", "null"],
           "default": null
         },
         "rel": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": ["string", "null"],
           "default": null
         },
         "class": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": ["string", "null"],
           "default": null
         }
       },
       "image": {
         "src": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": ["string", "null"],
           "default": null
         },
         "alt": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": ["string", "null"],
           "default": null
         },
         "title": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": ["string", "null"],
           "default": null
         }
       },
@@ -437,19 +311,8 @@
   ],
   "syncPolicy": {
     "scope": "shared",
-    "include": [
-      "title",
-      "content",
-      "props",
-      "links",
-      "createdAt",
-      "updatedAt",
-      "deletedAt"
-    ],
-    "exclude": [
-      "objectLocalState",
-      "secrets"
-    ]
+    "include": ["title", "content", "props", "links", "createdAt", "updatedAt", "deletedAt"],
+    "exclude": ["objectLocalState", "secrets"]
   },
   "schemaHash": "7deaeac7698789a497fdb17f2e005c3b8f6c2d046576685173fe8b6467fbefef"
 }
