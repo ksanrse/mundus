@@ -22,13 +22,14 @@ env:
 jobs:
   # Path-class plan. The planner classifies the changed paths (scripts/check-plan-paths.mjs)
   # and emits the gate scope: only a change whose every file shares one fast
-  # class (js-connectors or docs) narrows the scope; mixed or unknown results
+  # class (js-connectors, docs or workflows) narrows the scope; mixed or unknown results
   # stay full and an empty diff is fast — fail-closed. Jobs keep their names and always report
   # a status; their Rust steps no-op only when `rust` is exactly "false".
   # Any error in this step leaves scope=full, rust=true, so a broken plan
   # can never silently skip the Rust gate. A change that touches the
-  # classification machinery itself (the planner scripts or .github/) always
-  # runs the full gate: it must not be able to narrow its own gate.
+  # classification machinery itself (the planner scripts or this file) always
+  # runs the full gate: it must not be able to narrow its own gate. Other
+  # .github/ files are full too unless the planner lists them as light.
   plan:
     name: Change plan
     runs-on: ubuntu-24.04
@@ -76,14 +77,14 @@ jobs:
               || scope=full
           fi
           case "$scope" in
-            full | js-connectors | docs | fast) ;;
+            full | js-connectors | docs | workflows | fast) ;;
             *) scope=full ;;
           esac
           rust=true
           case "$scope" in
-            js-connectors | docs | fast) rust=false ;;
+            js-connectors | docs | workflows | fast) rust=false ;;
           esac
-          if [[ -f changed.txt ]] && grep -Eq '^(scripts/check-plan[^/]*\.mjs|\.github/)' changed.txt; then
+          if [[ -f changed.txt ]] && grep -Eq '^(scripts/check-plan[^/]*\.mjs|\.github/workflows/ci\.yml$)' changed.txt; then
             scope=full
             rust=true
           fi
@@ -180,6 +181,7 @@ jobs:
         run: |
           node scripts/check-doc-paths.mjs
           node scripts/check-doc-unicode.mjs
+          node scripts/check-skills.mjs
 
   check:
     name: Check (${{ matrix.os }})
@@ -204,7 +206,9 @@ jobs:
             mundus_core_target: x86_64-pc-windows-msvc
           - os: macos-15
             mundus_core_target: aarch64-apple-darwin
-    runs-on: ${{ matrix.os }}
+    # Without Rust work the steps below are no-ops, so the required status
+    # comes from Linux instead of queueing for a scarce macOS runner.
+    runs-on: ${{ needs.plan.outputs.rust == 'false' && 'ubuntu-24.04' || matrix.os }}
     # Concurrency group is per run for every OS. A repo-wide shared macOS
     # group let any newer push cancel every other PR's still-pending macOS
     # job ("Canceling since a higher priority waiting request for
