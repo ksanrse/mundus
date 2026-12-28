@@ -12,6 +12,8 @@
 //                     plain Node modules, connector tests only, no cargo.
 // - "docs"          — docs/**, the root doc files, and prose (.md/.mdx/.txt)
 //                     in the trees that carry human-read docs: doc checks only.
+// - "release-pin"   — desktop/release-versions.json: version pin bump only,
+//                     release-bom + format checks, no cargo.
 // - "other"         — everything else (desktop/**, manager/ui/**, scripts/**,
 //                     workflows, assets outside docs/, unknown paths): no fast
 //                     path, the scope escalates to full.
@@ -55,6 +57,7 @@ export function isProseTree(path) {
 }
 
 export function pathClass(path) {
+  if (path === "desktop/release-versions.json") return "release-pin";
   if (JS_CONNECTOR_PATH.test(path) && !MANIFEST_PATH.test(path)) return "js-connectors";
   if (isDocumentation(path)) return "docs";
   const kind = proseKind(path);
@@ -71,7 +74,10 @@ export function pathClass(path) {
 // combination — mixed classes, "rust", "other", unknown paths — is "full".
 export function planScope(classes, changedCount) {
   if (changedCount === 0) return "fast";
-  if (classes.length === 1 && (classes[0] === "js-connectors" || classes[0] === "docs"))
+  if (
+    classes.length === 1 &&
+    (classes[0] === "js-connectors" || classes[0] === "docs" || classes[0] === "release-pin")
+  )
     return classes[0];
   return "full";
 }

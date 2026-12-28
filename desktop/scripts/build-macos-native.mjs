@@ -61,6 +61,9 @@ function cargo(args, cwd) {
   const result = spawnSync("cargo", args, { cwd, stdio: "inherit", env });
   if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
 }
+// Compile mundus-engine and mundus-server in one cargo invocation so Cargo
+// resolves and checks the workspace graph once (package-macos-dmg.mjs stages
+// both into Contents/MacOS).
 cargo(
   [
     "build",
@@ -70,19 +73,6 @@ cargo(
     path.join(cortexRoot, "Cargo.toml"),
     "--bin",
     "mundus-engine",
-  ],
-  desktopRoot,
-);
-// The mundus-server binary is the product CLI and ships inside Mundus.app
-// (package-macos-dmg.mjs stages it into Contents/MacOS next to the Engine),
-// so the macOS product build compiles it together with the Engine.
-cargo(
-  [
-    "build",
-    "--release",
-    "--locked",
-    "--manifest-path",
-    path.join(cortexRoot, "Cargo.toml"),
     "--bin",
     "mundus-server",
   ],
