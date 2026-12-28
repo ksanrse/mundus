@@ -41,6 +41,7 @@ const COMMANDS_BY_CHECK = {
   format: ["node", ["scripts/check-format.mjs"]],
   "doc-paths": ["node", ["scripts/check-doc-paths.mjs"]],
   "doc-unicode": ["node", ["scripts/check-doc-unicode.mjs"]],
+  skills: ["node", ["scripts/check-skills.mjs"]],
 };
 
 // The full gate, defined once: `just check` is `check-plan --full --run`, and

@@ -160,7 +160,14 @@ test("pathClass sorts every path into exactly one class", async () => {
     "scripts/hevy-import.mjs": "other",
     "manager/ui/App.tsx": "other",
     "desktop/scripts/build.mjs": "other",
+    "AGENTS.md": "docs",
+    "manager/README.md": "docs",
+    ".agents/skills/mundus-ui/SKILL.md": "docs",
+    ".github/workflows/requeue-stranded-jobs.yml": "workflows",
     ".github/workflows/ci.yml": "other",
+    ".github/workflows/nightly-release.yml": "other",
+    ".github/workflows/installer-smoke.yml": "other",
+    ".github/workflows/new.yml": "other",
     "tools/notes.txt": "other",
     "runtime/native/CMakeLists.txt": "other",
   };
@@ -208,6 +215,33 @@ test("scope: a docs-only change selects the doc checks and the docs fast path", 
   assert.deepEqual(result.classes, ["docs"]);
   assert.equal(result.scope, "docs");
   assert.deepEqual(result.checks, ["doc-paths", "doc-unicode", "format"]);
+});
+
+test("scope: Markdown outside docs/ takes the docs fast path and keeps its readers", async () => {
+  const { createPlan } = await import("./check-plan.mjs");
+  const cases = {
+    "AGENTS.md": ["package-manager", "doc-paths", "doc-unicode", "format"],
+    "manager/README.md": ["package-manager", "doc-paths", "doc-unicode", "format"],
+    ".agents/skills/mundus-ui/SKILL.md": ["doc-paths", "doc-unicode", "skills", "format"],
+  };
+  for (const [file, checks] of Object.entries(cases)) {
+    const result = createPlan({ mode: "worktree", files: [file] });
+    assert.equal(result.scope, "docs", file);
+    assert.deepEqual(result.checks, checks, file);
+  }
+  const mixed = createPlan({ mode: "worktree", files: ["AGENTS.md", "runtime/src/lib.rs"] });
+  assert.equal(mixed.scope, "full");
+});
+
+test("scope: only a listed light workflow skips the full gate", async () => {
+  const { createPlan } = await import("./check-plan.mjs");
+  const light = ".github/workflows/requeue-stranded-jobs.yml";
+  assert.equal(createPlan({ mode: "worktree", files: [light] }).scope, "workflows");
+  for (const files of [
+    [light, ".github/workflows/ci.yml"],
+    [light, "runtime/src/lib.rs"],
+  ])
+    assert.equal(createPlan({ mode: "worktree", files }).scope, "full", files.join());
 });
 
 test("scope: a runtime change escalates to the full gate", async () => {

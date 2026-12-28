@@ -6,6 +6,7 @@ import { executePlan } from "./check-plan-commands.mjs";
 import { filesForMode } from "./check-plan-files.mjs";
 import {
   isDocumentation,
+  isLightWorkflow,
   isProseTree,
   pathClass,
   planScope,
@@ -21,7 +22,9 @@ export const DOC_CONTRACTS = {
   "README.md": ["package-manager", "toolchain", "doc-paths"],
   // check-doc-paths.test.mjs: the doc scan covers AGENTS.md and README.md, so
   // editing either has to re-run it.
-  "AGENTS.md": ["doc-paths"],
+  // package-manager-migration.test.mjs reads it as well.
+  "AGENTS.md": ["package-manager", "doc-paths"],
+  "manager/README.md": ["package-manager"],
 };
 
 export { executePlan } from "./check-plan-commands.mjs";
@@ -47,6 +50,7 @@ const CHECK_ORDER = [
   "bundle-freshness",
   "doc-paths",
   "doc-unicode",
+  "skills",
   "format",
 ];
 const ASSET_EXTENSIONS = /\.(?:png|jpe?g|gif|svg|webp|ico|avif)$/i;
@@ -80,8 +84,9 @@ function classify(file) {
     return ["mundus-core-db-writers", "format"];
   if (Object.hasOwn(DOC_CONTRACTS, path))
     return [...new Set([...DOC_CONTRACTS[path], ...DOC_CHECKS])];
-  // Prose in the trees that carry human-read docs selects the doc checks; a
-  // .txt build input still fails closed. Prose anywhere else is not a known
+  if (/^\.agents\/skills\/.*\.md$/i.test(path)) return [...DOC_CHECKS, "skills"];
+  // Markdown anywhere and .txt in the trees that carry human-read docs selects the doc checks; a
+  // .txt build input still fails closed. A .txt anywhere else is not a known
   // documentation path and falls through to the rules below.
   const kind = proseKind(path);
   if (kind && isProseTree(path)) return kind === "prose" ? DOC_CHECKS : "full";
@@ -90,6 +95,8 @@ function classify(file) {
   // so scripts/build-connectors*.mjs stays in the fast class; dependency
   // manifests under connectors/ still fail closed via pathClass.
   if (pathClass(path) === "js-connectors") return CONNECTOR_CHECKS;
+  // CI runs actionlint on it; locally only the pnpm scan reads workflows.
+  if (isLightWorkflow(path)) return ["package-manager"];
   if (isFullInfluence(path)) return "full";
   if (isDocumentation(path)) return DOC_CHECKS;
   if (ASSET_EXTENSIONS.test(path)) return [];
