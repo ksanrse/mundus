@@ -71,7 +71,8 @@ mod inbox_identity;
 pub use inbox_identity::entity_inbox_message_id;
 mod content_files;
 pub use content_files::{
-    ContentFileChunk, IncomingContentFile, SyncContentFilePort, CONTENT_FILE_CHUNK_BYTES,
+    ContentFileChunk, ContentFileCursor, ContentFileGrant, ContentFileReceipt, ContentFileScan,
+    IncomingContentFile, SyncContentFilePort, CONTENT_FILE_CHUNK_BYTES, CONTENT_FILE_GRANT_TTL,
 };
 
 /// Complete storage surface required by the sync runtime.

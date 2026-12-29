@@ -2,7 +2,10 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 
 use super::ReadCapabilities;
-use crate::content_files::{peer_may_receive, referenced_files, ContentFiles, ContentHash};
+use crate::content_files::{peer_grant, referenced_files, ContentFiles, ContentHash};
+use domain::sync_storage::{
+    ContentFileChunk, ContentFileCursor, ContentFileGrant, ContentFileScan,
+};
 
 impl ReadCapabilities<'_> {
     /// The file store of this database; an in-memory database has none.
@@ -13,36 +16,52 @@ impl ReadCapabilities<'_> {
             .map(ContentFiles::beside_database)
     }
 
-    /// Referenced files that are not here yet.
-    pub fn missing_content_files(&self) -> Result<Vec<ContentHash>, String> {
+    /// Referenced files that are not here; see `referenced_files`.
+    pub fn missing_content_files(
+        &self,
+        since: Option<ContentFileCursor>,
+    ) -> Result<ContentFileScan, String> {
         let Some(files) = self.content_files() else {
-            return Ok(Vec::new());
+            return Ok(ContentFileScan {
+                missing: Vec::new(),
+                cursor: since.unwrap_or_default(),
+                full: false,
+            });
         };
-        Ok(referenced_files(self.connection)?
+        let (referenced, cursor, full) = referenced_files(self.connection, since)?;
+        let missing = referenced
             .into_iter()
             .filter(|hash| !files.path(hash).exists())
-            .collect())
+            .map(|hash| hash.to_string())
+            .collect();
+        Ok(ContentFileScan {
+            missing,
+            cursor,
+            full,
+        })
     }
 
-    /// Up to `limit` bytes at `offset` and the file's size, if the file is here
-    /// and the peer may have it.
+    /// Up to `limit` bytes at `offset`, if the file is here and the peer may
+    /// have it.
     pub fn content_file_chunk(
         &self,
         peer_device_id: &str,
         hash: &ContentHash,
         offset: u64,
         limit: usize,
-    ) -> Result<Option<(u64, Vec<u8>)>, String> {
+        grant: Option<ContentFileGrant>,
+    ) -> Result<Option<ContentFileChunk>, String> {
         let Some(files) = self.content_files() else {
             return Ok(None);
         };
-        if !peer_may_receive(self.connection, peer_device_id, hash)? {
-            return Ok(None);
-        }
+        // Looking for the file first keeps a request for an absent one cheap.
         let mut file = match File::open(files.path(hash)) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
+        };
+        let Some(grant) = peer_grant(self.connection, peer_device_id, hash, grant)? else {
+            return Ok(None);
         };
         let read = |file: &mut File| -> io::Result<(u64, Vec<u8>)> {
             let size = file.metadata()?.len();
@@ -51,7 +70,11 @@ impl ReadCapabilities<'_> {
             file.take(limit as u64).read_to_end(&mut bytes)?;
             Ok((size, bytes))
         };
-        let (size, bytes) = read(&mut file).map_err(|error| error.to_string())?;
-        Ok((!bytes.is_empty()).then_some((size, bytes)))
+        let (total_size, bytes) = read(&mut file).map_err(|error| error.to_string())?;
+        Ok((!bytes.is_empty()).then_some(ContentFileChunk {
+            total_size,
+            bytes,
+            grant,
+        }))
     }
 }

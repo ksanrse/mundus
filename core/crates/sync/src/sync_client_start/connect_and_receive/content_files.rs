@@ -13,19 +13,6 @@ use crate::sync_client::{AuthenticatedTx, ClientMessageSender};
 pub(super) struct Files(ContentFileExchange);
 
 impl Files {
-    pub(super) fn observe(&mut self, message: &crate::client_session::DirectClientMessage) {
-        use crate::client_session::DirectClientMessage as Message;
-        if matches!(
-            message,
-            Message::SyncChanges { .. }
-                | Message::LiveChange { .. }
-                | Message::TaskMergeBatch(_)
-                | Message::AmChanges(_)
-        ) {
-            self.0.note_changes();
-        }
-    }
-
     pub(super) async fn poll(
         &mut self,
         storage: &Arc<dyn SyncRuntimeStorage>,

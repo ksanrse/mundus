@@ -109,14 +109,14 @@ impl ProtocolOffer {
         self
     }
 
-    /// Opts into the Automerge CRDT sync wire protocol (`am_hello` /
-    /// `am_changes` / `am_ack`). Gated by `capabilities_authenticated`.
     pub fn with_content_files_v1(mut self) -> Self {
         self.supported_capabilities
             .insert(CONTENT_FILES_V1.to_owned());
         self
     }
 
+    /// Opts into the Automerge CRDT sync wire protocol (`am_hello` /
+    /// `am_changes` / `am_ack`). Gated by `capabilities_authenticated`.
     pub fn with_automerge_sync_v1(mut self) -> Self {
         self.supported_capabilities
             .insert(AUTOMERGE_SYNC_V1.to_owned());

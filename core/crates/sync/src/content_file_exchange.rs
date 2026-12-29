@@ -1,21 +1,24 @@
 //! Fetching missing content files from one peer and serving its requests.
 //! Every session kind owns one exchange per peer and sends what it returns.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use domain::sync_contracts::wire::{ContentFileFrame, LanSyncMessage};
-use domain::sync_storage::{IncomingContentFile, SyncRuntimeStorage, CONTENT_FILE_CHUNK_BYTES};
+use domain::sync_storage::{
+    ContentFileCursor, ContentFileGrant, ContentFileReceipt, IncomingContentFile,
+    SyncRuntimeStorage, CONTENT_FILE_CHUNK_BYTES,
+};
 use tokio::time::Instant;
 
-/// Looking for references reads every object, so arriving changes are batched.
-const SCAN_AT_MOST_EVERY: Duration = Duration::from_secs(1);
-/// Covers references that no message from this peer announced.
-const SCAN_AT_LEAST_EVERY: Duration = Duration::from_secs(60);
-/// A relay is asked for a file before the file reaches the relay.
+/// Reading every object covers anything the change positions missed.
+const FULL_SCAN_EVERY: Duration = Duration::from_secs(30 * 60);
+/// A relay is asked for a file before the file reaches the relay. The wait
+/// doubles with each refusal: refusing costs the holder a look at its objects.
 const RETRY_AFTER: Duration = Duration::from_secs(5);
+const RETRY_AT_MOST: Duration = Duration::from_secs(5 * 60);
 /// An unanswered request is given up and asked again.
 const STALLED_AFTER: Duration = Duration::from_secs(60);
 
@@ -27,33 +30,34 @@ struct Incoming {
     asked_at: Instant,
 }
 
+struct Wait {
+    /// `None` while the file is queued or being received again.
+    until: Option<Instant>,
+    delay: Duration,
+}
+
 #[derive(Default)]
 pub struct ContentFileExchange {
     queue: VecDeque<String>,
-    unavailable: Vec<String>,
+    waiting: HashMap<String, Wait>,
     incoming: Option<Incoming>,
-    scanned_at: Option<Instant>,
-    changed: bool,
-    retry_at: Option<Instant>,
+    cursor: Option<ContentFileCursor>,
+    full_scan_at: Option<Instant>,
+    full_scans: u64,
+    /// The peer's right to the file it is downloading from here.
+    grant: Option<ContentFileGrant>,
+    permission_checks: u64,
 }
 
 impl ContentFileExchange {
-    /// Note a message from the peer that may bring new references.
-    pub fn observe(&mut self, message: &LanSyncMessage) {
-        if matches!(
-            message,
-            LanSyncMessage::SyncChanges { .. }
-                | LanSyncMessage::LiveChange { .. }
-                | LanSyncMessage::TaskMergeBatch { .. }
-                | LanSyncMessage::AmChanges { .. }
-        ) {
-            self.note_changes();
-        }
+    /// How many times every object was read for this peer.
+    pub fn full_scans(&self) -> u64 {
+        self.full_scans
     }
 
-    /// Objects changed: look for new references soon.
-    pub fn note_changes(&mut self) {
-        self.changed = true;
+    /// How many times every object was read to decide what this peer may get.
+    pub fn permission_checks(&self) -> u64 {
+        self.permission_checks
     }
 
     /// Call about once a second; returns a request when one is due.
@@ -65,30 +69,42 @@ impl ContentFileExchange {
             if incoming.asked_at.elapsed() < STALLED_AFTER {
                 return None;
             }
-            self.changed = true;
+            self.queue.push_back(incoming.sha256.clone());
             self.incoming = None;
         }
-        let scan_due = self.scanned_at.is_none_or(|at| {
-            at.elapsed() >= SCAN_AT_LEAST_EVERY
-                || (self.changed && at.elapsed() >= SCAN_AT_MOST_EVERY)
-        });
-        if scan_due {
-            self.scanned_at = Some(Instant::now());
-            self.changed = false;
-            match storage.missing_content_files().await {
-                Ok(missing) => {
-                    self.unavailable.clear();
-                    self.retry_at = None;
-                    self.queue = missing.into();
-                }
-                Err(error) => eprintln!("[ContentFiles] scan failed: {error}"),
+        self.scan(storage).await;
+        for (sha256, wait) in &mut self.waiting {
+            if wait.until.is_some_and(|until| until <= Instant::now()) {
+                wait.until = None;
+                self.queue.push_back(sha256.clone());
             }
         }
-        if self.retry_at.is_some_and(|at| at <= Instant::now()) {
-            self.retry_at = None;
-            self.queue.extend(self.unavailable.drain(..));
-        }
         self.next_request(storage).await
+    }
+
+    async fn scan<S>(&mut self, storage: &S)
+    where
+        S: SyncRuntimeStorage + ?Sized,
+    {
+        let due = self
+            .full_scan_at
+            .is_none_or(|at| at.elapsed() >= FULL_SCAN_EVERY);
+        let since = if due { None } else { self.cursor };
+        match storage.missing_content_files(since).await {
+            Ok(scan) => {
+                self.cursor = Some(scan.cursor);
+                if scan.full {
+                    self.full_scans += 1;
+                    self.full_scan_at = Some(Instant::now());
+                }
+                for sha256 in scan.missing {
+                    if !self.queue.contains(&sha256) && !self.waiting.contains_key(&sha256) {
+                        self.queue.push_back(sha256);
+                    }
+                }
+            }
+            Err(error) => eprintln!("[ContentFiles] scan failed: {error}"),
+        }
     }
 
     /// Handle a frame from an admitted peer and return the frame to send back.
@@ -109,7 +125,7 @@ impl ContentFileExchange {
         }
         match frame {
             ContentFileFrame::Request { sha256, offset } => {
-                Some(serve(storage, peer_device_id, sha256, offset).await)
+                Some(self.serve(storage, peer_device_id, sha256, offset).await)
             }
             ContentFileFrame::Chunk {
                 sha256,
@@ -127,9 +143,14 @@ impl ContentFileExchange {
                     Ok(true) => {
                         let file = incoming.file;
                         let committed = tokio::task::spawn_blocking(move || file.commit()).await;
-                        if let Err(error) = committed.map_err(|e| e.to_string()).and_then(|r| r) {
-                            eprintln!("[ContentFiles] {sha256} rejected: {error}");
-                            self.set_aside(sha256);
+                        match committed.map_err(|e| e.to_string()).and_then(|r| r) {
+                            Ok(()) => {
+                                self.waiting.remove(&sha256);
+                            }
+                            Err(error) => {
+                                eprintln!("[ContentFiles] {sha256} rejected: {error}");
+                                self.set_aside(sha256);
+                            }
                         }
                         self.next_request(storage).await
                     }
@@ -154,9 +175,12 @@ impl ContentFileExchange {
     }
 
     fn set_aside(&mut self, sha256: String) {
-        self.unavailable.push(sha256);
-        self.retry_at
-            .get_or_insert_with(|| Instant::now() + RETRY_AFTER);
+        let delay = self
+            .waiting
+            .get(&sha256)
+            .map_or(RETRY_AFTER, |wait| (wait.delay * 2).min(RETRY_AT_MOST));
+        let until = Some(Instant::now() + delay);
+        self.waiting.insert(sha256, Wait { until, delay });
     }
 
     async fn next_request<S>(&mut self, storage: &S) -> Option<LanSyncMessage>
@@ -165,7 +189,7 @@ impl ContentFileExchange {
     {
         while let Some(sha256) = self.queue.pop_front() {
             match storage.receive_content_file(&sha256).await {
-                Ok(file) => {
+                Ok(ContentFileReceipt::Start(file)) => {
                     self.incoming = Some(Incoming {
                         sha256: sha256.clone(),
                         file,
@@ -178,10 +202,59 @@ impl ContentFileExchange {
                         offset: 0,
                     }));
                 }
-                Err(error) => eprintln!("[ContentFiles] cannot receive {sha256}: {error}"),
+                Ok(ContentFileReceipt::Present) => {
+                    self.waiting.remove(&sha256);
+                }
+                // Look again soon, in case the other peer gives up.
+                Ok(ContentFileReceipt::Busy) => {
+                    let until = Some(Instant::now() + RETRY_AFTER);
+                    let delay = RETRY_AFTER;
+                    self.waiting.insert(sha256, Wait { until, delay });
+                }
+                Err(error) => {
+                    eprintln!("[ContentFiles] cannot receive {sha256}: {error}");
+                    self.set_aside(sha256);
+                }
             }
         }
         None
+    }
+
+    async fn serve<S>(
+        &mut self,
+        storage: &S,
+        peer: &str,
+        sha256: String,
+        offset: u64,
+    ) -> LanSyncMessage
+    where
+        S: SyncRuntimeStorage + ?Sized,
+    {
+        // A new transfer is always checked afresh.
+        let grant = self.grant.take().filter(|_| offset > 0);
+        let checked_at = grant.as_ref().map(|grant| grant.checked_at);
+        match storage
+            .content_file_chunk(peer, &sha256, offset, grant)
+            .await
+        {
+            Ok(Some(chunk)) => {
+                if checked_at != Some(chunk.grant.checked_at) {
+                    self.permission_checks += 1;
+                }
+                self.grant = Some(chunk.grant);
+                frame_message(ContentFileFrame::Chunk {
+                    data: BASE64.encode(&chunk.bytes),
+                    total_size: chunk.total_size,
+                    sha256,
+                    offset,
+                })
+            }
+            Ok(None) => frame_message(ContentFileFrame::Unavailable { sha256 }),
+            Err(error) => {
+                eprintln!("[ContentFiles] cannot serve {sha256}: {error}");
+                frame_message(ContentFileFrame::Unavailable { sha256 })
+            }
+        }
     }
 }
 
@@ -200,25 +273,6 @@ fn append(incoming: &mut Incoming, offset: u64, total: u64, data: &str) -> Resul
     incoming.total = Some(total);
     incoming.asked_at = Instant::now();
     Ok(received == total)
-}
-
-async fn serve<S>(storage: &S, peer: &str, sha256: String, offset: u64) -> LanSyncMessage
-where
-    S: SyncRuntimeStorage + ?Sized,
-{
-    match storage.content_file_chunk(peer, &sha256, offset).await {
-        Ok(Some(chunk)) => frame_message(ContentFileFrame::Chunk {
-            data: BASE64.encode(&chunk.bytes),
-            total_size: chunk.total_size,
-            sha256,
-            offset,
-        }),
-        Ok(None) => frame_message(ContentFileFrame::Unavailable { sha256 }),
-        Err(error) => {
-            eprintln!("[ContentFiles] cannot serve {sha256}: {error}");
-            frame_message(ContentFileFrame::Unavailable { sha256 })
-        }
-    }
 }
 
 fn frame_message(frame: ContentFileFrame) -> LanSyncMessage {

@@ -16,12 +16,6 @@ impl ConnectedServerSession {
         if actor.is_revoked() {
             return false;
         }
-        if let DirectServerMessage::Live(message) = &message {
-            self.content_files.observe(message);
-        }
-        if matches!(message, DirectServerMessage::SyncChanges(_)) {
-            self.content_files.note_changes();
-        }
         match message {
             DirectServerMessage::VersionVector(vector) => {
                 self.send_snapshot(actor, vector, sender).await

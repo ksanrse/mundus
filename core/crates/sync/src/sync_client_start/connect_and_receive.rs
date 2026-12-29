@@ -194,7 +194,6 @@ pub(super) async fn run<'a>(
                         use crate::client_session::{
                             DirectClientMessage as ClientMessage,
                         };
-                        files.observe(&message);
                         match message {
                                 ClientMessage::ContentFile(frame) => {
                                     files

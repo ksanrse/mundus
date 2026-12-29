@@ -13,6 +13,8 @@ pub struct SqliteStorageBackend {
     pub(in crate::db) db: DbHandle,
     device_id: Arc<Mutex<String>>,
     selective_profile: Arc<Mutex<Option<::domain::selective_sync::SelectiveSyncProfile>>>,
+    /// Content files being downloaded now, from any peer.
+    incoming_files: Arc<Mutex<std::collections::HashSet<String>>>,
     #[cfg(test)]
     test_owner: Option<Arc<tokio::sync::Mutex<super::command::DbOwner>>>,
 }
@@ -55,6 +57,7 @@ impl SqliteStorageBackend {
             db,
             device_id: Arc::new(Mutex::new(String::new())),
             selective_profile: Arc::new(Mutex::new(None)),
+            incoming_files: Default::default(),
             #[cfg(test)]
             test_owner: None,
         }

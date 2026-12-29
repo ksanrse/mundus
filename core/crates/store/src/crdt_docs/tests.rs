@@ -1,5 +1,6 @@
 use super::enroll::actor_hex_for_device;
 use super::*;
+use crate::content_files::referenced_files;
 use crdt::{CrdtMutation, CrdtTypeAdapter, ObjectTypeAdapter, SyncFamily};
 use domain::r#type::TypeRegistration;
 use domain::types::{MundusCoreObject, VersionVector};
@@ -277,4 +278,38 @@ fn td8_two_independent_dbs_converge_and_reject_corrupt_digest() {
     assert!(prepare_outbound_batches(&db_b, "dev-a", &key, 65_536)
         .expect("empty b")
         .is_empty());
+}
+
+#[test]
+fn a_file_reference_delivered_by_automerge_is_found_among_changed_objects() {
+    let dir = crate::test_support::test_temp_dir().expect("temp dir");
+    let db_a = open_temp_db(&dir.path().join("a.db"));
+    let db_b = open_temp_db(&dir.path().join("b.db"));
+    let adapter = tag_adapter();
+    let key = tag_key("tag-file");
+    let reference = format!("mundus://image/{}", "a".repeat(64));
+    for (db, device) in [(&db_a, "dev-a"), (&db_b, "dev-b")] {
+        insert_object_row(db, "tag-file", "core.tag", "File", &reference);
+        enroll_object_in_tx(db, &adapter, &key, device, "2026-01-01T00:01:00Z").expect("enroll");
+    }
+    let (_, cursor, _) = referenced_files(&db_b, None).expect("full scan");
+    let batch = &prepare_outbound_batches(&db_a, "dev-b", &key, 65_536).expect("batches")[0];
+    apply_inbound_am_changes_in_tx(
+        &db_b,
+        &adapter,
+        "dev-a",
+        &key,
+        "dev-b",
+        &batch.base_heads,
+        &batch.through_heads,
+        &batch.changes,
+        &batch.digest,
+        batch.chunk.as_ref(),
+        "2026-01-01T00:02:00Z",
+    )
+    .expect("apply");
+
+    let (found, _, full) = referenced_files(&db_b, Some(cursor)).expect("changed objects");
+    assert!(!full);
+    assert_eq!(found.len(), 1);
 }

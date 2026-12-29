@@ -1,19 +1,20 @@
 //! Content files over the addressed peer session. A relay without per-device
 //! sends never negotiates them: one device's file must not reach the others.
 
+use std::sync::Arc;
+
 use ::domain::sync_contracts::protocol_negotiation::ProtocolCapability;
 use ::domain::sync_contracts::wire::{ContentFileFrame, LanSyncMessage};
+use ::sync::content_file_exchange::ContentFileExchange;
+use tokio::sync::Mutex;
 
 use super::{SyncSession, TAG};
 
 impl SyncSession {
     pub(super) async fn pump_content_files(&self) {
         for peer in self.content_file_peers().await {
-            let request = {
-                let mut exchanges = self.content_files.lock().await;
-                let exchange = exchanges.entry(peer.clone()).or_default();
-                exchange.poll(self.storage.as_ref()).await
-            };
+            let exchange = self.content_file_exchange(&peer).await;
+            let request = exchange.lock().await.poll(self.storage.as_ref()).await;
             self.send_content_file(&peer, request).await;
         }
     }
@@ -22,18 +23,20 @@ impl SyncSession {
         if !self.content_file_peers().await.iter().any(|id| id == peer) {
             return;
         }
-        let reply = {
-            let mut exchanges = self.content_files.lock().await;
-            let exchange = exchanges.entry(peer.to_owned()).or_default();
-            exchange.handle(self.storage.as_ref(), peer, frame).await
-        };
+        let exchange = self.content_file_exchange(peer).await;
+        let reply = exchange
+            .lock()
+            .await
+            .handle(self.storage.as_ref(), peer, frame)
+            .await;
         self.send_content_file(peer, reply).await;
     }
 
-    pub(super) async fn note_content_file_changes(&self) {
-        for exchange in self.content_files.lock().await.values_mut() {
-            exchange.note_changes();
-        }
+    /// Each peer has its own lock: one peer's disk work does not hold up the
+    /// messages of the others.
+    async fn content_file_exchange(&self, peer: &str) -> Arc<Mutex<ContentFileExchange>> {
+        let mut exchanges = self.content_files.lock().await;
+        exchanges.entry(peer.to_owned()).or_default().clone()
     }
 
     pub(super) async fn forget_content_files(&self, peer: &str) {

@@ -460,8 +460,6 @@ impl SyncSession {
             }
         }
 
-        self.note_content_file_changes().await;
-
         if is_last {
             if let Err(error) = ::sync::inbound_snapshot::persist_pull_vector(
                 self.storage.as_ref(),

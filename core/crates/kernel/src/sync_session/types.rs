@@ -117,7 +117,7 @@ pub struct SyncSession {
     pub(super) on_registry_events: Arc<Mutex<Option<OnRegistryEventsCallback>>>,
     /// One file exchange per peer (see `content_files.rs`).
     pub(super) content_files:
-        Mutex<HashMap<String, ::sync::content_file_exchange::ContentFileExchange>>,
+        Mutex<HashMap<String, Arc<Mutex<::sync::content_file_exchange::ContentFileExchange>>>>,
     /// Background tasks spawned by `start()` — aborted and joined by
     /// `stop()` so a task holding `storage` (the shared db connection)
     /// cannot outlive teardown.

@@ -202,7 +202,7 @@ fn sync_directory(path: &Path) -> io::Result<()> {
 }
 
 mod references;
-pub use references::{peer_may_receive, referenced_files, REFERENCE_PREFIX};
+pub use references::{peer_grant, referenced_files, REFERENCE_PREFIX};
 
 #[cfg(test)]
 mod tests;

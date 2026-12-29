@@ -14,6 +14,9 @@ use tokio::net::TcpListener;
 use tokio::sync::broadcast::error::TryRecvError;
 use tokio_tungstenite::tungstenite::Message;
 
+#[path = "content_files_load.rs"]
+mod load;
+
 const SPACE: &str = "space-files";
 
 struct Device {
@@ -415,7 +418,7 @@ async fn knowing_a_hash_does_not_get_a_file_the_policy_withholds() {
     .await;
     assert_eq!(frames(&log.lock().unwrap(), "chunk").count(), 0);
     assert!(!b.has(&hash));
-    let chunk = |peer| a.storage.content_file_chunk(peer, hash.as_str(), 0);
+    let chunk = |peer| a.storage.content_file_chunk(peer, hash.as_str(), 0, None);
     assert!(chunk("device-b").await.unwrap().is_none());
     assert!(chunk("device-c").await.unwrap().is_some());
     client.stop_and_join().await;

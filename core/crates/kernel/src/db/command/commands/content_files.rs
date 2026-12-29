@@ -1,13 +1,19 @@
 use super::super::{sealed, CommandClass, CommandContext, DbError, StoreReadQuery};
+use ::domain::sync_storage::{
+    ContentFileChunk, ContentFileCursor, ContentFileGrant, ContentFileScan,
+};
 use ::store::content_files::{ContentFiles, ContentHash};
 
 pub(crate) struct ContentFileStoreQuery;
-pub(crate) struct MissingContentFilesQuery;
+pub(crate) struct MissingContentFilesQuery {
+    pub(crate) since: Option<ContentFileCursor>,
+}
 pub(crate) struct ContentFileChunkQuery {
     pub(crate) peer_device_id: String,
     pub(crate) hash: ContentHash,
     pub(crate) offset: u64,
     pub(crate) limit: usize,
+    pub(crate) grant: Option<ContentFileGrant>,
 }
 
 impl sealed::Sealed for ContentFileStoreQuery {}
@@ -36,7 +42,7 @@ impl StoreReadQuery for ContentFileStoreQuery {
 }
 
 impl StoreReadQuery for MissingContentFilesQuery {
-    type Output = Vec<ContentHash>;
+    type Output = ContentFileScan;
 
     fn class(&self) -> CommandClass {
         CommandClass::SyncLive
@@ -53,13 +59,13 @@ impl StoreReadQuery for MissingContentFilesQuery {
     ) -> Result<Self::Output, DbError> {
         context.require_system_sync()?;
         capabilities
-            .missing_content_files()
+            .missing_content_files(self.since)
             .map_err(DbError::Storage)
     }
 }
 
 impl StoreReadQuery for ContentFileChunkQuery {
-    type Output = Option<(u64, Vec<u8>)>;
+    type Output = Option<ContentFileChunk>;
 
     fn class(&self) -> CommandClass {
         CommandClass::SyncLive
@@ -76,7 +82,13 @@ impl StoreReadQuery for ContentFileChunkQuery {
     ) -> Result<Self::Output, DbError> {
         context.require_system_sync()?;
         capabilities
-            .content_file_chunk(&self.peer_device_id, &self.hash, self.offset, self.limit)
+            .content_file_chunk(
+                &self.peer_device_id,
+                &self.hash,
+                self.offset,
+                self.limit,
+                self.grant,
+            )
             .map_err(DbError::Storage)
     }
 }
