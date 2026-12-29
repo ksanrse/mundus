@@ -148,6 +148,13 @@ fn search(conn: &Connection, sql: &str, found: &mut BTreeSet<ContentHash>) -> Re
     Ok(())
 }
 
+/// Every file the database still has a use for, as the cleanup counts it.
+pub(crate) fn all_references(conn: &Connection) -> Result<BTreeSet<ContentHash>, String> {
+    let mut found = needed_files(conn)?;
+    found.extend(document_references(conn)?);
+    Ok(found)
+}
+
 /// References from objects, trashed ones included, from links to a
 /// description, and from task values a conflict can still be resolved to.
 fn needed_files(conn: &Connection) -> Result<BTreeSet<ContentHash>, String> {

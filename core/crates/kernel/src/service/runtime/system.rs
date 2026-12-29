@@ -223,10 +223,11 @@ pub(super) async fn db_backup(
                 pause,
             );
             let event = match &result {
-                Ok(()) => json!({
+                Ok(missing) => json!({
                     "event": "db_backup_result",
                     "ok": true,
                     "dest": dest_for_thread,
+                    "missing_files": missing,
                 }),
                 Err(e) => json!({
                     "event": "db_backup_result",

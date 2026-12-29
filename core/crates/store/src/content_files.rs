@@ -10,7 +10,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
@@ -23,6 +23,15 @@ const TEMPORARY_PREFIX: &str = ".tmp-";
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 /// Held while an already stored file is claimed by a new write, or removed.
 static REUSE_OR_REMOVE: Mutex<()> = Mutex::new(());
+/// Held while a backup collects its files or the backup pool is pruned: no
+/// stored file is removed in the meantime.
+static BACKUP_HOLD: Mutex<()> = Mutex::new(());
+
+pub(crate) fn hold_for_backup() -> MutexGuard<'static, ()> {
+    BACKUP_HOLD
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
 
 fn reuse_or_remove() -> MutexGuard<'static, ()> {
     REUSE_OR_REMOVE
@@ -103,27 +112,70 @@ pub struct ContentFiles {
 }
 
 impl ContentFiles {
+    /// A store in any directory; the backup pool is one.
+    pub(crate) fn at(root: PathBuf) -> Self {
+        Self { root }
+    }
+
     /// The store of the data dir that holds the database at `db_path`.
     pub fn beside_database(db_path: impl AsRef<Path>) -> Self {
         let data_dir = db_path.as_ref().parent().unwrap_or(Path::new(""));
-        Self {
-            root: data_dir.join(DIR_NAME),
-        }
+        Self::at(data_dir.join(DIR_NAME))
     }
 
     pub fn path(&self, hash: &ContentHash) -> PathBuf {
         self.root.join(&hash.0[..2]).join(&hash.0)
     }
 
+    fn temporary_path(&self) -> PathBuf {
+        self.root.join(format!(
+            "{TEMPORARY_PREFIX}{}-{}",
+            std::process::id(),
+            NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    /// Copy the file from `source` unless it is already here and intact.
+    /// `false` when `source` has no intact copy either. The copy is a clone
+    /// where the file system can (APFS), never a hard link: damage to one
+    /// copy must not reach the other.
+    pub(crate) fn adopt(&self, source: &Self, hash: &ContentHash) -> io::Result<bool> {
+        if holds(&self.path(hash), hash)? {
+            return Ok(true);
+        }
+        fs::create_dir_all(&self.root)?;
+        let temporary = Temporary(self.temporary_path());
+        match fs::copy(source.path(hash), &temporary.0) {
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        if !holds(&temporary.0, hash)? {
+            return Ok(false);
+        }
+        OpenOptions::new()
+            .write(true)
+            .open(&temporary.0)?
+            .sync_all()?;
+        self.publish(&temporary, &self.path(hash))?;
+        Ok(true)
+    }
+
+    fn publish(&self, temporary: &Temporary, path: &Path) -> io::Result<()> {
+        if let Some(shard) = path.parent() {
+            fs::create_dir_all(shard)?;
+            fs::rename(&temporary.0, path)?;
+            sync_directory(shard)?;
+            sync_directory(&self.root)?;
+        }
+        Ok(())
+    }
+
     /// Start a new file. Nothing appears under a final name until
     /// [`PendingFile::commit`]; dropping the value removes the bytes.
     pub fn begin(&self) -> Result<PendingFile, ContentFileError> {
         fs::create_dir_all(&self.root)?;
-        let path = self.root.join(format!(
-            "{TEMPORARY_PREFIX}{}-{}",
-            std::process::id(),
-            NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed)
-        ));
+        let path = self.temporary_path();
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -163,6 +215,12 @@ impl ContentFiles {
 
     /// Remove the file unless it has been written again since `mark`.
     pub(crate) fn remove_unwritten(&self, hash: &ContentHash, mark: i64) -> io::Result<bool> {
+        let _no_backup = match BACKUP_HOLD.try_lock() {
+            Ok(held) => held,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            // The cleanup runs inside a write transaction and must not wait.
+            Err(TryLockError::WouldBlock) => return Ok(false),
+        };
         let _held = reuse_or_remove();
         let path = self.path(hash);
         if mark_of(&path)? != mark {
@@ -248,14 +306,21 @@ impl PendingFile {
         }
         self.file.sync_all()?;
         drop(self.file);
-        if let Some(shard) = path.parent() {
-            fs::create_dir_all(shard)?;
-            fs::rename(&self.temporary.0, &path)?;
-            sync_directory(shard)?;
-            sync_directory(&self.files.root)?;
-        }
+        self.files.publish(&self.temporary, &path)?;
         Ok(stored)
     }
+}
+
+/// Whether there is a file at `path` with exactly the bytes of `hash`.
+fn holds(path: &Path, hash: &ContentHash) -> io::Result<bool> {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher)?;
+    Ok(ContentHash::from_digest(&hasher.finalize()) == *hash)
 }
 
 /// Make a new name durable. Windows has no portable directory flush.
@@ -269,6 +334,8 @@ fn sync_directory(path: &Path) -> io::Result<()> {
 
 mod cleanup;
 mod references;
+pub use crate::snapshot::prune_backup_files;
+pub(crate) use cleanup::all_references;
 pub use cleanup::{collect_unneeded, CleanupReport};
 pub use references::{peer_grant, referenced_files, REFERENCE_PREFIX};
 
