@@ -147,6 +147,7 @@ pub(crate) mod tests {
 
     #[async_trait::async_trait]
     impl ::domain::sync_storage::AutomergeDeliveryPort for MemBackend {}
+    impl ::domain::sync_storage::SyncContentFilePort for MemBackend {}
 
     #[async_trait::async_trait]
     impl ::domain::sync_storage::PeerSyncPolicyPort for MemBackend {

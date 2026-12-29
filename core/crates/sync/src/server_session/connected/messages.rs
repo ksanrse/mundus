@@ -16,6 +16,12 @@ impl ConnectedServerSession {
         if actor.is_revoked() {
             return false;
         }
+        if let DirectServerMessage::Live(message) = &message {
+            self.content_files.observe(message);
+        }
+        if matches!(message, DirectServerMessage::SyncChanges(_)) {
+            self.content_files.note_changes();
+        }
         match message {
             DirectServerMessage::VersionVector(vector) => {
                 self.send_snapshot(actor, vector, sender).await
@@ -145,6 +151,9 @@ impl ConnectedServerSession {
                     .await
             }
             LanSyncMessage::PeerList { peers } => self.handle_peer_list(actor, peers).await,
+            LanSyncMessage::ContentFile { frame } if self.exchanges_content_files() => {
+                self.handle_content_file(frame, sender).await
+            }
             _ => true,
         }
     }

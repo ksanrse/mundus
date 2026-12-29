@@ -11,6 +11,7 @@ pub(super) async fn run_connected_server_session_controlled(
     session_io: &mut SessionIo,
     actor: &mut super::ServerSessionActor,
 ) -> DirectServerSessionEnd {
+    let mut content_files_due = tokio::time::interval(std::time::Duration::from_secs(1));
     loop {
         if actor.is_revoked() {
             return close_for_control(session_io, actor.control());
@@ -91,6 +92,14 @@ pub(super) async fn run_connected_server_session_controlled(
                 peer_list_deadline.unwrap_or_else(tokio::time::Instant::now)
             ), if peer_list_deadline.is_some() => {
                 if actor.try_send_due_peer_list(&session_io.sender()).is_err() {
+                    return DirectServerSessionEnd::Closed;
+                }
+            }
+            _ = content_files_due.tick() => {
+                let Some(connected) = actor.connected.as_mut() else {
+                    continue;
+                };
+                if !connected.pump_content_files(&session_io.sender()).await {
                     return DirectServerSessionEnd::Closed;
                 }
             }

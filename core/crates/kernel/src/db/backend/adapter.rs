@@ -16,6 +16,7 @@ use serde::Serialize;
 #[path = "adapter/am_delivery.rs"]
 mod am_delivery;
 mod authenticated_entities;
+mod content_files;
 mod peer_identity;
 #[path = "adapter/task_merge.rs"]
 mod task_merge;

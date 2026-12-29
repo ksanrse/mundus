@@ -54,6 +54,8 @@ pub enum ContentFileError {
     Empty,
     #[error("file exceeds {MAX_FILE_BYTES} bytes")]
     TooLarge,
+    #[error("file content does not match its address")]
+    HashMismatch,
     #[error("file storage failed: {0}")]
     Io(#[from] io::Error),
 }
@@ -155,6 +157,14 @@ impl PendingFile {
         Ok(())
     }
 
+    /// [`Self::commit`] that keeps the file only if it is the one asked for.
+    pub fn commit_expecting(self, expected: &ContentHash) -> Result<StoredFile, ContentFileError> {
+        if ContentHash::from_digest(&self.hasher.clone().finalize()) != *expected {
+            return Err(ContentFileError::HashMismatch);
+        }
+        self.commit()
+    }
+
     /// Flush and move the bytes to their content address. A file already there
     /// with the same size is kept as it is. Blocks on `fsync`.
     pub fn commit(self) -> Result<StoredFile, ContentFileError> {
@@ -190,6 +200,9 @@ fn sync_directory(path: &Path) -> io::Result<()> {
     let _ = path;
     Ok(())
 }
+
+mod references;
+pub use references::{peer_may_receive, referenced_files, REFERENCE_PREFIX};
 
 #[cfg(test)]
 mod tests;

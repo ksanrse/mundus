@@ -94,7 +94,7 @@ pub(super) async fn handle_file_get(address: &str, files: ContentFiles) -> HttpR
 
 fn file_failure(error: ContentFileError) -> HttpResponse {
     let status = match error {
-        ContentFileError::Empty => StatusCode::BAD_REQUEST,
+        ContentFileError::Empty | ContentFileError::HashMismatch => StatusCode::BAD_REQUEST,
         ContentFileError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         ContentFileError::Io(ref io) => {
             tracing::error!(error = %io, "file storage failed");

@@ -23,7 +23,7 @@ impl SyncSession {
     }
 
     pub(super) fn build_inbound_local_offer(&self) -> ProtocolOffer {
-        let offer = if self.transport.session().is_some() {
+        let mut offer = if self.transport.session().is_some() {
             ProtocolOffer::current_with_registry_history(true)
                 .with_task_merge_bootstrap_v2()
                 .with_mgmt_v1()
@@ -31,6 +31,9 @@ impl SyncSession {
         } else {
             ProtocolOffer::current(self.auth_secret.is_some())
         };
+        if self.transport.session().is_some() {
+            offer = offer.with_content_files_v1();
+        }
         if self.is_automerge_sync_enabled() {
             offer.with_automerge_sync_v1()
         } else {
