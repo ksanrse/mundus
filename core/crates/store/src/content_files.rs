@@ -10,6 +10,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
@@ -19,6 +21,35 @@ pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const DIR_NAME: &str = "files";
 const TEMPORARY_PREFIX: &str = ".tmp-";
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
+/// Held while an already stored file is claimed by a new write, or removed.
+static REUSE_OR_REMOVE: Mutex<()> = Mutex::new(());
+
+fn reuse_or_remove() -> MutexGuard<'static, ()> {
+    REUSE_OR_REMOVE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
+/// Restart the file's unneeded time: `true` if the file is there and marked.
+fn mark_written(path: &Path, size_bytes: u64) -> bool {
+    let _held = reuse_or_remove();
+    let marked = || -> io::Result<bool> {
+        let file = OpenOptions::new().write(true).open(path)?;
+        if file.metadata()?.len() != size_bytes {
+            return Ok(false);
+        }
+        file.set_modified(SystemTime::now())?;
+        Ok(true)
+    };
+    marked().unwrap_or(false)
+}
+
+/// Changes each time the file is written or written again.
+fn mark_of(path: &Path) -> io::Result<i64> {
+    let written = fs::metadata(path)?.modified()?;
+    let since = written.duration_since(UNIX_EPOCH).unwrap_or_default();
+    Ok(i64::try_from(since.as_nanos()).unwrap_or(i64::MAX))
+}
 
 /// A sha256 written as exactly 64 lowercase hex characters.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -106,6 +137,41 @@ impl ContentFiles {
         })
     }
 
+    /// Every stored file with its write mark. Other names are left alone.
+    pub(crate) fn list(&self) -> io::Result<Vec<(ContentHash, i64)>> {
+        let mut found = Vec::new();
+        let shards = match fs::read_dir(&self.root) {
+            Ok(shards) => shards,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(found),
+            Err(error) => return Err(error),
+        };
+        for shard in shards {
+            let shard = shard?;
+            if !shard.file_type()?.is_dir() {
+                continue;
+            }
+            for entry in fs::read_dir(shard.path())? {
+                let name = entry?.file_name();
+                if let Some(hash) = name.to_str().and_then(ContentHash::parse) {
+                    let mark = mark_of(&self.path(&hash))?;
+                    found.push((hash, mark));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Remove the file unless it has been written again since `mark`.
+    pub(crate) fn remove_unwritten(&self, hash: &ContentHash, mark: i64) -> io::Result<bool> {
+        let _held = reuse_or_remove();
+        let path = self.path(hash);
+        if mark_of(&path)? != mark {
+            return Ok(false);
+        }
+        fs::remove_file(path)?;
+        Ok(true)
+    }
+
     /// Remove what interrupted writes left behind. Only for startup of the one
     /// host that owns the data dir, before it accepts any write.
     pub fn remove_leftovers(&self) -> io::Result<()> {
@@ -166,7 +232,7 @@ impl PendingFile {
     }
 
     /// Flush and move the bytes to their content address. A file already there
-    /// with the same size is kept as it is. Blocks on `fsync`.
+    /// with the same size is kept and marked as written now. Blocks on `fsync`.
     pub fn commit(self) -> Result<StoredFile, ContentFileError> {
         if self.size_bytes == 0 {
             return Err(ContentFileError::Empty);
@@ -177,7 +243,7 @@ impl PendingFile {
             hash,
             size_bytes: self.size_bytes,
         };
-        if fs::metadata(&path).is_ok_and(|found| found.len() == stored.size_bytes) {
+        if mark_written(&path, stored.size_bytes) {
             return Ok(stored);
         }
         self.file.sync_all()?;
@@ -201,7 +267,9 @@ fn sync_directory(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+mod cleanup;
 mod references;
+pub use cleanup::{collect_unneeded, CleanupReport};
 pub use references::{peer_grant, referenced_files, REFERENCE_PREFIX};
 
 #[cfg(test)]

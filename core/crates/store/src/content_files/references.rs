@@ -71,14 +71,17 @@ pub fn referenced_files(
     while let Some(row) = rows.next().map_err(|error| error.to_string())? {
         for column in 0..2 {
             let text: String = row.get(column).map_err(|error| error.to_string())?;
-            found.extend(references_in(&text));
+            found.extend(references_in(&text, REFERENCE_PREFIX));
         }
     }
     Ok((found, now, since.is_none()))
 }
 
-fn references_in(text: &str) -> impl Iterator<Item = ContentHash> + '_ {
-    text.split(REFERENCE_PREFIX).skip(1).filter_map(|rest| {
+pub(super) fn references_in<'a>(
+    text: &'a str,
+    prefix: &'a str,
+) -> impl Iterator<Item = ContentHash> + 'a {
+    text.split(prefix).skip(1).filter_map(|rest| {
         let end = rest
             .find(|next: char| !next.is_ascii_alphanumeric())
             .unwrap_or(rest.len());

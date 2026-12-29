@@ -262,6 +262,17 @@ pub(super) async fn storage_breakdown(state: &Arc<ServiceState>) -> Result<Value
         .map_err(|error| error.to_string())
 }
 
+/// Removes content files nothing has referred to for 30 days. The runtime's
+/// daily maintenance pass calls it.
+pub(super) async fn cleanup_content_files(state: &Arc<ServiceState>) -> Result<Value, String> {
+    let command = db::CleanupContentFilesCommand::new(current_db_path(state)?);
+    let report = get_db_handle(state)?
+        .submit_maintenance(db::CommandContext::engine_maintenance(), command)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(json!(report))
+}
+
 pub(super) async fn db_backup_validate(
     state: &Arc<ServiceState>,
     backup_id: String,

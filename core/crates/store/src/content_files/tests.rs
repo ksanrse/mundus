@@ -38,14 +38,14 @@ fn a_file_lands_under_the_sha256_of_its_bytes() {
 }
 
 #[test]
-fn the_same_bytes_are_not_written_twice() {
+fn the_same_bytes_again_keep_the_file_and_mark_it_written_now() {
     let (dir, files) = store();
     let first = put(&files, b"abc").unwrap();
     let path = files.path(&first.hash);
     let written = fs::metadata(&path).unwrap().modified().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(20));
     assert_eq!(put(&files, b"abc").unwrap(), first);
-    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), written);
+    assert!(fs::metadata(&path).unwrap().modified().unwrap() > written);
     assert_eq!(names(&dir.path().join("files")), ["ba"]);
 }
 
@@ -102,4 +102,28 @@ fn only_64_lowercase_hex_characters_name_a_file() {
     ] {
         assert!(ContentHash::parse(&bad).is_none(), "{bad}");
     }
+}
+
+// The gap between the last check and the removal is too narrow to hit, so this
+// holds the lock a removal holds and watches both sides wait for it.
+#[test]
+fn a_repeated_write_and_a_removal_of_one_file_take_turns() {
+    let (_dir, files) = store();
+    let hash = put(&files, b"abc").unwrap().hash;
+    let mark = mark_of(&files.path(&hash)).unwrap();
+    std::thread::scope(|scope| {
+        let held = reuse_or_remove();
+        let write = scope.spawn(|| put(&files, b"abc").unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!write.is_finished(), "the write did not wait");
+        drop(held);
+        write.join().unwrap();
+
+        let held = reuse_or_remove();
+        let removal = scope.spawn(|| files.remove_unwritten(&hash, mark).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!removal.is_finished(), "the removal did not wait");
+        drop(held);
+        assert!(!removal.join().unwrap(), "it was written again");
+    });
 }
