@@ -139,3 +139,17 @@ async fn old_database_accepts_writes_and_advances_the_sync_version() {
         .await
         .expect("service shuts down");
 }
+
+/// A host killed mid-upload leaves a temporary file; the next start removes it.
+#[tokio::test]
+async fn opening_the_service_removes_leftover_temporary_files() {
+    let dir = tempfile::tempdir().expect("data dir");
+    std::fs::create_dir(dir.path().join("files")).expect("files dir");
+    let leftover = dir.path().join("files/.tmp-1-1");
+    std::fs::write(&leftover, b"half").expect("leftover");
+    let service = MundusCoreService::open(dir.path().join("ark.db").to_string_lossy().into_owned())
+        .await
+        .expect("service opens");
+    assert!(!leftover.exists());
+    drop(service);
+}

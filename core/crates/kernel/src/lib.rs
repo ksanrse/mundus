@@ -27,6 +27,7 @@ pub mod type_registry;
 pub mod types;
 
 pub use ::net::{beacon, host, net, relay as relay_transport, sync_bind};
+pub use ::store::content_files;
 
 // Re-export key types
 pub use beacon::{
