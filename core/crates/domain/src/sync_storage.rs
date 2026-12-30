@@ -69,6 +69,11 @@ pub enum InboxReceiptWriteError {
 
 mod inbox_identity;
 pub use inbox_identity::entity_inbox_message_id;
+mod content_files;
+pub use content_files::{
+    ContentFileChunk, ContentFileCursor, ContentFileGrant, ContentFileReceipt, ContentFileScan,
+    IncomingContentFile, SyncContentFilePort, CONTENT_FILE_CHUNK_BYTES, CONTENT_FILE_GRANT_TTL,
+};
 
 /// Complete storage surface required by the sync runtime.
 pub trait SyncRuntimeStorage:
@@ -79,6 +84,7 @@ pub trait SyncRuntimeStorage:
     + CommittedFeedPort
     + TaskMergeDeliveryPort
     + AutomergeDeliveryPort
+    + SyncContentFilePort
     + crate::replication_storage::AuthenticatedEntityBackend
     + crate::replication_storage::PeerIdentityBackend
 {
@@ -92,6 +98,7 @@ impl<T> SyncRuntimeStorage for T where
         + CommittedFeedPort
         + TaskMergeDeliveryPort
         + AutomergeDeliveryPort
+        + SyncContentFilePort
         + crate::replication_storage::AuthenticatedEntityBackend
         + crate::replication_storage::PeerIdentityBackend
         + ?Sized

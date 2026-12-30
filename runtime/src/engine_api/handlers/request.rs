@@ -1,4 +1,5 @@
 use super::*;
+use kernel::content_files::ContentFiles;
 
 #[allow(clippy::too_many_arguments, clippy::result_large_err)]
 pub(in crate::engine_api) async fn handle_request(
@@ -11,6 +12,7 @@ pub(in crate::engine_api) async fn handle_request(
     request_timeout: Duration,
     operations: HttpOperationRegistry,
     user_data: Arc<crate::user_data::UserDataRoots>,
+    content_files: ContentFiles,
     _http_port: u16,
 ) -> Result<HttpResponse, Infallible> {
     let response = match authenticate(request.headers(), &expected_token) {
@@ -25,6 +27,7 @@ pub(in crate::engine_api) async fn handle_request(
                 request_timeout,
                 operations,
                 user_data,
+                content_files,
             )
             .await
         }
@@ -44,6 +47,7 @@ pub(super) async fn handle_authenticated_request(
     request_timeout: Duration,
     operations: HttpOperationRegistry,
     user_data: Arc<crate::user_data::UserDataRoots>,
+    content_files: ContentFiles,
 ) -> HttpResponse {
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
@@ -80,6 +84,10 @@ pub(super) async fn handle_authenticated_request(
                 protocol_usage,
             )
             .await
+        }
+        (&Method::PUT, "/v1/files") => handle_file_put(request, content_files).await,
+        (&Method::GET, address) if address.starts_with("/v1/files/") => {
+            handle_file_get(&address["/v1/files/".len()..], content_files).await
         }
         (&Method::POST, "/v1/user-data") => handle_user_data(request, client, user_data).await,
         (&Method::PUT, "/v1/user-data") => handle_user_data_write(request, client, user_data).await,

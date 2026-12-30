@@ -1,3 +1,4 @@
+mod content_files;
 mod crdt_docs;
 mod device_registry;
 mod device_registry_admission;
@@ -21,6 +22,9 @@ pub(crate) use ::store::task_object_write::{
 };
 #[cfg(test)]
 pub(crate) use ::store::writer::DeviceEnrollmentOutcome;
+pub(crate) use content_files::{
+    ContentFileChunkQuery, ContentFileStoreQuery, MissingContentFilesQuery,
+};
 pub(crate) use crdt_docs::{
     AcknowledgeAmOutboundCommand, ApplyAmInboundChangesCommand, CrdtConflictSetsQuery,
     CrdtDocHeadsQuery, CrdtEnrollCommand, CrdtMutateCommand, PrepareAmOutboundBatchesQuery,
@@ -49,7 +53,9 @@ pub(crate) use sync_read::{
 pub(crate) use sync_read_policy::{
     LoadPolicyBoundEntitiesPageQuery, PolicyBoundFeedDeliveryPageQuery,
 };
-pub(crate) use system_mutation::{CompactUsageSyncLogCommand, RestoreSnapshotCommand};
+pub(crate) use system_mutation::{
+    CleanupContentFilesCommand, CompactUsageSyncLogCommand, RestoreSnapshotCommand,
+};
 pub(crate) use system_read::SystemReadQuery;
 pub(crate) use task_merge::{
     AcknowledgeTaskMergeBatchCommand, AppendTaskMergeOperationRequest, ApplyTaskMergeBatchCommand,

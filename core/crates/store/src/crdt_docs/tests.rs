@@ -1,5 +1,6 @@
 use super::enroll::actor_hex_for_device;
 use super::*;
+use crate::content_files::{collect_unneeded, referenced_files, ContentFiles};
 use crdt::{CrdtMutation, CrdtTypeAdapter, ObjectTypeAdapter, SyncFamily};
 use domain::r#type::TypeRegistration;
 use domain::types::{MundusCoreObject, VersionVector};
@@ -277,4 +278,83 @@ fn td8_two_independent_dbs_converge_and_reject_corrupt_digest() {
     assert!(prepare_outbound_batches(&db_b, "dev-a", &key, 65_536)
         .expect("empty b")
         .is_empty());
+}
+
+#[test]
+fn a_file_reference_delivered_by_automerge_is_found_among_changed_objects() {
+    let dir = crate::test_support::test_temp_dir().expect("temp dir");
+    let db_a = open_temp_db(&dir.path().join("a.db"));
+    let db_b = open_temp_db(&dir.path().join("b.db"));
+    let adapter = tag_adapter();
+    let key = tag_key("tag-file");
+    let reference = format!("mundus://image/{}", "a".repeat(64));
+    for (db, device) in [(&db_a, "dev-a"), (&db_b, "dev-b")] {
+        insert_object_row(db, "tag-file", "core.tag", "File", &reference);
+        enroll_object_in_tx(db, &adapter, &key, device, "2026-01-01T00:01:00Z").expect("enroll");
+    }
+    let (_, cursor, _) = referenced_files(&db_b, None).expect("full scan");
+    let batch = &prepare_outbound_batches(&db_a, "dev-b", &key, 65_536).expect("batches")[0];
+    apply_inbound_am_changes_in_tx(
+        &db_b,
+        &adapter,
+        "dev-a",
+        &key,
+        "dev-b",
+        &batch.base_heads,
+        &batch.through_heads,
+        &batch.changes,
+        &batch.digest,
+        batch.chunk.as_ref(),
+        "2026-01-01T00:02:00Z",
+    )
+    .expect("apply");
+
+    let (found, _, full) = referenced_files(&db_b, Some(cursor)).expect("changed objects");
+    assert!(!full);
+    assert_eq!(found.len(), 1);
+}
+
+#[test]
+fn a_file_an_automerge_conflict_can_bring_back_is_not_removed() {
+    let dir = crate::test_support::test_temp_dir().expect("temp dir");
+    let db_a = open_temp_db(&dir.path().join("a.db"));
+    let db_b = open_temp_db(&dir.path().join("b.db"));
+    let db_path = dir.path().join("b.db");
+    let files = ContentFiles::beside_database(&db_path);
+    let adapter = tag_adapter();
+    let key = tag_key("tag-file");
+    let mut stored = Vec::new();
+    for (db, device) in [(&db_a, "dev-a"), (&db_b, "dev-b")] {
+        let mut pending = files.begin().expect("begin");
+        pending.write(device.as_bytes()).expect("write");
+        let hash = pending.commit().expect("commit").hash;
+        let reference = format!("mundus://image/{hash}");
+        stored.push(hash);
+        insert_object_row(db, "tag-file", "core.tag", "File", &reference);
+        enroll_object_in_tx(db, &adapter, &key, device, "2026-01-01T00:01:00Z").expect("enroll");
+    }
+    let batch = &prepare_outbound_batches(&db_a, "dev-b", &key, 65_536).expect("batches")[0];
+    apply_inbound_am_changes_in_tx(
+        &db_b,
+        &adapter,
+        "dev-a",
+        &key,
+        "dev-b",
+        &batch.base_heads,
+        &batch.through_heads,
+        &batch.changes,
+        &batch.digest,
+        batch.chunk.as_ref(),
+        "2026-01-01T00:02:00Z",
+    )
+    .expect("apply");
+
+    let shown = referenced_files(&db_b, None).expect("scan").0;
+    assert_eq!(shown.len(), 1, "only one of the two values is shown");
+    let start = std::time::SystemTime::now();
+    for day in 0..40 {
+        let now = start + std::time::Duration::from_secs(day * 24 * 60 * 60);
+        collect_unneeded(&db_b, &files, now, &mut |_| {}).expect("pass");
+    }
+    assert!(stored.iter().all(|hash| files.path(hash).exists()));
 }

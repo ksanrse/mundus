@@ -123,6 +123,7 @@ pub(super) async fn run<'a>(
             let mut feed_recovery = tokio::time::interval(Duration::from_secs(1));
             feed_recovery.tick().await;
             let mut snapshot_drive = None;
+            let mut files = super::content_files::Files::default();
             let mut pending_remote_vector = None;
 
             loop {
@@ -167,6 +168,7 @@ pub(super) async fn run<'a>(
                         ).await {
                             eprintln!("{TAG} periodic committed feed drain failed: {error}");
                         }
+                        files.poll(storage, &client_session, authenticated_tx, &tx).await;
                     }
                     session_input = client_session.receive(&mut session_io) => {
                         use crate::client_session::DirectClientSessionInput as SessionInput;
@@ -193,6 +195,17 @@ pub(super) async fn run<'a>(
                             DirectClientMessage as ClientMessage,
                         };
                         match message {
+                                ClientMessage::ContentFile(frame) => {
+                                    files
+                                        .handle(
+                                            storage,
+                                            &client_session,
+                                            authenticated_tx,
+                                            &tx,
+                                            frame,
+                                        )
+                                        .await;
+                                }
                                 ClientMessage::Hello(hello) => {
                                     if !server_hello::handle(
                                         hello,

@@ -55,6 +55,7 @@ pub enum DirectClientMessage {
     TaskMergeBatch(domain::task_merge_sync::TaskMergeBatch),
     TaskMergeBatchAck,
     AmHello(Vec<domain::sync_contracts::wire::AmDocHeads>),
+    ContentFile(domain::sync_contracts::wire::ContentFileFrame),
     AmChanges(domain::sync_storage::AmChangesFrame),
     AmAck {
         doc_key: domain::sync_contracts::wire::AmDocKey,
@@ -211,6 +212,7 @@ impl DirectClientSession {
                 reason,
             },
             LanSyncMessage::PeerList { peers } => DirectClientMessage::PeerList(peers),
+            LanSyncMessage::ContentFile { frame } => DirectClientMessage::ContentFile(frame),
             LanSyncMessage::Hello { .. } => {
                 return DirectClientSessionEffect::Close(
                     DirectClientSessionRejection::RepeatedHello,

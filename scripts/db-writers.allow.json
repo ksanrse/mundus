@@ -87,6 +87,11 @@
       "count": 7
     },
     {
+      "path": "core/crates/store/src/content_files/cleanup.rs",
+      "category": "SQLite mutation API",
+      "count": 2
+    },
+    {
       "path": "core/crates/store/src/crdt_docs/doc_io.rs",
       "category": "SQLite mutation API",
       "count": 1
@@ -149,12 +154,17 @@
     {
       "path": "core/crates/store/src/objects.rs",
       "category": "SQLite mutation API",
-      "count": 11
+      "count": 6
     },
     {
       "path": "core/crates/store/src/objects/links.rs",
       "category": "SQLite mutation API",
       "count": 3
+    },
+    {
+      "path": "core/crates/store/src/objects/search_index.rs",
+      "category": "SQLite mutation API",
+      "count": 4
     },
     {
       "path": "core/crates/store/src/objects/state.rs",
@@ -169,7 +179,7 @@
     {
       "path": "core/crates/store/src/open.rs",
       "category": "SQLite mutation API",
-      "count": 3
+      "count": 4
     },
     {
       "path": "core/crates/store/src/operation_receipt.rs",
@@ -202,9 +212,19 @@
       "count": 2
     },
     {
+      "path": "core/crates/store/src/snapshot.rs",
+      "category": "SQLite mutation API",
+      "count": 1
+    },
+    {
       "path": "core/crates/store/src/snapshot/recovery.rs",
       "category": "SQLite mutation API",
       "count": 6
+    },
+    {
+      "path": "core/crates/store/src/snapshot/restore.rs",
+      "category": "SQLite mutation API",
+      "count": 1
     },
     {
       "path": "core/crates/store/src/snapshot/restore_journal.rs",

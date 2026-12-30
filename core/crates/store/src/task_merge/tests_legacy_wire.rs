@@ -271,3 +271,84 @@ fn two_databases_exchange_a_legacy_bootstrap_and_later_operations() {
         "the new operation arrived after the legacy bootstrap"
     );
 }
+
+/// A remote operation changes the object without a committed feed entry: only
+/// the task merge journal records it.
+#[test]
+fn a_file_reference_delivered_by_task_merge_is_found_among_changed_objects() {
+    let directory = crate::test_support::test_temp_dir().expect("temporary directory");
+    let path = |name: &str| directory.path().join(name).to_string_lossy().into_owned();
+    let mut connection_a = initialized(&path("a.db"));
+    let mut connection_b = initialized(&path("b.db"));
+    let identity = domain::sync_policy::default_sync_policy_identity();
+    connection_b
+        .execute(
+            "INSERT INTO device_registry_projection(
+                device_id, signing_public_key, key_epoch, admission_epoch, disabled_event_id
+             ) VALUES ('device-a', ?1, 1, 1, NULL)",
+            [vec![0xAB_u8; 32]],
+        )
+        .expect("peer admission inserts");
+    let deliver = |connection_a: &mut Connection, connection_b: &mut Connection| {
+        let transaction = connection_a.transaction().expect("transaction begins");
+        let batch = prepare_task_merge_outbound_batch(&transaction, "device-b", &identity, 100)
+            .expect("batch prepares")
+            .expect("journal has entries");
+        acknowledge_task_merge_outbound_batch(
+            &transaction,
+            "device-b",
+            &identity,
+            &batch.batch_id,
+            batch.through_position,
+        )
+        .expect("batch acknowledged");
+        transaction.commit().expect("transaction commits");
+        let transaction = connection_b.transaction().expect("transaction begins");
+        apply_inbound_task_merge_batch(&transaction, "device-a", "device-b", &identity, &batch)
+            .expect("batch applies");
+        transaction.commit().expect("transaction commits");
+    };
+
+    let transaction = connection_a.transaction().expect("transaction begins");
+    let TaskMergeBootstrapCheck::New(prepared) =
+        check_bootstrap(&transaction, &legacy_bootstrap()).expect("bootstrap checks")
+    else {
+        panic!("unexpected replay");
+    };
+    persist_bootstrap(&transaction, prepared).expect("bootstrap persists");
+    transaction.commit().expect("transaction commits");
+    deliver(&mut connection_a, &mut connection_b);
+    let (found, cursor, _) =
+        crate::content_files::referenced_files(&connection_b, None).expect("full scan");
+    assert!(found.is_empty());
+
+    let operation = TaskMergeOperation {
+        id: OperationId::parse("00000000000000000000000000000012").expect("valid id"),
+        object_id: "task-1".into(),
+        unit: TaskMergeUnit::Content,
+        parents: vec![OperationId::parse(format!("{:032x}", 2)).expect("valid id")],
+        observed_heads: Vec::new(),
+        hlc: None,
+        value: TaskMergeValue::Field(json!({"type": "doc", "content": [
+            {"type": "image", "attrs": {"src": format!("mundus://image/{}", "a".repeat(64))}}
+        ]})),
+    };
+    let transaction = connection_a.transaction().expect("transaction begins");
+    let TaskMergeOperationCheck::New(prepared) = check_operation(
+        &transaction,
+        &operation,
+        None,
+        TaskMergeOperationOrigin::Local,
+    )
+    .expect("operation checks") else {
+        panic!("unexpected replay");
+    };
+    persist_operation(&transaction, prepared).expect("operation persists");
+    transaction.commit().expect("transaction commits");
+    deliver(&mut connection_a, &mut connection_b);
+
+    let (found, _, full) = crate::content_files::referenced_files(&connection_b, Some(cursor))
+        .expect("changed objects");
+    assert!(!full);
+    assert_eq!(found.len(), 1);
+}

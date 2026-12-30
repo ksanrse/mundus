@@ -20,6 +20,7 @@ pub(super) fn message_variant_name(msg: &LanSyncMessage) -> &'static str {
         LanSyncMessage::AmHello { .. } => "AmHello",
         LanSyncMessage::AmChanges { .. } => "AmChanges",
         LanSyncMessage::AmAck { .. } => "AmAck",
+        LanSyncMessage::ContentFile { .. } => "ContentFile",
         LanSyncMessage::ProtocolRejected { .. } => "ProtocolRejected",
         LanSyncMessage::PeerList { .. } => "PeerList",
         LanSyncMessage::Ping { .. } => "Ping",

@@ -53,6 +53,7 @@ pub(crate) const OPERATION_NAMES: &[&str] = &[
     "backup.check",
     "backup.restore",
     "storage.breakdown",
+    "files.cleanup",
     "usage.log.compact",
     "sync.start",
     "sync.stop",

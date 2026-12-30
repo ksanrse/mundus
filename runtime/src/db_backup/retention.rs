@@ -202,6 +202,13 @@ pub fn enforce(backups_dir: &Path, retain: usize) -> Result<RetentionReport, Str
         }
     }
 
+    // 5. Pooled content files that no remaining backup lists.
+    match kernel::content_files::prune_backup_files(backups_dir) {
+        Ok(0) => {}
+        Ok(removed) => eprintln!("[db-backup] retention: {removed} pooled files removed"),
+        Err(e) => eprintln!("[db-backup] {e}"),
+    }
+
     Ok(report)
 }
 
@@ -254,6 +261,32 @@ mod tests {
         enforce(dir.path(), 1).unwrap();
 
         assert_eq!(names(dir.path()), vec![fresh]);
+    }
+
+    #[test]
+    fn rotation_takes_the_pooled_files_only_the_rotated_backup_needed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, fresh) = (backup_name(10 * 24), backup_name(0));
+        let (only_old, both) = ("a".repeat(64), "b".repeat(64));
+        let pooled = |hash: &str| dir.path().join("files").join(&hash[..2]).join(hash);
+        for hash in [&only_old, &both] {
+            std::fs::create_dir_all(pooled(hash).parent().unwrap()).unwrap();
+            std::fs::write(pooled(hash), b"x").unwrap();
+        }
+        for (name, files) in [(&old, vec![&only_old, &both]), (&fresh, vec![&both])] {
+            write(dir.path(), name);
+            std::fs::write(
+                dir.path().join(format!("{name}.files.json")),
+                serde_json::json!({ "files": files, "missing": [] }).to_string(),
+            )
+            .unwrap();
+        }
+
+        enforce(dir.path(), 1).unwrap();
+
+        assert!(!pooled(&only_old).exists());
+        assert!(pooled(&both).exists());
+        assert!(!dir.path().join(format!("{old}.files.json")).exists());
     }
 
     #[test]

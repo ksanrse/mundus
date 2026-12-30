@@ -14,19 +14,48 @@ pub fn open_db(path: &str) -> Result<Connection, String> {
 }
 
 pub fn check_integrity(connection: &Connection) -> Result<(), String> {
-    let result: String = connection
-        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
-        .map_err(|error| format!("integrity_check query failed: {error}"))?;
-    if result != "ok" {
-        return Err(format!("Mundus Core DB integrity check failed: {result}"));
+    let problems = integrity_problems(connection)?;
+    match problems.first() {
+        Some(first) if first != "ok" => {
+            Err(format!("Mundus Core DB integrity check failed: {first}"))
+        }
+        _ => Ok(()),
     }
-    Ok(())
+}
+
+fn integrity_problems(connection: &Connection) -> Result<Vec<String>, String> {
+    connection
+        .prepare("PRAGMA integrity_check")
+        .and_then(|mut statement| {
+            statement
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<Vec<String>>>()
+        })
+        .map_err(|error| format!("integrity_check query failed: {error}"))
+}
+
+/// The search index is derived from the objects, so damage limited to it is no
+/// reason to refuse the database: drop it and let the start build it again.
+fn check_integrity_dropping_damaged_search(connection: &Connection) -> Result<(), String> {
+    let Err(error) = check_integrity(connection) else {
+        return Ok(());
+    };
+    let only_search = integrity_problems(connection)?
+        .iter()
+        .all(|problem| problem.contains("object_search_fts"));
+    if !only_search {
+        return Err(error);
+    }
+    connection
+        .execute_batch("DROP TABLE object_search_fts")
+        .map_err(|drop| format!("{error}; the search index cannot be dropped: {drop}"))?;
+    check_integrity(connection)
 }
 
 /// Initializes the shared database schema and Store-owned prerequisites needed
 /// before the canonical migration plan can read the database.
 pub fn init_schema_prerequisites(connection: &Connection) -> Result<(), String> {
-    check_integrity(connection)?;
+    check_integrity_dropping_damaged_search(connection)?;
     connection
         .pragma_update(None, "auto_vacuum", "FULL")
         .map_err(|error| error.to_string())?;
@@ -44,7 +73,7 @@ pub fn init_schema_prerequisites(connection: &Connection) -> Result<(), String> 
         crate::type_registry::migrate_schema(connection)?;
         crate::data_platform::ensure_schema(connection)?;
         if crate::objects::ensure_object_search_fts(connection).is_ok() {
-            crate::objects::rebuild_object_search_fts(connection)?;
+            crate::objects::refresh_object_search_index(connection)?;
         }
         Ok::<(), String>(())
     })();

@@ -11,7 +11,13 @@ impl SqliteWriter {
         db_path: &str,
         backup_id: &str,
     ) -> Result<crate::snapshot::RestoreReport, String> {
-        crate::snapshot::restore_snapshot(&mut self.connection, db_path, backup_id)
+        let report = crate::snapshot::restore_snapshot(&mut self.connection, db_path, backup_id)?;
+        // A backup of an older Engine brings its index with it. The restore has
+        // happened whatever this says; the next start looks again.
+        if let Err(error) = crate::objects::refresh_object_search_index(&self.connection) {
+            eprintln!("[search] cannot refresh the index after a restore: {error}");
+        }
+        Ok(report)
     }
 
     #[cfg(feature = "test-support")]

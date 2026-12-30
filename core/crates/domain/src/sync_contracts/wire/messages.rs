@@ -168,6 +168,10 @@ pub enum LanSyncMessage {
         batch_digest: String,
     },
 
+    /// Content file transfer, sent only when `content_files_v1` is negotiated.
+    #[serde(rename = "content_file")]
+    ContentFile { frame: super::ContentFileFrame },
+
     /// Refuses an incompatible protocol offer before the peer is admitted.
     /// Relay transports broadcast this frame and use both IDs for routing.
     #[serde(rename = "protocol_rejected")]

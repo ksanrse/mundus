@@ -61,6 +61,7 @@ pub fn build_client_hello(request: ClientHelloRequest<'_>) -> ClientHello {
     if task_merge_bootstrap_v2 {
         offer = offer.with_task_merge_bootstrap_v2();
     }
+    offer = offer.with_content_files_v1();
     if automerge_sync_v1 {
         offer = offer.with_automerge_sync_v1();
     }
