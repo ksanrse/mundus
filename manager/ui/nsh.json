@@ -28,7 +28,7 @@
     }
   },
   "icon": {
-    "macos": "../../desktop/build/macos/Mundus.icon",
+    "macos": "../../desktop/build/macos/icon-1024.png",
     "windows": "../../desktop/build/app-icons/mundus.png"
   },
   "application": {
