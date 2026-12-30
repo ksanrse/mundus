@@ -20,7 +20,7 @@ use core_foundation::string::CFString;
 pub const PLATFORM: &str = "macos";
 
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 struct CGRect {
     x: f64,
     y: f64,
@@ -76,40 +76,49 @@ struct WindowFacts {
     pid: i64,
     layer: i64,
     alpha: f64,
-    width: f64,
-    height: f64,
-    on_display: bool,
+    bounds: CGRect,
 }
 
 /// The list is ordered front to back. The first ordinary window wins: menu bar,
 /// Dock and overlays sit on other layers, and a window parked past every
-/// display is not one a person is looking at.
-fn frontmost_pid(windows: impl IntoIterator<Item = WindowFacts>) -> Option<u32> {
+/// display is not one a person is looking at. `windows` is read only up to the
+/// winner, and `on_display` — a WindowServer call — only for ordinary windows.
+fn frontmost_pid(
+    windows: impl IntoIterator<Item = WindowFacts>,
+    on_display: impl Fn(CGRect) -> bool,
+) -> Option<u32> {
     windows
         .into_iter()
         .find(|window| {
             window.layer == 0
                 && window.alpha > 0.0
-                && window.width >= MIN_WINDOW_SIDE
-                && window.height >= MIN_WINDOW_SIDE
-                && window.on_display
+                && window.bounds.width >= MIN_WINDOW_SIDE
+                && window.bounds.height >= MIN_WINDOW_SIDE
+                && on_display(window.bounds)
         })
         .and_then(|window| u32::try_from(window.pid).ok())
         .filter(|pid| *pid > 0)
 }
 
-fn on_screen_windows() -> Vec<WindowFacts> {
+fn intersects_a_display(rect: CGRect) -> bool {
+    let mut displays = 0;
+    // SAFETY: no id buffer is passed, so only the count is written.
+    unsafe { CGGetDisplaysWithRect(rect, 0, std::ptr::null_mut(), &mut displays) };
+    displays > 0
+}
+
+fn foreground_pid() -> Option<u32> {
     // SAFETY: the call returns a new array (create rule) or null.
     let array = unsafe { CGWindowListCopyWindowInfo(ON_SCREEN_WINDOWS, 0) };
     if array.is_null() {
-        return Vec::new();
+        return None;
     }
     let array: CFArray<CFDictionary<CFString, CFType>> =
         unsafe { TCFType::wrap_under_create_rule(array) };
-    array
-        .iter()
-        .filter_map(|info| window_facts(&info))
-        .collect()
+    frontmost_pid(
+        array.iter().filter_map(|info| window_facts(&info)),
+        intersects_a_display,
+    )
 }
 
 fn window_facts(info: &CFDictionary<CFString, CFType>) -> Option<WindowFacts> {
@@ -121,21 +130,15 @@ fn window_facts(info: &CFDictionary<CFString, CFType>) -> Option<WindowFacts> {
         .find(CFString::from_static_string("kCGWindowBounds"))?
         .downcast::<CFDictionary>()?;
     let mut rect = CGRect::default();
-    let mut displays = 0;
-    // SAFETY: `bounds` outlives both calls and the out pointers are locals.
-    unsafe {
-        if !CGRectMakeWithDictionaryRepresentation(bounds.as_concrete_TypeRef(), &mut rect) {
-            return None;
-        }
-        CGGetDisplaysWithRect(rect, 0, std::ptr::null_mut(), &mut displays);
+    // SAFETY: `bounds` outlives the call and the out pointer is a local.
+    if !unsafe { CGRectMakeWithDictionaryRepresentation(bounds.as_concrete_TypeRef(), &mut rect) } {
+        return None;
     }
     Some(WindowFacts {
         pid: number("kCGWindowOwnerPID")?.to_i64()?,
         layer: number("kCGWindowLayer")?.to_i64()?,
         alpha: number("kCGWindowAlpha")?.to_f64()?,
-        width: rect.width,
-        height: rect.height,
-        on_display: displays > 0,
+        bounds: rect,
     })
 }
 
@@ -173,7 +176,7 @@ pub fn capture_foreground_window_with_diagnostics(
     idle_threshold: Duration,
     diagnostics: &mut ProcessProbeDiagnostics,
 ) -> Result<Option<ForegroundWindowSample>, String> {
-    let Some(pid) = frontmost_pid(on_screen_windows()) else {
+    let Some(pid) = foreground_pid() else {
         return Ok(None);
     };
     diagnostics.process_path_queries = diagnostics.process_path_queries.saturating_add(1);
@@ -239,14 +242,18 @@ mod tests {
             pid,
             layer: 0,
             alpha: 1.0,
-            width: 800.0,
-            height: 600.0,
-            on_display: true,
+            bounds: CGRect {
+                x: 0.0,
+                y: 0.0,
+                width: 800.0,
+                height: 600.0,
+            },
         }
     }
 
     #[test]
     fn the_first_ordinary_window_is_the_foreground() {
+        let bounds = window(0).bounds;
         let windows = [
             WindowFacts {
                 layer: 25,
@@ -257,18 +264,33 @@ mod tests {
                 ..window(2)
             },
             WindowFacts {
-                height: 24.0,
+                bounds: CGRect {
+                    height: 24.0,
+                    ..bounds
+                },
                 ..window(3)
             },
             WindowFacts {
-                on_display: false,
+                bounds: CGRect {
+                    x: -30_000.0,
+                    ..bounds
+                },
                 ..window(4)
             },
             window(5),
             window(6),
         ];
-        assert_eq!(frontmost_pid(windows), Some(5));
-        assert_eq!(frontmost_pid([]), None);
+        let asked = std::cell::Cell::new(0);
+        let on_display = |rect: CGRect| {
+            asked.set(asked.get() + 1);
+            rect.x >= 0.0
+        };
+        let mut read = 0;
+        let listed = windows.into_iter().inspect(|_| read += 1);
+        assert_eq!(frontmost_pid(listed, on_display), Some(5));
+        // The walk stops at the winner; only ordinary windows reach the display.
+        assert_eq!((read, asked.get()), (5, 2));
+        assert_eq!(frontmost_pid([], on_display), None);
     }
 
     #[test]
