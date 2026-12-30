@@ -27,6 +27,7 @@ pub(super) struct ConnectionParams {
     pub(super) registry: Arc<DeviceRegistry>,
     pub(super) connections: Arc<Mutex<HashMap<EndpointId, (u64, iroh::endpoint::Connection)>>>,
     pub(super) connection_generation: Arc<std::sync::atomic::AtomicU64>,
+    pub(super) connection_closed: Arc<Notify>,
 }
 
 fn is_current_connection(
@@ -108,6 +109,7 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
         registry,
         connections,
         connection_generation,
+        connection_closed,
     } = params;
     let remote_endpoint_id = conn.remote_id();
     let remote_transport_key = remote_endpoint_id.to_string();
@@ -394,6 +396,7 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
             .unwrap_or(our_device_id);
         registry.remove_endpoint(&remote_transport_key);
         let _ = event_tx.send(TransportEvent::Disconnected { device_id });
+        connection_closed.notify_waiters();
     }
 
     eprintln!("[iroh] connection closed ({role}) remote={remote_endpoint_id}");

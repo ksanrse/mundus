@@ -33,6 +33,7 @@ impl SyncSession {
         };
         if self.transport.session().is_some() {
             offer = offer.with_content_files_v1();
+            offer = offer.with_mesh_peer_tickets_v1();
         }
         if self.is_automerge_sync_enabled() {
             offer.with_automerge_sync_v1()

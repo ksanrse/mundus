@@ -94,6 +94,8 @@ mod identity_tests {
 mod config;
 #[path = "iroh_connections.rs"]
 mod connections;
+#[path = "iroh_dial.rs"]
+mod dial;
 #[path = "iroh_write_frame.rs"]
 mod frame_limits;
 #[path = "iroh_read_frame.rs"]

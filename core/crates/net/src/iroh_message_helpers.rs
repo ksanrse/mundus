@@ -23,6 +23,7 @@ pub(super) fn message_variant_name(msg: &LanSyncMessage) -> &'static str {
         LanSyncMessage::ContentFile { .. } => "ContentFile",
         LanSyncMessage::ProtocolRejected { .. } => "ProtocolRejected",
         LanSyncMessage::PeerList { .. } => "PeerList",
+        LanSyncMessage::PeerTickets { .. } => "PeerTickets",
         LanSyncMessage::Ping { .. } => "Ping",
         LanSyncMessage::Pong { .. } => "Pong",
         LanSyncMessage::PairingRejected { .. } => "PairingRejected",

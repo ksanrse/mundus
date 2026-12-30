@@ -252,6 +252,14 @@ pub enum LanSyncMessage {
     #[serde(rename = "peer_list")]
     PeerList { peers: Vec<PeerRecord> },
 
+    /// Signed iroh peer-ticket announcements gossiped across the mesh so a
+    /// device that pairs with one node learns the authenticated tickets of
+    /// every other trusted device in the network.
+    #[serde(rename = "peer_tickets")]
+    PeerTickets {
+        announcements: Vec<super::SignedPeerTicket>,
+    },
+
     #[serde(rename = "ping")]
     Ping { ts: u64 },
 
