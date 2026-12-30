@@ -9,8 +9,11 @@ publish = false
 [dependencies]
 # One version of the host, named in one place: `js` runs the bundle the pages
 # build to, `dev` is the hot-reload client the Manager connects to when
-# MUNDUS_NSH_DEV_SERVER is set.
+# MUNDUS_NSH_DEV_SERVER is set, `net` and `svg` load the service marks the pages
+# show from GitHub.
 nsh-platform-gpui = { version = "=0.10.0", default-features = false, features = [
   "js",
   "dev",
+  "net",
+  "svg",
 ] }
