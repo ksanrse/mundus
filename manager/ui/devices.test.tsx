@@ -92,6 +92,9 @@ test("typing 1-5 in the code dialog fills the page, and a row can be unlinked", 
 
   await app.press("Показать код");
   await app.waitFor("MUNDUS-DEV-4829-1904");
+  await app.press("Копировать");
+  expect(app.clipboard()).toEqual("MUNDUS-DEV-4829-1904");
+  await app.waitFor("Скопировано");
   await app.press("Скрыть код");
   await app.waitFor("Показать код");
 });
