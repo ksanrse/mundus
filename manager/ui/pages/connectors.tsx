@@ -1,14 +1,13 @@
 import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { ImageAsset } from "nsh";
 import { SettingsSection, rowDivider } from "@/kit";
 import { Icon, PillButton } from "@/nsh-ui";
-import { Card, CardRow, Page, SectionLabel } from "@/page";
+import { Card, Page, SectionLabel } from "@/page";
 import { ConnectorSearchBar, EmptyExternalServicesCard } from "@/serviceBadges";
 import { Modal, note } from "@/modal";
 import type { PageProps } from "@/commands";
 import { TITLEBAR_HEIGHT } from "@/chrome";
-import { CONNECTOR_LOGOS } from "@/assets/connectors";
+import { ServiceLogo, ServiceRow } from "@/serviceLogo";
 import { ConnectorRuntimeSection } from "@/pages/connectorRuntime";
 import registry from "@connectors/registry.json";
 
@@ -80,12 +79,11 @@ export function ConnectorStore(props: PageProps) {
       <SectionLabel colors={colors}>Внешние сервисы</SectionLabel>
       <Card colors={colors}>
         {enabled.map((connector, index) => (
-          <CardRow
+          <ServiceRow
             key={connector.id}
             colors={colors}
-            icon={(connector.icon ?? "plug") as never}
-            iconFill={colors.raised}
-            accent={colors.accent}
+            logo={connector.logo}
+            fallback={connector.icon ?? "plug"}
             title={connector.name}
             last={index === enabled.length - 1}
             right={
@@ -110,11 +108,6 @@ const GRID_COLUMNS = 4;
 const CELL_HEIGHT = 76;
 /** A service's own mark, at the size of an app tile's. */
 const LOGO_SIZE = 28;
-
-/** The bundled mark of `connector`, when the registry names one. */
-function LOGO_OF(connector: Connector): ImageAsset | undefined {
-  return connector.logo ? CONNECTOR_LOGOS[connector.logo] : undefined;
-}
 
 /** An arrow glyph of the store's own: the kit has no arrows, only chevrons. */
 const ARROW_DOWN =
@@ -218,18 +211,13 @@ export function ConnectorStorePage(props: PageProps) {
                         </Text>
                       </View>
                     ) : null}
-                    {LOGO_OF(connector) ? (
-                      <Image
-                        src={LOGO_OF(connector)}
-                        style={{ width: LOGO_SIZE, height: LOGO_SIZE, borderRadius: 6 }}
-                      />
-                    ) : (
-                      <Icon
-                        name={(connector.icon ?? "plug") as never}
-                        size={16}
-                        color={connected(props, connector.id) ? colors.accent : colors.muted}
-                      />
-                    )}
+                    <ServiceLogo
+                      path={connector.logo}
+                      fallback={connector.icon ?? "plug"}
+                      fallbackColor={connected(props, connector.id) ? colors.accent : colors.muted}
+                      size={LOGO_SIZE}
+                      radius={6}
+                    />
                     <Text style={{ fontSize: 13, color: colors.foreground }}>{connector.name}</Text>
                     {/* The tile's right end: the key when a credential is stored,
                       and the arrows of the data's direction. */}

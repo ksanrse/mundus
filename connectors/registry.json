@@ -38,6 +38,7 @@
       "name": "Huawei Health",
       "description": "Тренировки из экспорта Huawei Health в core.workout через Engine.",
       "icon": "pulse",
+      "logo": "connectors/huawei-health/icon.png",
       "sync": ["in"],
       "homepage": "https://play.google.com/store/apps/details?id=com.huawei.health",
       "connection": [

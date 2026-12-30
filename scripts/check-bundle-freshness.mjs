@@ -34,6 +34,21 @@ const MIRRORED_ROOTS = ["connectors"];
 
 const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
+// Only bundle.js is embedded, so an imported picture (`asset:/…`) has no file
+// behind it in a release and draws an empty square, while the dev server shows
+// it. This one needs no toolchain, so it runs before the `nsh` probe.
+const committed = path.join(UI, "bundle.js");
+const pictures = existsSync(committed)
+  ? (readFileSync(committed, "utf8").match(/(?<=["'])asset:\/[^"']+/g) ?? [])
+  : [];
+if (pictures.length > 0) {
+  console.error(
+    `bundle-freshness: the bundle imports pictures a release does not carry: ${pictures.join(", ")}.\n` +
+      "Show them through manager/ui/serviceLogo.tsx, or inline them as a data: URL.",
+  );
+  process.exit(1);
+}
+
 const probe = spawnSync("nsh", ["--version"], { encoding: "utf8" });
 if (probe.status !== 0) {
   console.log("bundle-freshness: no `nsh` on PATH; nothing to rebuild with, skipping");
@@ -41,7 +56,6 @@ if (probe.status !== 0) {
 }
 const localVersion = (probe.stdout ?? "").match(/(\d+\.\d+\.\d+)/)?.[1];
 
-const committed = path.join(UI, "bundle.js");
 if (!existsSync(committed)) {
   console.error("bundle-freshness: manager/ui/bundle.js is missing");
   process.exit(1);
