@@ -148,7 +148,11 @@ mod check {
                     use std::hash::{Hash, Hasher};
                     let mut hasher = std::collections::hash_map::DefaultHasher::new();
                     data.to_vec().hash(&mut hasher);
-                    eprintln!("check: icon bytes={} hash={:x}", data.len(), hasher.finish());
+                    eprintln!(
+                        "check: icon bytes={} hash={:x}",
+                        data.len(),
+                        hasher.finish()
+                    );
                 }
             }
             let menu: Option<Retained<AnyObject>> = msg_send![&app, mainMenu];
@@ -173,7 +177,10 @@ mod check {
                     }
                     let key: Option<Retained<NSString>> = msg_send![&entry, keyEquivalent];
                     let mask: usize = msg_send![&entry, keyEquivalentModifierMask];
-                    eprintln!("check: menu {name}/{title} key='{}' mask={mask:#x}", text(key));
+                    eprintln!(
+                        "check: menu {name}/{title} key='{}' mask={mask:#x}",
+                        text(key)
+                    );
                     if act == format!("{name}/{title}") {
                         eprintln!("check: perform {act}");
                         let _: () = msg_send![&sub, performActionForItemAtIndex: index];
