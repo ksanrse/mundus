@@ -148,6 +148,27 @@ async fn disconnect_peer_stops_matching_outbound_client_and_emits_events() {
     }
 }
 
+/// Returns once the transport has a live change for `object_id`; the time limit
+/// only stops a hang. What the message says is asserted by the caller.
+async fn wait_for_live_change(
+    captured: &TokioMutex<Vec<::domain::sync_contracts::wire::LanSyncMessage>>,
+    object_id: &str,
+) {
+    use ::domain::sync_contracts::wire::LanSyncMessage::LiveChange;
+    tokio::time::timeout(tokio::time::Duration::from_secs(30), async {
+        while !captured
+            .lock()
+            .await
+            .iter()
+            .any(|message| matches!(message, LiveChange { entity, .. } if entity.id == object_id))
+        {
+            tokio::time::sleep(tokio::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no LiveChange for {object_id}"));
+}
+
 #[tokio::test]
 async fn upsert_object_broadcasts_live_change_to_peers() {
     let fixture = service_fixture();
@@ -181,8 +202,8 @@ async fn upsert_object_broadcasts_live_change_to_peers() {
     .await
     .unwrap();
 
-    // Небольшая пауза — broadcast_local_change запускается как spawn
-    tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+    // broadcast_local_change запускается как spawn — ждём само сообщение.
+    wait_for_live_change(&captured, "live-obj-1").await;
 
     let msgs = captured.lock().await;
     let live_change = msgs.iter().find(|m| {
@@ -248,7 +269,7 @@ async fn delete_object_broadcasts_live_change_with_deleted_flag() {
     .await
     .unwrap();
 
-    tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+    wait_for_live_change(&captured, "live-obj-del").await;
 
     let msgs = captured.lock().await;
     let live_change = msgs.iter().find(|m| {
