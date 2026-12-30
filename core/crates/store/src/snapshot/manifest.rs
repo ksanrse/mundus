@@ -92,7 +92,7 @@ pub(super) fn publish_snapshot(
         );
         let missing = keep_files(
             &staged,
-            &ContentFiles::beside_database(src_db_path),
+            &ContentFiles::beside_database(src_db_path).map_err(|refused| refused.to_string())?,
             parent,
             id,
         )?;

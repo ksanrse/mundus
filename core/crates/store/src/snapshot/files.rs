@@ -22,8 +22,8 @@ struct FileList {
     missing: Vec<String>,
 }
 
-fn pool(backups: &Path) -> ContentFiles {
-    ContentFiles::at(backups.join(POOL_DIR))
+fn pool(backups: &Path) -> Result<ContentFiles, String> {
+    ContentFiles::at(backups.join(POOL_DIR)).map_err(|refused| refused.to_string())
 }
 
 pub(super) fn remove_list(backups: &Path, id: &str) {
@@ -55,7 +55,7 @@ pub(super) fn keep_files(
         remove_list(backups, id);
         return Ok(Vec::new());
     }
-    let pool = pool(backups);
+    let pool = pool(backups)?;
     let mut list = FileList {
         files: Vec::new(),
         missing: Vec::new(),
@@ -106,7 +106,7 @@ pub(super) fn bring_back(
     if !path.try_exists().map_err(|error| error.to_string())? {
         return Ok(Vec::new());
     }
-    let pool = pool(backups);
+    let pool = pool(backups)?;
     let wanted = match read_list(&path) {
         // A missing one may have arrived from another device since.
         Ok(list) => list
@@ -137,6 +137,8 @@ pub(super) fn bring_back(
 /// be read, nothing is removed. Returns the number of files removed.
 pub fn prune_backup_files(backups: &Path) -> Result<usize, String> {
     let _held = hold_for_backup();
+    // Before anything is read: a refused dir is left as it is.
+    let pool = pool(backups)?;
     let failed = |error: io::Error| format!("backup file pruning failed: {error}");
     let mut needed = BTreeSet::new();
     let mut orphans = Vec::new();
@@ -163,7 +165,6 @@ pub fn prune_backup_files(backups: &Path) -> Result<usize, String> {
     for orphan in orphans {
         fs::remove_file(orphan).map_err(failed)?;
     }
-    let pool = pool(backups);
     let mut removed = 0;
     for hash in stored(&pool)? {
         if !needed.contains(hash.as_str()) {

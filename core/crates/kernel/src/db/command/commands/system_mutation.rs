@@ -79,7 +79,8 @@ impl DbMaintenanceCommand for CleanupContentFilesCommand {
     }
 
     fn execute(self, writer: &mut ::store::writer::SqliteWriter) -> Result<Self::Output, DbError> {
-        let files = ::store::content_files::ContentFiles::beside_database(&self.db_path);
+        let files = ::store::content_files::ContentFiles::beside_database(&self.db_path)
+            .map_err(|refused| DbError::Permission(refused.to_string()))?;
         writer
             .collect_content_files(&files, std::time::SystemTime::now(), &mut |_| {})
             .map_err(map_maintenance_write_failure)

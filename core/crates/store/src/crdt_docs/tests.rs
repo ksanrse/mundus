@@ -320,7 +320,7 @@ fn a_file_an_automerge_conflict_can_bring_back_is_not_removed() {
     let db_a = open_temp_db(&dir.path().join("a.db"));
     let db_b = open_temp_db(&dir.path().join("b.db"));
     let db_path = dir.path().join("b.db");
-    let files = ContentFiles::beside_database(&db_path);
+    let files = ContentFiles::beside_database(&db_path).expect("file store");
     let adapter = tag_adapter();
     let key = tag_key("tag-file");
     let mut stored = Vec::new();

@@ -28,6 +28,7 @@ impl TestStorage {
 
     pub(super) fn files(&self) -> ::store::content_files::ContentFiles {
         ::store::content_files::ContentFiles::beside_database(self._database.path())
+            .expect("file store")
     }
 
     pub(super) async fn shutdown(&self) {

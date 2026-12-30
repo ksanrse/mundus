@@ -607,7 +607,7 @@ async fn setup() -> Result<SetupState, DynError> {
         protocol_usage,
         correlation_id.clone(),
         dispatcher,
-        kernel::content_files::ContentFiles::beside_database(&db_path),
+        kernel::content_files::ContentFiles::beside_database(&db_path)?,
     )
     .await?;
     let http_port = api.port();
@@ -1073,7 +1073,8 @@ mod tests {
             protocol_usage,
             "00000000-0000-4000-8000-000000000001".into(),
             Arc::new(ws.dispatcher()),
-            kernel::content_files::ContentFiles::beside_database(dir.path().join("ark.db")),
+            kernel::content_files::ContentFiles::beside_database(dir.path().join("ark.db"))
+                .expect("file store"),
         )
         .await
         .unwrap();

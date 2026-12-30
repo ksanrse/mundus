@@ -13,7 +13,7 @@ impl ReadCapabilities<'_> {
         self.connection
             .path()
             .filter(|path| !path.is_empty())
-            .map(ContentFiles::beside_database)
+            .and_then(|path| ContentFiles::beside_database(path).ok())
     }
 
     /// Referenced files that are not here; see `referenced_files`.

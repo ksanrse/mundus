@@ -92,11 +92,10 @@ fn restore_snapshot_impl(
     }
 
     // Files first: a database must not come back pointing at nothing.
-    let missing_files = match files::bring_back(
-        &ContentFiles::beside_database(db_path),
-        &backups_dir(db_path),
-        id,
-    ) {
+    let missing_files = match ContentFiles::beside_database(db_path)
+        .map_err(|refused| refused.to_string())
+        .and_then(|live| files::bring_back(&live, &backups_dir(db_path), id))
+    {
         Ok(missing) => missing,
         Err(error) => {
             cleanup_staging(&staging);

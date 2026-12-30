@@ -5,6 +5,7 @@
 //! only ever built from a parsed [`ContentHash`]. Bytes land in a temporary
 //! file first and reach the final name by an atomic rename after `fsync`.
 
+use data_guard::LiveDataRefused;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -113,12 +114,13 @@ pub struct ContentFiles {
 
 impl ContentFiles {
     /// A store in any directory; the backup pool is one.
-    pub(crate) fn at(root: PathBuf) -> Self {
-        Self { root }
+    pub(crate) fn at(root: PathBuf) -> Result<Self, LiveDataRefused> {
+        data_guard::check(&root)?;
+        Ok(Self { root })
     }
 
     /// The store of the data dir that holds the database at `db_path`.
-    pub fn beside_database(db_path: impl AsRef<Path>) -> Self {
+    pub fn beside_database(db_path: impl AsRef<Path>) -> Result<Self, LiveDataRefused> {
         let data_dir = db_path.as_ref().parent().unwrap_or(Path::new(""));
         Self::at(data_dir.join(DIR_NAME))
     }
