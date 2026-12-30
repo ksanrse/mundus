@@ -154,24 +154,38 @@ fn lifecycle_status_single_writer_and_stop() {
     assert_eq!(peers.status.code(), Some(3));
 }
 
-#[test]
-fn desktop_data_dir_is_refused() {
+/// Start the server on a folder that holds a desktop lock; it must refuse.
+fn refusal_on_desktop_dir(lock: &str) -> String {
     let dir = tempfile::tempdir().expect("temp dir");
     let data_dir = dir.path().join("desk");
     std::fs::create_dir_all(&data_dir).expect("create dir");
-    std::fs::write(data_dir.join("engine.lock.json"), "{}").expect("seed desktop lock");
+    std::fs::write(data_dir.join("engine.lock.json"), lock).expect("seed desktop lock");
     let output = Command::new(BIN)
         .args(["--data-dir", data_dir.to_str().expect("utf-8")])
         .stdin(Stdio::null())
         .output()
         .expect("run server on desktop dir");
     assert!(!output.status.success(), "desktop dir must be refused");
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let created: Vec<_> = std::fs::read_dir(&data_dir)
+        .expect("list dir")
+        .map(|entry| entry.expect("entry").file_name())
+        .collect();
+    assert_eq!(created, ["engine.lock.json"], "nothing may be created");
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn desktop_data_dir_is_refused() {
+    let stderr = refusal_on_desktop_dir(r#"{"official_build":false}"#);
     assert!(stderr.contains("refusing to open"), "unexpected: {stderr}");
-    assert!(
-        !data_dir.join("ark.db").exists(),
-        "ark.db must not be created"
-    );
+}
+
+#[test]
+fn an_official_or_older_programs_dir_is_refused() {
+    for lock in ["{}", r#"{"official_build":true}"#] {
+        let stderr = refusal_on_desktop_dir(lock);
+        assert!(stderr.contains("official_build"), "unexpected: {stderr}");
+    }
 }
 
 #[test]
