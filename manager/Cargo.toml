@@ -1,67 +1,32 @@
+# Mundus Manager: Rust-крейт приложения NSH. Окно, меню и экраны — NSH
+# (`ui/`), крейт линкуется в раннер, который собирает `nsh package`
+# (`ui/nsh.json` → `dependencies`). Свой workspace, чтобы корневой Cargo.lock
+# (Engine) не тащил UI-дерево.
+
+[workspace]
+
 [package]
 name = "manager"
-# The crate's own number, not the product's: the release version is the
-# Engine's to report (`pe_version_info::product_version` stamps the exe), and
-# the pages show what the Engine says rather than this.
 version = "0.1.0"
 edition = "2021"
-description = "Mundus Manager — the Engine's control panel"
 publish = false
-default-run = "manager"
-# Its own workspace: the release pipeline builds this binary on its own, from
-# this directory, with the lockfile next to it.
-[workspace]
-members = ["manager-nsh"]
-
-[build-dependencies]
-# Shared with the Engine: one resource script, one set of brand strings, one
-# Windows manifest.
-pe-version-info = { path = "../runtime/crates/pe-version-info" }
 
 [dependencies]
-# The same stack as Atlas: gpui-kit 1.0 routes windows and rendering through
-# gpui-fast 0.1.23, and the NSH pages run in that renderer, not in a second one.
-gpui = { package = "gpui-kit", version = "=1.0.0", features = ["gpui-fast"] }
-gpui-component = { version = "=1.0.0", features = ["gpui-fast"] }
-# The NSH host the pages talk to, behind one in-tree seam: the crate below
-# re-exports `App`/`AppView`/`Bundle`/`ComponentContext`, so an NSH API move is
-# one file, not every module.
-manager-nsh = { path = "manager-nsh" }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+nsh-core = "=0.11.1"
+tokio = { version = "1", default-features = false, features = ["sync"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tracing = "0.1"
-ureq = { version = "3.5", default-features = false, features = ["json"] }
+ureq = { version = "3.5", features = ["json"] }
 
-[target.'cfg(target_os = "windows")'.dependencies]
-gpui-fast-backend = { package = "gpui-fast", version = "=0.1.23" }
-# The window's own handle, for the drag the host has to start itself (chrome.rs).
-raw-window-handle = "=0.6.2" 
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3.1"
+nsh-platform-apple = "=0.11.1"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
 
-# Dev builds compile our own code fast; dependencies stay optimized, since an
-# unoptimized gpui/taffy/cosmic-text tops a modest UI out at ~20fps (KOS-328).
 [profile.dev]
 opt-level = 1
-debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
-debug = false
-debug-assertions = false
-overflow-checks = false
-
-# GPUI fast gates debug selectors and test instrumentation on assertions.
-[profile.dev.package.gpui-fast]
-debug-assertions = true
-
-[profile.dev.package.gpui-fast-macros]
-debug-assertions = true
-
-# 0.1.23's frame worker drops a request for a window that is not presentable yet
-# and leaves it latched; `FrameRequest::request` only wakes the worker when the
-# flag was clear, so every later request coalesces into nothing and the window
-# draws only when Windows sends it a paint of its own (a move or a resize). The
-# Manager opened black and ignored clicks until it was dragged. The vendored
-# copy takes that request and draws once the window becomes presentable; drop
-# the patch when a published release carries the fix.
-[patch.crates-io]
-gpui-fast-windows = { path = "../vendor/gpui-fast-windows" }

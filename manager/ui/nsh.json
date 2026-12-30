@@ -7,13 +7,41 @@
     "application": true,
     "clipboard": true,
     "openUrl": true,
-    "windows": { "max": 2 }
+    "windows": {
+      "max": 2
+    }
   },
   "theme": "./theme.json",
   "resolve": {
     "alias": {
       "@": "./",
       "@connectors": "../../connectors/"
+    }
+  },
+  "dependencies": {
+    "manager": {
+      "path": ".."
+    }
+  },
+  "icon": {
+    "macos": "../../desktop/build/macos/Mundus.icon"
+  },
+  "application": {
+    "quitMode": "lastWindowClosed"
+  },
+  "window": {
+    "title": "Mundus",
+    "defaultSize": {
+      "width": 800,
+      "height": 600
+    },
+    "minSize": {
+      "width": 800,
+      "height": 600
+    },
+    "titleBar": {
+      "style": "hidden",
+      "height": 48
     }
   }
 }

@@ -4,14 +4,14 @@
 
 use std::sync::{Arc, Mutex};
 
-use manager_nsh::ComponentContext;
+use crate::events::Events;
 use serde_json::{json, Value};
 
 use crate::engine::{self, Engine};
 
 /// Запускает отправку отчёта на своём потоке: поход в сеть не должен ждать
 /// кадр. Страница видит «отправляем», пока ответа нет.
-pub(crate) fn submit(context: ComponentContext, state: Arc<Mutex<Value>>, args: &Value) {
+pub(crate) fn submit(context: Events, state: Arc<Mutex<Value>>, args: &Value) {
     let params = json!({
         "kind": args.get("kind").and_then(Value::as_str).unwrap_or("bug"),
         "title": args.get("title").and_then(Value::as_str).unwrap_or_default(),
@@ -39,11 +39,11 @@ pub(crate) fn submit(context: ComponentContext, state: Arc<Mutex<Value>>, args: 
 }
 
 /// Диалог закрыли: прошлый ответ больше не нужен.
-pub(crate) fn dismiss(context: &ComponentContext, state: &Arc<Mutex<Value>>) {
+pub(crate) fn dismiss(context: &Events, state: &Arc<Mutex<Value>>) {
     write(context, state, Value::Null);
 }
 
-fn write(context: &ComponentContext, state: &Arc<Mutex<Value>>, report: Value) {
+fn write(context: &Events, state: &Arc<Mutex<Value>>, report: Value) {
     let Ok(mut state) = state.lock() else {
         return;
     };

@@ -34,6 +34,13 @@ const MIRRORED_ROOTS = ["connectors"];
 
 const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
+// A Manager with a native crate is packaged by `nsh package`, which builds the
+// pages itself: there is no committed bundle to keep fresh.
+if (JSON.parse(readFileSync(path.join(UI, "nsh.json"), "utf8")).dependencies?.manager) {
+  console.log("bundle-freshness: the Manager embeds no committed bundle");
+  process.exit(0);
+}
+
 const probe = spawnSync("nsh", ["--version"], { encoding: "utf8" });
 if (probe.status !== 0) {
   console.log("bundle-freshness: no `nsh` on PATH; nothing to rebuild with, skipping");
