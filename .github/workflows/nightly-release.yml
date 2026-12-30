@@ -51,7 +51,6 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     outputs:
-      mac: ${{ steps.mac.outputs.label }}
       channel: ${{ steps.plan.outputs.channel }}
       prerelease: ${{ steps.plan.outputs.prerelease }}
       release: ${{ steps.plan.outputs.release }}
@@ -71,16 +70,6 @@ jobs:
           # Read-only on this repo's releases; the job token suffices.
           GH_TOKEN: ${{ github.token }}
         run: node desktop/scripts/release-plan.mjs plan --channel "$RELEASE_CHANNEL"
-
-      - name: Pick the Mac
-        id: mac
-        if: github.ref == 'refs/heads/main' && github.run_attempt == 1
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.OWN_RUNNER_PROBE }}
-          REPO: ${{ github.repository }}
-          LABEL: own-mac
-        run: bash scripts/own-runner/pick.sh >> "$GITHUB_OUTPUT"
 
   # KOS-309: the installer must actually install before a release publishes —
   # 0.10.2 passed every script-text test and aborted on every real install.
@@ -400,7 +389,7 @@ jobs:
   release-mac:
     needs: [plan]
     if: needs.plan.outputs.release == 'true'
-    runs-on: ${{ github.run_attempt == 1 && needs.plan.outputs.mac || 'macos-latest' }}
+    runs-on: macos-latest
     # Shares CI's `macos-hosted` group: the hosted macOS arm64 pool starves when
     # one account asks for several runners at once, and a nightly must not cost
     # the check its runner (or the other way round). Queued, never cancelled.
@@ -440,12 +429,6 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
           rustup default "$RUST_VERSION"
 
-      # An official build starts from nothing on the own Mac too.
-      - name: Fresh build folder on the own Mac
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: echo "CARGO_BUILD_BUILD_DIR=$RUNNER_TEMP/build" >> "$GITHUB_ENV"
-
       - name: macOS Metal compiler
         run: |
           if ! xcrun --find metal; then
@@ -456,7 +439,6 @@ jobs:
       # cache-on-failure the built target dirs are discarded and the next
       # nightly rebuilds ~15 min from cold.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        if: runner.environment == 'github-hosted'
         with:
           cache-on-failure: true
           workspaces: |
@@ -509,30 +491,6 @@ jobs:
           name: release-mac
           path: desktop/release/
           retention-days: 1
-
-  # The own Mac can fall asleep after it was picked: a job still queued for it
-  # is cancelled here and re-run on GitHub (requeue-stranded-jobs.yml).
-  own-runner-guard:
-    name: Own runner guard
-    needs: plan
-    if: >-
-      github.run_attempt == 1 && needs.plan.outputs.release == 'true'
-      && needs.plan.outputs.mac != ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Watch the job sent to the own Mac
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          JOB: release-mac
-          AFTER: release
-        run: bash scripts/own-runner/guard.sh
 
   # Mac publish. needs: release is the ordering guarantee the old
   # release-mac in-job "Wait for cortex release" poll provided (KOS-349

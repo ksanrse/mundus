@@ -14,7 +14,7 @@ sudo /usr/local/own-runner/mac.sh uninstall                   # removes everythi
 
 An environment failure on the Mac (a missing tool, a test that needs a screen)
 is an ordinary red job: nothing re-runs it on GitHub. So prove the machine
-before any push or release can reach it, in this order:
+before any push can reach it, in this order:
 
 1. Install (above). It names any missing system tool and installs none; node,
    just, bun and cargo-nextest are downloaded by the jobs themselves. The Metal
@@ -27,8 +27,8 @@ before any push or release can reach it, in this order:
    shows the `mac-…` runner.
 4. Only then add the secret `OWN_RUNNER_PROBE`.
 
-The trial does not build a release: watch the first `release-mac` on the Mac,
-and `pause` it if that job fails.
+Releases still build on GitHub. `release-mac` moves to the Mac in a later
+change, once `Check (macos-15)` has passed there several times.
 
 ## Routing
 

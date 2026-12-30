@@ -99,8 +99,7 @@ test("the nightly workflow carries no PAT secrets", async () => {
     path.join(scripts, "..", "..", ".github", "workflows", "nightly-release.yml"),
     "utf8",
   );
-  // The one secret is the read-only look at the owner's runners.
-  assert.doesNotMatch(workflow.replaceAll("secrets.OWN_RUNNER_PROBE", ""), /secrets\./);
+  assert.doesNotMatch(workflow, /secrets\./);
   assert.doesNotMatch(workflow, /credential\.helper|persist-credentials:\s*false/);
   assert.match(workflow, /permissions:\s*\n\s*contents: write/);
   assert.match(workflow, /github\.token/);

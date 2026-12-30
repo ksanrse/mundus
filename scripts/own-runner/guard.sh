@@ -3,8 +3,7 @@
 # still queued after LIMIT seconds (the machine fell asleep) and nothing else in
 # the run is left to lose, cancel the run; requeue-stranded-jobs.yml re-runs it,
 # and a second attempt always goes to GitHub. Needs GH_TOKEN with actions:write,
-# REPO, RUN_ID, JOB (the job's name) and optionally AFTER (a job that must have
-# finished first).
+# REPO, RUN_ID and JOB (the job's name).
 set -uo pipefail
 
 limit="${LIMIT:-300}"
@@ -23,10 +22,7 @@ while :; do
   esac
   others=$(printf '%s\n' "$jobs" | awk -F'\t' -v job="$JOB" \
     '$1 != job && $1 != "Own runner guard" && $2 != "completed"')
-  after=completed
-  [ -n "${AFTER:-}" ] &&
-    after=$(printf '%s\n' "$jobs" | awk -F'\t' -v job="$AFTER" '$1 == job { print $2 }')
-  if [ "$status" = queued ] && [ "$waited" -ge "$limit" ] && [ -z "$others" ] && [ "$after" = completed ]; then
+  if [ "$status" = queued ] && [ "$waited" -ge "$limit" ] && [ -z "$others" ]; then
     ready=$((ready + 1))
   else
     ready=0

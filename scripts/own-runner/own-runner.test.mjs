@@ -133,8 +133,6 @@ test("the guard cancels only a stuck job with nothing else left to lose", unix, 
   assert.equal(guard("mac\\tqueued\\n"), true);
   assert.equal(guard("mac\\tin_progress\\n"), false);
   assert.equal(guard("mac\\tqueued\\nrelease\\tin_progress\\n"), false);
-  assert.equal(guard("mac\\tqueued\\n", { AFTER: "release" }), false);
-  assert.equal(guard("mac\\tqueued\\nrelease\\tcompleted\\n", { AFTER: "release" }), true);
 });
 
 const TOOLS =
