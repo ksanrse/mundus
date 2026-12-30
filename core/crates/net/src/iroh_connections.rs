@@ -113,8 +113,9 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
     let remote_transport_key = remote_endpoint_id.to_string();
     let role = if is_dialer { "dialer" } else { "listener" };
     let generation = connection_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if let Some(device_id) = registry.device_id_for(&remote_transport_key) {
-        registry.unbind_peer(&device_id);
+    let replaced_device = registry.device_id_for(&remote_transport_key);
+    if let Some(device_id) = &replaced_device {
+        registry.unbind_peer(device_id);
     }
     let replaced = connections
         .lock()
@@ -122,6 +123,12 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
         .insert(remote_endpoint_id, (generation, conn.clone()));
     if let Some((_, previous)) = replaced {
         previous.close(0u32.into(), b"replaced by newer connection");
+        // The replaced connection stays silent when it closes, so report its
+        // end here: without that the session keeps the peer admitted and
+        // never restarts the registry exchange on this connection.
+        if let Some(device_id) = replaced_device {
+            let _ = event_tx.send(TransportEvent::Disconnected { device_id });
+        }
     }
 
     // ── Получаем единственный bi-стрим для всего соединения. ─────────────────

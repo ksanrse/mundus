@@ -6,6 +6,14 @@ impl SyncSession {
         }
     }
 
+    /// The registry exchange failed, usually because the link did: close it
+    /// and let the peer redial. A deliberate cut would keep it away until restart.
+    pub(super) fn drop_iroh_transport_endpoint(&self, endpoint: &str) {
+        if let Some(session) = self.transport.session() {
+            let _ = session.drop_transport_peer(endpoint);
+        }
+    }
+
     pub(super) fn disconnect_iroh_peer(&self, device_id: &str) {
         if let Some(session) = self.transport.session() {
             let _ = session.disconnect_peer(device_id);

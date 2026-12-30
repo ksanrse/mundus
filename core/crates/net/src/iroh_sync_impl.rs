@@ -21,6 +21,7 @@ impl SyncTransport for IrohTransport {
     /// входящих соединений и (если `config.peer_addr/peer_ticket`) dial-loop
     /// с экспоненциальным backoff.
     async fn start(&self, event_tx: mpsc::UnboundedSender<TransportEvent>) -> Result<(), String> {
+        *self.events.lock().unwrap_or_else(|e| e.into_inner()) = Some(event_tx.downgrade());
         let relay_mode = self.config.relay_mode.clone().unwrap_or(RelayMode::Default);
 
         let mut builder = Endpoint::builder(presets::Minimal)
@@ -427,13 +428,20 @@ impl domain::sync_contracts::transport::PeerSessionTransport for IrohTransport {
         &self,
         transport_public_key: &str,
     ) -> Result<domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
-        let endpoint_id = parse_transport_key(transport_public_key)?;
         // Deliberate cut: also stop the dial loop from bringing this
         // endpoint back (declined/cancelled pairing, «Отключить»).
         self.suppressed_endpoints
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(endpoint_id);
+            .insert(parse_transport_key(transport_public_key)?);
+        self.drop_transport_peer(transport_public_key)
+    }
+
+    fn drop_transport_peer(
+        &self,
+        transport_public_key: &str,
+    ) -> Result<domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
+        let endpoint_id = parse_transport_key(transport_public_key)?;
         let conn = self
             .connections
             .lock()
@@ -443,6 +451,14 @@ impl domain::sync_contracts::transport::PeerSessionTransport for IrohTransport {
         match conn {
             Some(conn) => {
                 conn.close(0u32.into(), b"peer removed");
+                // Its connection task no longer finds it in the map and stays
+                // silent, so the session learns about the end from here.
+                let device_id = self.registry.device_id_for(transport_public_key);
+                let events = self.events.lock().unwrap_or_else(|e| e.into_inner());
+                let events = events.as_ref().and_then(|weak| weak.upgrade());
+                if let (Some(device_id), Some(events)) = (device_id, events) {
+                    let _ = events.send(TransportEvent::Disconnected { device_id });
+                }
                 self.registry.remove_endpoint(transport_public_key);
                 Ok(domain::sync_contracts::transport::PeerDisconnectOutcome::PeerClosed)
             }

@@ -35,6 +35,15 @@ pub struct IrohTransport {
     /// dial loop must not resurrect them on its own: a declined or
     /// cancelled pairing attempt would re-prompt the responder forever.
     pub(super) suppressed_endpoints: Arc<Mutex<std::collections::HashSet<EndpointId>>>,
+    /// The session's event channel, for the ends of connections this side
+    /// cuts itself. Weak, so it does not keep the channel open after `stop()`.
+    pub(super) events: Mutex<
+        Option<
+            tokio::sync::mpsc::WeakUnboundedSender<
+                domain::sync_contracts::transport::TransportEvent,
+            >,
+        >,
+    >,
     /// Every spawned task (relay watch, accept/dial loops, per-connection
     /// pumps) — aborted and joined by `stop()`.
     pub(super) tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
@@ -56,6 +65,7 @@ impl IrohTransport {
             suppressed_endpoints: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashSet::new(),
             )),
+            events: Mutex::new(None),
             tasks: Arc::new(Mutex::new(Vec::new())),
         }
     }

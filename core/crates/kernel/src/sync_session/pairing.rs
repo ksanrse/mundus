@@ -199,7 +199,7 @@ impl SyncSession {
                     Err(error) => Some(error),
                 };
                 if let Some(error) = failure {
-                    self.rollback_transport_admission(&from_device_id, &transport_public_key)
+                    self.rollback_failed_link(&from_device_id, &transport_public_key)
                         .await;
                     return Err(format!("failed to send pairing acceptance: {error}"));
                 }
@@ -208,7 +208,7 @@ impl SyncSession {
                 .start_registry_exchange(&from_device_id, &transport_public_key)
                 .await
             {
-                self.rollback_transport_admission(&from_device_id, &transport_public_key)
+                self.rollback_failed_link(&from_device_id, &transport_public_key)
                     .await;
                 return Err(format!("failed to start registry exchange: {error}"));
             }
@@ -249,14 +249,28 @@ impl SyncSession {
     }
 
     pub(super) async fn rollback_transport_admission(&self, device_id: &str, endpoint: &str) {
+        self.rollback_admission(device_id, endpoint, false).await;
+    }
+
+    /// A rollback because the link failed: the peer stays free to redial.
+    async fn rollback_failed_link(&self, device_id: &str, endpoint: &str) {
+        self.rollback_admission(device_id, endpoint, true).await;
+    }
+
+    async fn rollback_admission(&self, device_id: &str, endpoint: &str, redial: bool) {
         if let Some(registry) = &self.registry {
             registry.disconnect_peer(device_id).await;
         }
         self.peers.lock().await.remove(device_id);
         self.transport_keys.lock().await.remove(device_id);
         if let Some(session) = self.transport.session() {
+            // Unbinding first would leave the drop without a device to report.
+            let _ = if redial {
+                session.drop_transport_peer(endpoint)
+            } else {
+                session.disconnect_transport_peer(endpoint)
+            };
             let _ = session.unbind_peer(device_id);
-            let _ = session.disconnect_transport_peer(endpoint);
         }
         if let Err(error) = crate::sync_server::remove_peer_record(&self.storage, device_id).await {
             eprintln!("[SyncSession] failed to roll back peer record: {error}");
