@@ -34,6 +34,10 @@ jobs:
     name: Change plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # actions: read lists this workflow's earlier runs (check-plan-base.mjs).
+    permissions:
+      actions: read
+      contents: read
     defaults:
       run:
         shell: bash
@@ -54,20 +58,25 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      # A push to main is classified against the last commit whose CI passed,
+      # not against `before`: a red, cancelled or superseded run would
+      # otherwise drop out of every later check. No base means a full run.
       - name: Classify changed paths
         id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           case "${{ github.event_name }}" in
             pull_request)
               base="${{ github.event.pull_request.base.sha }}"
               if git rev-parse --verify --quiet "$base^{commit}" > /dev/null; then
-                git diff --name-only "$base"...HEAD > changed.txt || rm -f changed.txt
+                git diff --no-renames --name-only "$base"...HEAD > changed.txt || rm -f changed.txt
               fi
               ;;
             push)
-              before="${{ github.event.before }}"
-              if [[ ! "$before" =~ ^0+$ ]] && git rev-parse --verify --quiet "$before^{commit}" > /dev/null; then
-                git diff --name-only "$before" "${{ github.sha }}" > changed.txt || rm -f changed.txt
+              base=$(node scripts/check-plan-base.mjs) || base=
+              if [[ -n "$base" ]]; then
+                git diff --no-renames --name-only "$base" HEAD > changed.txt || rm -f changed.txt
               fi
               ;;
           esac
@@ -180,16 +189,15 @@ jobs:
         continue-on-error: true
         run: cargo deny check advisories
 
-      # The fast paths still test what they changed: connector changes run the
-      # connector node tests (no cargo anywhere), doc changes run the doc scans.
+      # Connector node tests and doc scans take seconds and no cargo, so they
+      # run on every change: a full scope can carry a connector or doc commit
+      # whose own run never passed.
       - name: Connector tests
-        if: needs.plan.outputs.scope == 'js-connectors'
         run: |
           mkdir -p target
           node --test "connectors/**/*.test.mjs" scripts/hevy-import.test.mjs scripts/build-connectors.test.mjs
 
       - name: Doc checks
-        if: needs.plan.outputs.scope == 'docs'
         run: |
           node scripts/check-doc-paths.mjs
           node scripts/check-doc-unicode.mjs
