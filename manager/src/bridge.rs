@@ -7,13 +7,12 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gpui::{App, Window};
-use manager_nsh::{ComponentContext, NativeComponent};
 use serde_json::{json, Value};
 
 use crate::boot;
 use crate::data::Loader;
 use crate::engine::{self, Engine};
+use crate::events::Events;
 
 #[path = "bridge_snapshot.rs"]
 mod snapshot;
@@ -38,22 +37,28 @@ const ROUTES: &[&str] = &[
 /// the page is re-read until the job says it is done.
 const FOLLOW: [&str; 0] = [];
 
-pub struct ManagerBridge {
-    context: ComponentContext,
+pub struct Bridge {
+    context: Events,
     /// Shared with the Engine poller thread, which writes what it reads.
     state: Arc<Mutex<Value>>,
     route: String,
-    loader: Option<Loader>,
-    started: bool,
+    loader: Loader,
 }
 
-impl ManagerBridge {
-    pub fn new(context: ComponentContext) -> Self {
+impl Bridge {
+    pub fn new(context: Events) -> Self {
         let state = Arc::new(Mutex::new(snapshot()));
+        // Окно больше не ждёт Engine: он поднимается рядом, а страницы до
+        // ответа показывают «не отвечает».
+        if std::env::var_os("MUNDUS_SKIP_ENGINE_BOOT").is_none() {
+            std::thread::spawn(|| {
+                if let Err(error) = boot::ensure_engine() {
+                    eprintln!("{error}");
+                }
+            });
+        }
         // The Engine is the only source of facts, so it is watched from the
-        // moment the pages create this component — not from the first frame:
-        // a hidden or offscreen window may never draw one, and the pages would
-        // then sit on their demo values.
+        // moment the pages start the bridge.
         let engine = Engine::new(engine::data_dir());
         engine::watch(engine.clone(), context.clone(), state.clone());
         let loader = Loader::start(engine, context.clone(), state.clone());
@@ -76,23 +81,21 @@ impl ManagerBridge {
         loader.call("connectors", "connectors.auth.status", json!({}), None);
         if route != "server" {
             // The pages start on the Server and follow their own history, so
-            // they are told to open this one — after their handlers are
-            // attached, and without waiting for a frame an offscreen window
-            // may never draw.
-            let context = context.clone();
-            let asked = route.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(600));
-                context.emit("navigate", json!({ "route": asked }));
-            });
+            // they are told to open this one. The queue keeps it until they
+            // listen.
+            context.emit("navigate", json!({ "route": route }));
         }
         Self {
             context,
             state,
             route,
-            loader: Some(loader),
-            started: false,
+            loader,
         }
+    }
+
+    /// Состояние, каким его знает мост сейчас.
+    pub fn snapshot(&self) -> Value {
+        self.state.lock().expect("the state lock").clone()
     }
 
     fn publish(&self) {
@@ -196,45 +199,27 @@ fn is_route(route: &str) -> bool {
     ROUTES.contains(&route)
 }
 
-impl NativeComponent for ManagerBridge {
-    fn render(&mut self, _window: &mut Window, _cx: &mut App) -> Option<gpui::AnyElement> {
-        if !self.started {
-            self.started = true;
-            // Re-send the snapshot once the page has its handlers attached.
-            self.publish();
-        }
-        None
-    }
-
-    fn set_prop(&mut self, name: &str, value: Option<&Value>, _w: &mut Window, _cx: &mut App) {
-        if name != "route" {
-            return;
-        }
-        let route = value
-            .and_then(Value::as_str)
-            .filter(|route| is_route(route))
-            .unwrap_or("server");
+impl Bridge {
+    /// Маршрут со страницы: неизвестный читается как «Сервер».
+    fn open(&mut self, route: Option<&str>) {
+        let route = route.filter(|route| is_route(route)).unwrap_or("server");
         self.route = route.to_owned();
-        let route = self.route.clone();
         crate::log::append("manager", &format!("route {route}"));
-        if let Some(loader) = &self.loader {
-            loader.open(&route);
+        self.loader.open(route);
+        if FOLLOW.contains(&route) && is_busy(route, &self.state) {
+            self.follow(route, self.loader.clone(), self.state.clone());
         }
-        if FOLLOW.contains(&route.as_str()) {
-            if let (Some(loader), true) = (&self.loader, is_busy(&route, &self.state)) {
-                self.follow(&route, loader.clone(), self.state.clone());
-            }
-        }
-        self.context.emit("navigate", json!({ "route": route }));
     }
 
-    /// One press from a page: an Engine operation, or a move of the window.
-    fn command(&mut self, name: &str, args: &Value, window: &mut Window, cx: &mut App) {
-        let Some(loader) = self.loader.clone() else {
-            return;
-        };
+    /// One press from a page: an Engine operation or a read. The window's own
+    /// commands (drag, minimize, close, quit) stay in TSX.
+    pub fn command(&mut self, name: &str, args: &Value) {
+        let loader = self.loader.clone();
         let flag = args.get("value").and_then(Value::as_bool).unwrap_or(false);
         match name {
+            // Страница сменила маршрут: читаем её данные.
+            "route.set" => self.open(args.get("route").and_then(Value::as_str)),
+
             // The Engine's lifetime, off the UI thread. The pages ask for a
             // confirmation first; nothing is assumed here, the poller reports.
             "server.start" => {
@@ -448,14 +433,6 @@ impl NativeComponent for ManagerBridge {
             // One app's runs, sliced from the read already in memory.
             "activity.app" => loader.activity_app(&Self::id(args)),
 
-            // The window's bar and its sidebar: a press there moves the window,
-            // which the host has to start itself (`chrome::start_move`).
-            "window.drag" => crate::chrome::start_move(window, cx),
-            // The burger's system commands: the window's own controls, the same
-            // ones the macOS menu binds (menu.rs).
-            "window.minimize" => window.minimize_window(),
-            "window.close" => crate::lifecycle::request_close(window, cx),
-            "app.quit" => crate::lifecycle::quit_gui(cx),
             // The connector store's «Подключить»: the key goes to the Engine's
             // local store and the status is read back (never the key).
             "connector.auth" => {

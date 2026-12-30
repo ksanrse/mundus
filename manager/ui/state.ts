@@ -1,5 +1,5 @@
 /**
- * The Manager's mirror of what the host pushes into the page. `manager.bridge`
+ * The Manager's mirror of what the host pushes into the page. The Rust module `manager`
  * fills it from the Engine (`/v1/health`, `/v1/info`, `/v1/rpc`); without the
  * host — `nsh dev`, `nsh test`, a browser — `demoState` keeps every page
  * readable instead of blank.

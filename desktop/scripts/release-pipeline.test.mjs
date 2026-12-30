@@ -29,12 +29,12 @@ test("release builds materialize runtime before preflight", async () => {
     packageDir.some((line) => line.includes("build-macos-native.mjs")),
     false,
   );
-  // Preflight must run before any cargo component build — both markers
+  // Preflight must run before the Manager build — both markers
   // must actually be present for the comparison to mean anything.
   const component = await readFile(path.join(scripts, "build-package-components.mjs"), "utf8");
   const pre = component.indexOf("release-preflight");
-  const cargo = component.indexOf('"cargo"');
-  assert.ok(pre >= 0 && cargo >= 0 && pre < cargo);
+  const manager = component.indexOf("packageManager(");
+  assert.ok(pre >= 0 && manager >= 0 && pre < manager);
 });
 
 test("release build rejects a stale --bom flag before invoking makensis", async () => {
@@ -304,7 +304,7 @@ test("nightly Linux server publish runs after the Windows release (KOS-350)", as
   );
   const publishBlock = workflow.split("publish-linux-server:")[1];
   assert.ok(publishBlock, "publish-linux-server job exists");
-  assert.match(publishBlock, /needs: \[plan, release, release-linux-server\]/);
+  assert.match(publishBlock, /needs: \[plan, release, release-linux-server, publish-mac\]/);
   assert.match(publishBlock, /runs-on: ubuntu-latest/);
   assert.match(publishBlock, /name: release-linux-server/);
   assert.match(publishBlock, /publish-release\.mjs --platform linux/);
@@ -313,6 +313,53 @@ test("nightly Linux server publish runs after the Windows release (KOS-350)", as
   const buildBlock = workflow.split("release-linux-server:")[1].split("publish-linux-server:")[0];
   assert.match(buildBlock, /desktop\/release\/manifest\.json/);
   assert.match(buildBlock, /desktop\/release\/release-receipt\.v2\.json/);
+});
+
+// Publishing replaces manifest.json in the release, so two publish jobs side by
+// side lose one of the writes (v0.12.3: HTTP 404 on Linux). Order them, without
+// letting one platform's failure take the other's publish with it.
+test("publish jobs never write the release at the same time", async () => {
+  const workflow = (
+    await readFile(
+      path.join(scripts, "..", "..", ".github", "workflows", "nightly-release.yml"),
+      "utf8",
+    )
+  ).replaceAll("\r\n", "\n");
+  const [, ...parts] = workflow.split("\njobs:\n")[1].split(/^ {2}([\w-]+):\n/m);
+  const jobs = new Map();
+  for (let i = 0; i < parts.length; i += 2) jobs.set(parts[i], parts[i + 1]);
+  const needs = (id) => /^ {4}needs: \[?([^\]\n]*)\]?$/m.exec(jobs.get(id))?.[1].split(", ") ?? [];
+  const after = (id, other) => needs(id).some((need) => need === other || after(need, other));
+  const writers = [...jobs.keys()].filter((id) =>
+    /publish-release\.mjs(?![^\n]*--dry-run)/.test(jobs.get(id)),
+  );
+  assert.deepEqual(writers, ["release", "publish-mac", "publish-linux-server"]);
+  for (const [i, first] of writers.entries())
+    for (const second of writers.slice(i + 1))
+      assert.ok(after(second, first), `${second} must run after ${first}`);
+
+  const condition = /^ {4}if: >-\n((?: {6}.*\n)+)/m.exec(jobs.get("publish-linux-server"))[1];
+  const runs = new Function(
+    "needs",
+    "cancelled",
+    `return ${condition.replace(/needs\.([\w-]+)/g, 'needs["$1"]')};`,
+  );
+  const linux = (results, cancelled = false) =>
+    runs(
+      {
+        plan: { outputs: { release: "true" } },
+        release: { result: "success" },
+        "release-linux-server": { result: "success" },
+        "publish-mac": { result: "success" },
+        ...results,
+      },
+      () => cancelled,
+    );
+  for (const result of ["success", "failure", "skipped"])
+    assert.equal(linux({ "publish-mac": { result } }), true, `publish-mac ${result}`);
+  assert.equal(linux({ release: { result: "failure" } }), false);
+  assert.equal(linux({ "release-linux-server": { result: "failure" } }), false);
+  assert.equal(linux({}, true), false);
 });
 
 // A runner image carries no `just`, so a job that invokes a recipe must install

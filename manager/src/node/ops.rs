@@ -20,7 +20,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use manager_nsh::ComponentContext;
+use crate::events::Events;
 use serde_json::{json, Value};
 
 use super::{data_dir, require_node, NodeClient};
@@ -162,7 +162,7 @@ fn require_device(device_id: &str) -> Result<(), String> {
 /// a thread of its own — a relay call crosses two machines and must never
 /// stall the window — and land the answer in the state as `nodeOp`
 /// (`{command, node, ok, data}` or `{command, node, ok: false, error}`).
-pub fn ask(context: &ComponentContext, state: &Arc<Mutex<Value>>, command: &str, args: &Value) {
+pub fn ask(context: &Events, state: &Arc<Mutex<Value>>, command: &str, args: &Value) {
     let context = context.clone();
     let state = Arc::clone(state);
     let command = command.to_owned();

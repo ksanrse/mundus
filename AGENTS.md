@@ -13,11 +13,11 @@ macOS собирается и проверяется в CI, Linux годится
   pe-version-info}`. Mundus Core работает внутри процесса: `runtime/src/mundus_core_host.rs`.
 - `core/crates/kernel/` — Rust + SQLite, контракт и инварианты в
   `core/crates/kernel/AGENTS.md` и `docs/{kernel,sync,write-boundary}.md`.
-- `manager/` — Manager: крейт `manager` на GPUI-хосте NSH (`nsh-platform-gpui`),
-  страницы — TSX в `manager/ui/`; `nsh build` собирает их в
-  `manager/ui/bundle.js`, который лежит в репозитории и вшивается в exe
-  (`include_str!`), поэтому свежий клон собирается без `nsh`. Отдельный Cargo
-  workspace со своим `Cargo.lock`, корневой `cargo`-команды его не затрагивают.
+- `manager/` — Manager: NSH-приложение с нативным рендером (AppKit/WinUI). Экраны
+  — TSX в `manager/ui/`, Rust — нативный модуль `manager`, который NSH линкует в
+  приложение. `nsh package` собирает `Mundus.app` / `Mundus.exe`; версия CLI равна
+  пину `nsh-core` в `manager/Cargo.toml` (`desktop/scripts/nsh-cli.mjs`). Отдельный
+  Cargo workspace со своим `Cargo.lock`, корневые `cargo`-команды его не затрагивают.
 - `desktop/` — скрипты установщика (NSIS), релизный BOM и публикация;
   headless-сервер на трёх платформах: Linux (`desktop/install-linux.sh`,
   `desktop/server/mundus-server.service`,
@@ -55,22 +55,17 @@ node scripts/dev.mjs --data-dir DIR   # общий MUNDUS_DATA_DIR (по умо�
 
 Для правок интерфейса запускай `just demo`: Manager и демо-Engine на своей папке
 данных (`%TEMP%\mundus-demo\<n>`), профиль установленного приложения
-(`%APPDATA%\Mundus`, `%LOCALAPPDATA%\Mundus`) не открывается, а несколько копий
-живут рядом — `node scripts/demo.mjs --instance 2`, `--reset`, `--no-seed`,
-`--help`. Страницы демо всегда живые: `nsh dev --server-only` отдаёт их по
-WebSocket (порт 8790), и сохранённый TSX перерисовывается сразу — та же схема, что
-в демо-цикле Atlas. Без тулчейна демо остаётся на вшитом бандле, а он пересобирается
-перед сборкой: Manager вшивает `manager/ui/bundle.js` в exe через `include_str!`,
-и именно устаревший вшитый бандл выглядит как «у меня ничего не изменилось».
-`just dev` вшитый бандл тоже пересобирает, но dev-сервер не поднимает — он нужен
-для работы против настоящего Engine на настоящих данных.
+(`%APPDATA%\Mundus`, `%LOCALAPPDATA%\Mundus`) не открывается —
+`node scripts/demo.mjs --instance 2`, `--reset`, `--no-seed`, `--help`. И демо, и
+`just dev` запускают Manager через `nsh dev`: сохранённый TSX перерисовывается
+сразу. Нужен CLI `nsh` той же версии, что пин в `manager/Cargo.toml`
+(`~/.nsh/bin/nsh`, `PATH` или `NSH_BIN`).
 
 Проверяя интерфейс, не трогай рабочий стол: окна не поднимай, фокус не отбирай,
 курсор не двигай — человек может быть в игре или в чужой работе. Тесты гоняй
-только headless: `nsh test` без флага `--target` окно не открывает, а любой
-`--target` поднимает видимое окно на этой машине и требует отдельного
-согласования с человеком. Смотреть страницу — headless-прогоном `nsh test`,
-пробой с `MUNDUS_MANAGER_OFFSCREEN=1` или `PrintWindow` с содержимого окна;
+только headless: `nsh test --headless`; `--target` без `--headless` поднимает
+видимое окно и требует отдельного согласования с человеком. Смотреть страницу —
+headless-прогоном;
 снимать экран (`CopyFromScreen`) и брать фокус нельзя. Запускать `just demo` /
 `just dev` (они открывают окно) — только когда человек за машиной не занят.
 
@@ -78,10 +73,20 @@ Manager запускает Engine сам, но уже живой Engine в то�
 переиспользуется как есть, поэтому после правок в `runtime/` останови старый
 (его `pid` лежит в `<data-dir>/engine.lock.json`). Watch-цикл без Manager:
 `./dev-watch.sh engine` (пересборка+запуск Engine на сохранении) и
-`./dev-watch.sh manager` (Manager на крейтах из crates.io); `--dry-run`
+`./dev-watch.sh manager` (Manager); `--dry-run`
 печатает команду. Версии Rust, Node, `just` и `bun`
 берутся из `toolchain.json`; `rust-toolchain.toml` из него генерируется
 (`node scripts/check-toolchain.mjs --write`).
+
+## Путь в `main`
+
+- Обычные правки идут прямо в `main` после локальной проверки задетого.
+- Крупные и рискованные (синхронизация, хранение данных, обновление, выпуск) —
+  через PR с зелёным CI.
+- Красный `main` чинится сразу: следующей правкой или откатом.
+- `--no-verify`, `HK=0` и force-push запрещены.
+- `gh pr merge --auto` не использовать: обязательных проверок на GitHub нет,
+  он сливает сразу, не дожидаясь CI.
 
 ## Проверки
 
@@ -109,15 +114,16 @@ CI на GitHub запускается на каждый PR и на push в `main
 - Хуки ставит `hk` (`just hooks`): pre-commit гоняет только быстрые проверки,
   pre-push — только то, что задето пушем (тесты изменённых крейтов и тех, кто
   от них зависит; `Cargo.lock`, конфигурация сборки и workflow — полный гейт).
-  Так же отбирает тесты CI на PR; на push в `main` — весь набор. Файл хуков —
-  `hk.pkl`. Не обходи их через `--no-verify`.
+  Так же отбирает тесты CI на PR; на push в `main` — весь набор Rust, а класс
+  изменений считается от последнего зелёного CI (`scripts/check-plan-base.mjs`).
+  Файл хуков — `hk.pkl`. Не обходи их через `--no-verify`.
 - Rust-тесты идут через `cargo nextest` (нужна версия из
   `.config/nextest.toml`), по процессу на тест, утечка дочернего процесса — это
   падение. Тесты не должны писать в пользовательский `%TEMP%`: раннер
   выдаёт каждому прогону свой временный каталог.
 - Узкий цикл правка → проверка: `node scripts/quick-check.mjs` (крейты по
   `git status`; `--check-only`, `--files …`, фильтр nextest позиционно) или
-  `cargo check -p <crate> --all-targets` и `cargo nextest run -p <crate>`. Manager: `just check-manager`. Полный гейт обязателен перед push.
+  `cargo check -p <crate> --all-targets` и `cargo nextest run -p <crate>`. Manager: `just check-manager`. Перед push проверь задетое: `just check-affected`.
 - Линкер и флаги кодогенерации держи в `.cargo/config.toml`, не в
   `RUSTFLAGS`: тогда кеш сборки общий у всех рабочих копий.
 
@@ -145,9 +151,7 @@ CI на GitHub запускается на каждый PR и на push в `main
   точные и pre-release пины записаны в `ALLOWED` в
   `scripts/check-dep-pins.mjs`; новые дубликаты версий ловит `deny.toml`
   (убрал дубликат — удали его `skip` в том же PR). `Cargo.lock` коммитится,
-  CI собирает с `--locked`. Версии `gpui`/`gpui-component`/`gpui-base` в
-  Manager должны совпадать с Atlas: две версии gpui в
-  одной сборке — ошибка типов, поднимай их вместе.
+  CI собирает с `--locked`.
 - Схема данных Mundus Core меняется добавлением по умолчанию; разовая перезапись
   объектов разрешается только по явному согласованию для конкретной задачи, в
   транзакции и с бэкапом `ark.db` (`core/crates/kernel/AGENTS.md`);
@@ -156,6 +160,7 @@ CI на GitHub запускается на каждый PR и на push в `main
 
 ## Релиз
 
+Релиз выпускается только с согласия владельца.
 Версия и BOM выводятся из коммита, руками их не пишут; `main` релизит ночной
 workflow. Не меняй версию, не создавай теги и не публикуй релизы без прямой
 просьбы. Подробности — в `README.md` и `desktop/DEV.md`.

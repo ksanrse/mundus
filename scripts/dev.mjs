@@ -16,10 +16,13 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { assertNotLive, assertUnofficialBinary } from "../connectors/lib/data-guard.mjs";
-import { refreshBundle } from "./ui-bundle.mjs";
+import { findNsh, MANAGER_UI } from "../desktop/scripts/nsh-cli.mjs";
 
 const { values } = parseArgs({
-  options: { "engine-only": { type: "boolean" }, "data-dir": { type: "string" } },
+  options: {
+    "engine-only": { type: "boolean" },
+    "data-dir": { type: "string" },
+  },
 });
 const dataDir = assertNotLive(
   resolve(values["data-dir"] ?? process.env.MUNDUS_DATA_DIR ?? join(tmpdir(), "mundus-dev")),
@@ -53,8 +56,12 @@ if (values["engine-only"]) {
 } else {
   cargo(["build", "-p", "engine", "--bin", "mundus-engine"]);
   assertUnofficialBinary(engine);
-  // The Manager embeds bundle.js at compile time: compile the pages first, or
-  // the window wears whatever bundle was committed last.
-  refreshBundle({ root: process.cwd() });
-  cargo(["run", "--manifest-path", "manager/Cargo.toml"], env);
+  // The Manager is an NSH app: `nsh dev` builds its native module and hot
+  // reloads the pages.
+  const result = spawnSync(findNsh(), ["dev", "."], {
+    cwd: MANAGER_UI,
+    stdio: "inherit",
+    env: { ...process.env, ...env, CARGO_SHARED_DEPS: "0" },
+  });
+  process.exitCode = result.status ?? 1;
 }

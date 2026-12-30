@@ -23,7 +23,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use manager_nsh::ComponentContext;
+use crate::events::Events;
 use serde_json::{json, Map, Value};
 
 use crate::node::{data_dir, NodeClient};
@@ -101,7 +101,7 @@ fn interpret(status: u16, value: &Value) -> Result<Value, String> {
 /// The bridge's `connectors.*` commands: run the operation on a thread of
 /// its own — a call must never stall the window — and land the answer in
 /// the state as `connectorOp` (`{command, id?, node?, ok, data|error}`).
-pub fn ask(context: &ComponentContext, state: &Arc<Mutex<Value>>, command: &str, args: &Value) {
+pub fn ask(context: &Events, state: &Arc<Mutex<Value>>, command: &str, args: &Value) {
     let context = context.clone();
     let state = Arc::clone(state);
     let command = command.to_owned();

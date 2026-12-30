@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -66,8 +67,18 @@ function binaryCandidates(relTarget, binName) {
 }
 
 const engineBinaryCandidates = () => binaryCandidates(["target"], ENGINE_BINARY_UNIX);
-const managerBinaryCandidates = () => binaryCandidates(["manager", "target"], "manager");
 const serverBinaryCandidates = () => binaryCandidates(["target"], SERVER_BINARY_UNIX);
+
+/** The unsigned .app `nsh package --target macos` writes: binary plus Resources/nsh. */
+const NSH_MANAGER_APP = ["manager", "ui", ".nsh", "out", "Mundus.app"];
+function findManagerApp(app) {
+  const need = [`MacOS/${MANAGER_MAC_BIN}`, "Resources/nsh/app.json"];
+  const missing = need
+    .map((part) => path.join(app, "Contents", part))
+    .filter((p) => !existsSync(p));
+  if (missing.length > 0) die(`run \`nsh package --target macos\` in manager/ui:\n${missing}`);
+  return app;
+}
 
 function run(cmd, args, opts = {}) {
   const result = spawnSync(cmd, args, { stdio: "inherit", ...opts });
@@ -172,9 +183,9 @@ function writeInfoPlist(appContents, version) {
   <key>CFBundleIconName</key>
   <string>Mundus</string>
   <key>LSMinimumSystemVersion</key>
-  <string>13.0</string>
+  <string>14.0</string>
   <!-- Run as an agent by default so mundus-engine doesn't leave a Dock tile
-       behind; GPUI promotes Manager to ActivationPolicy::Regular while open. -->
+       behind; NSH promotes Manager to ActivationPolicy::Regular while open. -->
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>
@@ -187,6 +198,7 @@ function writeInfoPlist(appContents, version) {
 
 /**
  * Stage Mundus.app under `stageDir` and return the .app path.
+ * The Manager comes as the unsigned app NSH packaged; the rest is added to it.
  * Layout matches Manager's engine_candidates + Engine's native helper lookup:
  *   Contents/MacOS/Mundus
  *   Contents/MacOS/mundus-engine
@@ -200,27 +212,29 @@ function writeInfoPlist(appContents, version) {
  * `bundleRoot` is the checkout the independent connector build runs against
  * (default: this repo); tests pass a fixture root to stay hermetic.
  */
-export function stageMacosApp({ version, stageDir, bundleRoot = cortexRoot }) {
+export function stageMacosApp({
+  version,
+  stageDir,
+  bundleRoot = cortexRoot,
+  managerApp = path.join(cortexRoot, ...NSH_MANAGER_APP),
+}) {
   rmSync(stageDir, { recursive: true, force: true });
   const appName = `${PRODUCT_NAME}.app`;
   const appRoot = path.join(stageDir, appName);
   const contents = path.join(appRoot, "Contents");
   const macos = path.join(contents, "MacOS");
   const nativeDir = path.join(macos, "native", "macos");
-  mkdirSync(macos, { recursive: true });
+  findManagerApp(managerApp);
+  cpSync(managerApp, appRoot, { recursive: true });
   mkdirSync(nativeDir, { recursive: true });
 
   const engineSrc = findBinary(engineBinaryCandidates(), ENGINE_BINARY_UNIX);
-  const managerSrc = findBinary(managerBinaryCandidates(), "manager");
   const serverSrc = findBinary(serverBinaryCandidates(), SERVER_BINARY_UNIX);
   const engineDst = path.join(macos, ENGINE_BINARY_UNIX);
-  const managerDst = path.join(macos, MANAGER_MAC_BIN);
   const serverDst = path.join(macos, SERVER_BINARY_UNIX);
   copyFileSync(engineSrc, engineDst);
-  copyFileSync(managerSrc, managerDst);
   copyFileSync(serverSrc, serverDst);
   chmodSync(engineDst, 0o755);
-  chmodSync(managerDst, 0o755);
   chmodSync(serverDst, 0o755);
 
   const helpersSrc = path.join(desktopRoot, ".tmp", "native", "macos");

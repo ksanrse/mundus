@@ -48,7 +48,6 @@ const CHECK_ORDER = [
   "runtime-staging",
   "manager",
   "connectors",
-  "bundle-freshness",
   "doc-paths",
   "doc-unicode",
   "skills",
@@ -58,10 +57,9 @@ const ASSET_EXTENSIONS = /\.(?:png|jpe?g|gif|svg|webp|ico|avif)$/i;
 // Documentation paths select the doc scans; the format check additionally
 // guards changed prose against a UTF-8 BOM.
 const DOC_CHECKS = ["doc-paths", "doc-unicode", "format"];
-// Connectors are plain Node modules: their tests plus the bundle-freshness
-// scan (manager/ui pages mirror connectors/registry.json) and the formatter.
+// Connectors are plain Node modules: their tests and the formatter.
 // No cargo anywhere in this list.
-const CONNECTOR_CHECKS = ["connectors", "bundle-freshness", "format"];
+const CONNECTOR_CHECKS = ["connectors", "format"];
 
 function failClosed(mode, reason, changed = []) {
   return {
@@ -91,8 +89,8 @@ function classify(file) {
   // documentation path and falls through to the rules below.
   const kind = proseKind(path);
   if (kind && isProseTree(path)) return kind === "prose" ? DOC_CHECKS : "full";
-  // Connectors are plain Node modules: connector tests, the bundle-freshness
-  // scan and the formatter — never cargo. The rule sits before isFullInfluence
+  // Connectors are plain Node modules: connector tests
+  // and the formatter — never cargo. The rule sits before isFullInfluence
   // so scripts/build-connectors*.mjs stays in the fast class; dependency
   // manifests under connectors/ still fail closed via pathClass.
   if (pathClass(path) === "js-connectors") return CONNECTOR_CHECKS;
@@ -122,9 +120,7 @@ function classify(file) {
   // The Manager is a standalone Cargo workspace (own [workspace] table), so
   // it stays out of the cortex `cargo fmt/clippy/test --workspace` sweep and
   // gets its own gate. Its Cargo.toml/Cargo.lock still fail closed via
-  // isFullInfluence above. Its pages additionally carry the committed
-  // bundle.js, which must match a fresh build of them.
-  if (/^manager\/ui\//.test(path)) return ["manager", "bundle-freshness"];
+  // isFullInfluence above.
   if (/^manager\//.test(path)) return ["manager"];
   return "full";
 }

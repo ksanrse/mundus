@@ -9,6 +9,7 @@ import { mkdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { packageManager } from "./nsh-cli.mjs";
 import { releaseBuildIdentity } from "./release-build-env.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -88,13 +89,6 @@ cargo(
   ],
   desktopRoot,
 );
-cargo(
-  [
-    "build",
-    "--release",
-    "--locked",
-    "--manifest-path",
-    path.join(cortexRoot, "manager", "Cargo.toml"),
-  ],
-  path.join(cortexRoot, "manager"),
-);
+// The Manager is an NSH app: `package-macos-dmg.mjs` takes the `.app` this
+// writes.
+packageManager("macos", env);

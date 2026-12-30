@@ -3,17 +3,50 @@
   "id": "computer.mundus.app",
   "version": "0.1.0",
   "build": 1,
+  "singleInstance": true,
   "capabilities": {
     "application": true,
     "clipboard": true,
     "openUrl": true,
-    "windows": { "max": 2 }
+    "network": {
+      "hosts": ["raw.githubusercontent.com"]
+    },
+    "windows": {
+      "max": 2
+    }
   },
   "theme": "./theme.json",
   "resolve": {
     "alias": {
       "@": "./",
       "@connectors": "../../connectors/"
+    }
+  },
+  "dependencies": {
+    "manager": {
+      "path": ".."
+    }
+  },
+  "icon": {
+    "macos": "../../desktop/build/macos/icon-1024.png",
+    "windows": "../../desktop/build/app-icons/mundus.png"
+  },
+  "application": {
+    "quitMode": "lastWindowClosed"
+  },
+  "window": {
+    "title": "Mundus",
+    "defaultSize": {
+      "width": 800,
+      "height": 600
+    },
+    "minSize": {
+      "width": 800,
+      "height": 600
+    },
+    "titleBar": {
+      "style": "hidden",
+      "height": 48
     }
   }
 }

@@ -1,0 +1,11 @@
+name: Install NSH CLI
+description: >-
+  The NSH CLI of the version manager/Cargo.toml pins, in the runner's temp
+  directory: the own Mac keeps a person's NSH in ~/.nsh, which stays untouched.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        cli="$(node desktop/scripts/nsh-cli.mjs install "$RUNNER_TEMP/nsh-cli")"
+        echo "NSH_BIN=$cli" >> "$GITHUB_ENV"
