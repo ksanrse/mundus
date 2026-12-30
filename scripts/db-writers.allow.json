@@ -249,7 +249,7 @@
     {
       "path": "core/crates/store/src/sync_kv.rs",
       "category": "SQLite mutation API",
-      "count": 2
+      "count": 3
     },
     {
       "path": "core/crates/store/src/sync_tombstones.rs",

@@ -1,7 +1,7 @@
 use domain::sync_storage::{InboundApplyOutcome, ReplayNotice};
 use domain::types::{
     MundusCoreObject, ObjectLink, ObjectType, SyncEntity, TrackedApp, UsageDay, UsageEvent,
-    UsageSession, VersionVector,
+    UsageSession,
 };
 use rusqlite::Connection;
 use serde_json::Value;
@@ -55,15 +55,7 @@ fn record_revision(connection: &Connection, entity: &SyncEntity) -> Result<(), S
     ) {
         return Ok(());
     }
-    let mut vector: VersionVector =
-        match crate::sync_kv::get_sync_kv(connection, crate::VERSION_VECTOR_KEY)? {
-            Some(raw) => serde_json::from_str(&raw).map_err(|e| e.to_string())?,
-            None => VersionVector::default(),
-        };
-    let incoming = VersionVector::from([(entity.id.clone(), entity.hlc.clone())]);
-    domain::sync_storage::merge_version_vector_entries(&mut vector, &incoming);
-    let encoded = serde_json::to_string(&vector).map_err(|e| e.to_string())?;
-    crate::sync_kv::set_sync_kv(connection, crate::VERSION_VECTOR_KEY, &encoded)
+    crate::sync_kv::record_sync_revision(connection, &entity.id, &entity.hlc)
 }
 
 fn apply_mutation(
