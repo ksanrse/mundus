@@ -37,9 +37,11 @@ async fn production_actor_skips_a_queued_command_after_caller_cancellation() {
     });
     wait_for_admitted_commands(&handle, 2).await;
     canceled.abort();
+    // Abort only takes effect once the task is joined; releasing the actor first
+    // lets it run the command that is meant to be cancelled.
+    assert!(canceled.await.unwrap_err().is_cancelled());
     release_tx.send(()).unwrap();
     first.await.unwrap().unwrap();
-    assert!(canceled.await.unwrap_err().is_cancelled());
 
     let follow_up = handle
         .submit(
