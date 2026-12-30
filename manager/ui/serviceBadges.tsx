@@ -1,14 +1,16 @@
-import { Image, signal, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { ImageAsset } from "nsh";
 import { Icon } from "@/nsh-ui";
 import type { ApplicationTheme } from "@/nsh-ui";
 import { SettingsSection, mixHex } from "@/kit";
-import { CONNECTOR_ICONS } from "@/assets/connectors";
+import { ServiceLogo } from "@/serviceLogo";
 
 type BadgeSpec = {
   id: string;
-  src: ImageAsset;
+  logo: string;
+  /** The glyph the tile wears offline, and its ink on `bg`. */
+  glyph: string;
+  ink: string;
   size: number;
   radius: number;
   borderWidth: number;
@@ -24,7 +26,9 @@ type BadgeSpec = {
 const BADGES: BadgeSpec[] = [
   {
     id: "apple-health",
-    src: CONNECTOR_ICONS.appleHealth,
+    logo: "manager/ui/assets/connectors/apple-health.png",
+    glyph: "pulse",
+    ink: "#ff2d55",
     size: 42,
     radius: 12,
     borderWidth: 2,
@@ -38,7 +42,9 @@ const BADGES: BadgeSpec[] = [
   },
   {
     id: "steam",
-    src: CONNECTOR_ICONS.steam,
+    logo: "manager/ui/assets/connectors/steam.svg",
+    glyph: "plug",
+    ink: "#ffffff",
     size: 42,
     radius: 12,
     borderWidth: 2,
@@ -52,7 +58,9 @@ const BADGES: BadgeSpec[] = [
   },
   {
     id: "obsidian",
-    src: CONNECTOR_ICONS.obsidian,
+    logo: "manager/ui/assets/connectors/obsidian.svg",
+    glyph: "plug",
+    ink: "#ffffff",
     size: 44,
     radius: 13,
     borderWidth: 2.5,
@@ -90,14 +98,7 @@ function BadgeTile(props: { spec: BadgeSpec; borderColor: string; hovered: boole
         transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
       }}
     >
-      <Image
-        src={spec.src}
-        style={{
-          width: inner,
-          height: inner,
-          objectFit: "contain",
-        }}
-      />
+      <ServiceLogo path={spec.logo} fallback={spec.glyph} fallbackColor={spec.ink} size={inner} />
     </View>
   );
 }
