@@ -78,7 +78,8 @@ impl std::error::Error for LiveDataRefused {}
 
 /// Refuses `path` in an unofficial build when it touches live data.
 pub fn check(path: &Path) -> Result<(), LiveDataRefused> {
-    if OFFICIAL_BUILD {
+    // A phone app lives in its own sandbox: there is no desktop data to reach.
+    if OFFICIAL_BUILD || cfg!(any(target_os = "android", target_os = "ios")) {
         return Ok(());
     }
     if extra::touches(path) {
