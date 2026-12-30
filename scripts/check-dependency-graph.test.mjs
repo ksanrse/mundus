@@ -9,9 +9,10 @@ import {
 
 function metadata(overrides = {}) {
   const graph = {
+    "data-guard": [],
     domain: [],
     crdt: ["domain"],
-    store: ["crdt", "domain"],
+    store: ["crdt", "data-guard", "domain"],
     sync: ["domain"],
     net: ["domain"],
     kernel: ["crdt", "domain", "net", "store", "sync"],

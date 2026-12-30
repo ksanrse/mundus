@@ -6,7 +6,6 @@ target/
 worktrees/
 cortex/
 host/
-manager/
 dist-electron/
 node_modules/
 dist/

@@ -85,6 +85,7 @@ mod tests {
             transport_public_key: None,
             pairing_ticket: None,
             started_at: "2026-12-25T00:00:00Z".to_string(),
+            official_build: Some(false),
         }
     }
 

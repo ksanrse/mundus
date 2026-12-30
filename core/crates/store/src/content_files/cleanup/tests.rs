@@ -32,7 +32,7 @@ impl Fixture {
                 .unwrap();
         }
         Self {
-            files: ContentFiles::beside_database(&db),
+            files: ContentFiles::beside_database(&db).unwrap(),
             dir,
             writer,
             objects,

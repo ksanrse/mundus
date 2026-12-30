@@ -48,7 +48,7 @@ impl Data {
             },
         )
         .unwrap();
-        let files = ContentFiles::beside_database(&db);
+        let files = ContentFiles::beside_database(&db).unwrap();
         fs::create_dir_all(backups_dir(&db)).unwrap();
         Self {
             _dir: dir,
@@ -86,7 +86,9 @@ impl Data {
     }
 
     fn pooled(&self, hash: &ContentHash) -> PathBuf {
-        ContentFiles::at(backups_dir(&self.db).join("files")).path(hash)
+        ContentFiles::at(backups_dir(&self.db).join("files"))
+            .unwrap()
+            .path(hash)
     }
 
     fn read(&self, hash: &ContentHash) -> Option<Vec<u8>> {

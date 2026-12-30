@@ -31,7 +31,7 @@ CREATE INDEX IF NOT EXISTS apps_source ON apps(source);
 
 impl AppStore {
     pub fn open(path: &Path) -> Result<Self> {
-        let conn = Connection::open(path)?;
+        let conn = data_guard::sqlite::open(path)?;
         conn.execute_batch("PRAGMA journal_mode = WAL;")?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch("ALTER TABLE apps ADD COLUMN icon_source TEXT;")

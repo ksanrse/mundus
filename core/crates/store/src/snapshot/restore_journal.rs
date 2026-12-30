@@ -51,9 +51,11 @@ impl RestoreJournal {
             connection
                 .backup(rusqlite::DatabaseName::Main, &capsule_path, None)
                 .map_err(|error| format!("restore recovery capsule backup failed: {error}"))?;
-            let capsule =
-                Connection::open_with_flags(&capsule_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-                    .map_err(|error| format!("restore recovery capsule open failed: {error}"))?;
+            let capsule = data_guard::sqlite::open_with_flags(
+                &capsule_path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .map_err(|error| format!("restore recovery capsule open failed: {error}"))?;
             crate::open::check_integrity(&capsule)?;
             if super::schema_fingerprint(&capsule)? != expected_schema {
                 return Err("restore recovery capsule schema changed during backup".into());
@@ -126,6 +128,7 @@ impl RestoreJournal {
 }
 
 pub fn recover_interrupted_restore(db_path: &str) -> Result<(), String> {
+    data_guard::check(Path::new(db_path)).map_err(|refused| refused.to_string())?;
     let directory = recovery_directory(db_path)?;
     let intent_path = intent_path(db_path, &directory)?;
     if !intent_path.exists() {
@@ -163,12 +166,13 @@ pub fn recover_interrupted_restore(db_path: &str) -> Result<(), String> {
     if digest_file(&capsule_path)? != intent.capsule_sha256 {
         return Err("restore recovery capsule digest mismatch".into());
     }
-    let capsule = Connection::open_with_flags(&capsule_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|error| format!("restore recovery capsule open failed: {error}"))?;
+    let capsule =
+        data_guard::sqlite::open_with_flags(&capsule_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|error| format!("restore recovery capsule open failed: {error}"))?;
     crate::open::check_integrity(&capsule)?;
     drop(capsule);
 
-    let mut live = Connection::open(db_path)
+    let mut live = data_guard::sqlite::open(db_path)
         .map_err(|error| format!("restore recovery live DB open failed: {error}"))?;
     live.restore(
         rusqlite::DatabaseName::Main,

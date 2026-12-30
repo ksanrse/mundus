@@ -32,10 +32,12 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// The parts of the lock this client needs; the rest of the record is the
 /// node's own and ignored here.
 #[derive(Clone, Debug, Deserialize)]
-struct NodeLock {
+pub(crate) struct NodeLock {
     http_port: u16,
     auth_token: String,
     device_id: String,
+    #[serde(default)]
+    official_build: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -50,7 +52,7 @@ impl NodeClient {
 
     /// The running local node's port and token, re-read each time: the file
     /// is the only place that knows, and it changes when the node restarts.
-    fn lock(&self) -> Result<NodeLock, String> {
+    pub(crate) fn lock(&self) -> Result<NodeLock, String> {
         let directory = match &self.data_dir {
             Some(dir) => dir.clone(),
             None => data_dir().ok_or_else(|| {
@@ -184,6 +186,7 @@ fn remote_message(code: &str, message: &str) -> String {
 /// `mundus-server` CLI's client validates what it reads: the token is the
 /// 64-hex-character value `auth::generate_token` mints.
 fn read_lock(directory: &Path) -> Result<NodeLock, String> {
+    data_guard::check(&directory.join(LOCK_FILE_NAME)).map_err(|refused| refused.to_string())?;
     let bytes = std::fs::read(directory.join(LOCK_FILE_NAME)).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             format!(
@@ -203,6 +206,7 @@ fn read_lock(directory: &Path) -> Result<NodeLock, String> {
     {
         return Err(format!("{LOCK_FILE_NAME}: incompatible format"));
     }
+    data_guard::check_lock_origin(lock.official_build).map_err(|refused| refused.to_string())?;
     Ok(lock)
 }
 
@@ -241,14 +245,18 @@ fn data_dirs() -> Vec<PathBuf> {
 fn default_server_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        env_value("LOCALAPPDATA").map(|base| base.join("mundus-server"))
+        env_value("LOCALAPPDATA").map(|base| base.join(data_guard::SERVER_DIR_NAME))
     }
     #[cfg(not(windows))]
     {
         if let Some(base) = env_value("XDG_DATA_HOME") {
-            return Some(base.join("mundus-server"));
+            return Some(base.join(data_guard::SERVER_DIR_NAME));
         }
-        env_value("HOME").map(|home| home.join(".local").join("share").join("mundus-server"))
+        env_value("HOME").map(|home| {
+            home.join(".local")
+                .join("share")
+                .join(data_guard::SERVER_DIR_NAME)
+        })
     }
 }
 

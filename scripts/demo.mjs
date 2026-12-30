@@ -14,6 +14,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { assertNotLive, assertUnofficialBinary } from "../connectors/lib/data-guard.mjs";
 import { createEngineClient, readEngineLock } from "../connectors/lib/engine-rpc.mjs";
 import { refreshBundle, startDevServer } from "./ui-bundle.mjs";
 
@@ -394,11 +395,9 @@ async function main() {
 
   const instance = await pickInstance(values.instance);
   const dataDir = path.resolve(DEMO_ROOT, String(instance));
-  // The profile the installed app uses is the one directory a demo never takes.
-  const appData = (process.env.APPDATA ?? "").trim();
-  if (appData !== "" && dataDir === path.resolve(appData, "Mundus")) {
-    fail(`${dataDir} is the installed app's data directory; a demo never starts there`);
-  }
+  // The installed app's profile is the one place a demo never takes.
+  assertNotLive(dataDir);
+  delete process.env.MUNDUS_OFFICIAL_BUILD;
   if (isAlive(await lockPid(dataDir))) {
     fail(`instance ${instance} already has an Engine running (${dataDir}); stop it first`);
   }
@@ -412,6 +411,7 @@ async function main() {
   const overall = Date.now();
   let done = phase("building the Engine");
   run("cargo", ["build", "-p", "engine", "--bin", "mundus-engine"]);
+  assertUnofficialBinary(engineExe);
   done();
   // Start the pages before building the Manager: the dev server needs nothing
   // from it, and the fallback bundle has to be current before `include_str!`

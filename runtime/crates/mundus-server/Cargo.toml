@@ -22,6 +22,7 @@ mundus-node = { path = "../mundus-node" }
 # Brand, auth tokens, redacting log writer — shared with the Desktop Engine
 # via engine-base.
 engine-base = { path = "../engine-base" }
+data-guard = { path = "../../../core/crates/data-guard" }
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "macros",

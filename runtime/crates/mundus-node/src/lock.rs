@@ -45,6 +45,9 @@ pub struct ServerLockFile {
     #[serde(default)]
     pub pairing_ticket: Option<String>,
     pub started_at: String,
+    /// As in the Engine's lock: unofficial clients accept only `false`.
+    #[serde(default)]
+    pub official_build: Option<bool>,
 }
 
 pub struct LockGuard {
@@ -97,16 +100,19 @@ fn remove_if_present(path: &Path) -> std::io::Result<()> {
 
 /// Read the discovery lock of a running server (client subcommands).
 pub fn read_lock(data_dir: &Path) -> Result<ServerLockFile, String> {
-    read_owner_only_json(&data_dir.join(LOCK_FILE_NAME)).map_err(|error| {
-        if error.kind() == ErrorKind::NotFound {
-            format!(
-                "no {LOCK_FILE_NAME} in {} — the server is not running",
-                data_dir.display()
-            )
-        } else {
-            format!("failed to read {LOCK_FILE_NAME}: {error}")
-        }
-    })
+    let lock: ServerLockFile =
+        read_owner_only_json(&data_dir.join(LOCK_FILE_NAME)).map_err(|error| {
+            if error.kind() == ErrorKind::NotFound {
+                format!(
+                    "no {LOCK_FILE_NAME} in {} — the server is not running",
+                    data_dir.display()
+                )
+            } else {
+                format!("failed to read {LOCK_FILE_NAME}: {error}")
+            }
+        })?;
+    data_guard::check_lock_origin(lock.official_build).map_err(|refused| refused.to_string())?;
+    Ok(lock)
 }
 
 pub(crate) fn read_peer_ticket(data_dir: &Path) -> Result<Option<String>, String> {
@@ -161,6 +167,7 @@ mod tests {
             transport_public_key: Some("key".to_string()),
             pairing_ticket: Some("ticket".to_string()),
             started_at: "2026-12-24T00:00:00Z".to_string(),
+            official_build: Some(false),
         }
     }
 

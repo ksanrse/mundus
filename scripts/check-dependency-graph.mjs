@@ -8,9 +8,10 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const GRAPH = {
+  "data-guard": [],
   domain: [],
   crdt: ["domain"],
-  store: ["crdt", "domain"],
+  store: ["crdt", "data-guard", "domain"],
   sync: ["domain"],
   net: ["domain"],
   kernel: ["crdt", "domain", "net", "store", "sync"],

@@ -297,7 +297,7 @@ fn add_tables_added_since(staging: &Path, live: &Connection) -> Result<(), Strin
             .optional()
             .map_err(|error| error.to_string())
     };
-    let staged = Connection::open_with_flags(staging, OpenFlags::SQLITE_OPEN_READ_WRITE)
+    let staged = data_guard::sqlite::open_with_flags(staging, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|error| error.to_string())?;
     for table in TABLES_ADDED_EMPTY {
         if declaration(&staged, table)?.is_none() {
@@ -317,7 +317,7 @@ fn validate_staged(
     staging: &Path,
     live: &Connection,
 ) -> Result<(bool, bool, Option<String>), String> {
-    let src = match Connection::open_with_flags(staging, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+    let src = match data_guard::sqlite::open_with_flags(staging, OpenFlags::SQLITE_OPEN_READ_ONLY) {
         Ok(conn) => conn,
         Err(e) => return Ok((false, false, Some(format!("open failed: {e}")))),
     };

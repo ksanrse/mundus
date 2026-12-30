@@ -13,8 +13,10 @@
 // What it does NOT prove: real Mac<->Linux/WAN/relay reconnect (left to the
 // parent review).
 import assert from "node:assert/strict";
+
+import { assertUnofficialBinary, readServerLock } from "../connectors/lib/data-guard.mjs";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -27,6 +29,7 @@ assert.ok(
   existsSync(binary),
   `mundus-server binary not found: ${binary}; build with cargo build -p mundus-server`,
 );
+assertUnofficialBinary(binary);
 const endpoints = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -121,7 +124,7 @@ class Endpoint {
     );
     await waitFor(async () => {
       try {
-        this.lock = JSON.parse(await readFile(join(this.dir, "mundus-server.lock.json"), "utf8"));
+        this.lock = readServerLock(this.dir);
         return true;
       } catch {
         return false;
@@ -134,8 +137,7 @@ class Endpoint {
     assert.ok(this.lock.transport_public_key, "lock must expose the stable transport key");
   }
   async request(path, { method, body, token } = {}) {
-    const lock =
-      this.lock ?? JSON.parse(await readFile(join(this.dir, "mundus-server.lock.json"), "utf8"));
+    const lock = this.lock ?? readServerLock(this.dir);
     this.lock = lock;
     const response = await fetch(`http://127.0.0.1:${lock.http_port}${path}`, {
       method: method ?? (body === undefined ? "GET" : "POST"),
@@ -271,7 +273,12 @@ try {
   // Desktop profile refusal: a dir holding engine.lock.json is never opened.
   const deskDir = join(root, "desk");
   await mkdir(deskDir, { recursive: true });
-  await writeFile(join(deskDir, "engine.lock.json"), "{}", { mode: 0o600 });
+  const deskLock = join(deskDir, "engine.lock.json");
+  await writeFile(deskLock, '{"official_build":true}', { mode: 0o600 });
+  const official = spawnSync(binary, ["--data-dir", deskDir], { encoding: "utf8", timeout: 30000 });
+  assert.match(official.stderr, /official_build/);
+  assert.deepEqual(readdirSync(deskDir), ["engine.lock.json"], "nothing is created there");
+  await writeFile(deskLock, '{"official_build":false}');
   const desk = spawnSync(binary, ["--data-dir", deskDir], { encoding: "utf8", timeout: 30000 });
   assert.notEqual(desk.status, 0, "desktop dir must be refused");
   assert.match(desk.stderr, /refusing to open/);

@@ -339,6 +339,14 @@ jobs:
           cargo test --locked --manifest-path manager/Cargo.toml
           cargo build --locked --manifest-path manager/Cargo.toml
 
+      # A pull request build must never be able to reach a user's live data.
+      - name: Verify the builds are unofficial
+        if: needs.plan.outputs.rust != 'false'
+        shell: bash
+        run: >-
+          node desktop/scripts/verify-build-info.mjs unofficial
+          target/debug/mundus-engine target/debug/mundus-server manager/target/debug/manager
+
       # No-op on Windows (the script exits before swiftc). On macOS it
       # compiles the Swift helpers, then release-builds the Engine and
       # Manager with MUNDUS_PRODUCT_VERSION — the product path the debug

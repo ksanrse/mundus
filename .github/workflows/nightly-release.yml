@@ -296,7 +296,18 @@ jobs:
         if: needs.plan.outputs.release == 'true'
         env:
           MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
+          MUNDUS_OFFICIAL_BUILD: "1"
         run: just build
+
+      # An unofficial binary would open an empty database for every user.
+      - name: Verify the binaries are official
+        if: needs.plan.outputs.release == 'true'
+        shell: bash
+        run: >-
+          node desktop/scripts/verify-build-info.mjs official
+          desktop/.tmp/installer-stage/resources/engine/mundus-engine.exe
+          desktop/.tmp/installer-stage/resources/components/manager/Mundus.exe
+          desktop/.tmp/installer-stage/resources/cli/mundus-server.exe
 
       - name: Publish dry run
         if: needs.plan.outputs.release == 'true'
@@ -438,6 +449,7 @@ jobs:
       - name: Build macOS native binaries + DMG
         env:
           MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
+          MUNDUS_OFFICIAL_BUILD: "1"
         run: |
           # build-mac is the product path: the Swift tray helper the bundle
           # copies (package-macos-dmg.mjs), then the Engine and Manager, then
@@ -445,6 +457,15 @@ jobs:
           # and the publishable-version check needs the network; manifest.json
           # and the receipt are still emitted for the publish handoff).
           just build-mac
+
+      # An unofficial binary would open an empty database for every user.
+      - name: Verify the binaries are official
+        shell: bash
+        run: >-
+          node desktop/scripts/verify-build-info.mjs official
+          desktop/.tmp/macos-dmg-stage/Mundus.app/Contents/MacOS/mundus-engine
+          desktop/.tmp/macos-dmg-stage/Mundus.app/Contents/MacOS/Mundus
+          desktop/.tmp/macos-dmg-stage/Mundus.app/Contents/MacOS/mundus-server
 
       # Fail the release when the staged .app carries no verifiable
       # connectors bundle — a DMG without the official packages must never
@@ -568,7 +589,15 @@ jobs:
       - name: Build mundus-server tarball
         env:
           MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
+          MUNDUS_OFFICIAL_BUILD: "1"
         run: node desktop/scripts/build-server-tarball.mjs
+
+      # An unofficial binary would open an empty database for every user.
+      - name: Verify the binaries are official
+        shell: bash
+        run: >-
+          node desktop/scripts/verify-build-info.mjs official
+          target/release/mundus-server
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -684,7 +713,15 @@ jobs:
       - name: Build mundus-server zip
         env:
           MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
+          MUNDUS_OFFICIAL_BUILD: "1"
         run: node desktop/scripts/build-server-zip-windows.mjs
+
+      # An unofficial binary would open an empty database for every user.
+      - name: Verify the binaries are official
+        shell: bash
+        run: >-
+          node desktop/scripts/verify-build-info.mjs official
+          target/release/mundus-server.exe
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
