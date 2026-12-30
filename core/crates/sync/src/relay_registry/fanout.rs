@@ -90,12 +90,17 @@ impl<S: RegistryAdmissionStorage + ?Sized + 'static> RelayRegistryCoordinator<S>
 
         if !local_disabled {
             let recipients = {
-                let peers = self.peers.lock().await;
+                let mut peers = self.peers.lock().await;
                 peers
-                    .iter()
-                    .filter_map(|(id, peer)| match &peer.admission {
-                        Admission::Ready { session_id } if Some(id.as_str()) != origin => {
+                    .iter_mut()
+                    .filter(|(id, _)| Some(id.as_str()) != origin)
+                    .filter_map(|(id, peer)| match &mut peer.admission {
+                        Admission::Ready { session_id } => {
                             Some((id.clone(), peer.endpoint.clone(), session_id.clone()))
+                        }
+                        Admission::Exchanging { unsent, .. } => {
+                            unsent.extend_from_slice(events);
+                            None
                         }
                         _ => None,
                     })

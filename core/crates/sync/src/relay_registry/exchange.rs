@@ -445,10 +445,9 @@ impl<S: RegistryAdmissionStorage + ?Sized + 'static> RelayRegistryCoordinator<S>
             return Ok(());
         }
         self.transport.mark_peer_data_ready(peer, endpoint)?;
-        entry.admission = Admission::Ready {
-            session_id: session,
-        };
-        Ok(())
+        let unsent = entry.become_ready(session.clone());
+        drop(peers);
+        self.send_updates(endpoint, &session, unsent).await
     }
 
     async fn commit_page(
