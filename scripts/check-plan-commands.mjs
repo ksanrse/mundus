@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { nextestFilter } from "./check-plan-rust.mjs";
 
 // The connector gate: plain node tests, never cargo. Node's own test runner
 // expands the glob (there is no shell anywhere), so a new connector's
@@ -66,6 +67,32 @@ const CONNECTOR_PREPARE = {
   args: ["-e", "require('node:fs').mkdirSync('target', { recursive: true })"],
 };
 
+// A narrow plan runs only the affected crates and their dependants. The whole
+// workspace is still built, so the filter costs no second compilation.
+function rustTests(packages) {
+  if (!packages?.length) return commandFor("test:rust");
+  return {
+    name: "test:rust",
+    command: "node",
+    args: ["runtime/scripts/test-lib.mjs", "--workspace", "-E", nextestFilter(packages)],
+  };
+}
+
+// CI runs none of these (README, "Local only"), so a narrow push still does.
+// The scans take seconds; the Node suites run only when their area changed.
+function localOnly(plan, selected) {
+  const commands = ["source-size", "layout", "core-pin", "format"].map((name) => ({
+    name,
+    command: "node",
+    args: [`scripts/check-${name}.mjs`],
+  }));
+  if (plan.checks.includes("test:rust"))
+    commands.push({ name: "kernel-storage", command: "just", args: ["test-kernel-storage"] });
+  if (plan.changed.some((path) => path.startsWith("desktop/")))
+    commands.push(commandFor("test:static"));
+  return commands.filter((command) => !selected.some((other) => other.name === command.name));
+}
+
 function commandsFor(plan) {
   if (plan.full) return [...FULL_GATE, ...FULL_CONTRACT_CHECKS].map(commandFor);
   // The fast gate already includes the brand and source-size scans.
@@ -90,8 +117,10 @@ function commandsFor(plan) {
     });
   for (const check of plan.checks) {
     if (check === "connectors") commands.push(CONNECTOR_PREPARE);
-    if (COMMANDS_BY_CHECK[check]) commands.push(commandFor(check));
+    if (check === "test:rust") commands.push(rustTests(plan.rustPackages));
+    else if (COMMANDS_BY_CHECK[check]) commands.push(commandFor(check));
   }
+  if (plan.mode === "pre-push") commands.push(...localOnly(plan, commands));
   return commands;
 }
 

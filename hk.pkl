@@ -10,9 +10,9 @@ jobs = 1
 // human runs `just fmt` — because a hook that rewrites files stages work the
 // author never reviewed.
 //
-// git hands the pre-push ref list to `hk`, not to the step, so the planner
-// sees no records there and falls back to the full gate: a push always runs
-// everything, which is what AGENTS.md promises.
+// git hands the pre-push ref list to `hk`, so the step passes it on: the
+// planner selects checks and test crates from what is pushed, and falls back to
+// the full gate when the list is missing.
 hooks {
   ["pre-commit"] {
     steps {
@@ -21,7 +21,10 @@ hooks {
   }
   ["pre-push"] {
     steps {
-      ["plan"] { check = "node scripts/check-plan.mjs --mode pre-push --run" }
+      ["plan"] {
+        check = "node scripts/check-plan.mjs --mode pre-push --run"
+        stdin = "{{hook_stdin}}"
+      }
     }
   }
   ["check"] {

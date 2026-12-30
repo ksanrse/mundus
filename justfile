@@ -149,7 +149,7 @@ test-package-manager:
 
 [private]
 test-check-plan:
-    node --test scripts/check-plan.test.mjs scripts/check-plan-commands.test.mjs scripts/check-plan-cache.test.mjs scripts/check-plan-commit.test.mjs scripts/check-plan-push.test.mjs scripts/check-test-skips.test.mjs scripts/argv.test.mjs
+    node --test scripts/check-plan.test.mjs scripts/check-plan-commands.test.mjs scripts/check-plan-cache.test.mjs scripts/check-plan-commit.test.mjs scripts/check-plan-push.test.mjs scripts/check-plan-rust.test.mjs scripts/check-test-skips.test.mjs scripts/argv.test.mjs
 
 [private]
 test-release-bom:

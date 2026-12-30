@@ -59,7 +59,11 @@ if (workspace) {
   // One compilation of each crate serves lib, bin and `it` tests. nextest does
   // not run doc-tests; the workspace has none, so lib targets set
   // `doctest = false` instead of paying for an empty pass here (KOS-291).
-  run(cortex, ["nextest", "run", "--workspace", ...GATE_FEATURES]);
+  // Extra arguments narrow the run (`-E 'rdeps(=net)'`); a filter that matches
+  // no test is a pass, not an error.
+  const extra = process.argv.slice(3);
+  const narrowed = extra.length ? ["--no-tests=pass", ...extra] : [];
+  run(cortex, ["nextest", "run", "--workspace", ...GATE_FEATURES, ...narrowed]);
 } else {
   run(cortex, [
     "nextest",
