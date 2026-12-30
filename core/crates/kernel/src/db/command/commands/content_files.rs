@@ -14,6 +14,8 @@ pub(crate) struct ContentFileChunkQuery {
     pub(crate) offset: u64,
     pub(crate) limit: usize,
     pub(crate) grant: Option<ContentFileGrant>,
+    /// The moment the grant's age is measured at.
+    pub(crate) now: std::time::Instant,
 }
 
 impl sealed::Sealed for ContentFileStoreQuery {}
@@ -88,6 +90,7 @@ impl StoreReadQuery for ContentFileChunkQuery {
                 self.offset,
                 self.limit,
                 self.grant,
+                self.now,
             )
             .map_err(DbError::Storage)
     }

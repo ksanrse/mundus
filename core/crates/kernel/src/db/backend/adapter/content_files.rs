@@ -42,6 +42,7 @@ impl SyncContentFilePort for SqliteStorageBackend {
                     offset,
                     limit: CONTENT_FILE_CHUNK_BYTES,
                     grant,
+                    now: self.now(),
                 },
             )
             .await

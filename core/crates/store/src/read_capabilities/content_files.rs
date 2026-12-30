@@ -50,6 +50,7 @@ impl ReadCapabilities<'_> {
         offset: u64,
         limit: usize,
         grant: Option<ContentFileGrant>,
+        now: std::time::Instant,
     ) -> Result<Option<ContentFileChunk>, String> {
         let Some(files) = self.content_files() else {
             return Ok(None);
@@ -60,7 +61,7 @@ impl ReadCapabilities<'_> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
         };
-        let Some(grant) = peer_grant(self.connection, peer_device_id, hash, grant)? else {
+        let Some(grant) = peer_grant(self.connection, peer_device_id, hash, grant, now)? else {
             return Ok(None);
         };
         let read = |file: &mut File| -> io::Result<(u64, Vec<u8>)> {

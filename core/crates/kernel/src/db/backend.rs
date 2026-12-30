@@ -17,6 +17,9 @@ pub struct SqliteStorageBackend {
     incoming_files: Arc<Mutex<std::collections::HashSet<String>>>,
     #[cfg(test)]
     test_owner: Option<Arc<tokio::sync::Mutex<super::command::DbOwner>>>,
+    /// Stands still where a test put it, so no disk speed ages a file grant.
+    #[cfg(test)]
+    test_clock: Mutex<Option<Instant>>,
 }
 
 impl SqliteStorageBackend {
@@ -52,6 +55,19 @@ impl SqliteStorageBackend {
         crate::iroh_transport::load_or_generate_secret_key_via_actor(&self.db).await
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_clock_for_test(&self, now: Instant) {
+        *self.test_clock.lock().unwrap() = Some(now);
+    }
+
+    fn now(&self) -> std::time::Instant {
+        #[cfg(test)]
+        if let Some(now) = *self.test_clock.lock().unwrap() {
+            return now;
+        }
+        std::time::Instant::now()
+    }
+
     pub(crate) fn with_db_handle(db: DbHandle) -> Self {
         Self {
             db,
@@ -60,6 +76,8 @@ impl SqliteStorageBackend {
             incoming_files: Default::default(),
             #[cfg(test)]
             test_owner: None,
+            #[cfg(test)]
+            test_clock: Mutex::new(None),
         }
     }
 

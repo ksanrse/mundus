@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use ::domain::sync_contracts::wire::{ContentFileFrame, LanSyncMessage};
-use ::domain::sync_storage::ContentFileReceipt;
+use ::domain::sync_storage::{ContentFileReceipt, CONTENT_FILE_GRANT_TTL};
 use ::sync::content_file_exchange::ContentFileExchange;
 
 use super::*;
@@ -70,31 +70,46 @@ async fn a_large_file_is_checked_once_until_the_policy_or_time_changes() {
     a.note("large", 1, Some(&hash)).await;
     let storage = a.storage.arc();
     let mut exchange = ContentFileExchange::default();
-    for part in 0..64u64 {
-        let frame = ContentFileFrame::Request {
-            sha256: hash.to_string(),
-            offset: part * 256 * 1024,
-        };
-        let reply = exchange.handle(storage.as_ref(), b.id, frame).await;
-        assert!(matches!(
+    let start = Instant::now();
+    a.storage.set_clock_for_test(start);
+    let part = |part: u64| ContentFileFrame::Request {
+        sha256: hash.to_string(),
+        offset: part * 256 * 1024,
+    };
+    let chunk_of = |reply| {
+        matches!(
             reply,
             Some(LanSyncMessage::ContentFile {
                 frame: ContentFileFrame::Chunk { .. }
             })
-        ));
+        )
+    };
+    for index in 0..64 {
+        let reply = exchange.handle(storage.as_ref(), b.id, part(index)).await;
+        assert!(chunk_of(reply));
     }
     assert_eq!(exchange.permission_checks(), 1);
 
-    let chunk = |grant| a.storage.content_file_chunk(b.id, hash.as_str(), 0, grant);
-    let grant = chunk(None).await.unwrap().unwrap().grant;
-    let kept = chunk(Some(grant.clone())).await.unwrap().unwrap().grant;
-    assert_eq!(kept.checked_at, grant.checked_at);
-    let mut old = grant.clone();
-    old.checked_at = Instant::now().checked_sub(Duration::from_secs(6)).unwrap();
-    let renewed = chunk(Some(old.clone())).await.unwrap().unwrap().grant;
-    assert!(renewed.checked_at > old.checked_at);
+    let almost = CONTENT_FILE_GRANT_TTL - Duration::from_nanos(1);
+    a.storage.set_clock_for_test(start + almost);
+    assert!(chunk_of(
+        exchange.handle(storage.as_ref(), b.id, part(1)).await
+    ));
+    assert_eq!(exchange.permission_checks(), 1);
+    a.storage.set_clock_for_test(start + CONTENT_FILE_GRANT_TTL);
+    assert!(chunk_of(
+        exchange.handle(storage.as_ref(), b.id, part(2)).await
+    ));
+    assert_eq!(exchange.permission_checks(), 2);
+
     withhold_notes(&a, b.id).await;
-    assert!(chunk(Some(renewed)).await.unwrap().is_none());
+    let reply = exchange.handle(storage.as_ref(), b.id, part(3)).await;
+    assert!(matches!(
+        reply,
+        Some(LanSyncMessage::ContentFile {
+            frame: ContentFileFrame::Unavailable { .. }
+        })
+    ));
     // A download under way holds its file open.
     drop(exchange);
     close([a, b]).await;
