@@ -106,11 +106,11 @@ export function touchesLiveData(target, roots = liveRoots()) {
   });
 }
 
-// The first lock at or above `target` that does not say it is unofficial: a
-// custom folder the official program works with.
+// The first lock or official marker at or above `target` that does not say it is
+// unofficial: a custom folder the official program works with.
 function foreignLock(target) {
   for (const folder of ancestors(resolveLinks(target) ?? path.resolve(target))) {
-    for (const name of ["engine.lock.json", "mundus-server.lock.json"]) {
+    for (const name of ["engine.lock.json", "mundus-server.lock.json", "official-data.json"]) {
       const lock = path.join(folder, name);
       try {
         if (JSON.parse(readFileSync(lock, "utf8"))?.official_build === false) continue;

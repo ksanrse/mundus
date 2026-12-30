@@ -97,4 +97,8 @@ test("a custom folder with an official lock is refused", () => {
   }
   writeFileSync(path.join(folder, "engine.lock.json"), '{"official_build":false}');
   assert.equal(assertNotLive(folder), folder);
+  // The marker outlives the lock.
+  rmSync(path.join(folder, "engine.lock.json"));
+  writeFileSync(path.join(folder, "official-data.json"), '{"official_build":true}');
+  assert.throws(() => assertNotLive(path.join(folder, "ark.db")), /official_build/);
 });

@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::*;
 
@@ -129,7 +129,7 @@ fn this_build_refuses_the_real_roots() {
 
     #[cfg(unix)]
     {
-        let home: PathBuf = std::env::var_os("HOME").unwrap().into();
+        let home: std::path::PathBuf = std::env::var_os("HOME").unwrap().into();
         let base = if cfg!(target_os = "macos") {
             "Library/Application Support"
         } else {

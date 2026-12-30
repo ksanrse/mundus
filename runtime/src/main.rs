@@ -461,6 +461,9 @@ async fn setup() -> Result<SetupState, DynError> {
         tracing::info!("discarded stale engine.lock.json");
     }
     tracing::info!(path = ?singleton_path, "singleton acquired");
+    if let Err(error) = data_guard::mark_official_folder(&lock_dir) {
+        tracing::warn!(%error, "cannot mark the data dir as official");
+    }
 
     // crash leftover temp files (`.<name>.tmp.<pid>`,
     // `<name>.json.tmp`, …) of every atomic writer that targets the data-dir

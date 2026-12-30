@@ -72,9 +72,9 @@ impl fmt::Display for LiveDataRefused {
         if let Some(lock) = &self.foreign_lock {
             return write!(
                 formatter,
-                "Неофициальная сборка Mundus не открывает эту папку: в {} нет \
-                 \"official_build\": false, то есть с ней работает официальная или \
-                 старая программа. Укажите другую папку",
+                "Неофициальная сборка Mundus не открывает эту папку: по файлу {} с ней \
+                 работает официальная или старая программа (нет \"official_build\": \
+                 false). Укажите другую папку",
                 lock.display()
             );
         }
@@ -122,6 +122,7 @@ fn refused(path: &Path, foreign_lock: Option<PathBuf>) -> LiveDataRefused {
 }
 
 pub use extra::{also_refuse, ExtraRoot};
+pub use foreign_lock::mark_official_folder;
 
 mod extra {
     use std::cell::RefCell;

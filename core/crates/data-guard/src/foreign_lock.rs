@@ -5,7 +5,26 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-const LOCK_NAMES: [&str; 2] = ["engine.lock.json", "mundus-server.lock.json"];
+/// Unlike a lock this stays after the official program exits.
+const MARKER_NAME: &str = "official-data.json";
+const LOCK_NAMES: [&str; 3] = ["engine.lock.json", "mundus-server.lock.json", MARKER_NAME];
+
+/// Called by an Engine or server that holds `folder` as its data dir. Does
+/// nothing in an unofficial build.
+pub fn mark_official_folder(folder: &Path) -> std::io::Result<()> {
+    if !crate::OFFICIAL_BUILD || cfg!(any(target_os = "android", target_os = "ios")) {
+        return Ok(());
+    }
+    write_marker(folder)
+}
+
+fn write_marker(folder: &Path) -> std::io::Result<()> {
+    let marker = folder.join(MARKER_NAME);
+    if marker.try_exists()? {
+        return Ok(());
+    }
+    std::fs::write(marker, br#"{"official_build":true}"#)
+}
 
 /// The first lock at or above `path` that does not say `"official_build": false`.
 /// A lock that cannot be read or parsed does not say it.
@@ -32,6 +51,15 @@ fn says_unofficial(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_marker_alone_closes_its_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        write_marker(temp.path()).unwrap();
+        write_marker(temp.path()).unwrap();
+        assert!(crate::check(&temp.path().join("ark.db")).is_err());
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn a_lock_that_does_not_say_unofficial_closes_its_folder() {
