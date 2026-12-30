@@ -142,7 +142,7 @@
     {
       "path": "core/crates/kernel/src/sync_client_start/registry_admission_tests/registry_exchange.rs",
       "category": "sleep",
-      "count": 7,
+      "count": 6,
       "reason": "опрос состояния до события; предел только ловит зависание"
     },
     {
