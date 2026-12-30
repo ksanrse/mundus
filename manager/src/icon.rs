@@ -64,17 +64,33 @@ fn apply_app_icon(variant: &str) {
         let variant = normalize_app_icon(variant);
         dispatch2::DispatchQueue::main().exec_async(move || macos::apply_app_icon(variant));
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        let variant = normalize_app_icon(variant);
+        windows::apply_app_icon(variant);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = variant;
 }
 
 #[cfg(target_os = "macos")]
-mod macos {
-    use std::ffi::{c_char, c_void};
+const LIGHT_PNG: &[u8] = include_bytes!("../assets/app-icons/light.png");
+#[cfg(target_os = "macos")]
+const DARK_PNG: &[u8] = include_bytes!("../assets/app-icons/dark.png");
+#[cfg(target_os = "macos")]
+const COLOR_PNG: &[u8] = include_bytes!("../assets/app-icons/color.png");
 
-    const LIGHT_PNG: &[u8] = include_bytes!("../assets/app-icons/light.png");
-    const DARK_PNG: &[u8] = include_bytes!("../assets/app-icons/dark.png");
-    const COLOR_PNG: &[u8] = include_bytes!("../assets/app-icons/color.png");
+#[cfg(target_os = "windows")]
+const LIGHT_PNG: &[u8] = include_bytes!("../assets/app-icons/windows/light.png");
+#[cfg(target_os = "windows")]
+const DARK_PNG: &[u8] = include_bytes!("../assets/app-icons/windows/dark.png");
+#[cfg(target_os = "windows")]
+const COLOR_PNG: &[u8] = include_bytes!("../assets/app-icons/windows/color.png");
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use super::{COLOR_PNG, DARK_PNG, LIGHT_PNG};
+    use std::ffi::{c_char, c_void};
 
     #[link(name = "objc")]
     extern "C" {
@@ -179,6 +195,249 @@ mod macos {
             if !image.is_null() {
                 msg1_void(app, set_icon_sel, image);
                 let _ = msg0(image, sel_registerName(c"release".as_ptr()));
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows {
+    use super::{COLOR_PNG, DARK_PNG, LIGHT_PNG};
+    use std::ffi::c_void;
+    use std::sync::Mutex;
+
+    type Hwnd = *mut c_void;
+    type Hicon = *mut c_void;
+    type Hkey = isize;
+    type Bool = i32;
+
+    const WM_SETICON: u32 = 0x0080;
+    const ICON_SMALL: usize = 0;
+    const ICON_BIG: usize = 1;
+    const SM_CXSMICON: i32 = 49;
+    const SM_CYSMICON: i32 = 50;
+    const SMTO_ABORTIFHUNG: u32 = 0x0002;
+    const HKEY_CURRENT_USER: Hkey = -0x7fff_ffff_isize; // 0x8000_0001
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+
+    static ACTIVE_ICONS: Mutex<(usize, usize)> = Mutex::new((0, 0));
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn CreateIconFromResourceEx(
+            presbits: *const u8,
+            dw_res_size: u32,
+            f_icon: Bool,
+            dw_ver: u32,
+            cx_desired: i32,
+            cy_desired: i32,
+            flags: u32,
+        ) -> Hicon;
+        fn DestroyIcon(hicon: Hicon) -> Bool;
+        fn EnumWindows(
+            enum_func: unsafe extern "system" fn(Hwnd, isize) -> Bool,
+            lparam: isize,
+        ) -> Bool;
+        fn GetWindowThreadProcessId(hwnd: Hwnd, process_id: *mut u32) -> u32;
+        fn IsWindowVisible(hwnd: Hwnd) -> Bool;
+        fn GetSystemMetrics(index: i32) -> i32;
+        fn SendMessageTimeoutW(
+            hwnd: Hwnd,
+            msg: u32,
+            wparam: usize,
+            lparam: isize,
+            flags: u32,
+            timeout: u32,
+            result: *mut usize,
+        ) -> isize;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcessId() -> u32;
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(
+            hkey: Hkey,
+            sub_key: *const u16,
+            value: *const u16,
+            flags: u32,
+            pdw_type: *mut u32,
+            pv_data: *mut c_void,
+            pcb_data: *mut u32,
+        ) -> i32;
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn is_dark_theme() -> bool {
+        let subkey = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+        let value = wide("AppsUseLightTheme");
+        let mut data: u32 = 0;
+        let mut size: u32 = std::mem::size_of::<u32>() as u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&mut data as *mut u32).cast(),
+                &mut size,
+            )
+        };
+        status != 0 || data == 0
+    }
+
+    fn png_for_variant(variant: &str) -> &'static [u8] {
+        match variant {
+            "light" => LIGHT_PNG,
+            "dark" => DARK_PNG,
+            "color" => COLOR_PNG,
+            _ => {
+                if is_dark_theme() {
+                    DARK_PNG
+                } else {
+                    LIGHT_PNG
+                }
+            }
+        }
+    }
+
+    fn create_icon(png: &[u8], width: i32, height: i32) -> Hicon {
+        let Ok(len) = u32::try_from(png.len()) else {
+            return std::ptr::null_mut();
+        };
+        unsafe { CreateIconFromResourceEx(png.as_ptr(), len, 1, 0x0003_0000, width, height, 0) }
+    }
+
+    struct ApplyCtx {
+        pid: u32,
+        big: Hicon,
+        small: Hicon,
+        applied: usize,
+    }
+
+    unsafe extern "system" fn enum_window_proc(hwnd: Hwnd, lparam: isize) -> Bool {
+        let ctx = &mut *(lparam as *mut ApplyCtx);
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == ctx.pid && IsWindowVisible(hwnd) != 0 {
+            let mut result = 0usize;
+            if !ctx.big.is_null() {
+                SendMessageTimeoutW(
+                    hwnd,
+                    WM_SETICON,
+                    ICON_BIG,
+                    ctx.big as isize,
+                    SMTO_ABORTIFHUNG,
+                    500,
+                    &mut result,
+                );
+            }
+            if !ctx.small.is_null() {
+                SendMessageTimeoutW(
+                    hwnd,
+                    WM_SETICON,
+                    ICON_SMALL,
+                    ctx.small as isize,
+                    SMTO_ABORTIFHUNG,
+                    500,
+                    &mut result,
+                );
+            }
+            ctx.applied += 1;
+        }
+        1
+    }
+
+    fn apply_to_process_windows(big: Hicon, small: Hicon) -> usize {
+        let mut ctx = ApplyCtx {
+            pid: unsafe { GetCurrentProcessId() },
+            big,
+            small,
+            applied: 0,
+        };
+        unsafe {
+            EnumWindows(enum_window_proc, (&mut ctx as *mut ApplyCtx) as isize);
+        }
+        ctx.applied
+    }
+
+    pub fn apply_app_icon(variant: &str) {
+        let png = png_for_variant(variant);
+        let (sm_w, sm_h) = unsafe {
+            (
+                GetSystemMetrics(SM_CXSMICON).max(16),
+                GetSystemMetrics(SM_CYSMICON).max(16),
+            )
+        };
+        let big = create_icon(png, 0, 0);
+        let small = create_icon(png, sm_w, sm_h);
+        if big.is_null() && small.is_null() {
+            return;
+        }
+
+        let prev = {
+            let Ok(mut guard) = ACTIVE_ICONS.lock() else {
+                return;
+            };
+            let prev = *guard;
+            *guard = (big as usize, small as usize);
+            prev
+        };
+
+        let applied = apply_to_process_windows(big, small);
+
+        unsafe {
+            if prev.0 != 0 {
+                DestroyIcon(prev.0 as Hicon);
+            }
+            if prev.1 != 0 {
+                DestroyIcon(prev.1 as Hicon);
+            }
+        }
+
+        if applied == 0 {
+            // At startup `Manager::start()` can run before the window is visible;
+            // retry briefly until the window appears.
+            std::thread::spawn(|| {
+                for _ in 0..15 {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    let (b, s) = match ACTIVE_ICONS.lock() {
+                        Ok(g) => *g,
+                        Err(_) => return,
+                    };
+                    if b == 0 && s == 0 {
+                        return;
+                    }
+                    if apply_to_process_windows(b as Hicon, s as Hicon) > 0 {
+                        return;
+                    }
+                }
+            });
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn creates_hicon_from_every_embedded_png() {
+            for png in [LIGHT_PNG, DARK_PNG, COLOR_PNG] {
+                let big = create_icon(png, 0, 0);
+                assert!(!big.is_null(), "expected non-null big HICON");
+                let small = create_icon(png, 16, 16);
+                assert!(!small.is_null(), "expected non-null small HICON");
+                unsafe {
+                    DestroyIcon(big);
+                    DestroyIcon(small);
+                }
             }
         }
     }

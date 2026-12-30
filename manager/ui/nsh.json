@@ -29,7 +29,7 @@
   },
   "icon": {
     "macos": "../../desktop/build/macos/icon-1024.png",
-    "windows": "../../desktop/build/app-icons/mundus.png"
+    "windows": "../assets/app-icons/windows/dark.png"
   },
   "application": {
     "quitMode": "lastWindowClosed"

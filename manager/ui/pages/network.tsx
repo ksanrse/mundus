@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { Clipboard, signal, Text, View } from "nsh";
 import { Icon, StatusDot } from "@/nsh-ui";
 import type { ApplicationTheme, IconName } from "@/nsh-ui";
 import { Button, SettingsRow, SettingsSection, Toggle, mixHex, rowDivider } from "@/kit";
@@ -9,6 +9,17 @@ import { NodesSections } from "@/pages/nodes";
 import { SyncPolicySection } from "@/pages/syncPolicy";
 import { effectivePeers } from "@/devDevices";
 import { platformLook } from "@/platforms";
+
+/** Whether this computer's pairing code was just copied (the button says so). */
+const codeCopied = signal(false);
+let codeCopiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+function copyOwnCode(code: string) {
+  void Clipboard.writeText(code);
+  codeCopied.set(true);
+  clearTimeout(codeCopiedTimer);
+  codeCopiedTimer = setTimeout(() => codeCopied.set(false), 1500);
+}
 
 /** The device whose trust revocation awaits inline confirmation. */
 const confirmDisable = signal("");
@@ -288,27 +299,51 @@ export function DevicesPage(props: PageProps) {
           />
         </View>
         {ownCode() ? (
-          <SettingsRow
-            colors={props.colors}
-            leading={<Icon name="key" size={16} color={props.colors.muted} />}
-            title="Код этого компьютера"
-            description="Введите этот код на другом устройстве"
-          >
+          <View>
+            <SettingsRow
+              colors={props.colors}
+              leading={<Icon name="key" size={16} color={props.colors.muted} />}
+              title="Код этого компьютера"
+              description="Введите этот код на другом устройстве"
+            >
+              <Button
+                compact
+                colors={props.colors}
+                label={codeCopied() ? "Скопировано" : "Копировать"}
+                style={{ backgroundColor: pillBg, paddingLeft: 14, paddingRight: 14 }}
+                onPress={() => copyOwnCode(ownCode() ?? '')}
+              />
+            </SettingsRow>
             <View
+              role="button"
+              accessibilityLabel="Скопировать код"
+              onPress={() => copyOwnCode(ownCode() ?? '')}
               style={{
+                marginLeft: 16,
+                marginRight: 16,
+                marginBottom: 12,
                 paddingLeft: 10,
                 paddingRight: 10,
-                paddingTop: 4,
-                paddingBottom: 4,
+                paddingTop: 8,
+                paddingBottom: 8,
                 borderRadius: 6,
                 backgroundColor: pillBg,
+                cursor: "pointer",
               }}
             >
-              <Text style={{ color: props.colors.foreground, fontSize: 12.5, fontWeight: 500 }}>
+              <Text
+                style={{
+                  color: props.colors.foreground,
+                  fontSize: 12.5,
+                  fontWeight: 500,
+                  flexShrink: 1,
+                  flexWrap: "wrap",
+                }}
+              >
                 {ownCode()}
               </Text>
             </View>
-          </SettingsRow>
+          </View>
         ) : null}
       </SettingsSection>
 
