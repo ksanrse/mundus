@@ -137,16 +137,35 @@ test("the guard cancels only a stuck job with nothing else left to lose", unix, 
   assert.equal(guard("mac\\tqueued\\nrelease\\tcompleted\\n", { AFTER: "release" }), true);
 });
 
+const TOOLS =
+  "git curl tar unzip shasum jq python3 swiftc xcrun codesign hdiutil sips iconutil tiffutil security xattr ditto spctl".split(
+    " ",
+  );
+
 test("the installer's dry run changes nothing and uninstall mirrors it", unix, (t) => {
-  const run = (...args) =>
-    execFileSync("bash", [join(here, "mac.sh"), ...args], {
-      env: { PATH: "/usr/bin:/bin", DRY_RUN: "1", SUDO_USER: "owner", OWNER_HOME: scratch(t) },
-      encoding: "utf8",
-    });
   if (process.platform !== "darwin") return;
-  const install = run("install", "o/r");
+  // Stand-ins for the system tools: the result must not depend on this Mac.
+  const tools = scratch(t);
+  for (const name of TOOLS) symlinkSync("/usr/bin/true", join(tools, name));
+  const run = (args, path = tools) =>
+    execFileSync("bash", [join(here, "mac.sh"), ...args], {
+      env: {
+        PATH: "/usr/bin:/bin",
+        DRY_RUN: "1",
+        SUDO_USER: "owner",
+        OWNER_HOME: scratch(t),
+        OWN_RUNNER_TOOL_PATH: path,
+      },
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+  const install = run(["install", "o/r"]);
   assert.match(install, /chmod \+a user:ownrunner deny/);
   assert.match(install, /check ownrunner cannot open .*Application Support\/Mundus/);
   assert.doesNotMatch(install, /-admin|admin group/);
-  assert.match(run("uninstall"), /chmod -a user:ownrunner deny/);
+  assert.match(run(["uninstall"]), /chmod -a user:ownrunner deny/);
+  assert.throws(
+    () => run(["install", "o/r"], scratch(t)),
+    /missing on this Mac:.*jq.*python3.*metal/,
+  );
 });

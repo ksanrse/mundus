@@ -10,6 +10,28 @@ sudo /usr/local/own-runner/mac.sh add owner/repo              # one more reposit
 sudo /usr/local/own-runner/mac.sh uninstall                   # removes everything
 ```
 
+## First enable
+
+An environment failure on the Mac (a missing tool, a test that needs a screen)
+is an ordinary red job: nothing re-runs it on GitHub. So prove the machine
+before any push or release can reach it, in this order:
+
+1. Install (above). It names any missing system tool and installs none; node,
+   just, bun and cargo-nextest are downloaded by the jobs themselves. The Metal
+   compiler is a separate Xcode download:
+   `xcodebuild -downloadComponent MetalToolchain`.
+2. Run the trial, the steps of `Check (macos-15)` on the Mac:
+   `gh workflow run ci.yml -R ksanrse/mundus --ref main -f own_mac=true`.
+   With the Mac off or paused it stays queued: it never moves to GitHub.
+3. It counts only if the first attempt is green and its `Check (macos-15)` job
+   shows the `mac-…` runner.
+4. Only then add the secret `OWN_RUNNER_PROBE`.
+
+The trial does not build a release: watch the first `release-mac` on the Mac,
+and `pause` it if that job fails.
+
+## Routing
+
 Jobs are sent to the machine only once the repository has the secret
 `OWN_RUNNER_PROBE`: a fine-grained token for that repository with
 `Administration: read` and nothing else (`gh secret set OWN_RUNNER_PROBE`).

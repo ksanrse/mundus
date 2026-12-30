@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      own_mac:
+        description: Trial - run Check (macos-15) on the owner's Mac (main only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -117,16 +122,25 @@ jobs:
       # A push to main may run its macOS leg on the owner's Mac, when that is
       # online and idle; pull requests never do (the Mac also refuses them
       # itself, scripts/own-runner/job-gate.sh). No secret means GitHub.
+      # A manual run of main with own_mac sends it there without the probe:
+      # the trial that has to pass before the secret is added.
       - name: Pick the Mac
         id: mac
         if: >-
-          github.event_name == 'push' && github.run_attempt == 1
-          && steps.plan.outputs.rust == 'true'
+          github.run_attempt == 1 && steps.plan.outputs.rust == 'true'
+          && (github.event_name == 'push'
+          || inputs.own_mac && github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ secrets.OWN_RUNNER_PROBE }}
           REPO: ${{ github.repository }}
           LABEL: own-mac
-        run: bash scripts/own-runner/pick.sh >> "$GITHUB_OUTPUT"
+          TRIAL: ${{ inputs.own_mac }}
+        run: |
+          if [[ "$TRIAL" == true ]]; then
+            echo "label=$LABEL"
+          else
+            bash scripts/own-runner/pick.sh
+          fi >> "$GITHUB_OUTPUT"
 
   lint:
     needs: plan
@@ -270,7 +284,9 @@ jobs:
       # test-lib.mjs and build-macos-native.mjs below.
       - name: Read toolchain pins
         if: needs.plan.outputs.rust != 'false'
-        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust)' >> "$GITHUB_ENV"
+        # jq, not node: the own Mac has no node before setup-node.
+        run: |
+          jq -r '"NODE_VERSION=\(.node)\nRUST_VERSION=\(.rust)"' toolchain.json | tr -d '\r' >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: needs.plan.outputs.rust != 'false'
@@ -426,7 +442,10 @@ jobs:
   own-runner-guard:
     name: Own runner guard
     needs: plan
-    if: github.run_attempt == 1 && needs.plan.outputs.mac != ''
+    # Not for a trial run: it must not move to GitHub and pass there.
+    if: >-
+      github.event_name == 'push' && github.run_attempt == 1
+      && needs.plan.outputs.mac != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:

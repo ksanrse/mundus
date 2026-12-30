@@ -42,6 +42,21 @@ gh_token() { # repo, registration|remove
 slug() { echo "$1" | tr '/' '-'; }
 check_repo() { [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "not owner/repo: $1"; }
 
+# What the macOS jobs take from the system; everything else they download
+# themselves. The daemon's PATH is the system one, without Homebrew.
+need_tools() {
+  local tool path="${OWN_RUNNER_TOOL_PATH:-$PATH}" missing=""
+  for tool in git curl tar unzip shasum jq python3 swiftc xcrun codesign hdiutil \
+    sips iconutil tiffutil security xattr ditto spctl; do
+    PATH="$path" command -v "$tool" >/dev/null || missing="$missing $tool"
+  done
+  PATH="$path" python3 -m pip --version >/dev/null 2>&1 || missing="$missing pip(python3)"
+  PATH="$path" xcrun metal -v >/dev/null 2>&1 || missing="$missing metal(Xcode)"
+  [ -z "$missing" ] || die "missing on this Mac:$missing
+The Metal compiler is a separate download: xcodebuild -downloadComponent MetalToolchain"
+  echo "ok: system tools present"
+}
+
 create_user() {
   id "$user" >/dev/null 2>&1 && return
   local n=550
@@ -161,11 +176,11 @@ install() {
   [ $# -gt 0 ] || die "name at least one owner/repo"
   local repo
   for repo; do check_repo "$repo"; done
+  need_tools
   if [ -z "$dry" ]; then
     [ "$(uname -m)" = arm64 ] || die "Apple silicon only"
     [ "$(df -g /Users | awk 'NR==2 {print $4}')" -ge 40 ] || die "less than 40 GB free"
     sudo -u "$owner" -H /opt/homebrew/bin/gh auth status >/dev/null 2>&1 || die "gh is not logged in for $owner"
-    xcrun --find metal >/dev/null || die "Xcode with the Metal compiler is required"
   fi
   create_user
   run mkdir -p "$home" "$config"
@@ -177,6 +192,8 @@ install() {
   run chmod 755 "$config" "$config/mac.sh" "$config/job-gate.sh"
   verify
   cd /
+  as_runner /usr/bin/xcrun metal -v ||
+    die "$user cannot run the Metal compiler; no runner was started"
   as_runner /bin/bash -c "curl -fsSL https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init -o /tmp/rustup-init.$$ && chmod +x /tmp/rustup-init.$$ && /tmp/rustup-init.$$ -y --no-modify-path --profile minimal --default-toolchain stable && rm /tmp/rustup-init.$$"
   for repo; do add "$repo"; done
   echo "installed; jobs stay on GitHub until the repository has the OWN_RUNNER_PROBE secret"
