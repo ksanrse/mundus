@@ -1,8 +1,8 @@
 //! When the tracker looks again: the idle deadline and the fallback poll.
 //!
 //! Everything else the tracker reacts to arrives as an event. Idle is the one
-//! state Win32 reports as elapsed time rather than as an event: `GetLastInputInfo`
-//! returns the tick of the last input, so the instant a user becomes idle is
+//! state the OS reports as elapsed time rather than as an event: the
+//! platform reports the time since the last input, so the instant a user becomes idle is
 //! known in advance. Sleeping until that instant puts the idle boundary within a
 //! second of the truth, and the fallback poll stays the only recurring wakeup.
 
@@ -24,7 +24,7 @@ impl IdleState {
     /// idle deadline for this tick; the fallback poll still catches the
     /// transition.
     pub(super) fn current() -> Result<Self, String> {
-        super::windows_capture::current_idle_duration().map(Self::from_idle_for)
+        super::capture::current_idle_duration().map(Self::from_idle_for)
     }
 
     /// Test seam: a reading is exactly the input gap it reports.
