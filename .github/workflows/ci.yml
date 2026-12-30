@@ -40,6 +40,7 @@ jobs:
     outputs:
       scope: ${{ steps.plan.outputs.scope }}
       rust: ${{ steps.plan.outputs.rust }}
+      test_filter: ${{ steps.plan.outputs.test_filter }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -88,9 +89,20 @@ jobs:
             scope=full
             rust=true
           fi
-          echo "scope=$scope" >> "$GITHUB_OUTPUT"
-          echo "rust=$rust" >> "$GITHUB_OUTPUT"
-          echo "change plan: scope=$scope rust=$rust event=${{ github.event_name }}"
+          # A pull request tests the changed crates and their dependants;
+          # main, a manual run and any doubt test the whole workspace (an
+          # empty filter). "none": no Rust test can observe the change.
+          test_filter=
+          if [[ "${{ github.event_name }}" == pull_request && -f changed.txt && "$rust" == true ]] \
+            && ! grep -Eq '^(scripts/check-plan[^/]*\.mjs|\.github/workflows/ci\.yml$)' changed.txt; then
+            test_filter=$(node scripts/check-plan-rust.mjs < changed.txt) || test_filter=
+          fi
+          {
+            echo "test_filter=$test_filter"
+            echo "scope=$scope"
+            echo "rust=$rust"
+          } >> "$GITHUB_OUTPUT"
+          echo "change plan: scope=$scope rust=$rust tests=${test_filter:-all} event=${{ github.event_name }}"
 
   lint:
     needs: plan
@@ -305,8 +317,10 @@ jobs:
       # (.config/nextest.toml pins the version, timeouts and test groups);
       # a different runner here could pass what the gate fails.
       - name: Engine tests
-        if: needs.plan.outputs.rust != 'false'
-        run: node runtime/scripts/test-lib.mjs --workspace
+        if: needs.plan.outputs.rust != 'false' && needs.plan.outputs.test_filter != 'none'
+        env:
+          TEST_FILTER: ${{ needs.plan.outputs.test_filter }}
+        run: node runtime/scripts/test-lib.mjs --workspace ${TEST_FILTER:+-E "$TEST_FILTER"}
 
       - name: Measure production SQLite commit durability
         if: needs.plan.outputs.rust != 'false'

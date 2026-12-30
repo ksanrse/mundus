@@ -28,9 +28,11 @@ pub(crate) async fn handle_start_sync(
     ::net::host::set_app_version(app_version.clone());
 
     let device_name = device_name.unwrap_or_else(get_host_device_name);
-    // Port 0 would bind an ephemeral port while advertising ":0" to peers.
+    // Port 0 (loopback tests only): peers reach such a node by its iroh ticket.
     let ws_port = match port {
-        Some(0) => return Err("invalid sync port 0; expected 1..=65535".to_string()),
+        Some(0) if !(cfg!(test) && bind == SyncBind::Loopback) => {
+            return Err("invalid sync port 0; expected 1..=65535".to_string())
+        }
         Some(p) => p,
         None => LAN_SYNC_PORT,
     };
@@ -211,7 +213,7 @@ pub(crate) async fn handle_start_sync(
             // The same stable port the WS server binds (TCP vs UDP — no
             // conflict). A fixed port keeps the iroh endpoint address, and
             // therefore every peer's stored ticket, valid across restarts.
-            bind_port: Some(ws_port),
+            bind_port: (ws_port != 0).then_some(ws_port),
         }));
         // SyncSessionConfig.relay_url is unused by `with_transport` (only
         // `SyncSession::new` reads it to build a `RelayTransport`) — pass an
