@@ -415,3 +415,35 @@ fn restore_replaces_live_content_and_stays_valid() {
     assert_eq!(objects[0].id, "obj-a");
     crate::open::check_integrity(&conn).unwrap();
 }
+
+#[test]
+fn a_restored_index_from_an_older_engine_does_not_keep_stale_text() {
+    let (_dir, db_path, conn) = setup_file_db();
+    seed_object(&conn, "obj-a", "quasar");
+    // An older Engine numbered the index rows in order of writing.
+    conn.execute_batch(
+        "DELETE FROM object_search_fts;
+         INSERT INTO object_search_fts (object_id, title, body, props)
+         VALUES ('obj-a', 'quasar', '', '');",
+    )
+    .unwrap();
+    make_snapshot(&conn, &db_path, "ark.db.backup-1");
+    let mut writer = crate::writer::SqliteWriter::open(&db_path).unwrap();
+    writer
+        .restore_snapshot(&db_path, "ark.db.backup-1")
+        .unwrap();
+
+    let renamed = make_object("obj-a", "snapshot_type", "nebula");
+    crate::objects::upsert_object_compat(&conn, &renamed).unwrap();
+
+    assert!(crate::objects::search_objects(&conn, "quasar")
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        crate::objects::search_objects(&conn, "nebula")
+            .unwrap()
+            .len(),
+        1
+    );
+    conn.close().unwrap();
+}

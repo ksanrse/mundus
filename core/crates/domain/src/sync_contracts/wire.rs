@@ -1,7 +1,9 @@
 mod am;
+mod content_files;
 mod messages;
 mod mgmt;
 pub use am::*;
+pub use content_files::*;
 pub use messages::*;
 pub use mgmt::*;
 
@@ -38,6 +40,7 @@ pub fn requires_registry_admission(message: &LanSyncMessage) -> bool {
             | LanSyncMessage::AmChanges { .. }
             | LanSyncMessage::AmAck { .. }
             | LanSyncMessage::PeerList { .. }
+            | LanSyncMessage::ContentFile { .. }
             | LanSyncMessage::MgmtRequest { .. }
             | LanSyncMessage::MgmtResponse { .. }
     )
@@ -62,5 +65,6 @@ pub fn is_data_plane_frame(message: &LanSyncMessage) -> bool {
             | LanSyncMessage::AmChanges { .. }
             | LanSyncMessage::AmAck { .. }
             | LanSyncMessage::PeerList { .. }
+            | LanSyncMessage::ContentFile { .. }
     )
 }

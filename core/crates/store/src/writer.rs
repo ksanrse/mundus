@@ -4,6 +4,7 @@ mod authenticated_task;
 pub(crate) use authenticated_task::SqliteAuthenticatedCoreTaskWriteSession;
 mod bootstrap;
 mod committed_feed;
+mod content_files;
 mod device_registry;
 mod error;
 mod inbound_entity;

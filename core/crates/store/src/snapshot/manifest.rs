@@ -7,7 +7,9 @@ use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::files::{keep_files, remove_list};
 use super::{backups_dir, open_no_follow, schema_fingerprint, sync_file};
+use crate::content_files::{hold_for_backup, ContentFiles};
 
 const MANIFEST_SUFFIX: &str = ".manifest.json";
 const MANIFEST_VERSION: u32 = 1;
@@ -24,14 +26,27 @@ struct SnapshotManifest {
     schema_sha256: String,
 }
 
-/// Publish a verified snapshot. The manifest is the visibility marker: readers
-/// ignore a database without it and a manifest without its database.
+/// Publish a verified snapshot and keep the content files it refers to. The
+/// manifest is the visibility marker: readers ignore a database without it and
+/// a manifest without its database. Returns the sha256 of referred files that
+/// were not available.
 pub fn backup_to_file_chunked_verified(
     src_db_path: &str,
     dest_path: &str,
     pages_per_step: i32,
     pause: Duration,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
+    publish_snapshot(src_db_path, dest_path, pages_per_step, pause, &mut || {})
+}
+
+/// `after_copy` lets a test act between the database copy and the files.
+pub(super) fn publish_snapshot(
+    src_db_path: &str,
+    dest_path: &str,
+    pages_per_step: i32,
+    pause: Duration,
+    after_copy: &mut dyn FnMut(),
+) -> Result<Vec<String>, String> {
     let dest = Path::new(dest_path);
     let parent = dest
         .parent()
@@ -50,7 +65,8 @@ pub fn backup_to_file_chunked_verified(
     let staged_db = parent.join(format!(".ark-backup-stage-{nonce}.db"));
     let staged_manifest = parent.join(format!(".ark-backup-manifest-{nonce}.tmp"));
     let mut manifest_published = false;
-    let result = (|| -> Result<(), String> {
+    let _held = hold_for_backup();
+    let result = (|| -> Result<Vec<String>, String> {
         fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -64,6 +80,7 @@ pub fn backup_to_file_chunked_verified(
             pages_per_step,
             pause,
         )?;
+        after_copy();
 
         let staged =
             data_guard::sqlite::open_with_flags(&staged_db, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -73,6 +90,12 @@ pub fn backup_to_file_chunked_verified(
             &serde_json::to_vec(&schema_fingerprint(&staged)?)
                 .map_err(|error| format!("backup schema fingerprint encode failed: {error}"))?,
         );
+        let missing = keep_files(
+            &staged,
+            &ContentFiles::beside_database(src_db_path),
+            parent,
+            id,
+        )?;
         drop(staged);
 
         let size_bytes = fs::metadata(&staged_db)
@@ -105,12 +128,15 @@ pub fn backup_to_file_chunked_verified(
         fs::hard_link(&staged_db, dest)
             .map_err(|error| format!("backup database publish failed: {error}"))?;
         sync_directory(parent).map_err(|error| format!("backup directory sync failed: {error}"))?;
-        Ok(())
+        Ok(missing)
     })();
     remove_snapshot_file_and_sidecars(&staged_db);
     let _ = fs::remove_file(&staged_manifest);
-    if result.is_err() && manifest_published {
-        let _ = fs::remove_file(&manifest);
+    if result.is_err() {
+        remove_list(parent, id);
+        if manifest_published {
+            let _ = fs::remove_file(&manifest);
+        }
     }
     result
 }

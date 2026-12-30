@@ -151,6 +151,16 @@ impl DeviceRegistry {
             .any(|binding| binding.endpoint == endpoint_id && binding.phase == PeerPhase::DataReady)
     }
 
+    /// The endpoint is the one a paired device was bound to, whether or not the
+    /// registry exchange with it has finished.
+    pub fn is_bound_endpoint(&self, endpoint_id: &str) -> bool {
+        self.by_device
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .any(|binding| binding.endpoint == endpoint_id && binding.phase != PeerPhase::Observed)
+    }
+
     /// Remove admission while retaining the endpoint mapping learned from Hello.
     pub fn unbind_peer(&self, device_id: &str) {
         if let Some(binding) = self

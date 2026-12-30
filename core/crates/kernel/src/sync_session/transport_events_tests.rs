@@ -261,3 +261,54 @@ async fn disconnect_with_own_device_id_is_ignored() {
         .unwrap();
     drop(database);
 }
+
+/// The iroh reader hands a paired peer's data frames over before the registry
+/// exchange is done, so the session is what has to refuse them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn data_from_a_peer_without_registry_admission_is_not_applied() {
+    let (relay, backend, tx, peer_endpoint, database) = relay_with_stub().await;
+    send_hello(&tx, &peer_endpoint);
+    wait_for_peer(&relay).await;
+    let applied = Arc::new(StdMutex::new(Vec::new()));
+    let seen = Arc::clone(&applied);
+    relay
+        .set_on_change(Arc::new(move |entity| seen.lock().unwrap().push(entity.id)))
+        .await;
+
+    tx.send(TransportEvent::MessageReceivedFromTransport {
+        from_device_id: "peer-x".to_string(),
+        transport_public_key: peer_endpoint,
+        msg: LanSyncMessage::LiveChange {
+            policy_identity: None,
+            change_id: "early".to_string(),
+            entity: crate::types::SyncEntity {
+                entity_type: "object".to_string(),
+                id: "note-from-peer".to_string(),
+                data: serde_json::Map::from_iter([
+                    ("typeId".into(), "core.note".into()),
+                    ("title".into(), "Early note".into()),
+                    ("createdAt".into(), "2026-10-16T00:00:00.000Z".into()),
+                    ("updatedAt".into(), "2026-10-16T00:00:00.000Z".into()),
+                ]),
+                hlc: "2026-10-16T00:00:00.000Z:000001:peer-x".to_string(),
+                deleted: None,
+                origin_device_id: None,
+                origin_seq: None,
+            },
+            origin_device_id: Some("peer-x".to_string()),
+        },
+    })
+    .unwrap();
+    // Events are handled in order: once the eviction shows, the frame was too.
+    tx.send(TransportEvent::TransportDropped).unwrap();
+    wait_for_no_peers(&relay).await;
+
+    assert_eq!(*applied.lock().unwrap(), Vec::<String>::new());
+    relay.stop().await;
+    drop(relay);
+    backend
+        .shutdown_for_test(std::time::Instant::now() + Duration::from_secs(5))
+        .await
+        .unwrap();
+    drop(database);
+}

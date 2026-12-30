@@ -3,6 +3,8 @@
 mod authenticated_and_usage;
 #[path = "sync_round_trip/client_discovery.rs"]
 mod client_discovery;
+#[path = "sync_round_trip/content_files.rs"]
+mod content_files;
 #[path = "sync_round_trip/fixtures.rs"]
 mod fixtures;
 #[path = "sync_round_trip/policy.rs"]

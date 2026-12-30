@@ -176,7 +176,7 @@ fn publish_backup(db_path: &str, directory: &Path, now: DateTime<Utc>) -> Result
             BACKUP_PAGES_PER_STEP,
             Duration::ZERO,
         ) {
-            Ok(()) => Ok(id),
+            Ok(_) => Ok(id),
             Err(error) => Err(error),
         };
     }

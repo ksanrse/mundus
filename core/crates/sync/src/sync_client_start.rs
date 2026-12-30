@@ -4,6 +4,8 @@ use super::{track_task, DirectClient};
 mod connect_and_receive;
 #[path = "sync_client_start/connection_loop.rs"]
 mod connection_loop;
+#[path = "sync_client_start/connect_and_receive/content_files.rs"]
+mod content_files;
 #[path = "sync_client_start/connect_and_receive/feed_recovery.rs"]
 mod feed_recovery;
 #[path = "sync_client_start/connect_and_receive/live_messages.rs"]

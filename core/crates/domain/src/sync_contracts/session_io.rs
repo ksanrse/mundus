@@ -356,6 +356,7 @@ fn is_bulk_message(message: &LanSyncMessage) -> bool {
             | LanSyncMessage::LiveChange { .. }
             | LanSyncMessage::TaskMergeBatch { .. }
             | LanSyncMessage::AmChanges { .. }
+            | LanSyncMessage::ContentFile { .. }
     )
 }
 

@@ -1,3 +1,4 @@
+mod content_files;
 mod crdt;
 mod device_registry;
 mod objects;

@@ -203,6 +203,7 @@ impl SyncSession {
                     }
                     self.peers.lock().await.remove(&device_id);
                     self.transport_keys.lock().await.remove(&device_id);
+                    self.forget_content_files(&device_id).await;
                     self.fail_mgmt_pending_for(&device_id).await;
                     // An initiator that hung up (cancel, Engine stop) takes
                     // its unanswered consent request down with it.
@@ -246,6 +247,7 @@ impl SyncSession {
                     if let Some(registry) = &self.registry {
                         registry.disconnect_peer(device_id).await;
                     }
+                    self.forget_content_files(device_id).await;
                     self.fail_mgmt_pending_for(device_id).await;
                 }
                 self.transport_keys.lock().await.clear();

@@ -59,7 +59,9 @@ if (workspace) {
   // One compilation of each crate serves lib, bin and `it` tests. nextest does
   // not run doc-tests; the workspace has none, so lib targets set
   // `doctest = false` instead of paying for an empty pass here (KOS-291).
-  run(cortex, ["nextest", "run", "--workspace", ...GATE_FEATURES]);
+  // CI shows every failure of a run at once: a second Windows run costs 16 min.
+  const keepGoing = process.env.CI ? ["--no-fail-fast"] : [];
+  run(cortex, ["nextest", "run", "--workspace", ...keepGoing, ...GATE_FEATURES]);
 } else {
   run(cortex, [
     "nextest",
