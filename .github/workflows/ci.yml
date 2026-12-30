@@ -119,28 +119,20 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "change plan: scope=$scope rust=$rust tests=${test_filter:-all} event=${{ github.event_name }}"
 
-      # A push to main may run its macOS leg on the owner's Mac, when that is
-      # online and idle; pull requests never do (the Mac also refuses them
-      # itself, scripts/own-runner/job-gate.sh). No secret means GitHub.
-      # A manual run of main with own_mac sends it there without the probe:
-      # the trial that has to pass before the secret is added.
+      # The macOS leg of a push to main, or of the owner's own pull request,
+      # runs on the owner's Mac while the repository variable OWN_MAC is "on"
+      # (scripts/own-runner/pick.sh; the Mac enforces the same rules itself,
+      # job-gate.sh). A manual run of main with own_mac is the trial that has to
+      # pass before the variable is set.
       - name: Pick the Mac
         id: mac
-        if: >-
-          github.run_attempt == 1 && steps.plan.outputs.rust == 'true'
-          && (github.event_name == 'push'
-          || inputs.own_mac && github.ref == 'refs/heads/main')
+        if: github.run_attempt == 1 && steps.plan.outputs.rust == 'true'
         env:
-          GH_TOKEN: ${{ secrets.OWN_RUNNER_PROBE }}
+          OWN_MAC: ${{ vars.OWN_MAC }}
+          TRIAL: ${{ inputs.own_mac }}
           REPO: ${{ github.repository }}
           LABEL: own-mac
-          TRIAL: ${{ inputs.own_mac }}
-        run: |
-          if [[ "$TRIAL" == true ]]; then
-            echo "label=$LABEL"
-          else
-            bash scripts/own-runner/pick.sh
-          fi >> "$GITHUB_OUTPUT"
+        run: bash scripts/own-runner/pick.sh >> "$GITHUB_OUTPUT"
 
   lint:
     needs: plan
@@ -444,7 +436,7 @@ jobs:
     needs: plan
     # Not for a trial run: it must not move to GitHub and pass there.
     if: >-
-      github.event_name == 'push' && github.run_attempt == 1
+      github.event_name != 'workflow_dispatch' && github.run_attempt == 1
       && needs.plan.outputs.mac != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 120

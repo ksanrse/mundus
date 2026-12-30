@@ -146,17 +146,74 @@ function withGh(t, body) {
   return bin;
 }
 
-test("pick sends a job home only for an online, idle runner", unix, (t) => {
-  const pick = (body, token = "t") => {
-    const bin = withGh(t, body);
-    const env = { PATH: `${bin}:/usr/bin:/bin`, GH_TOKEN: token, REPO: "o/r", LABEL: "own-mac" };
-    return execFileSync("bash", [join(here, "pick.sh")], { env, encoding: "utf8" }).trim();
+function pick(t, env, change = () => {}) {
+  const event = {
+    repository: { full_name: "o/r" },
+    sender: { login: "o" },
+    pull_request: {
+      number: 7,
+      user: { login: "o" },
+      base: { ref: "main" },
+      head: { repo: { full_name: "o/r" } },
+    },
   };
-  assert.equal(pick("echo 1"), "label=own-mac");
-  assert.equal(pick("echo 0"), "label=");
-  assert.equal(pick("echo 'HTTP 403' >&2; exit 1"), "label=");
-  assert.equal(pick('echo \'{"message":"Not Found"}\''), "label=");
-  assert.equal(pick("echo 1", ""), "label=");
+  change(event);
+  const path = join(scratch(t), "event.json");
+  writeFileSync(path, JSON.stringify(event));
+  return execFileSync("bash", [join(here, "pick.sh")], {
+    env: {
+      PATH: process.env.PATH,
+      REPO: "o/r",
+      LABEL: "own-mac",
+      OWN_MAC: "on",
+      GITHUB_EVENT_PATH: path,
+      ...env,
+    },
+    encoding: "utf8",
+  }).trim();
+}
+
+const home = "label=own-mac";
+const github = "label=";
+const pushed = { GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" };
+const pulled = { GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/7/merge" };
+
+test("pick sends a push of main home only while OWN_MAC is on", unix, (t) => {
+  assert.equal(pick(t, pushed), home);
+  for (const value of ["", "off", "true"])
+    assert.equal(pick(t, { ...pushed, OWN_MAC: value }), github, value);
+  assert.equal(pick(t, { ...pushed, GITHUB_REF: "refs/heads/x" }), github);
+});
+
+test("pick sends home only the owner's own pull request", unix, (t) => {
+  assert.equal(pick(t, pulled), home);
+  const refusedBy = {
+    "a fork": (e) => (e.pull_request.head.repo.full_name = "fork/r"),
+    "a deleted head": (e) => (e.pull_request.head.repo = null),
+    "another author": (e) => (e.pull_request.user.login = "dependabot[bot]"),
+    "another sender": (e) => (e.sender.login = "stranger"),
+    "another base": (e) => (e.pull_request.base.ref = "other"),
+    "another number": (e) => (e.pull_request.number = 8),
+    "another repository": (e) => (e.repository.full_name = "x/r"),
+    "no pull request": (e) => delete e.pull_request,
+  };
+  for (const [name, change] of Object.entries(refusedBy))
+    assert.equal(pick(t, pulled, change), github, name);
+  for (const env of [
+    { OWN_MAC: "off" },
+    { GITHUB_REF: "refs/pull/7/head" },
+    { GITHUB_EVENT_PATH: "/nonexistent" },
+    { GITHUB_EVENT_NAME: "pull_request_target" },
+    { GITHUB_EVENT_NAME: "issue_comment" },
+  ])
+    assert.equal(pick(t, { ...pulled, ...env }), github, JSON.stringify(env));
+});
+
+test("pick sends a manual run home only as a trial of main", unix, (t) => {
+  const manual = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main" };
+  assert.equal(pick(t, { ...manual, TRIAL: "true", OWN_MAC: "" }), home);
+  assert.equal(pick(t, manual), github);
+  assert.equal(pick(t, { ...manual, TRIAL: "true", GITHUB_REF: "refs/heads/x" }), github);
 });
 
 test("the guard cancels only a stuck job with nothing else left to lose", unix, (t) => {
