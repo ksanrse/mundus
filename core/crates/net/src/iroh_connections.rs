@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use domain::sync_contracts::transport::TransportEvent;
 use domain::sync_contracts::wire::{
-    deserialize_message, message_origin_device_id, serialize_message, LanSyncMessage,
+    deserialize_message, message_origin_device_id, requires_registry_admission, serialize_message,
+    LanSyncMessage,
 };
 use tokio::sync::{broadcast, mpsc, watch, Notify};
 
@@ -70,6 +71,23 @@ fn is_pre_admission_control_message(message: &LanSyncMessage) -> bool {
             | LanSyncMessage::RegistryEventUpdate { .. }
             | LanSyncMessage::SyncPolicy { .. }
     )
+}
+
+/// Whether the reader hands a received frame to the session.
+///
+/// A bound peer's data frame goes through even before this side is data-ready:
+/// the peer became ready first and sent it right behind its registry proof, and
+/// this side turns ready only when the session handles that proof. The session
+/// takes events in order and checks admission itself, so deciding here would
+/// drop a frame that is merely ahead of the session.
+fn forwards_to_session(
+    registry: &DeviceRegistry,
+    endpoint: &str,
+    message: &LanSyncMessage,
+) -> bool {
+    is_pre_admission_control_message(message)
+        || registry.is_data_ready_endpoint(endpoint)
+        || (requires_registry_admission(message) && registry.is_bound_endpoint(endpoint))
 }
 
 fn control_message_is_safe_without_admission(message: &LanSyncMessage, addressed: bool) -> bool {
@@ -306,9 +324,7 @@ pub(super) async fn handle_connection(params: ConnectionParams) {
                             }
                         }
 
-                        if !reader_registry.is_data_ready_endpoint(&reader_transport_key)
-                            && !is_pre_admission_control_message(&msg)
-                        {
+                        if !forwards_to_session(&reader_registry, &reader_transport_key, &msg) {
                             eprintln!(
                                 "[iroh] dropped pre-admission frame {} remote={remote_endpoint_id}",
                                 message_variant_name(&msg)
