@@ -621,9 +621,17 @@ jobs:
   # created the release and its manifest.json, so the Linux publish can merge
   # platforms.linux into it without racing refs/tags/vX. needs:
   # release-linux-server provides the tarball + manifest + receipt handoff.
+  #
+  # publish-mac is needed only for order: both jobs replace manifest.json in the
+  # release, and side by side one of them reads it while the other has it
+  # deleted (HTTP 404, v0.12.3). A failed or skipped publish-mac must not skip
+  # this job, hence the status function and the explicit results.
   publish-linux-server:
-    needs: [plan, release, release-linux-server]
-    if: needs.plan.outputs.release == 'true'
+    needs: [plan, release, release-linux-server, publish-mac]
+    if: >-
+      !cancelled() && needs.plan.outputs.release == 'true'
+      && needs.release.result == 'success'
+      && needs.release-linux-server.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
