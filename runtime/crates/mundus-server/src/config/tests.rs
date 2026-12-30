@@ -277,3 +277,18 @@ fn help_wins_from_any_position() {
         Ok(Command::Help)
     ));
 }
+
+#[test]
+fn menu_and_ui_alias_parse_and_refuse_extra_flags() {
+    for sub in ["menu", "ui"] {
+        match parse(&args(&[sub, "--data-dir", "/tmp/d"])).expect("menu parses") {
+            Command::Menu(target) => {
+                assert_eq!(target.data_dir.to_str(), Some("/tmp/d"));
+                assert!(target.explicit_data_dir);
+            }
+            other => panic!("expected menu for {sub}, got {other:?}"),
+        }
+        assert!(parse(&args(&[sub, "--node", "device-b"])).is_err());
+        assert!(parse(&args(&[sub, "--test-ops"])).is_err());
+    }
+}
