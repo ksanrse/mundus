@@ -44,9 +44,15 @@ pub struct IrohTransport {
             >,
         >,
     >,
-    /// Every spawned task (relay watch, accept/dial loops, per-connection
-    /// pumps) — aborted and joined by `stop()`.
+    /// Every spawned task (relay watch, accept loop, per-connection pumps) —
+    /// aborted and joined by `stop()`.
     pub(super) tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+    /// Additional peer addresses queued before `start()` (multi-peer mesh).
+    pub(super) extra_peer_addrs: Mutex<Vec<EndpointAddr>>,
+    /// Active per-peer dial-loop tasks, keyed by remote `EndpointId`.
+    pub(super) dial_tasks: Arc<Mutex<HashMap<EndpointId, tokio::task::JoinHandle<()>>>>,
+    /// Wakes idle dial-loops whenever an active connection closes.
+    pub(super) connection_closed: Arc<tokio::sync::Notify>,
 }
 
 impl IrohTransport {
@@ -67,7 +73,19 @@ impl IrohTransport {
             )),
             events: Mutex::new(None),
             tasks: Arc::new(Mutex::new(Vec::new())),
+            extra_peer_addrs: Mutex::new(Vec::new()),
+            dial_tasks: Arc::new(Mutex::new(HashMap::new())),
+            connection_closed: Arc::new(tokio::sync::Notify::new()),
         }
+    }
+
+    /// Queue additional peer addresses to dial once `start()` runs.
+    pub fn with_peer_addrs(self, addrs: Vec<EndpointAddr>) -> Self {
+        *self
+            .extra_peer_addrs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = addrs;
+        self
     }
 
     /// Register a spawned task for `stop()`'s abort-and-join sweep. Spawn
@@ -193,6 +211,7 @@ impl IrohTransport {
             .with_task_merge_bootstrap_v2()
             .with_mgmt_v1()
             .with_content_files_v1()
+            .with_mesh_peer_tickets_v1()
             .with_pairing_negotiation_auth();
         let negotiation_hmac =
             auth_secret

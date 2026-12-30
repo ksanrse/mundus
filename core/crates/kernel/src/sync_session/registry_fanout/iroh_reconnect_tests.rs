@@ -160,6 +160,104 @@ async fn a_dropped_connection_comes_back(listener_drops: bool) {
     close(a, b).await;
 }
 
+/// Three nodes: A (Mac) and C (PC) only know B's (Server) ticket. Once both
+/// connect to B, signed mesh peer-ticket gossip teaches A and C each other's
+/// tickets; they connect directly and keep syncing even after B shuts down.
+#[tokio::test]
+async fn mesh_peer_tickets_connect_peers_directly_and_survive_hub_shutdown() {
+    let db_a = ::store::test_support::TestDatabase::create().unwrap();
+    let db_b = ::store::test_support::TestDatabase::create().unwrap();
+    let db_c = ::store::test_support::TestDatabase::create().unwrap();
+    let a = open_peer(db_a.path(), "mac-a").await;
+    let b = open_peer(db_b.path(), "server-b").await;
+    let c = open_peer(db_c.path(), "pc-c").await;
+
+    let ep_a = a.secret.public().to_string();
+    let ep_b = b.secret.public().to_string();
+    let ep_c = c.secret.public().to_string();
+
+    // Only hub-and-spoke pairings exist initially: A <-> B and C <-> B.
+    // Neither A nor C has ever been paired directly with the other.
+    a.storage
+        .enroll_paired_device("mac-a", "server-b", &ep_b)
+        .await
+        .unwrap();
+    b.storage
+        .enroll_paired_device("server-b", "mac-a", &ep_a)
+        .await
+        .unwrap();
+    c.storage
+        .enroll_paired_device("pc-c", "server-b", &ep_b)
+        .await
+        .unwrap();
+    b.storage
+        .enroll_paired_device("server-b", "pc-c", &ep_c)
+        .await
+        .unwrap();
+
+    // Start B (server), then A and C dialing only B.
+    let (session_b, transport_b) = start(&b, "server-b", None).await;
+    let addr_b = transport_b.endpoint_addr().expect("server-b addr");
+    let ticket_b = transport_b.our_ticket().await.expect("server-b ticket");
+    session_b.set_local_ticket(ticket_b).await;
+
+    let (session_a, transport_a) = start(&a, "mac-a", Some(addr_b.clone())).await;
+    let ticket_a = transport_a.our_ticket().await.expect("mac-a ticket");
+    session_a.set_local_ticket(ticket_a).await;
+
+    let (session_c, transport_c) = start(&c, "pc-c", Some(addr_b)).await;
+    let ticket_c = transport_c.our_ticket().await.expect("pc-c ticket");
+    session_c.set_local_ticket(ticket_c).await;
+
+    // Both A and C must connect directly to each other via gossiped tickets.
+    until("A becomes data-ready with C directly", || {
+        transport_a.registry().is_data_ready_endpoint(&ep_c)
+    })
+    .await;
+    until("C becomes data-ready with A directly", || {
+        transport_c.registry().is_data_ready_endpoint(&ep_a)
+    })
+    .await;
+
+    // Shut down Server B completely — A and C must remain connected directly.
+    session_b.stop().await;
+
+    until("A sees B disconnected", || {
+        !transport_a.registry().is_data_ready_endpoint(&ep_b)
+    })
+    .await;
+    until("C sees B disconnected", || {
+        !transport_c.registry().is_data_ready_endpoint(&ep_b)
+    })
+    .await;
+
+    assert!(
+        transport_a.registry().is_data_ready_endpoint(&ep_c),
+        "A must stay directly connected to C after B shuts down"
+    );
+    assert!(
+        transport_c.registry().is_data_ready_endpoint(&ep_a),
+        "C must stay directly connected to A after B shuts down"
+    );
+
+    // Persisted peer tickets must include the mesh-learned peer so reboot works too.
+    let c_persisted = session_c.load_persisted_peer_tickets().await;
+    assert!(
+        c_persisted.len() >= 2,
+        "C should have persisted both B's and A's tickets, got {}",
+        c_persisted.len()
+    );
+
+    session_a.stop().await;
+    session_c.stop().await;
+    for mut peer in [a, b, c] {
+        peer.owner
+            .shutdown(Instant::now() + Duration::from_secs(5))
+            .await
+            .expect("database actor shutdown");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connection_dropped_by_the_listener_restarts_the_exchange() {
     a_dropped_connection_comes_back(true).await;

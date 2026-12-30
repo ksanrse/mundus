@@ -164,6 +164,10 @@ impl SyncSession {
             }
         }
         self.send_local_version_vector_to_peer(endpoint).await?;
+        if let Some(peer) = self.authenticated_peer_for_transport_key(endpoint).await {
+            self.send_mesh_peer_tickets_to_peer(&peer.device_id, endpoint)
+                .await;
+        }
         self.notify_pairing_changed().await;
         Ok(())
     }
@@ -183,6 +187,7 @@ impl SyncSession {
     }
 
     pub(super) async fn remove_revoked_peer_state(&self, peer_ids: &[String]) {
+        self.remove_mesh_tickets(peer_ids).await;
         for peer_id in peer_ids {
             self.peers.lock().await.remove(peer_id);
             self.transport_keys.lock().await.remove(peer_id);

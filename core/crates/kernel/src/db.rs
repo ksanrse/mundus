@@ -22,8 +22,9 @@ pub(crate) use command::{
     MissingContentFilesQuery, ObjectReadQuery, PolicyBoundFeedDeliveryPageQuery,
     PrepareAmOutboundBatchesQuery, PrepareTaskMergeBatchCommand, ReconcileAmHelloCommand,
     RegistryDeviceEnabledQuery, RegistryPeerAdmissionQuery, RemoteCoreTaskOutcome,
-    RestoreSnapshotCommand, SaveLocalSyncProfileCommand, SystemReadQuery, TaskConflictSetQuery,
-    TypeReadQuery, UsageCompleteThroughQuery, UsageReadQuery, VerifyRegistryHandshakeQuery,
+    RestoreSnapshotCommand, SaveLocalSyncProfileCommand, SignPeerTicketQuery, SystemReadQuery,
+    TaskConflictSetQuery, TypeReadQuery, UsageCompleteThroughQuery, UsageReadQuery,
+    VerifyPeerTicketQuery, VerifyRegistryHandshakeQuery,
 };
 pub use committed_feed::{InboxState, MAX_FEED_DELIVERY_BYTES};
 

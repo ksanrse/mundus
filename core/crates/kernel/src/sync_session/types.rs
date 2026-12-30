@@ -96,6 +96,9 @@ pub struct SyncSession {
     /// Our outbound attempt after «Подключить» — consents the ticketed
     /// endpoint's Hello and reports the outcome to the snapshot.
     pub(super) outgoing_pairing: Mutex<Option<OutgoingPairing>>,
+    /// Our own signed iroh pairing ticket, populated once `our_ticket()` resolves
+    /// and gossiped to mesh-capable peers.
+    pub(super) local_signed_ticket: Mutex<Option<::domain::sync_contracts::wire::SignedPeerTicket>>,
     /// Origin-side correlation map for outgoing management requests and the
     /// target-side idempotency cache for answered ones (see `mgmt.rs`).
     pub(super) mgmt_pending: Mutex<MgmtPendingMap>,

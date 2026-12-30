@@ -39,6 +39,7 @@ impl SyncSession {
             self.notify_pairing_changed().await;
         }
         let was_connected = self.peers.lock().await.remove(device_id).is_some();
+        self.remove_mesh_tickets(&[device_id.to_owned()]).await;
         let transport_result = match self.transport.session() {
             Some(session) => session
                 .disconnect_peer(device_id)

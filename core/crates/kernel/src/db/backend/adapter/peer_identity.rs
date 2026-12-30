@@ -213,4 +213,59 @@ impl PeerIdentityBackend for SqliteStorageBackend {
             .await
             .map_err(|error| error.to_string())
     }
+
+    async fn sign_local_peer_ticket(
+        &self,
+        local_device_id: &str,
+        ticket: &str,
+        issued_at_ms: u64,
+    ) -> Result<::domain::sync_contracts::wire::SignedPeerTicket, String> {
+        self.db
+            .query_with_store(
+                CommandContext::sync_system(CommandClass::SyncLive),
+                crate::db::SignPeerTicketQuery::new(
+                    local_device_id.to_owned(),
+                    ticket.to_owned(),
+                    issued_at_ms,
+                ),
+            )
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    async fn verify_peer_ticket(
+        &self,
+        announcement: &::domain::sync_contracts::wire::SignedPeerTicket,
+    ) -> Result<(), String> {
+        self.db
+            .query_with_store(
+                CommandContext::sync_system(CommandClass::SyncLive),
+                crate::db::VerifyPeerTicketQuery::new(announcement.clone()),
+            )
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    async fn load_peer_tickets(
+        &self,
+    ) -> Result<
+        std::collections::HashMap<String, ::domain::sync_contracts::wire::SignedPeerTicket>,
+        String,
+    > {
+        Ok(
+            load_progress_value(self, ::store::device_registry::PEER_TICKETS_KEY)
+                .await?
+                .unwrap_or_default(),
+        )
+    }
+
+    async fn store_peer_tickets(
+        &self,
+        tickets: &std::collections::HashMap<
+            String,
+            ::domain::sync_contracts::wire::SignedPeerTicket,
+        >,
+    ) -> Result<(), String> {
+        store_progress_value(self, ::store::device_registry::PEER_TICKETS_KEY, tickets).await
+    }
 }

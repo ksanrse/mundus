@@ -19,6 +19,7 @@ mod am_delivery;
 mod content_files;
 pub(crate) use am_delivery::automerge_sync_enabled_from_env;
 mod lifecycle;
+mod mesh_tickets;
 pub(crate) mod mgmt;
 mod registry_exchange;
 mod registry_fanout;

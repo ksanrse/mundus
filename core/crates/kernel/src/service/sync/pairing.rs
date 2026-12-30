@@ -88,6 +88,22 @@ pub(crate) async fn handle_connect_with_pairing_code(
         }
     };
 
+    // When iroh is already running on the requested bind, add the new peer
+    // ticket directly to the live dial pool instead of tearing down existing
+    // peer connections.
+    if runtime.start_params.use_iroh && runtime.start_params.bind == bind {
+        if let Some(relay) = runtime.relay.as_ref() {
+            relay
+                .begin_outgoing_pairing(expected_endpoint.clone())
+                .await;
+            relay.add_peer_ticket(code)?;
+            return Ok(json!({
+                "status": "pending",
+                "endpoint": expected_endpoint,
+            }));
+        }
+    }
+
     let restart_params = build_pairing_restart_params(&runtime, code, bind);
     let restore_params = runtime.start_params.clone();
 

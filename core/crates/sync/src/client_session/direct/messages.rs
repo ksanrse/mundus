@@ -232,7 +232,9 @@ impl DirectClientSession {
             // Management v1 rides the addressed iroh peer session only; the
             // WebSocket client session never negotiates mgmt_v1, so a
             // management frame here is dropped rather than executed.
-            LanSyncMessage::MgmtRequest { .. } | LanSyncMessage::MgmtResponse { .. } => {
+            LanSyncMessage::MgmtRequest { .. }
+            | LanSyncMessage::MgmtResponse { .. }
+            | LanSyncMessage::PeerTickets { .. } => {
                 return DirectClientSessionEffect::Ignore;
             }
         };

@@ -125,4 +125,36 @@ pub trait PeerIdentityBackend: Send + Sync {
         transcript: &crate::device_registry::RegistryHandshakeTranscript,
         proof: &crate::device_registry::RegistryHandshakeProof,
     ) -> Result<(), String>;
+
+    async fn sign_local_peer_ticket(
+        &self,
+        _local_device_id: &str,
+        _ticket: &str,
+        _issued_at_ms: u64,
+    ) -> Result<crate::sync_contracts::wire::SignedPeerTicket, String> {
+        Err("peer ticket signing unsupported".to_string())
+    }
+
+    async fn verify_peer_ticket(
+        &self,
+        _announcement: &crate::sync_contracts::wire::SignedPeerTicket,
+    ) -> Result<(), String> {
+        Err("peer ticket verification unsupported".to_string())
+    }
+
+    async fn load_peer_tickets(
+        &self,
+    ) -> Result<
+        std::collections::HashMap<String, crate::sync_contracts::wire::SignedPeerTicket>,
+        String,
+    > {
+        Ok(std::collections::HashMap::new())
+    }
+
+    async fn store_peer_tickets(
+        &self,
+        _tickets: &std::collections::HashMap<String, crate::sync_contracts::wire::SignedPeerTicket>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
 }

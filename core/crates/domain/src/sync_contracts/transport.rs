@@ -73,4 +73,13 @@ pub trait PeerSessionTransport: SyncTransport {
     ) -> Result<PeerDisconnectOutcome, String> {
         self.disconnect_transport_peer(transport_public_key)
     }
+    /// Add a peer's pairing ticket to the transport's live dial pool without
+    /// restarting the endpoint or disrupting existing connections.
+    fn add_peer_ticket(&self, _ticket: &str) -> Result<(), String> {
+        Ok(())
+    }
+    /// Stop dialing a peer's endpoint and close any active connection to it.
+    fn remove_peer_endpoint(&self, _transport_public_key: &str) -> Result<(), String> {
+        Ok(())
+    }
 }

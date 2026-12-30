@@ -244,21 +244,16 @@ pub(crate) async fn handle_start_sync(
             }
         }
         sync_session.start().await?;
-        // `start()` binds the endpoint, so `our_ticket()` can be computed.
-        // It may wait on relay homing (network, up to its own timeout), so
-        // it runs on a spawned task — the worker must stay free for local
-        // ops while the ticket is pending. The ticket lands in the
-        // `iroh_our_ticket` watch channel on `SyncRuntime`; capture
-        // failures are logged but not fatal (pairing UI degrades to "no
-        // ticket yet" rather than aborting an otherwise-successful start).
-        // `get_sync_snapshot`'s `pairing_available` flips to true once the
-        // channel fills.
+        sync_session.start_persisted_peer_dialers().await;
+        // Resolve `our_ticket()` once bound: offline tests do it inline;
+        // production spawns a tracked task so relay homing never blocks RPCs.
         if ticket_is_offline {
             // Loopback/tests: the ticket is local, fill it before
             // `start_sync` returns so passive reads never observe a
             // transient `null` here.
             match iroh_transport.our_ticket().await {
                 Ok(ticket) => {
+                    sync_session.set_local_ticket(ticket.clone()).await;
                     let _ = iroh_our_ticket_tx.send(Some(ticket));
                 }
                 Err(e) => {
@@ -267,6 +262,7 @@ pub(crate) async fn handle_start_sync(
             }
         } else {
             let ticket_transport = iroh_transport.clone();
+            let ticket_session = sync_session.clone();
             let ticket_tx = iroh_our_ticket_tx;
             // Tracked by the transport, not detached: this task holds the
             // transport, and the transport holds the ark.db connection, so
@@ -274,6 +270,7 @@ pub(crate) async fn handle_start_sync(
             let ticket_task = crate::task_set::spawn(async move {
                 match ticket_transport.our_ticket().await {
                     Ok(ticket) => {
+                        ticket_session.set_local_ticket(ticket.clone()).await;
                         let _ = ticket_tx.send(Some(ticket));
                         emit_event(json!({"event": "pairing_changed"}));
                     }

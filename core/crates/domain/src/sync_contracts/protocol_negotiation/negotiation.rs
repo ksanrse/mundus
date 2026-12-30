@@ -13,15 +13,12 @@ const TASK_MERGE_BOOTSTRAP_V2: &str = "task_merge_bootstrap_v2";
 const AUTOMERGE_SYNC_V1: &str = "automerge_sync_v1";
 const MGMT_V1: &str = "mgmt_v1";
 const CONTENT_FILES_V1: &str = "content_files_v1";
+const MESH_PEER_TICKETS_V1: &str = "mesh_peer_tickets_v1";
 /// Handshake signal (not a `ProtocolCapability`): the sender authenticates
-/// capability negotiation with pairing-derived transport trust — the iroh
-/// connection key matched against the device-id binding persisted at pairing
-/// — instead of a shared secret. Advertised only on addressed peer-session
-/// Hellos. A receiver treats the negotiation as pairing-authenticated only
-/// when the peer's offer carries this signal too, so both sides always
-/// compute the same authenticated flag and never disagree about the
-/// negotiated capability set (a build without the signal negotiates exactly
-/// like before). Never selected: `ProtocolCapability::parse` rejects it.
+/// capability negotiation with pairing-derived transport trust instead of a
+/// shared secret. Advertised only on addressed peer-session Hellos; a receiver
+/// treats the negotiation as pairing-authenticated only when both sides carry
+/// this signal. Never selected: `ProtocolCapability::parse` rejects it.
 pub const PAIRING_NEGOTIATION_AUTH_V1: &str = "pairing_negotiation_auth_v1";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -34,6 +31,7 @@ pub enum ProtocolCapability {
     AutomergeSyncV1,
     MgmtV1,
     ContentFilesV1,
+    MeshPeerTicketsV1,
 }
 
 impl ProtocolCapability {
@@ -47,6 +45,7 @@ impl ProtocolCapability {
             Self::AutomergeSyncV1 => AUTOMERGE_SYNC_V1,
             Self::MgmtV1 => MGMT_V1,
             Self::ContentFilesV1 => CONTENT_FILES_V1,
+            Self::MeshPeerTicketsV1 => MESH_PEER_TICKETS_V1,
         }
     }
 
@@ -60,6 +59,7 @@ impl ProtocolCapability {
             AUTOMERGE_SYNC_V1 => Some(Self::AutomergeSyncV1),
             MGMT_V1 => Some(Self::MgmtV1),
             CONTENT_FILES_V1 => Some(Self::ContentFilesV1),
+            MESH_PEER_TICKETS_V1 => Some(Self::MeshPeerTicketsV1),
             _ => None,
         }
     }
@@ -88,39 +88,42 @@ impl ProtocolOffer {
     pub fn current_with_registry_history(include_capabilities: bool) -> Self {
         let mut offer = Self::current(include_capabilities);
         if include_capabilities {
-            offer
-                .supported_capabilities
-                .insert(REGISTRY_HISTORY_V1.to_owned());
-            offer
-                .supported_capabilities
-                .insert(SELECTIVE_SYNC_POLICY_V1.to_owned());
-            offer
-                .supported_capabilities
-                .insert(POLICY_BOUND_DELIVERY_V1.to_owned());
+            offer.supported_capabilities.extend(
+                [
+                    REGISTRY_HISTORY_V1,
+                    SELECTIVE_SYNC_POLICY_V1,
+                    POLICY_BOUND_DELIVERY_V1,
+                ]
+                .into_iter()
+                .map(str::to_owned),
+            );
         }
         offer
     }
 
-    /// Opts into the task merge wire protocol. Keep this explicit until every
-    /// local task mutation and snapshot delivery path is merge-safe.
-    pub fn with_task_merge_bootstrap_v2(mut self) -> Self {
-        self.supported_capabilities
-            .insert(TASK_MERGE_BOOTSTRAP_V2.to_owned());
+    fn with_cap(mut self, id: &str) -> Self {
+        self.supported_capabilities.insert(id.to_owned());
         self
     }
 
-    pub fn with_content_files_v1(mut self) -> Self {
-        self.supported_capabilities
-            .insert(CONTENT_FILES_V1.to_owned());
-        self
+    /// Opts into the task merge wire protocol. Keep this explicit until every
+    /// local task mutation and snapshot delivery path is merge-safe.
+    pub fn with_task_merge_bootstrap_v2(self) -> Self {
+        self.with_cap(TASK_MERGE_BOOTSTRAP_V2)
+    }
+
+    pub fn with_content_files_v1(self) -> Self {
+        self.with_cap(CONTENT_FILES_V1)
+    }
+
+    pub fn with_mesh_peer_tickets_v1(self) -> Self {
+        self.with_cap(MESH_PEER_TICKETS_V1)
     }
 
     /// Opts into the Automerge CRDT sync wire protocol (`am_hello` /
     /// `am_changes` / `am_ack`). Gated by `capabilities_authenticated`.
-    pub fn with_automerge_sync_v1(mut self) -> Self {
-        self.supported_capabilities
-            .insert(AUTOMERGE_SYNC_V1.to_owned());
-        self
+    pub fn with_automerge_sync_v1(self) -> Self {
+        self.with_cap(AUTOMERGE_SYNC_V1)
     }
 
     /// Opts into the P2P node-management wire protocol (`mgmt_request` /
@@ -384,7 +387,9 @@ pub fn negotiate_protocol(
         .filter(|capability| {
             matches!(
                 capability,
-                ProtocolCapability::RegistryHistoryV1 | ProtocolCapability::ContentFilesV1
+                ProtocolCapability::RegistryHistoryV1
+                    | ProtocolCapability::ContentFilesV1
+                    | ProtocolCapability::MeshPeerTicketsV1
             ) || capabilities_authenticated
         })
         .collect::<BTreeSet<_>>();

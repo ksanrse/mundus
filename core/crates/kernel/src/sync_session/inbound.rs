@@ -350,6 +350,13 @@ impl SyncSession {
                 }
             }
 
+            LanSyncMessage::PeerTickets { announcements } => {
+                if let Some(ep) = transport_public_key.as_deref() {
+                    self.handle_peer_tickets(&from_device_id, ep, announcements)
+                        .await;
+                }
+            }
+
             LanSyncMessage::VersionVector {
                 vector: remote_vector,
                 origin_device_id,
@@ -468,30 +475,20 @@ impl SyncSession {
         error: ProtocolNegotiationError,
         offered_protocol_versions: &[u32],
     ) {
+        let offered = if offered_protocol_versions.len() <= MAX_PROTOCOL_OFFER_VERSIONS {
+            offered_protocol_versions.to_vec()
+        } else {
+            Vec::new()
+        };
         let message = LanSyncMessage::ProtocolRejected {
             origin_device_id: self.config.device_id.clone(),
             target_device_id: target_device_id.to_owned(),
             reason: error.code().to_owned(),
             supported_protocol_versions: SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
-            offered_protocol_versions: if offered_protocol_versions.len()
-                <= MAX_PROTOCOL_OFFER_VERSIONS
-            {
-                offered_protocol_versions.to_vec()
-            } else {
-                Vec::new()
-            },
+            offered_protocol_versions: offered,
         };
         if let Err(send_error) = self.transport.send(message) {
             eprintln!("{TAG} failed to send protocol refusal: {send_error}");
         }
-    }
-
-    pub(super) async fn is_authenticated_peer(&self, device_id: &str) -> bool {
-        self.peers
-            .lock()
-            .await
-            .get(device_id)
-            .map(|peer| peer.authenticated)
-            .unwrap_or(false)
     }
 }

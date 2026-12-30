@@ -79,6 +79,7 @@ impl SyncSession {
             pending_responder_hellos: Mutex::new(HashMap::new()),
             declined_pairing: Mutex::new(HashMap::new()),
             outgoing_pairing: Mutex::new(None),
+            local_signed_ticket: Mutex::new(None),
             mgmt_pending: Mutex::new(MgmtPendingMap::default()),
             mgmt_cache: Mutex::new(MgmtResponseCache::default()),
             mgmt_executor: Mutex::new(None),
