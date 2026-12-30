@@ -151,5 +151,9 @@ async fn opening_the_service_removes_leftover_temporary_files() {
         .await
         .expect("service opens");
     assert!(!leftover.exists());
-    drop(service);
+    // The directory can be removed on Windows only after the database is closed.
+    service
+        .shutdown(Instant::now() + Duration::from_secs(5))
+        .await
+        .expect("service shuts down");
 }
