@@ -46,6 +46,7 @@ function job(t, env, { repos = "o/r\n", hook = join(here, "job-gate.sh") } = {})
       HOME: home,
       OWN_RUNNER_CONFIG: root,
       OWN_RUNNER_FLUSH: "0",
+      OWN_RUNNER_MIN_FREE_KB: "0",
       GITHUB_REPOSITORY: "o/r",
       GITHUB_EVENT_NAME: "push",
       GITHUB_REF: "refs/heads/main",
@@ -67,6 +68,53 @@ const refused = { signal: "SIGKILL", ran: false, cleaned: false };
 test("a job of main is let through into a clean workspace", unix, (t) => {
   for (const event of ["push", "schedule", "workflow_dispatch"])
     assert.deepEqual(job(t, { GITHUB_EVENT_NAME: event }), accepted, event);
+});
+
+test("a pull request passes only when the owner opened it from this repository", unix, (t) => {
+  const pull = (change = () => {}, env = {}) => {
+    const event = {
+      repository: { full_name: "o/r" },
+      sender: { login: "o" },
+      pull_request: {
+        number: 7,
+        user: { login: "o" },
+        base: { ref: "main" },
+        head: { repo: { full_name: "o/r" } },
+      },
+    };
+    change(event);
+    const path = join(scratch(t), "event.json");
+    writeFileSync(path, JSON.stringify(event));
+    return job(t, {
+      GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_EVENT_PATH: path,
+      GITHUB_REF: "refs/pull/7/merge",
+      GITHUB_WORKFLOW_REF: "o/r/.github/workflows/ci.yml@refs/pull/7/merge",
+      ...env,
+    });
+  };
+  assert.deepEqual(pull(), accepted);
+  for (const change of [
+    (e) => (e.pull_request.head.repo.full_name = "fork/r"),
+    (e) => (e.pull_request.head.repo = null),
+    (e) => (e.pull_request.user.login = "dependabot[bot]"),
+    (e) => (e.sender.login = "stranger"),
+    (e) => (e.pull_request.base.ref = "other"),
+    (e) => (e.pull_request.number = 8),
+    (e) => (e.repository.full_name = "x/r"),
+    (e) => delete e.pull_request,
+  ])
+    assert.deepEqual(pull(change), refused, String(change));
+  assert.deepEqual(pull(undefined, { GITHUB_EVENT_PATH: "/nonexistent" }), refused);
+  assert.deepEqual(pull(undefined, { GITHUB_EVENT_NAME: "pull_request_target" }), refused);
+  assert.deepEqual(
+    pull(undefined, { GITHUB_WORKFLOW_REF: "o/r/.github/workflows/ci.yml@refs/heads/x" }),
+    refused,
+  );
+});
+
+test("a nearly full disk refuses the job", unix, (t) => {
+  assert.deepEqual(job(t, { OWN_RUNNER_MIN_FREE_KB: "99999999999999" }), refused);
 });
 
 test("anything else kills the worker before an always() step can run", unix, (t) => {

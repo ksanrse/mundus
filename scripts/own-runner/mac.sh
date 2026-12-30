@@ -96,7 +96,7 @@ verify() {
     echo "note: no Engine is running; repeat 'verify' while Mundus is open"
   else
     for port in $(lsof -nP -a -p "$pids" -iTCP -sTCP:LISTEN -Fn | sed -n 's/^n.*:\([0-9]*\)$/\1/p'); do
-      code=$(as_runner /usr/bin/curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/v1/rpc" -d '{}' || true)
+      code=$(as_runner /usr/bin/curl -s -m 1 -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/v1/rpc" -d '{}' || true)
       case "$code" in
         2*)
           echo "FAIL: Engine port $port answered $code without a token" >&2
@@ -141,7 +141,11 @@ add() { # repo
   local repo=$1 dir token archive
   check_repo "$repo"
   dir="$home/runners/$(slug "$repo")"
-  [ -f "$dir/.runner" ] && die "$repo is already set up"
+  if [ -f "$dir/.runner" ]; then
+    echo "ok: $repo is already registered"
+    start_repo "$repo"
+    return
+  fi
   archive="actions-runner-osx-arm64-$version.tar.gz"
   as_runner /bin/mkdir -p "$dir"
   as_runner /usr/bin/curl -fsSL -o "$dir/$archive" "https://github.com/actions/runner/releases/download/v$version/$archive"
@@ -149,8 +153,16 @@ add() { # repo
   run /bin/sh -c "grep -qxF '$repo' '$config/repos' 2>/dev/null || echo '$repo' >>'$config/repos'"
   token=$(gh_token "$repo" registration)
   as_runner /bin/bash -c "cd '$dir' && ./config.sh --unattended --replace --url 'https://github.com/$repo' --token '$token' --name mac-$(hostname -s) --labels $label"
-  plist "$repo"
-  run launchctl bootstrap system "$daemons/own-runner.$(slug "$repo").plist"
+  start_repo "$repo"
+}
+
+start_repo() { # repo
+  local name
+  name="own-runner.$(slug "$1")"
+  plist "$1"
+  run launchctl enable "system/$name"
+  [ -z "$dry" ] && launchctl print "system/$name" >/dev/null 2>&1 && return
+  run launchctl bootstrap system "$daemons/$name.plist"
 }
 
 each_plist() {
@@ -183,6 +195,7 @@ install() {
     sudo -u "$owner" -H /opt/homebrew/bin/gh auth status >/dev/null 2>&1 || die "gh is not logged in for $owner"
   fi
   create_user
+  run dscacheutil -flushcache
   run mkdir -p "$home" "$config"
   run chown -R "$user:$user" "$home"
   run chmod 700 "$home"
@@ -196,7 +209,8 @@ install() {
     die "$user cannot run the Metal compiler; no runner was started"
   as_runner /bin/bash -c "curl -fsSL https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init -o /tmp/rustup-init.$$ && chmod +x /tmp/rustup-init.$$ && /tmp/rustup-init.$$ -y --no-modify-path --profile minimal --default-toolchain stable && rm /tmp/rustup-init.$$"
   for repo; do add "$repo"; done
-  echo "installed; jobs stay on GitHub until the repository has the OWN_RUNNER_PROBE secret"
+  echo "installed; jobs stay on GitHub until the repository variable OWN_MAC is on"
+  [ -n "$dry" ] || each_plist status_one
 }
 
 uninstall() {

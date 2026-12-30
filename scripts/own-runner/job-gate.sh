@@ -1,7 +1,8 @@
 #!/bin/bash -p
 # ACTIONS_RUNNER_HOOK_JOB_STARTED on an own machine. The installer copies it to a
 # root-owned folder, so no job can edit it, and workflow `env:` never reaches a
-# runner hook. It lets through only jobs of an allowed repository running main.
+# runner hook. It lets through only jobs of an allowed repository running main,
+# and pull requests the owner opened from a branch of that repository.
 #
 # A hook that merely fails is not enough: later steps with `if: always()` would
 # still run. A refusal therefore kills the runner's worker process, and so does
@@ -44,15 +45,33 @@ refuse() {
 }
 
 /usr/bin/grep -qxF -- "${GITHUB_REPOSITORY:-}" "$config/repos" || refuse "repository is not allowed"
+ref="${GITHUB_REF:-}"
 case "${GITHUB_EVENT_NAME:-}" in
-  push | schedule | workflow_dispatch) ;;
-  *) refuse "event is not push, schedule or workflow_dispatch" ;;
+  push | schedule | workflow_dispatch)
+    [ "$ref" = refs/heads/main ] || refuse "ref is not main"
+    ;;
+  pull_request)
+    # Only the owner's own branch in this very repository: not a fork, not a
+    # bot, not someone else's pull request that the owner touched.
+    [[ "$ref" =~ ^refs/pull/[0-9]+/merge$ ]] || refuse "ref is not a pull request merge"
+    /usr/bin/jq -e --arg repo "$GITHUB_REPOSITORY" --arg ref "$ref" '
+      ($repo | split("/")[0]) as $owner
+      | .repository.full_name == $repo
+        and .pull_request.head.repo.full_name == $repo
+        and .pull_request.base.ref == "main"
+        and .pull_request.user.login == $owner
+        and .sender.login == $owner
+        and "refs/pull/\(.pull_request.number)/merge" == $ref
+    ' "${GITHUB_EVENT_PATH:-/nonexistent}" >/dev/null 2>&1 || refuse "not the owner's own pull request"
+    ;;
+  *) refuse "event is not allowed" ;;
 esac
-[ "${GITHUB_REF:-}" = refs/heads/main ] || refuse "ref is not main"
 case "${GITHUB_WORKFLOW_REF:-}" in
-  "$GITHUB_REPOSITORY"/.github/workflows/*@refs/heads/main) ;;
-  *) refuse "workflow file is not the one on main" ;;
+  "$GITHUB_REPOSITORY"/.github/workflows/*@"$ref") ;;
+  *) refuse "workflow file is not from the same ref" ;;
 esac
+free_kb=$(/bin/df -k "$HOME" | /usr/bin/awk 'NR==2 {print $4}')
+[ "${free_kb:-0}" -ge "${OWN_RUNNER_MIN_FREE_KB:-15728640}" ] || refuse "less than 15 GB free"
 
 # One job at a time on the machine, across the runners of every repository. The
 # lock belongs to the worker process and is stale once that process is gone.
