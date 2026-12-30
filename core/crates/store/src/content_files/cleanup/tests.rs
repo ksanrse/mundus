@@ -1,8 +1,6 @@
 // Test assertions: a failed setup step should fail the test.
 #![allow(clippy::unwrap_used)]
 
-use std::fs;
-
 use rusqlite::Connection;
 
 use super::*;
@@ -272,6 +270,7 @@ fn a_database_read_error_removes_nothing() {
 #[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_removed_now_is_removed_by_a_later_pass() {
+    use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
     let mut at = Fixture::new();
