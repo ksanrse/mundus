@@ -124,6 +124,14 @@ CREATE TABLE IF NOT EXISTS object_links (
     UNIQUE(source_object_id, target_object_id, link_type)
 );
 
+-- Content files nothing refers to, and how long this has been watched.
+CREATE TABLE IF NOT EXISTS content_file_unneeded (
+    sha256 TEXT PRIMARY KEY,
+    waited_ms INTEGER NOT NULL,
+    seen_ms INTEGER NOT NULL,
+    write_mark INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sync_kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

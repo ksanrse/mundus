@@ -79,6 +79,7 @@ impl AuthenticatedEntityBackend for BackfillBarrier {
 
 #[async_trait::async_trait]
 impl ::domain::sync_storage::AutomergeDeliveryPort for BackfillBarrier {}
+impl ::domain::sync_storage::SyncContentFilePort for BackfillBarrier {}
 
 #[async_trait::async_trait]
 impl ::domain::sync_storage::PeerSyncPolicyPort for BackfillBarrier {

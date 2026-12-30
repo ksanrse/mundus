@@ -6,14 +6,6 @@ use super::*;
 /// consumes it through `connect_with_pairing_code`; B's RPC answers
 /// `pending` immediately, A's snapshot lists an incoming request, and only
 /// `accept_pairing` turns it into a trusted peer.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 async fn init_device(state: &Arc<ServiceState>, dir: &crate::test_support::TestTempDir) {
     initialize_test_database(
         state,
@@ -28,7 +20,7 @@ fn iroh_params(device_id: &str, name: &str, ticket: Option<String>) -> StartSync
         space_id: "pair-space".to_string(),
         device_id: device_id.to_string(),
         device_name: Some(name.to_string()),
-        port: Some(free_port()),
+        port: Some(0),
         seed_addresses: None,
         relay_url: None,
         relay_api_key: None,
@@ -390,6 +382,7 @@ async fn cancel_pairing_clears_responder_prompt() {
 
 mod accept_pairing;
 mod connectors_run;
+mod content_files;
 mod failure_cases;
 mod mgmt_pause_resume;
 mod recovery_tests;

@@ -1,5 +1,6 @@
 pub mod canonical_migrations;
 pub mod committed_feed;
+pub mod content_files;
 pub mod crdt_docs;
 pub mod data_platform;
 pub mod data_volume;
@@ -55,6 +56,8 @@ mod core_storage_tests;
 mod data_platform_tests;
 #[cfg(test)]
 mod ingress_compat_tests;
+#[cfg(test)]
+mod live_data_tests;
 #[cfg(test)]
 mod load_all_json_tests;
 #[cfg(test)]

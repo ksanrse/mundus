@@ -360,6 +360,8 @@ pub(crate) enum Request {
     DbBackupRestore { backup_id: String },
     #[serde(rename = "storage.breakdown")]
     StorageBreakdown,
+    #[serde(rename = "files.cleanup")]
+    CleanupContentFiles,
     /// один батч компакции `usage_sync_log` (правило — в
     /// Компактор usage-журнала находится в
     /// `::store::usage_sync_log`). Engine maintenance loop вызывает его

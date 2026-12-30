@@ -185,7 +185,8 @@ just check-manager             # Manager fmt + Clippy + tests
 ```
 
 The hooks install with `just hooks` (`hk`, configured in `hk.pkl`).
-Pre-commit runs only the fast checks; pre-push runs the full gate. Passing
+Pre-commit runs only the fast checks; pre-push runs what the pushed commits
+affect. Passing
 runs are cached by tree hash, so a push right after `just check` skips what
 already ran. Do not bypass the hooks with `--no-verify`.
 
@@ -212,6 +213,11 @@ checks that read them. An edit to a gate definition — `justfile`, `hk.pkl`,
 `.oxfmtrc.json`, a workflow — selects the full check, as do shared, lockfile,
 build, hook, and unknown changes.
 Read the planner's `reasons` field to learn why it chose a full run.
+
+Rust tests cover only the changed crates and their reverse dependencies
+(nextest `rdeps`, `scripts/check-plan-rust.mjs`), both in a pre-push and on a
+pull request. A push to `main`, a manual CI run, and any change that selects the
+full check test the whole workspace.
 
 Pre-commit runs only checks that finish in seconds. It defers Clippy, Rust
 tests, runtime staging, and the Manager gate. A change that selects the full

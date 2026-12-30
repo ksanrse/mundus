@@ -26,6 +26,11 @@ impl TestStorage {
         Arc::clone(&self.backend)
     }
 
+    pub(super) fn files(&self) -> ::store::content_files::ContentFiles {
+        ::store::content_files::ContentFiles::beside_database(self._database.path())
+            .expect("file store")
+    }
+
     pub(super) async fn shutdown(&self) {
         self.backend
             .shutdown_for_test(std::time::Instant::now() + std::time::Duration::from_secs(5))

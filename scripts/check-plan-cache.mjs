@@ -5,6 +5,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -31,7 +33,14 @@ export function diskTree(cwd = process.cwd()) {
   const temp = mkdtempSync(path.join(os.tmpdir(), "cortex-check-tree-"));
   try {
     const tempIndex = path.join(temp, "index");
-    if (existsSync(index)) copyFileSync(index, tempIndex);
+    if (existsSync(index)) {
+      copyFileSync(index, tempIndex);
+      // git rehashes a file written in the same second as the index only if the
+      // index is not newer than it; a fresh mtime on the copy would hide a
+      // same-size edit. Rounding down only makes git look more.
+      const { atime, mtimeMs } = statSync(index);
+      utimesSync(tempIndex, atime, Math.floor(mtimeMs / 1000));
+    }
     const env = { GIT_INDEX_FILE: tempIndex };
     if (git(cwd, ["add", "--all", "--", "."], env) === null) return null;
     return git(cwd, ["write-tree"], env);

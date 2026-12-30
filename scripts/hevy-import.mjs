@@ -17,6 +17,7 @@ import {
   readEngineLock,
   resolveDataDir,
 } from "../connectors/lib/engine-rpc.mjs";
+import { assertNotLive } from "../connectors/lib/data-guard.mjs";
 import { buildWorkoutDrafts, readSetRows } from "../connectors/hevy/workout.mjs";
 
 const USAGE = `Usage: node scripts/hevy-import.mjs (--csv <file> | --live) [options]
@@ -108,7 +109,7 @@ function parseArgs(argv) {
 async function liveApiKey(options) {
   if (process.env.HEVY_API_KEY) return process.env.HEVY_API_KEY;
   try {
-    const dataDir = resolveDataDir(options.dataDir);
+    const dataDir = assertNotLive(options.dataDir ?? resolveDataDir());
     const body = JSON.parse(await readFile(path.join(dataDir, "connectors", "hevy.json"), "utf8"));
     if (typeof body.key === "string" && body.key.trim() !== "") return body.key.trim();
   } catch {

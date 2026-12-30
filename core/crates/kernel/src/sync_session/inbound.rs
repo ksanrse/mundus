@@ -400,6 +400,9 @@ impl SyncSession {
             @ (LanSyncMessage::MgmtRequest { .. } | LanSyncMessage::MgmtResponse { .. }) => {
                 mgmt::handle_message(self, &from_device_id, message).await;
             }
+            LanSyncMessage::ContentFile { frame } => {
+                self.handle_content_file(&from_device_id, frame).await;
+            }
             LanSyncMessage::LiveChange { entity, .. } => {
                 if !self.is_authenticated_peer(&from_device_id).await {
                     return;

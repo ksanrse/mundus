@@ -1,5 +1,6 @@
 use super::handlers::handle_request;
 use super::*;
+use kernel::content_files::ContentFiles;
 
 #[derive(Clone)]
 pub struct EngineApiShutdownHandle {
@@ -34,6 +35,7 @@ pub struct EngineApiServer {
     protocol_usage: Arc<ProtocolUsageStore>,
     correlation_id: Arc<String>,
     user_data: Arc<crate::user_data::UserDataRoots>,
+    content_files: ContentFiles,
     cleanup_interval: Duration,
     pub(super) operations: HttpOperationRegistry,
     connections: Arc<HttpConnectionLifecycle>,
@@ -47,6 +49,7 @@ impl EngineApiServer {
         protocol_usage: Arc<ProtocolUsageStore>,
         correlation_id: String,
         dispatcher: Arc<crate::engine_dispatch::EngineDispatcher>,
+        content_files: ContentFiles,
     ) -> Result<Self, EngineApiError> {
         Self::bind_with_limits(
             auth_token,
@@ -54,7 +57,7 @@ impl EngineApiServer {
             protocol_usage,
             correlation_id,
             dispatcher,
-            Duration::from_secs(1),
+            content_files,
             REQUEST_TIMEOUT,
         )
         .await
@@ -92,7 +95,7 @@ impl EngineApiServer {
             Arc::new(ProtocolUsageStore::open(dir.path()).expect("usage")),
             "00000000-0000-4000-8000-000000000001".into(),
             dispatcher,
-            Duration::from_secs(1),
+            ContentFiles::beside_database(dir.path().join("ark.db")).expect("file store"),
             request_timeout,
         )
         .await?;
@@ -106,7 +109,7 @@ impl EngineApiServer {
         protocol_usage: Arc<ProtocolUsageStore>,
         correlation_id: String,
         dispatcher: Arc<crate::engine_dispatch::EngineDispatcher>,
-        cleanup_interval: Duration,
+        content_files: ContentFiles,
         request_timeout: Duration,
     ) -> Result<Self, EngineApiError> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -118,7 +121,8 @@ impl EngineApiServer {
             protocol_usage,
             correlation_id: Arc::new(correlation_id),
             user_data: Arc::new(crate::user_data::UserDataRoots::new()),
-            cleanup_interval,
+            content_files,
+            cleanup_interval: Duration::from_secs(1),
             operations: HttpOperationRegistry::default(),
             connections: Arc::new(HttpConnectionLifecycle::default()),
             request_timeout,
@@ -175,6 +179,7 @@ impl EngineApiServer {
             let request_timeout = self.request_timeout;
             let operations = self.operations.clone();
             let user_data = self.user_data.clone();
+            let content_files = self.content_files.clone();
             let http_port = self.port();
             let connections = self.connections.clone();
             let permit = match connections.capacity.clone().try_acquire_owned() {
@@ -222,6 +227,7 @@ impl EngineApiServer {
                         request_timeout,
                         operations.clone(),
                         user_data.clone(),
+                        content_files.clone(),
                         http_port,
                     )
                 });

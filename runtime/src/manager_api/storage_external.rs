@@ -66,6 +66,10 @@ pub(super) fn add_external_storage(value: &mut Value, data_dir: &Path, package_r
             }
         }
     }
+    // Everything below belongs to the installed product.
+    if !data_guard::OFFICIAL_BUILD {
+        return;
+    }
     if let Ok(config) = crate::data_dir::mundus_config_dir() {
         if let Some(parent) = config.parent() {
             add_root(

@@ -21,6 +21,28 @@ identity across concurrent callers and restarts.
 Wire messages are `snake_case` JSON. Do not weaken self-peer rejection or
 routable-address filtering (`sync_server_peers.rs`, `net.rs`).
 
+## Content files
+
+Objects carry only a reference to a large file, `mundus://image/<sha256>`; the
+bytes live in `<data>/files/<first 2 characters>/<sha256>`.
+
+- `PUT /v1/files` takes the raw bytes (up to 64 MiB) and answers
+  `{"ok":true,"data":{"sha256":"…","sizeBytes":n}}`. `GET /v1/files/<sha256>`
+  returns them. Both require the Engine token.
+- A peer that announces `content_files_v1` fetches the files referenced by the
+  objects its sync policy allows. When one arrives, clients get the event
+  `{"event":"content_file_available","sha256":"<64 hex>"}`.
+- Only the addressed peer session carries files. The old cloud relay without
+  iroh does not transfer images.
+- A daily pass (`files.cleanup`, not at startup) removes a file once nothing but
+  its `core.image` description has referred to it for 30 days. Objects in the
+  trash and values a merge conflict can still bring back count as references.
+  Uploading the same bytes again starts the 30 days over. A pass counts at most
+  one day, so a jumping clock removes nothing early, and a host that is often
+  off keeps files longer. A database read error removes nothing. The
+  `core.image` description stays.
+- `backups/` snapshots hold the database only, not `files/`.
+
 ## Versioning
 
 - **HLC** (`hlc.rs`): hybrid logical clocks stamp mutations and order

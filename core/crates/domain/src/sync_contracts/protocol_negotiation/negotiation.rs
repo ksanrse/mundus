@@ -12,6 +12,7 @@ const POLICY_BOUND_DELIVERY_V1: &str = "policy_bound_delivery_v1";
 const TASK_MERGE_BOOTSTRAP_V2: &str = "task_merge_bootstrap_v2";
 const AUTOMERGE_SYNC_V1: &str = "automerge_sync_v1";
 const MGMT_V1: &str = "mgmt_v1";
+const CONTENT_FILES_V1: &str = "content_files_v1";
 /// Handshake signal (not a `ProtocolCapability`): the sender authenticates
 /// capability negotiation with pairing-derived transport trust — the iroh
 /// connection key matched against the device-id binding persisted at pairing
@@ -32,6 +33,7 @@ pub enum ProtocolCapability {
     TaskMergeBootstrapV2,
     AutomergeSyncV1,
     MgmtV1,
+    ContentFilesV1,
 }
 
 impl ProtocolCapability {
@@ -44,6 +46,7 @@ impl ProtocolCapability {
             Self::TaskMergeBootstrapV2 => TASK_MERGE_BOOTSTRAP_V2,
             Self::AutomergeSyncV1 => AUTOMERGE_SYNC_V1,
             Self::MgmtV1 => MGMT_V1,
+            Self::ContentFilesV1 => CONTENT_FILES_V1,
         }
     }
 
@@ -56,6 +59,7 @@ impl ProtocolCapability {
             TASK_MERGE_BOOTSTRAP_V2 => Some(Self::TaskMergeBootstrapV2),
             AUTOMERGE_SYNC_V1 => Some(Self::AutomergeSyncV1),
             MGMT_V1 => Some(Self::MgmtV1),
+            CONTENT_FILES_V1 => Some(Self::ContentFilesV1),
             _ => None,
         }
     }
@@ -102,6 +106,12 @@ impl ProtocolOffer {
     pub fn with_task_merge_bootstrap_v2(mut self) -> Self {
         self.supported_capabilities
             .insert(TASK_MERGE_BOOTSTRAP_V2.to_owned());
+        self
+    }
+
+    pub fn with_content_files_v1(mut self) -> Self {
+        self.supported_capabilities
+            .insert(CONTENT_FILES_V1.to_owned());
         self
     }
 
@@ -366,13 +376,16 @@ pub fn negotiate_protocol(
     let common = local
         .supported_capabilities
         .intersection(&remote.supported_capabilities);
-    // Registry support only selects the wire flow; data still stays closed
-    // until signed history is verified. The durable receipt capability
+    // Registry and content file support only select a wire flow; data still
+    // stays closed until signed history is verified. The durable receipt capability
     // changes persistence guarantees and remains HMAC-authenticated.
     let mut capabilities = common
         .filter_map(|id| ProtocolCapability::parse(id))
         .filter(|capability| {
-            *capability == ProtocolCapability::RegistryHistoryV1 || capabilities_authenticated
+            matches!(
+                capability,
+                ProtocolCapability::RegistryHistoryV1 | ProtocolCapability::ContentFilesV1
+            ) || capabilities_authenticated
         })
         .collect::<BTreeSet<_>>();
     if !capabilities_authenticated {

@@ -317,6 +317,8 @@ impl domain::sync_contracts::transport::PeerSessionTransport for IrohTransport {
                 // mgmt_v1.
                 | LanSyncMessage::MgmtRequest { .. }
                 | LanSyncMessage::MgmtResponse { .. }
+                // One device asked for the file: never a broadcast.
+                | LanSyncMessage::ContentFile { .. }
         ) {
             return Err("iroh send_to only supports addressed messages".into());
         }

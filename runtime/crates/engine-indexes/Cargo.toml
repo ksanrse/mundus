@@ -14,6 +14,7 @@ default = []
 
 [dependencies]
 engine-base = { path = "../engine-base" }
+data-guard = { path = "../../../core/crates/data-guard", features = ["sqlite"] }
 # File Index: user-mode traversal with .gitignore support + user globs.
 ignore = "0.4"
 globset = "0.4"

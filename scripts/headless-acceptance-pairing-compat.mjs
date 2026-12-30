@@ -18,9 +18,11 @@
 //      MUNDUS_SERVER_BASE_BIN=.../mundus-server-base.exe \
 //      MUNDUS_LOCK_PERMISSIONS_DISABLED=1 node scripts/headless-acceptance-pairing-compat.mjs
 import assert from "node:assert/strict";
+
+import { assertUnofficialBinary, readServerLock } from "../connectors/lib/data-guard.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -34,6 +36,8 @@ const baseBinary = resolve(
 );
 assert.ok(existsSync(binary), `mundus-server binary not found: ${binary}`);
 assert.ok(existsSync(baseBinary), `base mundus-server binary not found: ${baseBinary}`);
+assertUnofficialBinary(binary);
+assertUnofficialBinary(baseBinary);
 const endpoints = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -127,7 +131,7 @@ class Endpoint {
     );
     await waitFor(async () => {
       try {
-        this.lock = JSON.parse(await readFile(join(this.dir, "mundus-server.lock.json"), "utf8"));
+        this.lock = readServerLock(this.dir);
         return true;
       } catch {
         return false;
@@ -138,8 +142,7 @@ class Endpoint {
     assert.equal(health.body.data.device_id, this.deviceId);
   }
   async request(path, { method, body, token, timeoutMs } = {}) {
-    const lock =
-      this.lock ?? JSON.parse(await readFile(join(this.dir, "mundus-server.lock.json"), "utf8"));
+    const lock = this.lock ?? readServerLock(this.dir);
     this.lock = lock;
     const response = await fetch(`http://127.0.0.1:${lock.http_port}${path}`, {
       method: method ?? (body === undefined ? "GET" : "POST"),

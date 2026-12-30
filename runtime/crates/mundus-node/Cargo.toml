@@ -20,6 +20,7 @@ domain = { path = "../../../core/crates/domain" }
 # Brand, auth tokens, singleton guard, owner-only lock files, redacting log
 # writer, build metadata — shared with the Desktop Engine via engine-base.
 engine-base = { path = "../engine-base" }
+data-guard = { path = "../../../core/crates/data-guard" }
 # The connector runtime (isolated QuickJS VMs, SDK allowlist, manifest+sha256
 # install path) this node hosts: the local install/list/run control routes
 # and the host-side execution seam the kernel's management executor

@@ -138,6 +138,7 @@ pub fn accept_client_hello(
     if request.task_merge_bootstrap_v2 {
         local_offer = local_offer.with_task_merge_bootstrap_v2();
     }
+    local_offer = local_offer.with_content_files_v1();
     if request.automerge_sync_v1 {
         local_offer = local_offer.with_automerge_sync_v1();
     }

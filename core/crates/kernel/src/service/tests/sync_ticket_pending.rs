@@ -9,14 +9,6 @@ use std::time::Duration;
 
 use super::*;
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn start_sync_with_unreachable_relay_does_not_block_the_worker() {
     let fixture = service_fixture();
@@ -32,7 +24,7 @@ async fn start_sync_with_unreachable_relay_does_not_block_the_worker() {
             space_id: "offline-space".to_string(),
             device_id: "device-offline".to_string(),
             device_name: Some("Offline Device".to_string()),
-            port: Some(free_port()),
+            port: Some(0),
             seed_addresses: None,
             relay_url: None,
             relay_api_key: None,

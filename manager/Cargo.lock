@@ -1415,6 +1415,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
+name = "data-guard"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "same-file",
+ "serde_json",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4373,6 +4383,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 name = "manager"
 version = "0.1.0"
 dependencies = [
+ "data-guard",
  "gpui-component",
  "gpui-fast",
  "gpui-kit",
@@ -4381,6 +4392,7 @@ dependencies = [
  "raw-window-handle",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "ureq",
 ]

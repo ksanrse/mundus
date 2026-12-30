@@ -31,6 +31,7 @@ pub mod native_apps;
 
 pub mod appearance;
 pub mod backend_tray;
+pub mod build_gate;
 pub mod command_bus;
 pub mod crash_reporter;
 pub mod db_backup;

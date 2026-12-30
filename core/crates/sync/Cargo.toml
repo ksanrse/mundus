@@ -8,6 +8,7 @@ description = "Transport-neutral replication protocol and direct-session runtime
 test-support = []
 
 [dependencies]
+base64.workspace = true
 domain = { path = "../domain" }
 async-trait.workspace = true
 chrono.workspace = true

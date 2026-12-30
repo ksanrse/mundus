@@ -106,7 +106,9 @@ impl Drop for RunningEngine {
 /// names — the same override the Manager itself honours.
 fn engine_exe() -> PathBuf {
     if let Some(path) = std::env::var_os("MUNDUS_ENGINE_PATH") {
-        return PathBuf::from(path);
+        let path = PathBuf::from(path);
+        data_guard::check_launch(&path).unwrap_or_else(|error| panic!("{error}"));
+        return path;
     }
     let name = if cfg!(windows) {
         "mundus-engine.exe"
@@ -124,6 +126,7 @@ fn engine_exe() -> PathBuf {
         "no Engine at {} — build one with `cargo build -p engine`",
         path.display()
     );
+    data_guard::check_launch(&path).unwrap_or_else(|error| panic!("{error}"));
     path
 }
 

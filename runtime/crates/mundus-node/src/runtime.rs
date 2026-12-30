@@ -30,6 +30,9 @@ pub async fn run_config(config: NodeConfig, profile: &NodeProfile) -> Result<(),
     let _singleton = SingletonGuard::acquire(&singleton_path)
         .map_err(|error| format!("failed to acquire server singleton: {error}"))?;
     let _log_guard = logging::init(&config.data_dir, &config.log_level);
+    if let Err(error) = data_guard::mark_official_folder(&config.data_dir) {
+        tracing::warn!(%error, "cannot mark the data dir as official");
+    }
     let db_path = config.data_dir.join("ark.db");
     let db_path = db_path
         .to_str()
