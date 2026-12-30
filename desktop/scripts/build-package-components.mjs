@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { env, MANAGER_EXE } from "./brand.mjs";
+import { packageManager } from "./nsh-cli.mjs";
 import { releaseBuildIdentity } from "./release-build-env.mjs";
+import { stampExe } from "./stamp-exe.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // Release preflight demands a clean worktree on main; local staging (for
@@ -20,36 +22,14 @@ if (!local) {
   if (preflight.status !== 0) process.exit(preflight.status ?? 1);
 }
 // Manager is the only bundled component: `components/manager` ships the NSH
-// Manager (`manager/`), a single-file Rust/GPUI exe that embeds its pages as
-// `ui/bundle.js`, staged under the packaged name the tray resolves. The target
-// triple is the toolchain.target the release BOM records for Windows builds.
-const MANAGER_TARGET = "x86_64-pc-windows-msvc";
-const managerRelease = path.join(root, "manager", "target", MANAGER_TARGET, "release");
-const managerBuild = spawnSync(
-  "cargo",
-  [
-    "build",
-    "--locked",
-    "--release",
-    "--target",
-    MANAGER_TARGET,
-    "--manifest-path",
-    path.join(root, "manager", "Cargo.toml"),
-    "--target-dir",
-    path.join(root, "manager", "target"),
-  ],
-  {
-    cwd: path.join(root, "manager"),
-    stdio: "inherit",
-    windowsHide: true,
-    // Same product version and source commit the Engine bakes in
-    // (build-backend.mjs / release-build-env.mjs), so the About page shows
-    // the Mundus version rather than the crate's 0.1.0.
-    env: releaseBuildIdentity(root).env,
-  },
-);
-if (managerBuild.status !== 0) process.exit(managerBuild.status ?? 1);
-const managerExe = path.join(managerRelease, "manager.exe");
+// Manager (`manager/`) as `nsh package` lays it out, `Mundus.exe` with its
+// `nsh\\` directory beside it, under the name the tray resolves.
+// Same product version and source commit the Engine bakes in
+// (build-backend.mjs / release-build-env.mjs), so the About page shows the
+// Mundus version rather than the crate's 0.1.0.
+const identity = releaseBuildIdentity(root);
+const built = packageManager("windows", identity.env);
+const managerExe = path.join(built, MANAGER_EXE);
 if (!existsSync(managerExe)) {
   console.error(`[build-package-components] missing ${managerExe}`);
   process.exit(1);
@@ -59,9 +39,6 @@ if (!existsSync(managerExe)) {
 const componentsRoot = path.join(root, "desktop", ".tmp", "components");
 rmSync(componentsRoot, { recursive: true, force: true });
 const managerStage = path.join(componentsRoot, "manager", "win-unpacked");
-mkdirSync(managerStage, { recursive: true });
-copyFileSync(managerExe, path.join(managerStage, MANAGER_EXE));
-for (const entry of readdirSync(managerRelease)) {
-  if (entry.toLowerCase().endsWith(".dll"))
-    copyFileSync(path.join(managerRelease, entry), path.join(managerStage, entry));
-}
+mkdirSync(path.dirname(managerStage), { recursive: true });
+cpSync(built, managerStage, { recursive: true });
+stampExe(path.join(managerStage, MANAGER_EXE), identity.productVersion);

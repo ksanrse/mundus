@@ -37,7 +37,6 @@ const COMMANDS_BY_CHECK = {
   "runtime-staging": ["node", ["--test", "desktop/scripts/runtime-staging.test.mjs"]],
   manager: ["just", ["check-manager"]],
   connectors: ["node", CONNECTOR_TEST_ARGS],
-  "bundle-freshness": ["node", ["scripts/check-bundle-freshness.mjs"]],
   "test:static": ["just", ["test-static"]],
   format: ["node", ["scripts/check-format.mjs"]],
   "doc-paths": ["node", ["scripts/check-doc-paths.mjs"]],

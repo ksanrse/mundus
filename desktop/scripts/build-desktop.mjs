@@ -74,10 +74,7 @@ function assertVersionInfo(file, expectedVersion) {
 
 // KOS-306 round 2: every shipped exe must carry exactly one application
 // manifest with requestedExecutionLevel asInvoker. The Engine's comes from
-// pe-version-info; the Manager takes gpui-pre's, whose build script embeds
-// `resources/windows/gpui.manifest.xml` and whose link argument reaches the
-// exe — a manifest of our own there is a second RT_MANIFEST id 1 and the MSVC
-// link dies with CVT1100 (MNDS-8).
+// pe-version-info, the Manager's from stamp-exe.mjs.
 //
 // Content is matched on normalised text: the file may be a dependency's, and
 // single quotes or line breaks between attributes are formatting, not a missing
@@ -101,7 +98,7 @@ function assertApplicationManifest(file, { commonControls = false } = {}) {
   const manifest = applicationManifestText(data);
   if (!manifest.includes('requestedExecutionLevel level="asInvoker"'))
     die(`${file}: application manifest lacks requestedExecutionLevel asInvoker`);
-  // gpui imports TaskDialogIndirect, exported only by comctl32 v6: a GUI exe
+  // NSH's system dialogs need comctl32 v6: a GUI exe
   // without the Common-Controls v6 dependency fails to load on Windows.
   if (
     commonControls &&
@@ -142,7 +139,9 @@ function stageInstaller(version) {
   // failure, never a silent skip.
   const managerSource = path.join(SHELL_ROOT, ".tmp", "components", "manager", "win-unpacked");
   if (!existsSync(managerSource)) die(`missing manager component: ${managerSource}`);
-  cpSync(managerSource, path.join(componentsDir, "manager"), { recursive: true });
+  cpSync(managerSource, path.join(componentsDir, "manager"), {
+    recursive: true,
+  });
 
   // Fail closed: the only bundled component must be present under exactly the
   // packaged executable name, and no stale sibling exe can be left behind after

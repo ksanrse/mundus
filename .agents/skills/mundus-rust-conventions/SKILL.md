@@ -50,5 +50,4 @@ description: "Загружай, когда пишешь или ревьюишь 
 - Зависимости: общие версии один раз в `[workspace.dependencies]`, точные и
   pre-release пины в `ALLOWED` внутри `scripts/check-dep-pins.mjs`, дубликаты версий
   ловит `deny.toml` (убрал дубликат, удали его `skip` в том же PR). `Cargo.lock`
-  коммитится, CI собирает с `--locked`. Версии `gpui`/`gpui-component`/`gpui-base`
-  в Manager поднимай вместе с Atlas: две версии gpui в одной сборке это ошибка типов.
+  коммитится, CI собирает с `--locked`.

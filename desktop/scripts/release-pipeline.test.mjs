@@ -29,12 +29,12 @@ test("release builds materialize runtime before preflight", async () => {
     packageDir.some((line) => line.includes("build-macos-native.mjs")),
     false,
   );
-  // Preflight must run before any cargo component build — both markers
+  // Preflight must run before the Manager build — both markers
   // must actually be present for the comparison to mean anything.
   const component = await readFile(path.join(scripts, "build-package-components.mjs"), "utf8");
   const pre = component.indexOf("release-preflight");
-  const cargo = component.indexOf('"cargo"');
-  assert.ok(pre >= 0 && cargo >= 0 && pre < cargo);
+  const manager = component.indexOf("packageManager(");
+  assert.ok(pre >= 0 && manager >= 0 && pre < manager);
 });
 
 test("release build rejects a stale --bom flag before invoking makensis", async () => {

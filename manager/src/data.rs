@@ -7,7 +7,7 @@
 
 use std::sync::{mpsc, Arc, Mutex};
 
-use manager_nsh::ComponentContext;
+use crate::events::Events;
 use serde_json::{json, Map, Value};
 
 use crate::engine::Engine;
@@ -85,7 +85,7 @@ pub struct Loader {
 }
 
 impl Loader {
-    pub fn start(engine: Engine, context: ComponentContext, state: Arc<Mutex<Value>>) -> Self {
+    pub fn start(engine: Engine, context: Events, state: Arc<Mutex<Value>>) -> Self {
         let (jobs, queue) = mpsc::channel::<Job>();
         std::thread::spawn(move || {
             // The last activity read lives on this thread: the drilldown is a
@@ -211,7 +211,7 @@ impl Loader {
 
 /// Lands one activity answer in the state and tells the pages: the read is one
 /// key, so the page draws its skeleton until `read.activity` arrives.
-fn publish_activity(context: &ComponentContext, state: &Arc<Mutex<Value>>, value: Value) {
+fn publish_activity(context: &Events, state: &Arc<Mutex<Value>>, value: Value) {
     let Ok(mut state) = state.lock() else {
         return;
     };
@@ -226,7 +226,7 @@ fn publish_activity(context: &ComponentContext, state: &Arc<Mutex<Value>>, value
 /// and that first `state` event is lost with the page it was aimed at: the page
 /// then shows «nothing» even though the state holds the answer. A second send a
 /// quarter of a second later reaches the page that is on screen by then.
-fn resend(context: &ComponentContext, state: &Arc<Mutex<Value>>) {
+fn resend(context: &Events, state: &Arc<Mutex<Value>>) {
     let context = context.clone();
     let state = Arc::clone(state);
     std::thread::spawn(move || {
@@ -247,7 +247,7 @@ struct Run<'a> {
     transform: Option<fn(Value) -> Value>,
 }
 
-fn run(engine: &Engine, context: &ComponentContext, state: &Arc<Mutex<Value>>, call: Run<'_>) {
+fn run(engine: &Engine, context: &Events, state: &Arc<Mutex<Value>>, call: Run<'_>) {
     let Run {
         key,
         op,

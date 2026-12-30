@@ -1,12 +1,13 @@
 # Manager
 
-The Engine's control panel: a Rust/GPUI host that runs TSX pages, the same stack
-Atlas uses. The pages own no truth — the Engine is the only source of facts, and
+The Engine's control panel: an NSH app with native rendering (AppKit, WinUI). The
+pages are TSX; the Rust beside them is a native module NSH links into the app.
+The pages own no truth — the Engine is the only source of facts, and
 every page either shows what a call answered or says it has nothing to show.
 
 ```
 manager/
-  src/            the host: discovery, lifetime, RPC, the bridge to the pages
+  src/            the native module: discovery, lifetime, RPC, the bridge to the pages
     boot.rs       start/stop the Engine the way its supervisor expects
     engine.rs     engine.lock.json → /v1/health, /v1/info, /v1/rpc; the poller
     data.rs       which calls a page costs, and how an answer lands in the state
@@ -14,8 +15,7 @@ manager/
                   clipped to the local range the page asked for
     bridge.rs     `manager.bridge`: commands in, state and navigate out
     identity.rs   the crate's names: product name, bundle id, client class
-  ui/             the pages (TSX), and `bundle.js` — their compiled form
-  assets/         the design's typeface
+  ui/             the pages (TSX) and the app's `nsh.json`
 ```
 
 ## Working on it
@@ -27,19 +27,11 @@ cargo test --manifest-path manager/Cargo.toml -- --ignored   # needs a running E
 
 cd manager/ui
 nsh check .                            # type check the pages
-nsh test .capture/Screens.test.tsx --target windows          # every page, as PNG
-nsh build . && cp .nsh/out/bundle.js bundle.js               # refresh the bundle
+nsh test --headless                    # page tests, no window
+node ../../desktop/scripts/nsh-cli.mjs package    # Mundus.app / Mundus.exe in .nsh/out
 ```
 
-Where the window would move from — `HTCAPTION` for the titlebar and the
-sidebar, `HTMINBUTTON`/`HTMAXBUTTON`/`HTCLOSE` for the caption buttons — is
-answered by Windows from hitboxes, so it can be asked without touching the
-mouse: `pwsh manager/scripts/window-hit-test.ps1 -Exe manager/target/debug/manager.exe`.
-It sends the move the hit test keys off and reads back the code per probe point.
-
-The caption buttons' glyphs are Zeron's own SVGs (`assets/icons/`, Solar Icons
-by 480 Design, CC BY 4.0), painted with `Window::paint_svg` so a maximized
-window draws the restore shape in the frame its state changes.
+The CLI is the release `nsh-core` is pinned to in `Cargo.toml`.
 
 The pages' icons are the Kubai icons set (`ui/assets/icons/`, MIT) — the same
 set and the same variant Atlas draws, so the two apps read alike. Add a line to
@@ -47,18 +39,12 @@ set and the same variant Atlas draws, so the two apps read alike. Add a line to
 package) and `pwsh ui/prepare-assets.ps1` (writes `ui/nsh-ui/icons.ts`, the data
 URIs `Icon` paints); the generated file is never edited by hand.
 
-`ui/bundle.js` is committed on purpose: `src/main.rs` embeds it with
-`include_str!`, so a fresh clone — and the release build — must find it without
-an `nsh` toolchain. Rebuild it whenever a page changes; the screenshot tests
-catch a page that drifted from the design, not a stale bundle.
-
 ## Running it against a dev Engine
 
 ```sh
-MUNDUS_DATA_DIR=<dir with engine.lock.json> cargo run --manifest-path manager/Cargo.toml
+cd manager/ui
+MUNDUS_DATA_DIR=<dir with engine.lock.json> CARGO_SHARED_DEPS=0 nsh dev .
 MUNDUS_SKIP_ENGINE_BOOT=1   # leave the Engine's lifetime to whoever started it
-MUNDUS_MANAGER_OFFSCREEN=1  # park the window off the desktop (soak runs)
-MUNDUS_NSH_DEV_SERVER=ws://127.0.0.1:8790/ws   # hot reload from `nsh dev`
 ```
 
 ## The Activity page

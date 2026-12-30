@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use manager_nsh::ComponentContext;
+use crate::events::Events;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -277,7 +277,7 @@ fn env_value(name: &str) -> Option<PathBuf> {
 /// thread of its own — a relay call crosses two machines and must never stall
 /// the window — and land the answer in the state as `nodeStatus`
 /// (`{node, ok, data}` or `{node, ok: false, error}`).
-pub fn ask_status(context: &ComponentContext, state: &Arc<Mutex<Value>>, node: String) {
+pub fn ask_status(context: &Events, state: &Arc<Mutex<Value>>, node: String) {
     let context = context.clone();
     let state = Arc::clone(state);
     std::thread::spawn(move || {

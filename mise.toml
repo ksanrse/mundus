@@ -64,11 +64,7 @@ run = "just test-static"
 
 [tasks.ui-test]
 description = "Headless-тесты и проверка типов UI Manager (nsh check + nsh test)"
-run = "cd manager/ui && nsh check && nsh test"
-
-[tasks.ui-build]
-description = "Пересобрать вшитый бандл manager/ui/bundle.js"
-run = "cd manager/ui && nsh build . && cp .nsh/out/bundle.js bundle.js"
+run = "cd manager/ui && nsh check && nsh test --headless"
 
 [tasks.hooks]
 description = "Установить git-хуки hk"

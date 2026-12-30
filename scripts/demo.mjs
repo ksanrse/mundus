@@ -6,8 +6,7 @@
 // <tmp>/mundus-demo/<n>, so %APPDATA%\Mundus and %LOCALAPPDATA%\Mundus are never
 // opened. Several instances run side by side.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { copyFile, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -16,12 +15,11 @@ import { parseArgs } from "node:util";
 
 import { assertNotLive, assertUnofficialBinary } from "../connectors/lib/data-guard.mjs";
 import { createEngineClient, readEngineLock } from "../connectors/lib/engine-rpc.mjs";
-import { refreshBundle, startDevServer } from "./ui-bundle.mjs";
+import { findNsh, MANAGER_UI } from "../desktop/scripts/nsh-cli.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const EXE = process.platform === "win32" ? ".exe" : "";
 const INSTANCES = 8;
-const ICON = path.join(ROOT, "desktop", "build", "app-icons", "mundus-demo.ico");
 /// A demo Engine keeps its database in a directory of its own; the profile of
 /// the installed app is the one place this script must never point at.
 const DEMO_ROOT = path.join(tmpdir(), "mundus-demo");
@@ -32,10 +30,6 @@ const DEMO_DEVICE = "demo-device";
 /// month, year and all-time charts of the Activity page all have something to
 /// draw on a fresh demo database.
 const DAYS = 370;
-/// `nsh dev`'s server-only port; the Manager attaches with
-/// MUNDUS_NSH_DEV_SERVER and reloads a page the moment it is saved.
-const HOT_PORT = 8790;
-
 const HELP = `Usage: node scripts/demo.mjs [--instance N] [--reset] [--no-seed]
 
 A Mundus of its own: the debug Engine and Manager of this checkout on the directory
@@ -46,16 +40,10 @@ ${DEMO_ROOT}/<n> — never %APPDATA%\\Mundus, never %LOCALAPPDATA%\\Mundus.
   --reset       delete that directory first: a new, empty database.
   --no-seed     no demo content (6 apps, a year of usage); the Activity page is then empty.
 
-The pages come from \`nsh dev\` on port ${HOT_PORT}, as the Atlas demo loop does: saving a TSX
-redraws the window, no restart. Without the toolchain the Manager wears the bundle compiled into
-it, rebuilt from this tree first.
-
-The window is titled mundus-demo-<n> and wears the grey icon, so the taskbar tells it apart
-from the installed app. The Engine runs in test mode, so it records nothing of what really
-runs on this machine and can never repoint the installed app's autostart.
-Two side effects: it runs \`cargo build\` for both binaries (output in
-target/ and manager/target/), and the Engine outlives the Manager — its pid is in
-<data-dir>/engine.lock.json. Stop it with PowerShell Stop-Process when you are done with it.
+The Manager runs under \`nsh dev\`: saving a TSX redraws the window, a Rust edit rebuilds it. The
+Engine runs in test mode, so it records nothing of what really runs on this machine and can
+never repoint the installed app's autostart. The Engine outlives the Manager — its pid is in
+<data-dir>/engine.lock.json.
 `;
 
 /// The demo apps as [id, window label, process]. Ids are fixed, so a re-run
@@ -81,8 +69,20 @@ const WORK_START_HOUR = 9;
 /// `seenAt`: the Engine has no other way to learn a window label.
 const trackedApp = ([id, displayName, processName], seenAt, exePath) =>
   Object.assign(
-    { id, platform: "windows", exePath, normalizedExePath: exePath.toLowerCase(), processName },
-    { displayName, publisher: null, iconRef: null, firstSeenAt: seenAt, lastSeenAt: seenAt },
+    {
+      id,
+      platform: "windows",
+      exePath,
+      normalizedExePath: exePath.toLowerCase(),
+      processName,
+    },
+    {
+      displayName,
+      publisher: null,
+      iconRef: null,
+      firstSeenAt: seenAt,
+      lastSeenAt: seenAt,
+    },
   );
 const exePathOf = ([, , processName]) => `C:\\Demo\\${processName}`;
 
@@ -139,12 +139,11 @@ function run(command, args) {
   if (result.error) fail(`${command}: ${result.error.message}`);
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
-function targetDirectory(manifestArgs) {
-  const result = spawnSync(
-    "cargo",
-    ["metadata", "--no-deps", "--format-version", "1", ...manifestArgs],
-    { encoding: "utf8", cwd: ROOT },
-  );
+function targetDirectory() {
+  const result = spawnSync("cargo", ["metadata", "--no-deps", "--format-version", "1"], {
+    encoding: "utf8",
+    cwd: ROOT,
+  });
   if (result.status !== 0) fail(`cargo metadata failed: ${result.stderr ?? ""}`);
   return JSON.parse(result.stdout).target_directory;
 }
@@ -258,120 +257,6 @@ async function seed(client, nowMs) {
   return { apps: APPS.length, spans: spans.length, today: todaySpans };
 }
 
-/**
- * The pages, always live: `nsh dev --server-only` serves them on HOT_PORT and
- * the Manager attaches to it, so a saved TSX redraws the window without a
- * restart — the same loop the Atlas demo runs. A checkout without the
- * toolchain still gets a demo, on the bundle compiled into the Manager, and
- * that bundle is rebuilt first so it is at least this tree's own.
- */
-async function startPages() {
-  try {
-    const child = await startDevServer({ root: ROOT, port: HOT_PORT });
-    console.error(`demo: pages hot reload from ws://127.0.0.1:${HOT_PORT}/ws`);
-    return child;
-  } catch (error) {
-    console.error(`demo: no hot reload (${error.message})`);
-    refreshBundle({ root: ROOT });
-    return null;
-  }
-}
-
-/**
- * On macOS, Dock and Menu Bar read the process name and adaptive Liquid Glass
- * icon (`Assets.car` + `CFBundleIconName`) from the `.app` bundle. Wrap the
- * debug binary in `Mundus Dev.app` and compile `Mundus.icon` into its
- * `Resources/Assets.car` when the icon source is newer.
- */
-async function macosDevAppBinary(binaryPath, managerTarget) {
-  if (process.platform !== "darwin") return binaryPath;
-  const appBundle = path.join(managerTarget, "debug", "Mundus Dev.app");
-  const appDir = path.join(appBundle, "Contents");
-  const macosDir = path.join(appDir, "MacOS");
-  const resourcesDir = path.join(appDir, "Resources");
-  const bundledBin = path.join(macosDir, "Mundus Dev");
-  await mkdir(macosDir, { recursive: true });
-  await mkdir(resourcesDir, { recursive: true });
-  await copyFile(binaryPath, bundledBin);
-
-  const iconSource = path.join(ROOT, "desktop", "build", "macos", "Mundus.icon");
-  const assetsCar = path.join(resourcesDir, "Assets.car");
-  let hasIconCatalog = existsSync(assetsCar);
-  if (existsSync(iconSource)) {
-    const srcMtime = Math.max(
-      (await stat(path.join(iconSource, "icon.json"))).mtimeMs,
-      (await stat(path.join(iconSource, "Assets", "mundus.svg"))).mtimeMs,
-    );
-    const carMtime = hasIconCatalog ? (await stat(assetsCar)).mtimeMs : 0;
-    if (srcMtime > carMtime) {
-      const partialPlist = path.join(resourcesDir, "icon-partial.plist");
-      const compiled = spawnSync(
-        "xcrun",
-        [
-          "actool",
-          iconSource,
-          "--compile",
-          resourcesDir,
-          "--output-format",
-          "human-readable-text",
-          "--notices",
-          "--warnings",
-          "--errors",
-          "--output-partial-info-plist",
-          partialPlist,
-          "--app-icon",
-          "Mundus",
-          "--include-all-app-icons",
-          "--enable-on-demand-resources",
-          "NO",
-          "--development-region",
-          "en",
-          "--target-device",
-          "mac",
-          "--minimum-deployment-target",
-          "15.0",
-          "--platform",
-          "macosx",
-        ],
-        { cwd: ROOT, stdio: "ignore" },
-      );
-      await rm(partialPlist, { force: true });
-      hasIconCatalog = compiled.status === 0 && existsSync(assetsCar);
-    }
-  }
-
-  const iconKeys = hasIconCatalog
-    ? `  <key>CFBundleIconFile</key>
-  <string>Mundus</string>
-  <key>CFBundleIconName</key>
-  <string>Mundus</string>
-`
-    : "";
-  const plist = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key>
-  <string>Mundus Dev</string>
-  <key>CFBundleDisplayName</key>
-  <string>Mundus Dev</string>
-  <key>CFBundleExecutable</key>
-  <string>Mundus Dev</string>
-  <key>CFBundleIdentifier</key>
-  <string>computer.mundus.dev</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-${iconKeys}  <key>NSHighResolutionCapable</key>
-  <true/>
-</dict>
-</plist>
-`;
-  await writeFile(path.join(appDir, "Info.plist"), plist, "utf8");
-  const now = new Date();
-  await utimes(appBundle, now, now);
-  return bundledBin;
-}
-
 async function main() {
   let values;
   try {
@@ -405,22 +290,13 @@ async function main() {
   await mkdir(dataDir, { recursive: true });
 
   console.error(`demo: instance ${instance} -> ${dataDir}`);
-  const engineExe = path.join(targetDirectory([]), "debug", `mundus-engine${EXE}`);
-  const managerManifest = path.join("manager", "Cargo.toml");
-  const managerTarget = targetDirectory(["--manifest-path", managerManifest]);
+  const engineExe = path.join(targetDirectory(), "debug", `mundus-engine${EXE}`);
+  // Found before the Engine starts: without the CLI there is no window.
+  const nsh = findNsh();
   const overall = Date.now();
   let done = phase("building the Engine");
   run("cargo", ["build", "-p", "engine", "--bin", "mundus-engine"]);
   assertUnofficialBinary(engineExe);
-  done();
-  // Start the pages before building the Manager: the dev server needs nothing
-  // from it, and the fallback bundle has to be current before `include_str!`
-  // reads it.
-  done = phase("starting the pages dev server");
-  const hot = await startPages();
-  done();
-  done = phase("building the Manager");
-  run("cargo", ["build", "--manifest-path", managerManifest]);
   done();
 
   done = phase("starting the Engine");
@@ -440,32 +316,19 @@ async function main() {
     `demo: ready in ${((Date.now() - overall) / 1000).toFixed(1)}s — opening the window now`,
   );
 
-  const env = { ...process.env, MUNDUS_DATA_DIR: dataDir, MUNDUS_ENGINE_PATH: engineExe };
-  env.MUNDUS_WINDOW_TITLE = `mundus-demo-${instance}`;
-  if (hot) env.MUNDUS_NSH_DEV_SERVER = `ws://127.0.0.1:${HOT_PORT}/ws`;
-  if (existsSync(ICON)) {
-    env.MUNDUS_WINDOW_ICON = ICON;
-  } else {
-    console.error(`demo: no ${ICON}; the window wears the installed app's icon`);
-  }
   // No MUNDUS_SKIP_ENGINE_BOOT: the Engine above is already answering, and the
   // Manager reuses a healthy one instead of spawning a second.
-  const managerBin = await macosDevAppBinary(
-    path.join(managerTarget, "debug", `manager${EXE}`),
-    managerTarget,
-  );
-  const manager = spawn(managerBin, [], {
+  const manager = spawnSync(nsh, ["dev", "."], {
     stdio: "inherit",
-    cwd: ROOT,
-    env,
+    cwd: MANAGER_UI,
+    env: {
+      ...process.env,
+      MUNDUS_DATA_DIR: dataDir,
+      MUNDUS_ENGINE_PATH: engineExe,
+      CARGO_SHARED_DEPS: "0",
+    },
   });
-  // The pages server is this script's child, so it goes when the demo does —
-  // including a Ctrl+C that ends this process rather than the Manager.
-  process.on("exit", () => hot?.kill());
-  const code = await new Promise((done) =>
-    manager.on("exit", (exitCode, signal) => done(exitCode ?? (signal ? 1 : 0))),
-  );
-  process.exit(code ?? 0);
+  process.exit(manager.status ?? 1);
 }
 
 await main();

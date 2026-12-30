@@ -136,6 +136,10 @@ jobs:
             . -> target
             core -> target
             manager -> target
+            manager/ui/.nsh/rust -> target
+
+      - name: Install NSH CLI
+        uses: ./.github/actions/install-nsh
 
       # Same recipe as the release's "Build installer" step, minus the
       # receipt/preflight (--local): identical NSIS compile and staging.
@@ -411,6 +415,69 @@ jobs:
               throw "stale $($p.Name) (pid $($p.Id)) from $($p.Path) at FileVersion $((Get-Item $p.Path).VersionInfo.FileVersion)"
             }
           }
+
+      # The only Windows run of the Manager itself: the upgraded install must
+      # show a window, hide it on close and bring it back on a second launch.
+      - name: Launch the upgraded Manager, assert process and window
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -Name User32 -Namespace Smoke -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr hWnd);'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $shots = "$env:RUNNER_TEMP\installer-diagnostics"
+          New-Item -ItemType Directory -Force $shots | Out-Null
+          function Save-Screen {
+            param([string]$Name)
+            try {
+              $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+              $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+              [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+              $bmp.Save("$shots\$Name.png")
+            } catch { Write-Host "screenshot failed: $_" }
+          }
+          function Wait-Until {
+            param([string]$What, [scriptblock]$Condition)
+            $deadline = (Get-Date).AddSeconds(60)
+            while (!(& $Condition)) {
+              if ((Get-Date) -gt $deadline) { Save-Screen 'manager-failed'; throw "timed out: $What" }
+              Start-Sleep -Milliseconds 500
+            }
+            Write-Host "ok: $What"
+          }
+
+          $exe = "$env:LOCALAPPDATA\Programs\Mundus\resources\components\manager\Mundus.exe"
+          if (!(Test-Path $exe)) { throw "Manager missing: $exe" }
+          $want = ($env:VERSION -split '-')[0]
+          $info = (Get-Item $exe).VersionInfo
+          if ($info.FileVersion -ne $want) { throw "Manager FileVersion '$($info.FileVersion)' != '$want'" }
+          Get-Process -Name 'Mundus' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Wait-Until 'no Manager left over' { !(Get-Process -Name 'Mundus' -ErrorAction SilentlyContinue) }
+
+          $manager = Start-Process -FilePath $exe -PassThru
+          Wait-Until 'Manager has a window' {
+            if ($manager.HasExited) { throw "Manager exited $($manager.ExitCode)" }
+            $manager.Refresh()
+            $manager.MainWindowHandle -ne [System.IntPtr]::Zero
+          }
+          $window = $manager.MainWindowHandle
+          Start-Sleep -Seconds 10
+          Save-Screen 'manager-open'
+          if ($manager.HasExited) { throw "Manager exited $($manager.ExitCode) after opening" }
+          if (![Smoke.User32]::IsWindowVisible($window)) { throw 'Manager window is not visible' }
+          Write-Host "ok: Manager pid=$($manager.Id) window '$($manager.MainWindowTitle)' still up after 10 s"
+
+          if (!$manager.CloseMainWindow()) { throw 'window took no close request' }
+          Wait-Until 'close hides the window' { ![Smoke.User32]::IsWindowVisible($window) }
+          if ($manager.HasExited) { throw 'close quit the Manager instead of hiding it' }
+
+          $second = Start-Process -FilePath $exe -PassThru
+          Wait-Until 'second launch exits' { $second.HasExited }
+          Wait-Until 'second launch shows the window again' { [Smoke.User32]::IsWindowVisible($window) }
+          Save-Screen 'manager-reopened'
+          Stop-Process -Id $manager.Id -Force
 
       - name: Collect NSIS diagnostic log
         if: always()

@@ -67,7 +67,8 @@ test("shipped binaries read the product version only from the variable the build
   const macos = await readFile(path.join(import.meta.dirname, "build-macos-native.mjs"), "utf8");
   assert.match(buildEnv, /MUNDUS_PRODUCT_VERSION: productVersion/);
   assert.match(buildEnv, /MUNDUS_ENGINE_SOURCE_COMMIT: sourceCommit/);
-  assert.match(components, /releaseBuildIdentity\(root\)\.env/);
+  assert.match(components, /releaseBuildIdentity\(root\)/);
+  assert.match(components, /packageManager\("windows", identity\.env\)/);
   assert.match(macos, /releaseBuildIdentity\(cortexRoot\)/);
   // A bare cargo build has no injected version. The Engine's reader says
   // "dev" rather than the crate's 0.1.0; the Manager never invents one — its

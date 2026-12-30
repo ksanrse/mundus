@@ -322,6 +322,7 @@ jobs:
             . -> target
             core -> target
             manager -> target
+            manager/ui/.nsh/rust -> target
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Verify desktop Mundus Core graph and release target
@@ -387,11 +388,10 @@ jobs:
         if: needs.plan.outputs.rust != 'false'
         run: cargo clippy --locked --manifest-path manager/Cargo.toml --all-targets -- -D warnings
 
-      - name: Test and build Manager
+      - name: Test Manager
         if: needs.plan.outputs.rust != 'false'
         run: |
           cargo test --locked --manifest-path manager/Cargo.toml
-          cargo build --locked --manifest-path manager/Cargo.toml
 
       # A pull request build must never be able to reach a user's live data.
       - name: Verify the builds are unofficial
@@ -399,7 +399,18 @@ jobs:
         shell: bash
         run: >-
           node desktop/scripts/verify-build-info.mjs unofficial
-          target/debug/mundus-engine target/debug/mundus-server manager/target/debug/manager
+          target/debug/mundus-engine target/debug/mundus-server
+
+      # The product Manager is what `nsh package` writes, not a cargo binary.
+      - name: Install NSH CLI
+        if: needs.plan.outputs.rust != 'false'
+        uses: ./.github/actions/install-nsh
+
+      - name: Package Manager (Windows)
+        if: needs.plan.outputs.rust != 'false' && runner.os == 'Windows'
+        run: |
+          node desktop/scripts/nsh-cli.mjs package windows
+          node desktop/scripts/verify-build-info.mjs unofficial manager/ui/.nsh/out/Mundus/Mundus.exe
 
       # No-op on Windows (the script exits before swiftc). On macOS it
       # compiles the Swift helpers, then release-builds the Engine and
@@ -408,6 +419,12 @@ jobs:
       - name: Build macOS native helpers
         if: needs.plan.outputs.rust != 'false'
         run: node desktop/scripts/build-macos-native.mjs
+
+      - name: Verify the packaged Manager is unofficial
+        if: needs.plan.outputs.rust != 'false' && runner.os == 'macOS'
+        run: >-
+          node desktop/scripts/verify-build-info.mjs unofficial
+          manager/ui/.nsh/out/Mundus.app/Contents/MacOS/Mundus
 
       # KOS-378: prove the shipped DMG carries a seal macOS accepts. The
       # package step signs inside-out and re-verifies the .app inside the
