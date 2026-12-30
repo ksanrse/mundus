@@ -7,6 +7,8 @@ mod client_discovery;
 mod content_files;
 #[path = "sync_round_trip/fixtures.rs"]
 mod fixtures;
+#[path = "sync_round_trip/offline_edit_tests.rs"]
+mod offline_edit;
 #[path = "sync_round_trip/policy.rs"]
 mod policy;
 #[path = "sync_round_trip/selective_sync.rs"]

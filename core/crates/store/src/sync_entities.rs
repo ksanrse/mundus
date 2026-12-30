@@ -176,6 +176,29 @@ pub fn collect_entities_page(
         return Ok(Vec::new());
     }
 
+    // One read snapshot: a revision must describe the data sent with it.
+    conn.execute_batch("SAVEPOINT sync_entity_page")
+        .map_err(|error| error.to_string())?;
+    let page = read_entities_page(conn, remote_vector, device_id, offset, limit);
+    conn.execute_batch("RELEASE sync_entity_page")
+        .map_err(|error| error.to_string())?;
+    page
+}
+
+fn read_entities_page(
+    conn: &Connection,
+    remote_vector: &VersionVector,
+    device_id: &str,
+    offset: usize,
+    limit: usize,
+) -> Result<Vec<SyncEntity>, String> {
+    // The caller's vector may be older than the rows read here.
+    let stored_vector: VersionVector =
+        match crate::sync_kv::get_sync_kv(conn, crate::VERSION_VECTOR_KEY)? {
+            Some(raw) => serde_json::from_str(&raw).map_err(|error| error.to_string())?,
+            None => VersionVector::default(),
+        };
+
     let mut statement = conn
         .prepare("SELECT object_id FROM task_merge_bootstraps")
         .map_err(|error| error.to_string())?;
@@ -247,14 +270,13 @@ pub fn collect_entities_page(
         entity_type: entity_type.to_string(),
         id: id.to_string(),
         data,
-        hlc: local_vector
-            .get(id)
-            .cloned()
-            .or_else(|| {
-                (entity_type == "object")
-                    .then(|| authoritative_object_hlc(id))
-                    .flatten()
-            })
+        // The revision the data carries. The vectors are only for entities
+        // that keep no revision of their own.
+        hlc: (entity_type == "object")
+            .then(|| authoritative_object_hlc(id))
+            .flatten()
+            .or_else(|| stored_vector.get(id).cloned())
+            .or_else(|| local_vector.get(id).cloned())
             .unwrap_or_else(|| HLC::now(device_id).to_string()),
         deleted: None,
         origin_device_id: None,
