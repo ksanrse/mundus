@@ -34,7 +34,7 @@ mod cursor;
 mod journal;
 mod tail_journal;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use {
     super::{mundus_core_request, ActiveSession, TrackerIdentity},
     crate::mundus_core_host::MundusCoreHost,
@@ -88,7 +88,7 @@ impl UsageTimelineKey {
         }
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(windows, target_os = "macos"))]
     pub(super) fn from_session(session: &ActiveSession) -> Self {
         Self {
             tracked_app_id: session.tracked_app.id.clone(),
@@ -143,7 +143,7 @@ impl UsageTimeline {
     /// Enable collection-down gap markers: on the first tick after a restart,
     /// the downtime between the previous run's last observation and this one
     /// is queued as a marker fragment. The marker carries zero usage time.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub(super) fn with_gap_markers(mut self) -> Self {
         self.mark_gaps = true;
         self
@@ -166,7 +166,7 @@ impl UsageTimeline {
     ///
     /// The tick may arrive on a heartbeat, on a foreground change, or on the
     /// fallback poll, so it can land several times in one second.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub(super) async fn record_tick(
         &mut self,
         mundus_core: &Arc<MundusCoreHost>,
@@ -250,7 +250,7 @@ impl UsageTimeline {
     }
 
     /// End at the last confirmed sample when a pause happened between ticks.
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "macos", test))]
     pub(super) fn interrupt(&mut self) {
         if let Some(tail) = self
             .active
@@ -265,7 +265,7 @@ impl UsageTimeline {
     /// store is still owed, and leave the journal empty so the next run
     /// replays nothing. A restart after this leaves no unexplained hole —
     /// the tail reached the store before the process exited.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub(super) async fn shutdown(
         &mut self,
         mundus_core: &Arc<MundusCoreHost>,
@@ -381,7 +381,7 @@ impl UsageTimeline {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 async fn persist_compact_usage_span(
     mundus_core: &Arc<MundusCoreHost>,
     identity: &TrackerIdentity,

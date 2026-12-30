@@ -97,6 +97,65 @@ fn initial_sync_snapshot_fails_when_merge_mode_cannot_be_checked() {
     assert!(error.contains("task_merge_bootstraps"));
 }
 
+/// A snapshot labels an object with its own revision. Labelling it with the
+/// peer's known revision makes the peer discard an edit it never saw.
+#[test]
+fn snapshot_labels_an_edited_object_with_its_own_revision_not_the_peers() {
+    let connection = setup_db();
+    let peer_known = "2026-10-15T00:00:00.000Z:000001:source-device";
+    let edited = "2026-10-15T00:00:00.000Z:000007:source-device";
+    seed_object(
+        &connection,
+        "snapshot-note",
+        "core.note",
+        "Edited while the peer was away",
+        edited,
+    );
+    let vector = VersionVector::from([("snapshot-note".to_owned(), peer_known.to_owned())]);
+
+    let page =
+        crate::sync_entities::collect_entities_page(&connection, &vector, "device", 0, 16).unwrap();
+
+    let note = page
+        .iter()
+        .find(|entity| entity.id == "snapshot-note")
+        .unwrap();
+    assert_eq!(note.hlc, edited);
+}
+
+#[test]
+fn snapshot_labels_a_link_that_arrived_after_the_sender_read_its_vector() {
+    let connection = setup_db();
+    seed_object(
+        &connection,
+        "note",
+        "core.note",
+        "Note",
+        "1-000000-device-a",
+    );
+    let link = SyncEntity {
+        entity_type: "object_link".into(),
+        id: "link".into(),
+        data: serde_json::from_value(json!({
+            "sourceObjectId": "note", "targetObjectId": "note",
+            "linkType": "related", "createdAt": "2026-09-08T00:00:00Z"
+        }))
+        .unwrap(),
+        hlc: "2026-09-08T00:00:00.000Z:000000:device-a".into(),
+        deleted: None,
+        origin_device_id: None,
+        origin_seq: None,
+    };
+    crate::sync_entities::apply_inbound_entity(&connection, &link).unwrap();
+
+    let sent = crate::sync_entities::collect_entities(&connection, &VersionVector::new(), "b")
+        .unwrap()
+        .into_iter()
+        .find(|entity| entity.id == "link")
+        .unwrap();
+    assert_eq!(sent.hlc, link.hlc);
+}
+
 fn inbound_object_entity(id: &str, data: serde_json::Value, hlc: &str) -> SyncEntity {
     SyncEntity {
         entity_type: "object".into(),
@@ -107,6 +166,38 @@ fn inbound_object_entity(id: &str, data: serde_json::Value, hlc: &str) -> SyncEn
         origin_device_id: Some("source-device".into()),
         origin_seq: Some(1),
     }
+}
+
+#[test]
+fn a_stale_copy_of_a_deleted_object_keeps_the_delete_record() {
+    let connection = setup_db();
+    let version = domain::r#type::definitions::current_canonical_version("core.note")
+        .unwrap()
+        .unwrap();
+    let data = json!({
+        "typeId": "core.note", "typeVersion": version, "title": "Note",
+        "contentJson": {"type": "doc", "content": []},
+        "propsJson": {"description": null, "kind": "note", "voice": null},
+        "createdAt": "2026-09-08T00:00:00.000Z",
+        "updatedAt": "2026-09-08T00:00:00.000Z",
+        "deletedAt": null
+    });
+    let created = inbound_object_entity("gone", data.clone(), "2026-09-08T00:00:00.000Z:000001:a");
+    let mut deleted = inbound_object_entity("gone", data, "2026-09-08T00:00:00.000Z:000002:a");
+    deleted.deleted = Some(true);
+    for entity in [&created, &deleted] {
+        crate::sync_entities::apply_inbound_entity(&connection, entity).unwrap();
+    }
+
+    let (outcome, _) = crate::sync_entities::apply_inbound_entity(&connection, &created).unwrap();
+
+    assert_eq!(outcome, InboundApplyOutcome::Stale);
+    let tombstones = crate::sync_tombstones::load_all(&connection).unwrap();
+    assert_eq!(
+        tombstones.len(),
+        1,
+        "the delete must still reach other devices"
+    );
 }
 
 #[test]
