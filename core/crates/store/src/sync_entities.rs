@@ -247,14 +247,12 @@ pub fn collect_entities_page(
         entity_type: entity_type.to_string(),
         id: id.to_string(),
         data,
-        hlc: local_vector
-            .get(id)
-            .cloned()
-            .or_else(|| {
-                (entity_type == "object")
-                    .then(|| authoritative_object_hlc(id))
-                    .flatten()
-            })
+        // The revision the data carries. The peer's vector is only a fallback
+        // for entities that keep no revision of their own.
+        hlc: (entity_type == "object")
+            .then(|| authoritative_object_hlc(id))
+            .flatten()
+            .or_else(|| local_vector.get(id).cloned())
             .unwrap_or_else(|| HLC::now(device_id).to_string()),
         deleted: None,
         origin_device_id: None,

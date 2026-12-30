@@ -97,6 +97,32 @@ fn initial_sync_snapshot_fails_when_merge_mode_cannot_be_checked() {
     assert!(error.contains("task_merge_bootstraps"));
 }
 
+/// A snapshot labels an object with its own revision. Labelling it with the
+/// peer's known revision makes the peer discard an edit it never saw.
+#[test]
+fn snapshot_labels_an_edited_object_with_its_own_revision_not_the_peers() {
+    let connection = setup_db();
+    let peer_known = "2026-10-15T00:00:00.000Z:000001:source-device";
+    let edited = "2026-10-15T00:00:00.000Z:000007:source-device";
+    seed_object(
+        &connection,
+        "snapshot-note",
+        "core.note",
+        "Edited while the peer was away",
+        edited,
+    );
+    let vector = VersionVector::from([("snapshot-note".to_owned(), peer_known.to_owned())]);
+
+    let page =
+        crate::sync_entities::collect_entities_page(&connection, &vector, "device", 0, 16).unwrap();
+
+    let note = page
+        .iter()
+        .find(|entity| entity.id == "snapshot-note")
+        .unwrap();
+    assert_eq!(note.hlc, edited);
+}
+
 fn inbound_object_entity(id: &str, data: serde_json::Value, hlc: &str) -> SyncEntity {
     SyncEntity {
         entity_type: "object".into(),
