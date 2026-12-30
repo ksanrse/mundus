@@ -1,5 +1,15 @@
 use super::*;
 
+async fn wait_for_ready_peers(server: &SyncServer, expected: usize) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while server.connected_peer_count().await != expected {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the server should reach {expected} ready peers"));
+}
+
 #[tokio::test]
 async fn direct_client_and_server_exchange_registry_before_sync_readiness() {
     let (client_storage, client_key, _client_database) = registry_backend("client-device").await;
@@ -91,13 +101,7 @@ async fn direct_client_and_server_exchange_registry_before_sync_readiness() {
         .expect("signed admission should finish promptly")
         .expect("connection callback should run after admission");
     assert_eq!(connected_peer.device_id, "server-device");
-    tokio::time::timeout(Duration::from_secs(2), async {
-        while sync_server.connected_peer_count().await != 1 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("server readiness should follow the mutual registry digest");
+    wait_for_ready_peers(&sync_server, 1).await;
     assert_eq!(sync_server.connected_peer_count().await, 1);
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
@@ -135,13 +139,7 @@ async fn direct_client_and_server_exchange_registry_before_sync_readiness() {
         ),
     );
     observer.start();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while sync_server.connected_peer_count().await != 2 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("second direct peer should complete signed admission");
+    wait_for_ready_peers(&sync_server, 2).await;
 
     let additional_key = ::net::iroh::SecretKey::generate();
     server_storage
@@ -246,6 +244,9 @@ async fn direct_client_and_server_exchange_registry_before_sync_readiness() {
     )
     .unwrap();
     client.stop_and_join().await;
+    // The server drops the closed session on its own task; reconnecting before
+    // that would count the old session against the revoked peer below.
+    wait_for_ready_peers(&sync_server, 1).await;
     server_storage
         .apply_device_registry_events("server-device", std::slice::from_ref(&disable_client))
         .await

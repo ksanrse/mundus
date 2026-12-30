@@ -97,6 +97,65 @@ fn initial_sync_snapshot_fails_when_merge_mode_cannot_be_checked() {
     assert!(error.contains("task_merge_bootstraps"));
 }
 
+/// A snapshot labels an object with its own revision. Labelling it with the
+/// peer's known revision makes the peer discard an edit it never saw.
+#[test]
+fn snapshot_labels_an_edited_object_with_its_own_revision_not_the_peers() {
+    let connection = setup_db();
+    let peer_known = "2026-10-15T00:00:00.000Z:000001:source-device";
+    let edited = "2026-10-15T00:00:00.000Z:000007:source-device";
+    seed_object(
+        &connection,
+        "snapshot-note",
+        "core.note",
+        "Edited while the peer was away",
+        edited,
+    );
+    let vector = VersionVector::from([("snapshot-note".to_owned(), peer_known.to_owned())]);
+
+    let page =
+        crate::sync_entities::collect_entities_page(&connection, &vector, "device", 0, 16).unwrap();
+
+    let note = page
+        .iter()
+        .find(|entity| entity.id == "snapshot-note")
+        .unwrap();
+    assert_eq!(note.hlc, edited);
+}
+
+#[test]
+fn snapshot_labels_a_link_that_arrived_after_the_sender_read_its_vector() {
+    let connection = setup_db();
+    seed_object(
+        &connection,
+        "note",
+        "core.note",
+        "Note",
+        "1-000000-device-a",
+    );
+    let link = SyncEntity {
+        entity_type: "object_link".into(),
+        id: "link".into(),
+        data: serde_json::from_value(json!({
+            "sourceObjectId": "note", "targetObjectId": "note",
+            "linkType": "related", "createdAt": "2026-09-08T00:00:00Z"
+        }))
+        .unwrap(),
+        hlc: "2026-09-08T00:00:00.000Z:000000:device-a".into(),
+        deleted: None,
+        origin_device_id: None,
+        origin_seq: None,
+    };
+    crate::sync_entities::apply_inbound_entity(&connection, &link).unwrap();
+
+    let sent = crate::sync_entities::collect_entities(&connection, &VersionVector::new(), "b")
+        .unwrap()
+        .into_iter()
+        .find(|entity| entity.id == "link")
+        .unwrap();
+    assert_eq!(sent.hlc, link.hlc);
+}
+
 fn inbound_object_entity(id: &str, data: serde_json::Value, hlc: &str) -> SyncEntity {
     SyncEntity {
         entity_type: "object".into(),

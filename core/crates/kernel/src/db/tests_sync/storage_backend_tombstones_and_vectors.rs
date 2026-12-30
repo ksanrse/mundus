@@ -195,9 +195,8 @@ async fn storage_backend_uses_stored_hlc_when_present() {
         .find(|e| e.id == "tbk3")
         .expect("entity present");
     assert_eq!(
-        found.hlc,
-        "2026-03-01T00:00:00.000Z:000005:peer-b".to_string(),
-        "load_entities should prefer HLC from the passed version vector",
+        found.hlc, entity.hlc,
+        "an object keeps its own revision, whatever the peer reports",
     );
     backend
         .backend

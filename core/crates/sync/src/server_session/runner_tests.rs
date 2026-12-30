@@ -145,7 +145,9 @@ async fn delayed_peer_list_waits_until_due_and_sends_once() {
     handle.revoke();
 }
 
-#[tokio::test]
+// Virtual time: the limit fires only when the session is truly stuck, not when
+// the machine is slow.
+#[tokio::test(start_paused = true)]
 async fn full_peer_list_queue_does_not_block_inbound_close() {
     use crate::server_session::ServerSessionHandle;
 
@@ -153,12 +155,15 @@ async fn full_peer_list_queue_does_not_block_inbound_close() {
         ServerSessionHandle::channel(NonZeroUsize::new(1).unwrap()).unwrap();
     activation.activate().unwrap();
     actor.schedule_peer_list_at(tokio::time::Instant::now(), vec![test_peer_record()]);
+    // The outgoing lanes stay full until the session has ended.
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
     let mut session_io = SessionIo::start_transport(1, |driver| {
         tokio::spawn(async move {
             let _control_outgoing = driver.control_outgoing;
             let _bulk_outgoing = driver.outgoing;
             tokio::time::sleep(Duration::from_millis(10)).await;
             let _ = driver.incoming.send(SessionIoEvent::Closed).await;
+            let _ = release_rx.await;
             driver.worker_completion.complete();
         })
     })
@@ -175,6 +180,7 @@ async fn full_peer_list_queue_does_not_block_inbound_close() {
     .await
     .expect("inbound close must be selected while peer-list retry is pending");
     assert_eq!(end, DirectServerSessionEnd::Closed);
+    release_tx.send(()).unwrap();
     session_io.finish().await.unwrap();
     handle.revoke();
 }

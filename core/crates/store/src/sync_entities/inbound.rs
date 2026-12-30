@@ -30,6 +30,7 @@ pub fn apply_inbound_entity(
     let deleted = entity.deleted == Some(true);
     let (outcome, notices) = apply_mutation(connection, entity)?;
     if outcome == InboundApplyOutcome::Applied {
+        record_revision(connection, entity)?;
         crate::committed_feed::append_committed_change(
             connection,
             r#type,
@@ -41,6 +42,20 @@ pub fn apply_inbound_entity(
         )?;
     }
     Ok((outcome, notices))
+}
+
+/// Links, tracked apps and type definitions keep no revision of their own: the
+/// version vector is the only record of it. Saved with the data, in the same
+/// transaction. A copy stored without it is later sent as brand new and
+/// overwrites a newer edit on the peer.
+fn record_revision(connection: &Connection, entity: &SyncEntity) -> Result<(), String> {
+    if !matches!(
+        entity.entity_type.as_str(),
+        "object_link" | "tracked_app" | "object_type"
+    ) {
+        return Ok(());
+    }
+    crate::sync_kv::record_sync_revision(connection, &entity.id, &entity.hlc)
 }
 
 fn apply_mutation(

@@ -107,6 +107,9 @@ windows = { version = "0.62", features = [
   # Index-only features (UWP/Firewall/Pipes) moved to engine-indexes (KOS-335).
 ] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
