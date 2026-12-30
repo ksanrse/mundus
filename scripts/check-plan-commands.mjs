@@ -101,6 +101,8 @@ function commandsFor(plan) {
   // The brand-rename gate is a fast git-grep scan; a stray legacy name can
   // appear in any file, so it runs on every hook invocation.
   commands.push({ name: "brand", command: "node", args: ["scripts/check-brand.mjs"] });
+  // A new raw database open or lock reader can appear in any source file.
+  commands.push({ name: "live-data", command: "node", args: ["scripts/check-live-data.mjs"] });
   // Same always-on scan as brand: a reintroduced test-skip pattern can hide
   // in any .rs file, so the scan runs on every hook invocation (KOS-282).
   if (!plan.checks.includes("test-skips"))

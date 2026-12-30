@@ -3,6 +3,7 @@
 pub mod am_delivery;
 pub mod client_session;
 pub mod committed_feed_delivery;
+pub mod content_file_exchange;
 pub mod inbound_live_change;
 pub mod inbound_snapshot;
 pub mod outbound_snapshot;

@@ -255,6 +255,7 @@ pub async fn begin(
         transport_public_key: own_ticket.as_ref().map(|ticket| ticket.public_key.clone()),
         pairing_ticket: own_ticket.as_ref().map(|ticket| ticket.envelope.clone()),
         started_at: chrono::Utc::now().to_rfc3339(),
+        official_build: Some(data_guard::OFFICIAL_BUILD),
     };
     let state = Arc::new(ControlState {
         mundus_core: host.clone(),

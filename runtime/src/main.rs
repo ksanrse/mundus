@@ -124,11 +124,14 @@ fn startup_delay_ms(env_key: &str, default_ms: u64) -> u64 {
 }
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = engine::build_gate::run(&args) {
+        return code;
+    }
     // inside `Mundus Manager.app` the Engine would otherwise claim a
     // second Dock tile at its first WindowServer connection; transform it
     // before anything can touch AppKit.
     engine::macos_dock::suppress_dock_tile();
-    let args: Vec<String> = std::env::args().skip(1).collect();
     // `privileged <install|uninstall|status|run-service>` — dedicated
     // one-shot / SCM modes that never start the Engine runtime.
     if let Some(code) = engine::privileged::cli::run_if_privileged(&args) {
@@ -458,6 +461,9 @@ async fn setup() -> Result<SetupState, DynError> {
         tracing::info!("discarded stale engine.lock.json");
     }
     tracing::info!(path = ?singleton_path, "singleton acquired");
+    if let Err(error) = data_guard::mark_official_folder(&lock_dir) {
+        tracing::warn!(%error, "cannot mark the data dir as official");
+    }
 
     // crash leftover temp files (`.<name>.tmp.<pid>`,
     // `<name>.json.tmp`, …) of every atomic writer that targets the data-dir
@@ -504,7 +510,9 @@ async fn setup() -> Result<SetupState, DynError> {
     }
 
     #[cfg(target_os = "macos")]
-    engine::macos_cli_shim::ensure_cli_shim();
+    if data_guard::OFFICIAL_BUILD {
+        engine::macos_cli_shim::ensure_cli_shim();
+    }
 
     let db_path = std::env::var("MUNDUS_DB_PATH")
         .unwrap_or_else(|_| lock_dir.join("ark.db").to_string_lossy().into_owned());
@@ -599,6 +607,7 @@ async fn setup() -> Result<SetupState, DynError> {
         protocol_usage,
         correlation_id.clone(),
         dispatcher,
+        kernel::content_files::ContentFiles::beside_database(&db_path)?,
     )
     .await?;
     let http_port = api.port();
@@ -616,6 +625,7 @@ async fn setup() -> Result<SetupState, DynError> {
         correlation_id,
         engine_version: engine::build_info::engine_version().to_string(),
         source_commit: engine::build_info::engine_source_commit().to_string(),
+        official_build: Some(data_guard::OFFICIAL_BUILD),
     };
     lock_file::write_engine_atomic(&engine_lock_path, &engine_lock)?;
     // MIGRATION(KOS-267): remove after 2026-11-01.
@@ -1063,6 +1073,8 @@ mod tests {
             protocol_usage,
             "00000000-0000-4000-8000-000000000001".into(),
             Arc::new(ws.dispatcher()),
+            kernel::content_files::ContentFiles::beside_database(dir.path().join("ark.db"))
+                .expect("file store"),
         )
         .await
         .unwrap();

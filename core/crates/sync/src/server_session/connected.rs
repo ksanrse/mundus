@@ -6,6 +6,7 @@ use domain::types::{PeerRecord, SyncEntity};
 
 #[path = "connected/am_delivery.rs"]
 mod am_delivery;
+mod content_files;
 #[path = "connected/feed.rs"]
 mod feed;
 #[path = "connected/hello.rs"]
@@ -79,6 +80,7 @@ pub(super) struct ConnectedServerSession {
     pub(crate) protocol: Option<domain::sync_contracts::protocol_negotiation::NegotiatedProtocol>,
     pub(crate) snapshot_progress: crate::outbound_snapshot::OutboundSnapshotProgress,
     pub(crate) feed_flight: Option<crate::committed_feed_delivery::FeedFlight>,
+    pub(crate) content_files: crate::content_file_exchange::ContentFileExchange,
 }
 
 impl ConnectedServerSession {
@@ -97,6 +99,7 @@ impl ConnectedServerSession {
             protocol: None,
             snapshot_progress: crate::outbound_snapshot::OutboundSnapshotProgress::not_sent(),
             feed_flight: None,
+            content_files: Default::default(),
         }
     }
 

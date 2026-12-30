@@ -29,6 +29,8 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use data_guard::DataPath;
+
 use crate::brand;
 use crate::lock_file::LockFileError;
 
@@ -146,7 +148,7 @@ pub fn legacy_config_dir() -> Result<PathBuf, LockFileError> {
 }
 
 pub fn mundus_local_dir() -> Option<PathBuf> {
-    local_root().map(|root| root.join(brand::LOCAL_DIR_NAME))
+    local_root().map(|root| root.join(data_guard::PRODUCT_DIR_NAME))
 }
 
 /// Product-local base for installer-owned payloads (native apps live under
@@ -175,6 +177,10 @@ pub fn mundus_local_data_dir() -> Option<PathBuf> {
 /// Legacy local dir (`%LOCALAPPDATA%\Kosmos`). Still inspected for migration.
 // MIGRATION(KOS-267): remove after 2026-11-01.
 pub fn legacy_local_dir() -> Option<PathBuf> {
+    // Unofficial builds never look at the pre-rename folders.
+    if !data_guard::OFFICIAL_BUILD {
+        return None;
+    }
     local_root().map(|root| root.join(LEGACY_LOCAL_DIR_NAME))
 }
 
@@ -182,21 +188,22 @@ fn env_data_dir_override() -> Option<PathBuf> {
     brand::env_os("DATA_DIR").map(PathBuf::from)
 }
 
-static RESOLVED: OnceLock<PathBuf> = OnceLock::new();
+static RESOLVED: OnceLock<DataPath> = OnceLock::new();
 static REPORT: std::sync::Mutex<Option<MigrationReport>> = std::sync::Mutex::new(None);
 
 /// Resolve the Engine data directory: env override, else the Mundus roaming
 /// dir, migrating from the legacy data dir on first start. If the rename
 /// fails (or the legacy dir is still held by a running old Engine), falls
-/// back to the legacy dir for this session.
-pub fn mundus_data_dir() -> Result<PathBuf, LockFileError> {
+/// back to the legacy dir for this session. An unofficial build never
+/// migrates and refuses a live directory, wherever it came from.
+pub fn mundus_data_dir() -> Result<DataPath, LockFileError> {
     if let Some(dir) = env_data_dir_override() {
-        return Ok(dir);
+        return Ok(DataPath::new(dir)?);
     }
     if let Some(dir) = RESOLVED.get() {
         return Ok(dir.clone());
     }
-    let dir = resolve_or_migrate()?;
+    let dir = DataPath::new(resolve_or_migrate()?)?;
     let _ = RESOLVED.set(dir.clone());
     Ok(dir)
 }
@@ -225,6 +232,9 @@ pub fn has_env_override() -> bool {
 
 fn resolve_or_migrate() -> Result<PathBuf, LockFileError> {
     let new_dir = mundus_config_dir()?;
+    if !data_guard::OFFICIAL_BUILD {
+        return Ok(new_dir);
+    }
     let legacy_dir = legacy_config_dir()?;
 
     let report = migration::migrate_dirs(

@@ -21,7 +21,7 @@ pub const PROCESS_TAG: &str = "[mundus-engine]";
 /// Roaming config root name: `%APPDATA%\Mundus` (Windows),
 /// `~/Library/Application Support/Mundus` (macOS),
 /// `$XDG_CONFIG_HOME/Mundus` or `~/.config/Mundus` (other Unix).
-pub const CONFIG_DIR_NAME: &str = "Mundus";
+pub const CONFIG_DIR_NAME: &str = data_guard::PRODUCT_DIR_NAME;
 
 /// Local data root name: `%LOCALAPPDATA%\Mundus` (Engine installs under
 /// `%LOCALAPPDATA%\Mundus\Engine`).

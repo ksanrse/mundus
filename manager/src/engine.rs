@@ -24,12 +24,19 @@ const API_VERSION: &str = "1.0.0";
 /// How often the Engine is asked whether it is there.
 const POLL: Duration = Duration::from_secs(2);
 
+mod discovery;
+#[cfg(test)]
+use discovery::pick_data_home;
+pub use discovery::{data_dir, data_home, default_data_home};
+
 #[derive(Clone, Debug, Deserialize)]
-struct Lock {
+pub(crate) struct Lock {
     format_version: u32,
     api_version: ApiVersion,
     http_port: u16,
     auth_token: String,
+    #[serde(default)]
+    official_build: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -49,13 +56,15 @@ impl Engine {
 
     /// The running Engine's port and token, re-read each time: the file is the
     /// only place that knows, and it changes when the Engine restarts.
-    fn lock(&self) -> Result<Lock, String> {
+    pub(crate) fn lock(&self) -> Result<Lock, String> {
         let directory = match &self.data_dir {
             Some(dir) => dir.clone(),
             None => data_dir().ok_or_else(|| "no data directory resolves".to_owned())?,
         };
-        let bytes = std::fs::read(directory.join("engine.lock.json"))
-            .map_err(|error| format!("engine.lock.json unreadable: {error}"))?;
+        let file = directory.join("engine.lock.json");
+        data_guard::check(&file).map_err(|refused| refused.to_string())?;
+        let bytes =
+            std::fs::read(file).map_err(|error| format!("engine.lock.json unreadable: {error}"))?;
         let lock: Lock = serde_json::from_slice(&bytes)
             .map_err(|error| format!("engine.lock.json malformed: {error}"))?;
         if lock.format_version != 1
@@ -66,6 +75,8 @@ impl Engine {
         {
             return Err("engine.lock.json: incompatible format".to_owned());
         }
+        data_guard::check_lock_origin(lock.official_build)
+            .map_err(|refused| refused.to_string())?;
         Ok(lock)
     }
 
@@ -166,99 +177,6 @@ fn request_id() -> String {
         .map(|elapsed| elapsed.as_millis())
         .unwrap_or_default();
     format!("{now:x}-{:x}", NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
-/// Where the Engine keeps its lock file, most specific first. `MUNDUS_DATA_DIR`
-/// wins so a dev Manager reads the dev Engine even when one is installed.
-pub fn data_dir() -> Option<PathBuf> {
-    data_dirs()
-        .into_iter()
-        .find(|dir| dir.join("engine.lock.json").is_file())
-}
-
-/// The dir the Engine is on, or the one it would use: the env override when it
-/// names an existing dir, otherwise the roaming `Mundus`. The storage page shows
-/// it before an Engine has ever written a lock.
-pub fn data_home() -> Option<PathBuf> {
-    pick_data_home(data_dirs(), config_root())
-}
-
-/// The dir the Engine resolves when nothing overrides it — its own default,
-/// before any lock file or environment variable: the roaming `Mundus`.
-pub fn default_data_home() -> Option<PathBuf> {
-    config_root().map(|base| base.join("Mundus"))
-}
-
-/// The choice `data_home` makes, split out from the environment so it can be
-/// tested: the dir holding a lock wins, otherwise the most specific candidate.
-fn pick_data_home(mut candidates: Vec<PathBuf>, root: Option<PathBuf>) -> Option<PathBuf> {
-    match candidates
-        .iter()
-        .position(|dir| dir.join("engine.lock.json").is_file())
-    {
-        Some(index) => Some(candidates.swap_remove(index)),
-        None => candidates.into_iter().next(),
-    }
-    .or_else(|| root.map(|base| base.join("Mundus")))
-}
-
-/// Every dir the Engine may be running on, most specific first.
-fn data_dirs() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Some(dir) = env_dir("MUNDUS_DATA_DIR") {
-        candidates.push(dir);
-    }
-    // MIGRATION(KOS-267): the pre-rename variable still names a live Engine.
-    if let Some(dir) = env_dir("KOSMOS_DATA_DIR") {
-        candidates.push(dir);
-    }
-    if let Some(base) = config_root() {
-        candidates.push(base.join("Mundus"));
-        candidates.push(base.join("Kosmos"));
-    }
-    candidates
-}
-
-fn env_dir(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name)
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_dir())
-}
-
-/// The roaming config root, exactly as `engine_base::data_dir` resolves it:
-/// `%APPDATA%` on Windows, `~/Library/Application Support` on macOS (which does
-/// not honour `XDG_*`), `$XDG_CONFIG_HOME` or `~/.config` on other Unix. A third
-/// scheme here would send the Manager looking for a lock file the Engine never
-/// wrote.
-fn config_root() -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    {
-        env_value("HOME").map(|home| home.join("Library").join("Application Support"))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let appdata = env_value("APPDATA");
-        if appdata.is_some() {
-            return appdata;
-        }
-        #[cfg(unix)]
-        {
-            if let Some(xdg) = env_value("XDG_CONFIG_HOME") {
-                return Some(xdg);
-            }
-            if let Some(home) = env_value("HOME") {
-                return Some(home.join(".config"));
-            }
-        }
-        None
-    }
-}
-
-/// An environment directory, trimmed and refused when empty.
-fn env_value(name: &str) -> Option<PathBuf> {
-    let value = std::env::var(name).ok()?;
-    let trimmed = value.trim();
-    (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
 }
 
 /// Polls the Engine for as long as the window lives, and pushes every change
@@ -486,7 +404,7 @@ mod tests {
         let root = PathBuf::from("nowhere/roaming");
         assert_eq!(
             pick_data_home(Vec::new(), Some(root.clone())),
-            Some(root.join("Mundus"))
+            Some(root.join(data_guard::PRODUCT_DIR_NAME))
         );
         assert_eq!(pick_data_home(Vec::new(), None), None);
     }

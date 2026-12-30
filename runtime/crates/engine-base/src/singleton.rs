@@ -24,6 +24,8 @@ pub enum SingletonError {
     OpenDb(String),
     #[error("Failed to configure singleton lock: {0}")]
     Configure(String),
+    #[error(transparent)]
+    LiveData(#[from] data_guard::LiveDataRefused),
     #[error("Another Engine instance is already running")]
     AlreadyRunning,
     #[error("Failed to clear stale lock file: {0}")]
@@ -32,12 +34,13 @@ pub enum SingletonError {
 
 impl SingletonGuard {
     pub fn acquire(lock_path: &Path) -> Result<Self, SingletonError> {
+        data_guard::check(lock_path)?;
         if let Some(parent) = lock_path.parent() {
             fs::create_dir_all(parent).map_err(|e| SingletonError::CreateDir(e.to_string()))?;
         }
 
-        let connection =
-            Connection::open(lock_path).map_err(|e| SingletonError::OpenDb(e.to_string()))?;
+        let connection = data_guard::sqlite::open(lock_path)
+            .map_err(|e| SingletonError::OpenDb(e.to_string()))?;
 
         connection
             .busy_timeout(Duration::from_secs(1))
@@ -82,6 +85,14 @@ pub fn acquire_clearing_stale_lock(
 ) -> Result<(SingletonGuard, Option<u32>), SingletonError> {
     let guard = SingletonGuard::acquire(singleton_path)?;
 
+    let stale_pid = clear_stale_lock(lock_path)?;
+
+    Ok((guard, stale_pid))
+}
+
+/// Removes whatever discovery lock is left. Only the singleton's holder calls
+/// it, and an unofficial build gets that far only past `data_guard::check`.
+fn clear_stale_lock(lock_path: &Path) -> Result<Option<u32>, SingletonError> {
     let stale_pid = match lock_file::read_engine(lock_path) {
         Ok(lock) => Some(lock.pid),
         Err(LockFileError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -102,7 +113,7 @@ pub fn acquire_clearing_stale_lock(
         }
     }
 
-    Ok((guard, stale_pid))
+    Ok(stale_pid)
 }
 
 #[cfg(test)]
@@ -124,6 +135,7 @@ mod tests {
             correlation_id: "00000000-0000-4000-8000-000000000001".into(),
             engine_version: String::new(),
             source_commit: String::new(),
+            official_build: Some(false),
         }
     }
 
@@ -211,17 +223,17 @@ mod tests {
     }
 
     #[test]
-    fn acquire_clearing_stale_lock_removes_corrupt_json() {
+    fn corrupt_lock_json_is_removed_once_the_singleton_is_held() {
         let dir = tempdir().expect("temp dir");
         let lock_path = dir.path().join("engine.lock.json");
-        let singleton_path = dir.path().join("engine-singleton.lock.db");
 
-        // Crash во время write_atomic мог оставить мусор — наш acquire всё
-        // равно должен пройти и снести битый файл.
+        // Crash во время write_atomic мог оставить мусор: держатель singleton
+        // сносит битый файл. Неофициальная сборка до singleton в такой папке не
+        // доходит (`data_guard::check`), поэтому шаг проверяется отдельно.
         std::fs::write(&lock_path, b"{ not valid json").expect("seed corrupt");
 
-        let (_guard, reported_pid) = acquire_clearing_stale_lock(&lock_path, &singleton_path)
-            .expect("corrupt json не должен блокировать singleton");
+        let reported_pid =
+            clear_stale_lock(&lock_path).expect("corrupt json не должен блокировать");
 
         assert_eq!(reported_pid, None);
         assert!(!lock_path.exists(), "corrupt json должен быть удалён");

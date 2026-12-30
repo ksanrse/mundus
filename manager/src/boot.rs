@@ -51,6 +51,10 @@ fn engine_candidates(executable: &Path) -> Vec<PathBuf> {
 
 /// `%LOCALAPPDATA%\Mundus\Engine`, where the installer keeps its versions.
 fn installed_root() -> Option<PathBuf> {
+    // The installed product belongs to official builds.
+    if !data_guard::OFFICIAL_BUILD {
+        return None;
+    }
     std::env::var_os("LOCALAPPDATA")
         .filter(|local| !local.is_empty())
         .map(|local| PathBuf::from(local).join("Mundus").join("Engine"))
@@ -82,7 +86,11 @@ fn health_ready() -> bool {
     let Some(directory) = engine::data_dir() else {
         return false;
     };
-    let Ok(bytes) = std::fs::read(directory.join("engine.lock.json")) else {
+    let file = directory.join("engine.lock.json");
+    if data_guard::check(&file).is_err() {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(file) else {
         return false;
     };
     let Ok(lock) = serde_json::from_slice::<Value>(&bytes) else {
@@ -100,7 +108,10 @@ fn health_ready() -> bool {
     else {
         return false;
     };
-    if lock["format_version"] != 1 || lock["api_version"]["major"] != 1 {
+    if lock["format_version"] != 1
+        || lock["api_version"]["major"] != 1
+        || data_guard::check_lock_origin(lock["official_build"].as_bool()).is_err()
+    {
         return false;
     }
     let mut response = ureq::Agent::config_builder()
@@ -176,7 +187,7 @@ pub fn ensure_engine() -> Result<(), String> {
                 .open(logs.join("manager-engine-start.log"))
                 .map_err(|error| error.to_string())?;
             let stderr = log.try_clone().map_err(|error| error.to_string())?;
-            let mut command = Command::new(&path);
+            let mut command = engine_command(&path)?;
             command
                 // The supervisor mode the Run entry uses; no-args defaults to
                 // it too, and the flag says so out loud.
@@ -220,6 +231,13 @@ fn engine_data_dir_env(directory: &Path) -> Option<&Path> {
     }
 }
 
+/// The only way this Manager runs an Engine binary: an unofficial build never
+/// starts an official one, which would open the live data for it.
+fn engine_command(path: &Path) -> Result<Command, String> {
+    data_guard::check_launch(path)?;
+    Ok(Command::new(path))
+}
+
 /// The Engine binary this Manager would start, if it can find one.
 fn engine_path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("MUNDUS_ENGINE_PATH") {
@@ -239,7 +257,7 @@ pub fn stop_engine() -> Result<(), String> {
         "Бинарник Engine не найден: остановить сервер из Manager нельзя.".to_string()
     })?;
     let directory = engine::data_home();
-    let mut command = Command::new(&path);
+    let mut command = engine_command(&path)?;
     command
         .arg("--shutdown")
         .stdin(Stdio::null())
@@ -363,5 +381,25 @@ mod data_dir_env_tests {
             engine_data_dir_env(&Path::new("nowhere").join("slot")),
             Some(Path::new("nowhere").join("slot").as_path())
         );
+    }
+}
+
+#[cfg(test)]
+mod official_engine_tests {
+    use super::engine_command;
+
+    /// Test builds are unofficial: an installed Engine (no `--build-info`, so no
+    /// marker) is never run, one built from source is.
+    #[test]
+    fn an_official_engine_is_never_run() {
+        let dir = std::env::temp_dir().join(format!("manager-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let official = dir.join("installed-engine");
+        let ours = dir.join("source-engine");
+        std::fs::write(&official, "mundus-build: official").expect("write");
+        std::fs::write(&ours, "mundus-build: unofficial").expect("write");
+        assert!(engine_command(&official).is_err());
+        assert!(engine_command(&ours).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

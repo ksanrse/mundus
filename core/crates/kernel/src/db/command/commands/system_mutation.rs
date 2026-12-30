@@ -38,11 +38,11 @@ impl CompactUsageSyncLogCommand {
                 &self.cutoff_wall_time,
                 self.batch_limit,
             )
-            .map_err(map_usage_compaction_failure)
+            .map_err(map_maintenance_write_failure)
     }
 }
 
-fn map_usage_compaction_failure(
+fn map_maintenance_write_failure(
     failure: ::store::writer::StoreTransactionFailure<String>,
 ) -> DbError {
     use ::store::writer::{StoreErrorKind, StoreTransactionFailure};
@@ -55,6 +55,35 @@ fn map_usage_compaction_failure(
         },
         StoreTransactionFailure::Operation(error) => DbError::Storage(error),
         StoreTransactionFailure::Commit(error) => DbError::CommitFailed(error.to_string()),
+    }
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct CleanupContentFilesCommand {
+    db_path: String,
+}
+
+impl CleanupContentFilesCommand {
+    pub(crate) fn new(db_path: String) -> Self {
+        Self { db_path }
+    }
+}
+
+impl sealed::Sealed for CleanupContentFilesCommand {}
+
+impl DbMaintenanceCommand for CleanupContentFilesCommand {
+    type Output = ::store::content_files::CleanupReport;
+
+    fn weight(&self) -> usize {
+        super::serialized_weight(self)
+    }
+
+    fn execute(self, writer: &mut ::store::writer::SqliteWriter) -> Result<Self::Output, DbError> {
+        let files = ::store::content_files::ContentFiles::beside_database(&self.db_path)
+            .map_err(|refused| DbError::Permission(refused.to_string()))?;
+        writer
+            .collect_content_files(&files, std::time::SystemTime::now(), &mut |_| {})
+            .map_err(map_maintenance_write_failure)
     }
 }
 

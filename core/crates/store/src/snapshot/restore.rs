@@ -4,9 +4,11 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags};
 
 use super::{
-    default_post_verify, default_rollback_restore, recovery, restore_journal, schema_fingerprint,
-    stage_snapshot, PostVerify, RestoreReport, RollbackRestore,
+    add_tables_added_since, backups_dir, default_post_verify, default_rollback_restore, files,
+    recovery, restore_journal, schema_fingerprint, stage_snapshot, PostVerify, RestoreReport,
+    RollbackRestore,
 };
+use crate::content_files::{hold_for_backup, ContentFiles};
 
 /// `db_backup_restore`: атомарно восстанавливает live DB из snapshot'а.
 /// Вызывается под глобальным DB mutex из RPC handler'а.
@@ -32,6 +34,8 @@ fn restore_snapshot_impl(
     post_verify: &PostVerify<'_>,
     rollback_restore: &RollbackRestore<'_>,
 ) -> Result<RestoreReport, String> {
+    // Rotation must not take this backup's files while it is being restored.
+    let _held = hold_for_backup();
     // 1. Resolve + stage (no-follow, содержимое frozen до apply).
     let staging = stage_snapshot(db_path, id)?;
     let cleanup_staging = |staging: &Path| {
@@ -39,8 +43,10 @@ fn restore_snapshot_impl(
     };
 
     // 2. Validate staging: integrity + schema match против live.
+    // Whatever goes wrong here, the checks below report it.
+    let _ = add_tables_added_since(&staging, conn);
     let validated = (|| -> Result<(Vec<String>, i64), String> {
-        let src = Connection::open_with_flags(&staging, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        let src = data_guard::sqlite::open_with_flags(&staging, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| format!("snapshot open failed: {e}"))?;
         crate::open::check_integrity(&src)?;
         Ok((
@@ -85,6 +91,17 @@ fn restore_snapshot_impl(
         ));
     }
 
+    // Files first: a database must not come back pointing at nothing.
+    let missing_files = match ContentFiles::beside_database(db_path)
+        .map_err(|refused| refused.to_string())
+        .and_then(|live| files::bring_back(&live, &backups_dir(db_path), id))
+    {
+        Ok(missing) => missing,
+        Err(error) => {
+            cleanup_staging(&staging);
+            return Err(error);
+        }
+    };
     if let Err(e) = recovery::preserve_live_device_identity(conn, &staging) {
         cleanup_staging(&staging);
         return Err(format!("restore identity recovery failed: {e}"));
@@ -163,6 +180,10 @@ fn restore_snapshot_impl(
 
     // 6. Typed result для Cortex (per-entity counts для UI confirmation).
     let report = (|| -> Result<RestoreReport, String> {
+        // Waiting times recorded before the restore say nothing about the
+        // files now; the cleanup starts counting again.
+        conn.execute("DELETE FROM content_file_unneeded", [])
+            .map_err(|e| e.to_string())?;
         let objects = conn
             .query_row("SELECT COUNT(*) FROM objects", [], |row| row.get(0))
             .map_err(|e| e.to_string())?;
@@ -174,6 +195,7 @@ fn restore_snapshot_impl(
             restored: true,
             objects,
             links,
+            missing_files,
         })
     })();
     let report = match report {

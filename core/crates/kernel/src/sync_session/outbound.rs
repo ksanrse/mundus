@@ -87,6 +87,9 @@ impl SyncSession {
         } else {
             ProtocolOffer::current(self.auth_secret.is_some())
         };
+        if self.transport.session().is_some() {
+            offer = offer.with_content_files_v1();
+        }
         if self.is_automerge_sync_enabled() {
             offer = offer.with_automerge_sync_v1();
         }

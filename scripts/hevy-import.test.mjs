@@ -195,13 +195,13 @@ test("a failed operation throws with the Engine's own error text", async () => {
 test("the lock file is read from the data dir the Engine actually uses", async () => {
   const cases = [
     [{ MUNDUS_DATA_DIR: "C:/data" }, "win32", path.resolve("C:/data")],
-    [{ APPDATA: "C:/AppData" }, "win32", path.join("C:/AppData", "Mundus")],
-    [{ HOME: "/home/me" }, "linux", path.join("/home/me", ".config", "Mundus")],
-    [{ XDG_CONFIG_HOME: "/etc/xdg" }, "linux", path.join("/etc/xdg", "Mundus")],
+    [{ APPDATA: "C:/AppData" }, "win32", path.join("C:/AppData", "Mundus Dev")],
+    [{ HOME: "/home/me" }, "linux", path.join("/home/me", ".config", "Mundus Dev")],
+    [{ XDG_CONFIG_HOME: "/etc/xdg" }, "linux", path.join("/etc/xdg", "Mundus Dev")],
     [
       { HOME: "/Users/me" },
       "darwin",
-      path.join("/Users/me", "Library", "Application Support", "Mundus"),
+      path.join("/Users/me", "Library", "Application Support", "Mundus Dev"),
     ],
   ];
   for (const [env, platform, expected] of cases) {
@@ -216,14 +216,20 @@ test("the lock file is read from the data dir the Engine actually uses", async (
   try {
     const lockPath = path.join(dir, "engine.lock.json");
     const api_version = { major: 1, minor: 0, patch: 0 };
-    await writeFile(lockPath, JSON.stringify({ http_port: 5000, auth_token: "abc", api_version }));
+    await writeFile(
+      lockPath,
+      JSON.stringify({ http_port: 5000, auth_token: "abc", api_version, official_build: false }),
+    );
     assert.deepEqual(await readEngineLock(lockPath), {
       httpPort: 5000,
       authToken: "abc",
       apiVersion: "1.0.0",
       pid: undefined,
     });
-    await writeFile(lockPath, JSON.stringify({ http_port: 5000, api_version }));
+    await writeFile(
+      lockPath,
+      JSON.stringify({ http_port: 5000, api_version, official_build: false }),
+    );
     await assert.rejects(readEngineLock(lockPath), /no auth_token/);
   } finally {
     await rm(dir, { recursive: true, force: true });

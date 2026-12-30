@@ -15,14 +15,17 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { assertNotLive, assertUnofficialBinary } from "../connectors/lib/data-guard.mjs";
 import { refreshBundle } from "./ui-bundle.mjs";
 
 const { values } = parseArgs({
   options: { "engine-only": { type: "boolean" }, "data-dir": { type: "string" } },
 });
-const dataDir = resolve(
-  values["data-dir"] ?? process.env.MUNDUS_DATA_DIR ?? join(tmpdir(), "mundus-dev"),
+const dataDir = assertNotLive(
+  resolve(values["data-dir"] ?? process.env.MUNDUS_DATA_DIR ?? join(tmpdir(), "mundus-dev")),
 );
+// A dev build is never official, whatever the shell exports.
+delete process.env.MUNDUS_OFFICIAL_BUILD;
 
 function cargo(cargoArgs, env = {}) {
   const result = spawnSync("cargo", cargoArgs, {
@@ -49,6 +52,7 @@ if (values["engine-only"]) {
   cargo(["run", "-p", "engine"], env);
 } else {
   cargo(["build", "-p", "engine", "--bin", "mundus-engine"]);
+  assertUnofficialBinary(engine);
   // The Manager embeds bundle.js at compile time: compile the pages first, or
   // the window wears whatever bundle was committed last.
   refreshBundle({ root: process.cwd() });

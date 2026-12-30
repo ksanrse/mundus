@@ -29,12 +29,14 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
+mod files;
 mod manifest;
 mod recovery;
 mod restore;
 mod restore_journal;
+pub use files::prune_backup_files;
 pub use manifest::backup_to_file_chunked_verified;
 use manifest::{is_manifest_file, is_uncommitted_backup, verify_snapshot_manifest};
 pub use restore::restore_snapshot;
@@ -94,6 +96,9 @@ pub struct RestoreReport {
     pub restored: bool,
     pub objects: i64,
     pub links: i64,
+    /// Content files of the backup that could not be returned.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing_files: Vec<String>,
 }
 
 /// `<dir(ark.db)>/backups` — единственная директория, из которой Store
@@ -274,13 +279,45 @@ pub fn schema_fingerprint(conn: &Connection) -> Result<Vec<String>, String> {
     Ok(rows)
 }
 
+/// Tables a newer Engine added that start empty. A backup made before one
+/// existed lacks nothing else by it.
+const TABLES_ADDED_EMPTY: [&str; 1] = ["content_file_unneeded"];
+
+/// Give the staged copy the tables of [`TABLES_ADDED_EMPTY`] it lacks, exactly
+/// as the live database declares them. The schema comparison that follows is
+/// unchanged; a copy this cannot be done to fails it as before.
+fn add_tables_added_since(staging: &Path, live: &Connection) -> Result<(), String> {
+    let declaration = |connection: &Connection, table: &str| {
+        connection
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+                [table],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())
+    };
+    let staged = data_guard::sqlite::open_with_flags(staging, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|error| error.to_string())?;
+    for table in TABLES_ADDED_EMPTY {
+        if declaration(&staged, table)?.is_none() {
+            if let Some(sql) = declaration(live, table)? {
+                staged
+                    .execute_batch(&sql)
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Открывает staging-копию read-only и проверяет integrity + schema match
 /// против live conn.
 fn validate_staged(
     staging: &Path,
     live: &Connection,
 ) -> Result<(bool, bool, Option<String>), String> {
-    let src = match Connection::open_with_flags(staging, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+    let src = match data_guard::sqlite::open_with_flags(staging, OpenFlags::SQLITE_OPEN_READ_ONLY) {
         Ok(conn) => conn,
         Err(e) => return Ok((false, false, Some(format!("open failed: {e}")))),
     };
@@ -364,6 +401,8 @@ pub fn validate_snapshot(
         }
     }
     let staging = stage_snapshot(db_path, id)?;
+    // Whatever goes wrong here, the checks below report it.
+    let _ = add_tables_added_since(&staging, conn);
     let staged = validate_staged(&staging, conn);
     let _ = fs::remove_file(&staging);
     let (integrity_ok, schema_match, error) = staged?;

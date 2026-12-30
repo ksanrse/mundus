@@ -1,6 +1,7 @@
 //! Periodic storage maintenance.
 //!
-//! Two duties, both off the hot path:
+//! Three duties, all off the hot path:
+//!   * content files nothing has referred to for 30 days (`files.cleanup`);
 //!   * `usage_sync_log` compaction in ark.db — the superseded-ref rule lives
 //!     in kernel (`compact_usage_sync_log` op); here we only drive it in
 //!     bounded batches with a pause between calls, so the serial Mundus Core worker
@@ -113,6 +114,21 @@ async fn compact_usage_sync_log(mundus_core: &MundusCoreHost) -> Result<u64, Str
     ))
 }
 
+async fn cleanup_content_files(mundus_core: &MundusCoreHost) -> Result<(), String> {
+    let resp = mundus_core
+        .request("files.cleanup", json!({}))
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok {
+        return Err(resp.error.unwrap_or_else(|| "cleanup failed".into()));
+    }
+    let removed = resp.data["removed"].as_u64().unwrap_or(0);
+    if removed > 0 {
+        tracing::info!(removed, "unneeded content files removed");
+    }
+    Ok(())
+}
+
 pub fn spawn(mundus_core: Arc<MundusCoreHost>, file_index: Arc<FileIndex>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let interval = std::time::Duration::from_secs(interval_hours() * 3600);
@@ -157,6 +173,9 @@ pub fn spawn(mundus_core: Arc<MundusCoreHost>, file_index: Arc<FileIndex>) -> Jo
                 Ok(Ok(_)) => {}
                 Ok(Err(e)) => tracing::warn!(error = %e, "file-index maintenance failed"),
                 Err(e) => tracing::warn!(error = %e, "file-index maintenance task failed"),
+            }
+            if let Err(e) = cleanup_content_files(&mundus_core).await {
+                tracing::warn!(error = %e, "content file cleanup failed");
             }
             write_last_run(&mundus_core).await;
         }

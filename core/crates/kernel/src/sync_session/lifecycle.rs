@@ -90,6 +90,7 @@ impl SyncSession {
             on_peer_disconnect: Arc::new(Mutex::new(None)),
             on_pairing_changed: Arc::new(Mutex::new(None)),
             on_registry_events: Arc::new(Mutex::new(None)),
+            content_files: Mutex::new(HashMap::new()),
             tasks: Mutex::new(Vec::new()),
         })
     }
@@ -182,6 +183,18 @@ impl SyncSession {
                         drop(incoming);
                         trim_process_heap();
                     }
+                }
+            }));
+
+        let this = self.clone();
+        self.tasks
+            .lock()
+            .await
+            .push(crate::task_set::spawn(async move {
+                let mut due = tokio::time::interval(Duration::from_secs(1));
+                loop {
+                    due.tick().await;
+                    this.pump_content_files().await;
                 }
             }));
 

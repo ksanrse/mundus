@@ -185,6 +185,7 @@ pub(crate) async fn handle_request(
             system::db_backup_validate(state, backup_id).await
         }
         Request::DbBackupRestore { backup_id } => system::db_backup_restore(state, backup_id).await,
+        Request::CleanupContentFiles => system::cleanup_content_files(state).await,
         Request::StorageBreakdown => system::storage_breakdown(state).await,
         Request::StartSync(params) => system::start_sync(state, params).await,
         Request::StopSync => system::stop_sync(state).await,

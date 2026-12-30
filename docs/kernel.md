@@ -92,3 +92,36 @@ peer behavior; they do not simulate physical power loss.
 
 From the Cortex repository root, run `mbx nextest run -p kernel`. The crate builds through the root workspace.
 `cargo shear`, clippy, and deny run repo-wide.
+
+## Content files in backups
+
+A backup is the database plus the content files it refers to. The files are
+kept once each in `backups/files/<aa>/<sha256>`, and `<backup id>.files.json`
+next to the database names the ones that backup needs. The set is read from
+the copied database, not from the live one, with the same code the cleanup of
+unneeded files uses. It covers every way a backup is made: the daily one,
+`db_backups.create` and the copy before a migration.
+
+- A file reaches the pool as a temporary file, is checked against its sha256
+  and renamed. It is a copy, not a hard link, so damage to one does not reach
+  the other. On APFS the copy is a clone and takes no space; on NTFS and ext4
+  each backed-up file takes its size once more, however many backups name it.
+- While a backup runs, the cleanup of unneeded files removes nothing. It skips
+  the removal and does not wait.
+- A file that is not in the data dir, for example not yet received from
+  another device, does not stop the backup. It is logged, listed under
+  `missing` and reported in `missing_files` of `db_backup_result`.
+- Rotation then removes pooled files that no remaining list names. If one list
+  cannot be read, nothing is removed.
+- Restore returns the files first and the database second, and reports in
+  `missing_files` what neither the data dir nor the pool has intact. The
+  cleanup starts its 30 days again afterwards.
+- A backup without a list, made by an older Engine, restores its database as
+  before. A backup made before `content_file_unneeded` existed passes the
+  schema check: the table is added to the staged copy.
+
+Restore still refuses a backup older than the committed sync history, which
+any object write moves forward.
+
+Copying a backup database alone to another computer does not take its files:
+take `backups/files/` and the `.files.json` with it.

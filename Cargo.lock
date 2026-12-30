@@ -853,6 +853,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "data-guard"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rusqlite",
+ "same-file",
+ "serde_json",
+ "tempfile",
+ "windows",
+]
+
+[[package]]
 name = "der"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1037,6 +1049,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono",
+ "data-guard",
  "domain",
  "engine-base",
  "engine-indexes",
@@ -1076,6 +1089,7 @@ name = "engine-base"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "data-guard",
  "libc",
  "rand",
  "regex",
@@ -1101,6 +1115,7 @@ name = "engine-indexes"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "data-guard",
  "engine-base",
  "globset",
  "ignore",
@@ -2596,6 +2611,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "chrono",
+ "data-guard",
  "domain",
  "engine-base",
  "http-body-util",
@@ -2617,6 +2633,7 @@ dependencies = [
 name = "mundus-server"
 version = "0.1.0"
 dependencies = [
+ "data-guard",
  "engine-base",
  "mundus-node",
  "pe-version-info",
@@ -4093,6 +4110,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "crdt",
+ "data-guard",
  "domain",
  "ed25519-dalek",
  "proptest",
@@ -4190,6 +4208,7 @@ name = "sync"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "chrono",
  "domain",
  "ed25519-dalek",

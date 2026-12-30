@@ -63,7 +63,9 @@ if (workspace) {
   // no test is a pass, not an error.
   const extra = process.argv.slice(3);
   const narrowed = extra.length ? ["--no-tests=pass", ...extra] : [];
-  run(cortex, ["nextest", "run", "--workspace", ...GATE_FEATURES, ...narrowed]);
+  // CI shows every failure of a run at once: a second Windows run costs 16 min.
+  const keepGoing = process.env.CI ? ["--no-fail-fast"] : [];
+  run(cortex, ["nextest", "run", "--workspace", ...keepGoing, ...GATE_FEATURES, ...narrowed]);
 } else {
   run(cortex, [
     "nextest",
