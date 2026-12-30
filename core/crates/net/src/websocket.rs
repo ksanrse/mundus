@@ -34,6 +34,11 @@ impl Listener {
         })
     }
 
+    /// The address actually bound, which names the port chosen for `:0`.
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.listener.local_addr()
+    }
+
     pub async fn accept(&self) -> io::Result<(ServerWebSocket, SocketAddr)> {
         let (stream, peer_address) = self.listener.accept().await?;
         let websocket = accept_async(stream)

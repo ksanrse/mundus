@@ -230,6 +230,12 @@
       "reason": "опрос состояния до события; предел только ловит зависание"
     },
     {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/offline_edit_tests.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "ДОЛГ: опрос состояния базы, события о нём нет; предел 5 с только ловит зависание"
+    },
+    {
       "path": "core/crates/kernel/src/sync_server/sync_round_trip/policy.rs",
       "category": "guessed port",
       "count": 1,
@@ -716,7 +722,7 @@
       "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
     },
     {
-      "path": "runtime/src/usage_tracker/windows_wake.rs",
+      "path": "runtime/src/usage_tracker/wake.rs",
       "category": "clock",
       "count": 1,
       "reason": "отметка времени как входные данные, тест её не ждёт"
