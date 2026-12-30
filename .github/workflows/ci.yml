@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      own_mac:
+        description: Trial - run Check (macos-15) on the owner's Mac (main only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,12 +39,18 @@ jobs:
     name: Change plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # actions: read lists this workflow's earlier runs (check-plan-base.mjs).
+    permissions:
+      actions: read
+      contents: read
     defaults:
       run:
         shell: bash
     outputs:
       scope: ${{ steps.plan.outputs.scope }}
       rust: ${{ steps.plan.outputs.rust }}
+      test_filter: ${{ steps.plan.outputs.test_filter }}
+      mac: ${{ steps.mac.outputs.label }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -53,20 +64,25 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      # A push to main is classified against the last commit whose CI passed,
+      # not against `before`: a red, cancelled or superseded run would
+      # otherwise drop out of every later check. No base means a full run.
       - name: Classify changed paths
         id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           case "${{ github.event_name }}" in
             pull_request)
               base="${{ github.event.pull_request.base.sha }}"
               if git rev-parse --verify --quiet "$base^{commit}" > /dev/null; then
-                git diff --name-only "$base"...HEAD > changed.txt || rm -f changed.txt
+                git diff --no-renames --name-only "$base"...HEAD > changed.txt || rm -f changed.txt
               fi
               ;;
             push)
-              before="${{ github.event.before }}"
-              if [[ ! "$before" =~ ^0+$ ]] && git rev-parse --verify --quiet "$before^{commit}" > /dev/null; then
-                git diff --name-only "$before" "${{ github.sha }}" > changed.txt || rm -f changed.txt
+              base=$(node scripts/check-plan-base.mjs) || base=
+              if [[ -n "$base" ]]; then
+                git diff --no-renames --name-only "$base" HEAD > changed.txt || rm -f changed.txt
               fi
               ;;
           esac
@@ -88,9 +104,35 @@ jobs:
             scope=full
             rust=true
           fi
-          echo "scope=$scope" >> "$GITHUB_OUTPUT"
-          echo "rust=$rust" >> "$GITHUB_OUTPUT"
-          echo "change plan: scope=$scope rust=$rust event=${{ github.event_name }}"
+          # A pull request tests the changed crates and their dependants;
+          # main, a manual run and any doubt test the whole workspace (an
+          # empty filter). "none": no Rust test can observe the change.
+          test_filter=
+          if [[ "${{ github.event_name }}" == pull_request && -f changed.txt && "$rust" == true ]] \
+            && ! grep -Eq '^(scripts/check-plan[^/]*\.mjs|\.github/workflows/ci\.yml$)' changed.txt; then
+            test_filter=$(node scripts/check-plan-rust.mjs < changed.txt) || test_filter=
+          fi
+          {
+            echo "test_filter=$test_filter"
+            echo "scope=$scope"
+            echo "rust=$rust"
+          } >> "$GITHUB_OUTPUT"
+          echo "change plan: scope=$scope rust=$rust tests=${test_filter:-all} event=${{ github.event_name }}"
+
+      # The macOS leg of a push to main, or of the owner's own pull request,
+      # runs on the owner's Mac while the repository variable OWN_MAC is "on"
+      # (scripts/own-runner/pick.sh; the Mac enforces the same rules itself,
+      # job-gate.sh). A manual run of main with own_mac is the trial that has to
+      # pass before the variable is set.
+      - name: Pick the Mac
+        id: mac
+        if: github.run_attempt == 1 && steps.plan.outputs.rust == 'true'
+        env:
+          OWN_MAC: ${{ vars.OWN_MAC }}
+          TRIAL: ${{ inputs.own_mac }}
+          REPO: ${{ github.repository }}
+          LABEL: own-mac
+        run: bash scripts/own-runner/pick.sh >> "$GITHUB_OUTPUT"
 
   lint:
     needs: plan
@@ -115,11 +157,16 @@ jobs:
         shell: bash
         # String concatenation, not a `${}` template: a dollar expansion
         # inside single quotes trips shellcheck SC2016 under actionlint.
-        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust)' >> "$GITHUB_ENV"
+        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust+"\nBUN_VERSION="+t.bun)' >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ env.NODE_VERSION }}
+
+      # scripts/build-connectors.test.mjs transpiles TypeScript sources.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
 
       - name: Install Rust toolchain
         if: needs.plan.outputs.rust != 'false'
@@ -168,16 +215,15 @@ jobs:
         continue-on-error: true
         run: cargo deny check advisories
 
-      # The fast paths still test what they changed: connector changes run the
-      # connector node tests (no cargo anywhere), doc changes run the doc scans.
+      # Connector node tests and doc scans take seconds and no cargo, so they
+      # run on every change: a full scope can carry a connector or doc commit
+      # whose own run never passed.
       - name: Connector tests
-        if: needs.plan.outputs.scope == 'js-connectors'
         run: |
           mkdir -p target
           node --test "connectors/**/*.test.mjs" scripts/hevy-import.test.mjs scripts/build-connectors.test.mjs
 
       - name: Doc checks
-        if: needs.plan.outputs.scope == 'docs'
         run: |
           node scripts/check-doc-paths.mjs
           node scripts/check-doc-unicode.mjs
@@ -208,7 +254,10 @@ jobs:
             mundus_core_target: aarch64-apple-darwin
     # Without Rust work the steps below are no-ops, so the required status
     # comes from Linux instead of queueing for a scarce macOS runner.
-    runs-on: ${{ needs.plan.outputs.rust == 'false' && 'ubuntu-24.04' || matrix.os }}
+    runs-on: >-
+      ${{ needs.plan.outputs.rust == 'false' && 'ubuntu-24.04'
+      || matrix.os == 'macos-15' && github.run_attempt == 1 && needs.plan.outputs.mac
+      || matrix.os }}
     # Concurrency group is per run for every OS. A repo-wide shared macOS
     # group let any newer push cancel every other PR's still-pending macOS
     # job ("Canceling since a higher priority waiting request for
@@ -232,7 +281,9 @@ jobs:
       # test-lib.mjs and build-macos-native.mjs below.
       - name: Read toolchain pins
         if: needs.plan.outputs.rust != 'false'
-        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust)' >> "$GITHUB_ENV"
+        # jq, not node: the own Mac has no node before setup-node.
+        run: |
+          jq -r '"NODE_VERSION=\(.node)\nRUST_VERSION=\(.rust)"' toolchain.json | tr -d '\r' >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: needs.plan.outputs.rust != 'false'
@@ -263,7 +314,8 @@ jobs:
           tool: cargo-nextest
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        if: needs.plan.outputs.rust != 'false'
+        # The own Mac keeps its build cache on disk.
+        if: needs.plan.outputs.rust != 'false' && runner.environment == 'github-hosted'
         with:
           key: ${{ matrix.os }}
           workspaces: |
@@ -305,8 +357,10 @@ jobs:
       # (.config/nextest.toml pins the version, timeouts and test groups);
       # a different runner here could pass what the gate fails.
       - name: Engine tests
-        if: needs.plan.outputs.rust != 'false'
-        run: node runtime/scripts/test-lib.mjs --workspace
+        if: needs.plan.outputs.rust != 'false' && needs.plan.outputs.test_filter != 'none'
+        env:
+          TEST_FILTER: ${{ needs.plan.outputs.test_filter }}
+        run: node runtime/scripts/test-lib.mjs --workspace ${TEST_FILTER:+-E "$TEST_FILTER"}
 
       - name: Measure production SQLite commit durability
         if: needs.plan.outputs.rust != 'false'
@@ -379,6 +433,32 @@ jobs:
           else
             echo "::warning::could not download latest release DMG; skipping before/after evidence"
           fi
+
+  # The own Mac can fall asleep after it was picked: a job still queued for it
+  # is cancelled here and re-run on GitHub (requeue-stranded-jobs.yml).
+  own-runner-guard:
+    name: Own runner guard
+    needs: plan
+    # Not for a trial run: it must not move to GitHub and pass there.
+    if: >-
+      github.event_name != 'workflow_dispatch' && github.run_attempt == 1
+      && needs.plan.outputs.mac != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Watch the job sent to the own Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          JOB: Check (macos-15)
+        run: bash scripts/own-runner/guard.sh
 
   mobile-architecture:
     name: ARK graph / Android release

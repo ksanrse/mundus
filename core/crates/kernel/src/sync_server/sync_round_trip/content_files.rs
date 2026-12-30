@@ -3,19 +3,20 @@ use ::domain::replication_storage::PeerIdentityBackend;
 use ::domain::sync_policy::{SyncProfile, SyncProfileRule};
 use ::domain::sync_storage::{SyncContentFilePort, SyncEntityMutationPort};
 use ::store::content_files::ContentHash;
-use futures_util::{SinkExt, StreamExt};
 use kernel::direct_client::new_direct_client;
 use kernel::sync_server::{SyncRuntimeStorage, SyncServer};
 use kernel::types::{PeerRecord, SyncEntity};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::net::TcpListener;
 use tokio::sync::broadcast::error::TryRecvError;
-use tokio_tungstenite::tungstenite::Message;
 
 #[path = "content_files_load.rs"]
 mod load;
+#[path = "content_files_wire.rs"]
+mod wire;
+
+use wire::*;
 
 const SPACE: &str = "space-files";
 
@@ -127,20 +128,6 @@ fn note(id: &str, counter: u64, device: &str, file: Option<&ContentHash>) -> Syn
     entity
 }
 
-/// The limit only ends a test that hangs. It has to stay above the waits a
-/// healthy exchange makes (a relay refuses twice: 5 s, then 10 s) and below the
-/// 60 s after which an unanswered request is repeated, so that a lost frame
-/// still fails the test.
-async fn until(what: &str, mut done: impl FnMut() -> bool) {
-    let waited = tokio::time::timeout(Duration::from_secs(45), async {
-        while !done() {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await;
-    assert!(waited.is_ok(), "timed out waiting for {what}");
-}
-
 /// Every file under `files/`, temporary ones included.
 fn stored_files(device: &Device) -> Vec<String> {
     let probe = ContentHash::parse(&"0".repeat(64)).unwrap();
@@ -157,99 +144,6 @@ fn stored_files(device: &Device) -> Vec<String> {
         }
     }
     names
-}
-
-enum Pass {
-    Forward(String),
-    Delay(String),
-    /// Client frames that stay behind until a content file frame has passed them.
-    Hold(String),
-    Cut,
-}
-
-/// A WebSocket hop between client and server that can see and break frames.
-/// The log holds each forwarded frame.
-async fn proxy(
-    upstream: u16,
-    rule: impl Fn(String) -> Pass + Send + Sync + 'static,
-) -> (u16, Arc<Mutex<Vec<Value>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let rule = Arc::new(rule);
-    let log = Arc::new(Mutex::new(Vec::<Value>::new()));
-    let seen = Arc::clone(&log);
-    tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            let (rule, seen) = (Arc::clone(&rule), Arc::clone(&seen));
-            tokio::spawn(async move {
-                let client = tokio_tungstenite::accept_async(stream).await.unwrap();
-                let (server, _) =
-                    tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{upstream}"))
-                        .await
-                        .unwrap();
-                let (mut to_client, mut from_client) = client.split();
-                let (mut to_server, mut from_server) = server.split();
-                let mut held = Vec::<String>::new();
-                loop {
-                    let (message, upward) = tokio::select! {
-                        message = from_client.next() => (message, true),
-                        message = from_server.next() => (message, false),
-                    };
-                    let Some(Ok(mut message)) = message else {
-                        break;
-                    };
-                    if let Message::Text(text) = &message {
-                        let text = match rule(text.to_string()) {
-                            Pass::Forward(text) => text,
-                            Pass::Delay(text) => {
-                                tokio::time::sleep(Duration::from_millis(200)).await;
-                                text
-                            }
-                            Pass::Hold(text) => {
-                                if upward {
-                                    held.push(text);
-                                    continue;
-                                }
-                                text
-                            }
-                            Pass::Cut => break,
-                        };
-                        seen.lock()
-                            .unwrap()
-                            .push(serde_json::from_str(&text).unwrap());
-                        message = Message::Text(text.into());
-                    }
-                    let sent = if upward {
-                        to_server.send(message).await
-                    } else {
-                        to_client.send(message).await
-                    };
-                    if sent.is_err() {
-                        break;
-                    }
-                    let passed_by = upward
-                        && seen
-                            .lock()
-                            .unwrap()
-                            .last()
-                            .is_some_and(|frame| frame["type"] == "content_file");
-                    for text in held.drain(..if passed_by { held.len() } else { 0 }) {
-                        seen.lock()
-                            .unwrap()
-                            .push(serde_json::from_str(&text).unwrap());
-                        // A closed connection shows on the next turn of the loop.
-                        let _ = to_server.send(Message::Text(text.into())).await;
-                    }
-                }
-            });
-        }
-    });
-    (port, log)
-}
-
-fn frames<'a>(log: &'a [Value], kind: &'a str) -> impl Iterator<Item = &'a Value> {
-    log.iter()
-        .filter(move |frame| frame["type"] == "content_file" && frame["frame"]["kind"] == kind)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -272,7 +166,7 @@ async fn both_devices_get_files_while_ordinary_changes_keep_flowing() {
     .await;
     let client = b.connect(&a, port);
 
-    until("the first chunk", || {
+    until_flowing(&log, "the first chunk", || {
         frames(&log.lock().unwrap(), "chunk").count() >= 2
     })
     .await;
@@ -281,11 +175,16 @@ async fn both_devices_get_files_while_ordinary_changes_keep_flowing() {
     let delivered = |frame: &Value| {
         frame["type"] == "live_change" && frame.to_string().contains("written-during")
     };
-    until("the live change", || {
+    until_flowing(&log, "the live change", || {
         log.lock().unwrap().iter().any(delivered)
     })
     .await;
-    until("both files", || b.has(&large) && a.has(&small)).await;
+    until_flowing(&log, "both files", || b.has(&large) && a.has(&small)).await;
+    // A lost frame is made up for by asking again, however fast the machine.
+    assert_eq!(
+        repeated_requests(&log.lock().unwrap()),
+        Vec::<String>::new()
+    );
 
     assert_eq!(
         std::fs::read(b.storage.files().path(&large)).unwrap(),

@@ -12,6 +12,7 @@ import {
   planScope,
   proseKind,
 } from "./check-plan-paths.mjs";
+import { affectedPackages } from "./check-plan-rust.mjs";
 
 // Documents that tests read as contracts, mapped to the checks that read
 // them. check-plan.test.mjs scans test sources so a new reader cannot go
@@ -111,6 +112,9 @@ function classify(file) {
   // gates; its prose already selected the doc checks above and anything else
   // (tooling) is not built by Cortex checks. Manifests/lockfiles under core/
   // already failed closed via isFullInfluence above.
+  // manager/src/op_names.rs includes the Engine's request names.
+  if (/^core\/crates\/kernel\/src\/service\/definitions\//.test(path))
+    return ["mundus-core-db-writers", "rustfmt", "clippy", "test:rust", "manager"];
   if (/^core\/crates\/kernel\/.*\.rs$/.test(path))
     return ["mundus-core-db-writers", "rustfmt", "clippy", "test:rust"];
   if (/^core\/crates\//.test(path)) return ["rustfmt", "clippy", "test:rust"];
@@ -196,6 +200,8 @@ export function createPlan({ mode = "worktree", full = false, files } = {}) {
     // Display only: a push union can list one path with two revision pairs.
     changed: [...new Set(changed.map((file) => file.path))],
     checks: ordered,
+    // The crates to test (with their dependants); null is the whole workspace.
+    rustPackages: affectedPackages(changed.map((file) => file.path)),
     reasons,
     // The trees whose checks a pass would certify. Only pre-push sets them —
     // one per pushed commit — and the disk-keyed cache may only hit when every

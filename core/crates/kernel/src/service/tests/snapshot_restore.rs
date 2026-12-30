@@ -92,7 +92,7 @@ async fn db_backup_restore_refuses_to_rollback_committed_feed_and_restarts_sync(
             space_id: "restore-refusal-space".to_string(),
             device_id: "restore-refusal-device".to_string(),
             device_name: Some("Restore Refusal Device".to_string()),
-            port: Some(free_port()),
+            port: Some(0),
             seed_addresses: None,
             relay_url: None,
             relay_api_key: None,
@@ -151,7 +151,7 @@ async fn db_backup_restore_quiesces_and_restarts_running_sync() {
             space_id: "restore-space".to_string(),
             device_id: "restore-device".to_string(),
             device_name: Some("Restore Device".to_string()),
-            port: Some(free_port()),
+            port: Some(0),
             seed_addresses: None,
             relay_url: None,
             relay_api_key: None,
@@ -217,14 +217,6 @@ async fn db_backup_restore_quiesces_and_restarts_running_sync() {
         "sync must be running again after successful restore"
     );
     handle_request(&state, Request::StopSync).await.unwrap();
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 /// AC3: невалидные id, отсутствующие, garbage и чужие схемы не трогают live DB.
