@@ -23,24 +23,9 @@ const ALLOWED = new Map([
   // embed-resource =3.0.11: Windows resource compiler helper, pinned so every
   // shipped exe's VERSIONINFO is reproducible.
   ["runtime/crates/pe-version-info/Cargo.toml::embed-resource", "=3.0.11"],
-  // Keep the Manager GPUI stack in sync with Atlas, and with the gpui-fast
-  // that nsh 0.10.0 requires (^0.1.23): gpui-kit/gpui-component 1.0 are the
-  // releases on 0.1.23, so the three move together.
-  ["manager/Cargo.toml::gpui", "=1.0.0"],
-  ["manager/Cargo.toml::gpui-component", "=1.0.0"],
-  ["manager/Cargo.toml::gpui-fast-backend", "=0.1.23"],
-  // nsh-platform-gpui =0.10.0, named in manager/manager-nsh — the one in-tree
-  // seam between the Manager and the host. The host runs the bundle `nsh`
-  // emits, so it moves with the tool that builds `manager/ui`, and CLI and
-  // host must be the same release: the 0.10.0 bundler emits `clone` from
-  // `nsh:rt`, which the 0.9.0 runtime does not export. 0.10.0 is also what
-  // demands gpui-fast ^0.1.23, which is why gpui-kit is 1.0.
-  ["manager/manager-nsh/Cargo.toml::nsh-platform-gpui", "=0.10.0"],
-  // raw-window-handle =0.6.2: the Manager reads its own HWND out of the window
-  // (`chrome`) and the trait it uses has to be
-  // the one gpui-fast was built against — a caret bump would give it a second,
-  // incompatible `HasWindowHandle` implementation to resolve.
-  ["manager/Cargo.toml::raw-window-handle", "=0.6.2"],
+  // The Manager is an NSH app: the CLI that packages it must be the release
+  // its `nsh-core` names (desktop/scripts/nsh-cli.mjs reads this pin).
+  ["manager/Cargo.toml::nsh-core", "=0.12.0"],
   // KOS-423 is a reproducible comparison of Automerge, Loro, and Yrs merge
   // behavior and encoded sizes. Pin all inputs, including JSON serialization,
   // so regenerating its standalone lockfile cannot silently change results.
@@ -54,7 +39,7 @@ const ALLOWED = new Map([
 ]);
 
 // Vendored/upstream trees and generated dirs are not our pins to police.
-const SKIP_DIRS = new Set(["vendor", "target", "node_modules", ".tmp", ".git"]);
+const SKIP_DIRS = new Set([".nsh", "vendor", "target", "node_modules", ".tmp", ".git"]);
 const PRERELEASE = /-(?:rc|beta|alpha|pre)(?:\.|\b)/;
 
 function* cargoTomls(dir) {

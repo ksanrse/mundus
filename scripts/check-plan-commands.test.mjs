@@ -71,13 +71,7 @@ test("selective checks emit just recipes and Rust stays on cargo", async () => {
     "test:rust",
   ]);
   assert.deepEqual(run(["manager/src/app.rs"]), ["brand", "live-data", "test-skips", "manager"]);
-  assert.deepEqual(run(["manager/ui/App.tsx"]), [
-    "brand",
-    "live-data",
-    "test-skips",
-    "manager",
-    "bundle-freshness",
-  ]);
+  assert.deepEqual(run(["manager/ui/App.tsx"]), ["brand", "live-data", "test-skips", "manager"]);
 });
 
 test("pre-commit emits the source-size safeguard", async () => {
@@ -192,7 +186,7 @@ test("scope: a connectors-only change takes the js-connectors fast path, never c
   assert.equal(result.full, false);
   assert.deepEqual(result.classes, ["js-connectors"]);
   assert.equal(result.scope, "js-connectors");
-  assert.deepEqual(result.checks, ["connectors", "bundle-freshness", "format"]);
+  assert.deepEqual(result.checks, ["connectors", "format"]);
   const seen = [];
   executePlan(createPlan({ mode: "worktree", files }), (command) => (seen.push(command), 0));
   assert.ok(seen.length > 0);

@@ -219,7 +219,6 @@ impl Bridge {
         match name {
             // Страница сменила маршрут: читаем её данные.
             "route.set" => self.open(args.get("route").and_then(Value::as_str)),
-            "probe.frame" => crate::probe::mark("first frame"),
 
             // The Engine's lifetime, off the UI thread. The pages ask for a
             // confirmation first; nothing is assumed here, the poller reports.

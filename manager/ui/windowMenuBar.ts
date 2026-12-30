@@ -1,4 +1,7 @@
+import { cleanup } from "nsh";
 import { Application, currentWindow, Menu } from "nsh/desktop";
+
+import { reservesCaptions } from "@/chrome";
 
 /**
  * Строка меню macOS. «Скрыть» и «Закрыть» выходят из Manager, а не прячут его:
@@ -13,7 +16,11 @@ export function installMenu(): void {
       submenu: [
         { role: "about", label: "О приложении Mundus" },
         { type: "separator" },
-        { label: "Скрыть Mundus", shortcut: "mod+h", onSelect: () => Application.quit() },
+        {
+          label: "Скрыть Mundus",
+          shortcut: "mod+h",
+          onSelect: () => Application.quit(),
+        },
         { type: "separator" },
         { role: "quit", label: "Завершить Mundus", shortcut: "mod+q" },
       ],
@@ -41,13 +48,34 @@ export function installMenu(): void {
   ]);
 }
 
+/** Главное окно. Из обработчиков его не спросить: `currentWindow()` там бросает. */
+let mainWindow: ReturnType<typeof currentWindow> | undefined;
+
+/**
+ * Windows: значка в меню-баре у Manager нет, трей принадлежит Engine, поэтому
+ * «×» и Alt+F4 прячут окно, а повторный запуск (`singleInstance` в nsh.json)
+ * его показывает. На macOS закрытие окна завершает Manager (`quitMode`).
+ * Вызывать из тела компонента: окно берётся по месту в дереве.
+ */
+export function installWindowLifecycle(): void {
+  const window = currentWindow();
+  mainWindow = window;
+  if (!reservesCaptions()) return;
+  window.set({ closeOnPress: false });
+  cleanup(window.on("closePress", () => window.hide()));
+  cleanup(Application.on("reopen", () => window.focus()));
+}
+
 /** Команды окна из бургера (там, где строки меню нет). */
 export function windowCommand(name: string): boolean {
   switch (name) {
     case "window.minimize":
-      currentWindow().minimize();
+      mainWindow?.minimize();
       return true;
     case "window.close":
+      if (reservesCaptions()) mainWindow?.hide();
+      else Application.quit();
+      return true;
     case "app.quit":
       Application.quit();
       return true;

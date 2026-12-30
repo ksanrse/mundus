@@ -34,7 +34,6 @@ impl Manager {
             eprintln!("bridge: not started: MUNDUS_DATA_DIR is not set");
             return None;
         }
-        crate::probe::mark("bridge start");
         let (events, heard) = Events::channel();
         let bridge = Bridge::new(events);
         let snapshot = bridge.snapshot();

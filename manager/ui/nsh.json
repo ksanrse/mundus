@@ -3,6 +3,7 @@
   "id": "computer.mundus.app",
   "version": "0.1.0",
   "build": 1,
+  "singleInstance": true,
   "capabilities": {
     "application": true,
     "clipboard": true,
@@ -27,7 +28,8 @@
     }
   },
   "icon": {
-    "macos": "../../desktop/build/macos/Mundus.icon"
+    "macos": "../../desktop/build/macos/Mundus.icon",
+    "windows": "../../desktop/build/app-icons/mundus.png"
   },
   "application": {
     "quitMode": "lastWindowClosed"

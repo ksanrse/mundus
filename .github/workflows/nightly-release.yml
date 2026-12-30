@@ -150,6 +150,7 @@ jobs:
             . -> target
             core -> target
             manager -> target
+            manager/ui/.nsh/rust -> target
 
       # The plan ran in the `plan` job before the smoke. Its sha is HEAD
       # normally, or the already-tagged commit when retrying a run that died
@@ -291,6 +292,10 @@ jobs:
           just check-fast
           just test-static
           node --test desktop/scripts/runtime-staging.test.mjs
+
+      - name: Install NSH CLI
+        if: needs.plan.outputs.release == 'true'
+        uses: ./.github/actions/install-nsh
 
       # The release recipe: `just build`, without the local preflight.
       # Engine from this tree + Manager + NSIS installer + receipt.
@@ -445,6 +450,10 @@ jobs:
             . -> target
             core -> target
             manager -> target
+            manager/ui/.nsh/rust -> target
+
+      - name: Install NSH CLI
+        uses: ./.github/actions/install-nsh
 
       # TODO(KOS-349): export Apple Developer ID / notary secrets here when
       # available and switch package-macos-dmg.mjs to a signed+notarized path.

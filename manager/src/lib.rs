@@ -17,7 +17,6 @@ mod log;
 mod node;
 #[cfg(test)]
 mod op_names;
-mod probe;
 mod report;
 
 use nsh_core::prelude::*;
@@ -25,7 +24,6 @@ use nsh_core::prelude::*;
 #[native_module("manager")]
 fn native(registry: &mut Registry) {
     refuse_live_data();
-    probe::install();
     check_engine_and_exit();
     registry.module::<host::Manager>();
 }

@@ -10,7 +10,7 @@ import { sidebarWidth, slideSidebar } from "@/sidebarSlide";
 import { PageBar, Sheet } from "@/page";
 import { dragBinding } from "@/host";
 import { bridgeCommand, startBridge } from "@/bridge";
-import { installMenu, windowCommand } from "@/windowMenuBar";
+import { installMenu, installWindowLifecycle, windowCommand } from "@/windowMenuBar";
 import {
   activityDetail,
   demoState,
@@ -341,10 +341,9 @@ const bridgeEvents = {
 function App() {
   useHiddenChrome();
   installMenu();
+  installWindowLifecycle();
   // Мост поднимается раньше первых команд и живёт вместе с окном.
   cleanup(startBridge(bridgeEvents));
-  // Проба замеров (spike): отметка первого кадра после монтирования.
-  requestAnimationFrame(() => bridgeCommand("probe.frame"));
   effect(() => dispatch("route.set", { route: route() }));
   // All four activity periods are read as the window opens, so switching the
   // period later shows its cached answer while a fresh one loads behind it.

@@ -136,6 +136,10 @@ jobs:
             . -> target
             core -> target
             manager -> target
+            manager/ui/.nsh/rust -> target
+
+      - name: Install NSH CLI
+        uses: ./.github/actions/install-nsh
 
       # Same recipe as the release's "Build installer" step, minus the
       # receipt/preflight (--local): identical NSIS compile and staging.

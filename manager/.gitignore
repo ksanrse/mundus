@@ -3,10 +3,6 @@
 /.run.log
 /.tmp-*
 
-# `ui/bundle.js` is NOT ignored: the host embeds it with `include_str!`, so the
-# release build must find it in a fresh clone. Regenerate it with
-# `nsh build ui && cp ui/.nsh/out/bundle.js ui/bundle.js` after changing a page.
-# The bytecode and source map are build-only.
 ui/node_modules/
 ui/.nsh/
 ui/bundle.js.map
