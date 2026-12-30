@@ -32,7 +32,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// The parts of the lock this client needs; the rest of the record is the
 /// node's own and ignored here.
 #[derive(Clone, Debug, Deserialize)]
-struct NodeLock {
+pub(crate) struct NodeLock {
     http_port: u16,
     auth_token: String,
     device_id: String,
@@ -50,7 +50,7 @@ impl NodeClient {
 
     /// The running local node's port and token, re-read each time: the file
     /// is the only place that knows, and it changes when the node restarts.
-    fn lock(&self) -> Result<NodeLock, String> {
+    pub(crate) fn lock(&self) -> Result<NodeLock, String> {
         let directory = match &self.data_dir {
             Some(dir) => dir.clone(),
             None => data_dir().ok_or_else(|| {

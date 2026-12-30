@@ -68,3 +68,6 @@ debug-assertions = true
 # the patch when a published release carries the fix.
 [patch.crates-io]
 gpui-fast-windows = { path = "../vendor/gpui-fast-windows" }
+
+[dev-dependencies]
+tempfile = "3"

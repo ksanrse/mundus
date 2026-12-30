@@ -19,42 +19,21 @@ pub fn open_with_flags(path: impl AsRef<Path>, flags: OpenFlags) -> rusqlite::Re
     Connection::open_with_flags(path, flags)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The live path is only compared, never created: the refusal comes before
-    /// SQLite sees it.
     #[test]
-    fn a_live_database_is_never_opened() {
-        let home: std::path::PathBuf = std::env::var_os("HOME").unwrap().into();
-        let base = if cfg!(target_os = "macos") {
-            "Library/Application Support"
-        } else {
-            ".config"
-        };
-        // A symlink in a temp dir stands in for any alias of the live folder.
+    fn a_fenced_database_is_never_opened_or_created() {
         let temp = tempfile::tempdir().unwrap();
-        let alias = temp.path().join("alias");
-        std::os::unix::fs::symlink(home.join(base).join("Mundus"), &alias).unwrap();
-        let Some(roots) = crate::system::live_roots() else {
-            return;
-        };
-        if !roots.touches(&alias) {
-            return; // HOME was replaced: nothing live behind the alias.
+        let _live = crate::also_refuse(temp.path().join("Mundus"));
+        std::fs::create_dir(temp.path().join("Mundus")).unwrap();
+        for flags in [OpenFlags::default(), OpenFlags::SQLITE_OPEN_READ_ONLY] {
+            let database = temp.path().join("Mundus/ark.db");
+            let error = open_with_flags(&database, flags).unwrap_err().to_string();
+            assert!(error.contains("Неофициальная сборка"), "{error}");
+            assert!(!database.exists());
         }
-        let error = open_with_flags(
-            alias.join("data-guard-probe.db"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains("Неофициальная сборка"), "{error}");
-    }
-
-    #[test]
-    fn a_temp_database_opens() {
-        let temp = tempfile::tempdir().unwrap();
         assert!(open(temp.path().join("ark.db")).is_ok());
     }
 }

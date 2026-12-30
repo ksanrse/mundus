@@ -30,7 +30,7 @@ use discovery::pick_data_home;
 pub use discovery::{data_dir, data_home, default_data_home};
 
 #[derive(Clone, Debug, Deserialize)]
-struct Lock {
+pub(crate) struct Lock {
     format_version: u32,
     api_version: ApiVersion,
     http_port: u16,
@@ -54,7 +54,7 @@ impl Engine {
 
     /// The running Engine's port and token, re-read each time: the file is the
     /// only place that knows, and it changes when the Engine restarts.
-    fn lock(&self) -> Result<Lock, String> {
+    pub(crate) fn lock(&self) -> Result<Lock, String> {
         let directory = match &self.data_dir {
             Some(dir) => dir.clone(),
             None => data_dir().ok_or_else(|| "no data directory resolves".to_owned())?,

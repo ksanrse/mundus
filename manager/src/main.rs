@@ -15,6 +15,8 @@ mod engine;
 mod icon;
 mod identity;
 mod lifecycle;
+#[cfg(test)]
+mod live_data_tests;
 mod log;
 mod menu;
 mod node;

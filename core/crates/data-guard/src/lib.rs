@@ -81,12 +81,51 @@ pub fn check(path: &Path) -> Result<(), LiveDataRefused> {
     if OFFICIAL_BUILD {
         return Ok(());
     }
+    if extra::touches(path) {
+        return Err(LiveDataRefused {
+            path: path.to_path_buf(),
+        });
+    }
     system::live_roots()
         .filter(|roots| !roots.touches(path))
         .map(|_| ())
         .ok_or_else(|| LiveDataRefused {
             path: path.to_path_buf(),
         })
+}
+
+pub use extra::{also_refuse, ExtraRoot};
+
+mod extra {
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+
+    use crate::LiveRoots;
+
+    thread_local! {
+        static EXTRA: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Lets a test stand a temp folder in for the live one and drive the real
+    /// openers against it. It only ever refuses more, so nothing can use it to
+    /// get past the fence. Ends when the value is dropped, on this thread.
+    pub fn also_refuse(root: impl Into<PathBuf>) -> ExtraRoot {
+        EXTRA.with_borrow_mut(|roots| roots.push(root.into()));
+        ExtraRoot(std::marker::PhantomData)
+    }
+
+    #[must_use]
+    pub struct ExtraRoot(std::marker::PhantomData<*const ()>);
+
+    impl Drop for ExtraRoot {
+        fn drop(&mut self) {
+            EXTRA.with_borrow_mut(Vec::pop);
+        }
+    }
+
+    pub(crate) fn touches(path: &Path) -> bool {
+        EXTRA.with_borrow(|roots| !roots.is_empty() && LiveRoots::new(roots.clone()).touches(path))
+    }
 }
 
 /// Refuses the data-dir environment overrides that name live data, so a binary
