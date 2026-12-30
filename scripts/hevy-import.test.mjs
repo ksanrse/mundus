@@ -195,13 +195,13 @@ test("a failed operation throws with the Engine's own error text", async () => {
 test("the lock file is read from the data dir the Engine actually uses", async () => {
   const cases = [
     [{ MUNDUS_DATA_DIR: "C:/data" }, "win32", path.resolve("C:/data")],
-    [{ APPDATA: "C:/AppData" }, "win32", path.join("C:/AppData", "Mundus")],
-    [{ HOME: "/home/me" }, "linux", path.join("/home/me", ".config", "Mundus")],
-    [{ XDG_CONFIG_HOME: "/etc/xdg" }, "linux", path.join("/etc/xdg", "Mundus")],
+    [{ APPDATA: "C:/AppData" }, "win32", path.join("C:/AppData", "Mundus Dev")],
+    [{ HOME: "/home/me" }, "linux", path.join("/home/me", ".config", "Mundus Dev")],
+    [{ XDG_CONFIG_HOME: "/etc/xdg" }, "linux", path.join("/etc/xdg", "Mundus Dev")],
     [
       { HOME: "/Users/me" },
       "darwin",
-      path.join("/Users/me", "Library", "Application Support", "Mundus"),
+      path.join("/Users/me", "Library", "Application Support", "Mundus Dev"),
     ],
   ];
   for (const [env, platform, expected] of cases) {

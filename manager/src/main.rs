@@ -134,6 +134,15 @@ fn arm_frame_trace(
 }
 
 fn main() {
+    // Answers before anything looks for a data directory or an Engine.
+    if std::env::args().nth(1).as_deref() == Some("--build-info") {
+        println!("{}", data_guard::BUILD_INFO);
+        return;
+    }
+    if let Err(refused) = data_guard::check_env_overrides() {
+        eprintln!("{refused}");
+        std::process::exit(1);
+    }
     let boot = std::time::Instant::now();
     // The pages only mirror the Engine, so one has to answer before the window
     // opens. `--check-engine` runs that wait alone, for the installer smoke

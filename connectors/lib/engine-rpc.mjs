@@ -13,27 +13,36 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { assertNotLive } from "./data-guard.mjs";
+
 export const LOCK_FILE_NAME = "engine.lock.json";
 
-/** Where the Engine keeps the lock file: the data dir, per platform. */
-export function resolveDataDir({ env = process.env, platform = process.platform } = {}) {
+/**
+ * Where a dev Engine keeps the lock file: the data dir, per platform. Scripts
+ * run from source, so the installed product's `Mundus` folder is refused.
+ */
+export function resolveDataDir(options) {
+  return assertNotLive(requestedDataDir(options));
+}
+
+function requestedDataDir({ env = process.env, platform = process.platform } = {}) {
   const override = (env.MUNDUS_DATA_DIR ?? "").trim();
   if (override !== "") return path.resolve(override);
   if (platform === "win32") {
     const appData = (env.APPDATA ?? "").trim();
     if (appData === "") throw new Error("APPDATA is not set; pass --data-dir");
-    return path.join(appData, "Mundus");
+    return path.join(appData, "Mundus Dev");
   }
   if (platform === "darwin") {
     const home = (env.HOME ?? "").trim();
     if (home === "") throw new Error("HOME is not set; pass --data-dir");
-    return path.join(home, "Library", "Application Support", "Mundus");
+    return path.join(home, "Library", "Application Support", "Mundus Dev");
   }
   const xdg = (env.XDG_CONFIG_HOME ?? "").trim();
-  if (xdg !== "") return path.join(xdg, "Mundus");
+  if (xdg !== "") return path.join(xdg, "Mundus Dev");
   const home = (env.HOME ?? "").trim();
   if (home === "") throw new Error("neither XDG_CONFIG_HOME nor HOME is set; pass --data-dir");
-  return path.join(home, ".config", "Mundus");
+  return path.join(home, ".config", "Mundus Dev");
 }
 
 export class EngineRpcError extends Error {
@@ -60,6 +69,7 @@ function apiVersionOf(lock) {
  * ends up in a log or a report.
  */
 export async function readEngineLock(lockPath) {
+  assertNotLive(lockPath);
   let raw;
   try {
     raw = await readFile(lockPath, "utf8");

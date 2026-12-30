@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 
 pub fn open_db(path: &str) -> Result<Connection, String> {
-    let connection = Connection::open(path).map_err(|error| error.to_string())?;
+    let connection = data_guard::sqlite::open(path).map_err(|error| error.to_string())?;
     connection
         .execute_batch(
             "PRAGMA journal_mode = WAL;
@@ -93,7 +93,7 @@ pub fn backup_to_file_chunked_unpublished(
     pause: std::time::Duration,
 ) -> Result<(), String> {
     let source = open_db(source_path)?;
-    let mut destination = Connection::open(destination_path)
+    let mut destination = data_guard::sqlite::open(destination_path)
         .map_err(|error| format!("backup_to_file_chunked open dest failed: {error}"))?;
     let backup = rusqlite::backup::Backup::new(&source, &mut destination)
         .map_err(|error| format!("backup_to_file_chunked init failed: {error}"))?;

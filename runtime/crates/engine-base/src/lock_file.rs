@@ -89,6 +89,8 @@ pub enum LockFileError {
     Json(#[from] serde_json::Error),
     #[error("Failed to apply OS permissions: {0}")]
     Permissions(String),
+    #[error(transparent)]
+    LiveData(#[from] data_guard::LiveDataRefused),
 }
 
 /// Resolve the Engine data directory (Win / Unix).
@@ -107,7 +109,7 @@ pub fn default_engine_lock_file_path() -> Result<std::path::PathBuf, LockFileErr
 /// `~/Library/Application Support/Mundus` (macOS) /
 /// `$XDG_CONFIG_HOME/Mundus` (other Unix). Учитывает brand-migration: если переезд
 /// с `%APPDATA%\Kosmos` не удался, эта сессия работает на legacy dir.
-pub fn mundus_data_dir() -> Result<std::path::PathBuf, LockFileError> {
+pub fn mundus_data_dir() -> Result<data_guard::DataPath, LockFileError> {
     crate::data_dir::mundus_data_dir()
 }
 
@@ -118,6 +120,7 @@ pub fn write_engine_atomic(path: &Path, lock: &EngineLockFile) -> Result<(), Loc
 }
 
 pub fn write_owner_only_json<T: Serialize>(path: &Path, value: &T) -> Result<(), LockFileError> {
+    data_guard::check(path)?;
     if let Some(parent) = path.parent() {
         retry_io(|| fs::create_dir_all(parent))?;
     }
@@ -155,11 +158,13 @@ pub fn write_owner_only_json<T: Serialize>(path: &Path, value: &T) -> Result<(),
 /// Harden a package-private state directory. Production callers must fail
 /// closed when the OS cannot apply the owner-only ACL.
 pub fn ensure_owner_only_directory(path: &Path) -> Result<(), io::Error> {
+    data_guard::check(path).map_err(io::Error::other)?;
     retry_io(|| fs::create_dir_all(path))?;
     retry_io(|| apply_owner_only_directory_permissions(path))
 }
 
 pub fn read_owner_only_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, io::Error> {
+    data_guard::check(path).map_err(io::Error::other)?;
     let bytes = retry_io(|| fs::read(path))?;
     serde_json::from_slice(&bytes).map_err(io::Error::other)
 }
@@ -248,6 +253,7 @@ fn apply_owner_only_permissions(path: &Path) -> Result<(), LockFileError> {
 }
 
 pub fn read_engine(path: &Path) -> Result<EngineLockFile, LockFileError> {
+    data_guard::check(path)?;
     let bytes = fs::read(path)?;
     Ok(serde_json::from_slice(&bytes)?)
 }
@@ -319,7 +325,7 @@ mod tests {
         let override_path = dir.path().to_path_buf();
         std::env::set_var("MUNDUS_DATA_DIR", &override_path);
         let resolved = mundus_data_dir().expect("data dir resolves with override");
-        assert_eq!(resolved, override_path);
+        assert_eq!(&*resolved, override_path.as_path());
         assert_eq!(
             default_engine_lock_file_path().unwrap(),
             override_path.join(ENGINE_LOCK_FILE_NAME)

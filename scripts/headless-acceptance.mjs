@@ -13,6 +13,8 @@
 // What it does NOT prove: real Mac<->Linux/WAN/relay reconnect (left to the
 // parent review).
 import assert from "node:assert/strict";
+
+import { assertUnofficialBinary } from "../connectors/lib/data-guard.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile, chmod } from "node:fs/promises";
@@ -27,6 +29,7 @@ assert.ok(
   existsSync(binary),
   `mundus-server binary not found: ${binary}; build with cargo build -p mundus-server`,
 );
+assertUnofficialBinary(binary);
 const endpoints = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

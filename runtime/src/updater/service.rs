@@ -73,7 +73,8 @@ impl UpdaterService {
             None,
             channel,
             version::current_version(),
-            cfg!(windows) || cfg!(target_os = "macos"),
+            // An unofficial build never replaces the installed product.
+            data_guard::OFFICIAL_BUILD && (cfg!(windows) || cfg!(target_os = "macos")),
             feed::host_platform(),
         )
         .expect("updater HTTP client")

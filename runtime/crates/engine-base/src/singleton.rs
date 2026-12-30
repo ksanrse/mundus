@@ -24,6 +24,8 @@ pub enum SingletonError {
     OpenDb(String),
     #[error("Failed to configure singleton lock: {0}")]
     Configure(String),
+    #[error(transparent)]
+    LiveData(#[from] data_guard::LiveDataRefused),
     #[error("Another Engine instance is already running")]
     AlreadyRunning,
     #[error("Failed to clear stale lock file: {0}")]
@@ -32,12 +34,13 @@ pub enum SingletonError {
 
 impl SingletonGuard {
     pub fn acquire(lock_path: &Path) -> Result<Self, SingletonError> {
+        data_guard::check(lock_path)?;
         if let Some(parent) = lock_path.parent() {
             fs::create_dir_all(parent).map_err(|e| SingletonError::CreateDir(e.to_string()))?;
         }
 
-        let connection =
-            Connection::open(lock_path).map_err(|e| SingletonError::OpenDb(e.to_string()))?;
+        let connection = data_guard::sqlite::open(lock_path)
+            .map_err(|e| SingletonError::OpenDb(e.to_string()))?;
 
         connection
             .busy_timeout(Duration::from_secs(1))

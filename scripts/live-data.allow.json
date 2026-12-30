@@ -1,0 +1,190 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "path": "connectors/lib/data-guard.mjs",
+      "category": "user data root",
+      "count": 5
+    },
+    {
+      "path": "connectors/huawei-health/cli.mjs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
+      "path": "connectors/lib/engine-rpc.mjs",
+      "category": "lock file",
+      "count": 3
+    },
+    {
+      "path": "connectors/lib/engine-rpc.mjs",
+      "category": "user data root",
+      "count": 5
+    },
+    {
+      "path": "manager/src/boot.rs",
+      "category": "user data root",
+      "count": 1
+    },
+    {
+      "path": "manager/src/boot.rs",
+      "category": "lock file",
+      "count": 1
+    },
+    {
+      "path": "manager/src/engine.rs",
+      "category": "lock file",
+      "count": 4
+    },
+    {
+      "path": "manager/src/node.rs",
+      "category": "lock file",
+      "count": 5
+    },
+    {
+      "path": "manager/src/node.rs",
+      "category": "user data root",
+      "count": 2
+    },
+    {
+      "path": "runtime/crates/engine-base/src/data_dir.rs",
+      "category": "user data root",
+      "count": 5
+    },
+    {
+      "path": "runtime/crates/engine-base/src/data_dir/migration.rs",
+      "category": "lock file",
+      "count": 3
+    },
+    {
+      "path": "runtime/crates/engine-base/src/lock_file.rs",
+      "category": "lock file",
+      "count": 4
+    },
+    {
+      "path": "runtime/crates/engine-base/src/singleton.rs",
+      "category": "lock file",
+      "count": 1
+    },
+    {
+      "path": "runtime/crates/engine-indexes/src/app_index/platform/windows/start_menu.rs",
+      "category": "user data root",
+      "count": 1
+    },
+    {
+      "path": "runtime/crates/engine-indexes/src/privileged/install_path.rs",
+      "category": "user data root",
+      "count": 2
+    },
+    {
+      "path": "runtime/crates/mundus-node/src/dirs.rs",
+      "category": "user data root",
+      "count": 2
+    },
+    {
+      "path": "runtime/crates/mundus-node/src/guard.rs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
+      "path": "runtime/crates/mundus-node/src/lock.rs",
+      "category": "lock file",
+      "count": 6
+    },
+    {
+      "path": "runtime/crates/mundus-node/src/routes.rs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
+      "path": "runtime/crates/mundus-server/src/commands.rs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
+      "path": "runtime/crates/mundus-server/src/config.rs",
+      "category": "lock file",
+      "count": 1
+    },
+    {
+      "path": "runtime/crates/mundus-server/src/presence.rs",
+      "category": "lock file",
+      "count": 3
+    },
+    {
+      "path": "runtime/src/backend_tray/windows_impl/icon.rs",
+      "category": "user data root",
+      "count": 1
+    },
+    {
+      "path": "runtime/src/backend_tray/windows_impl/resolve.rs",
+      "category": "user data root",
+      "count": 1
+    },
+    {
+      "path": "runtime/src/engine_supervisor/supervisor.rs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
+      "path": "runtime/src/installer/processes.rs",
+      "category": "user data root",
+      "count": 1
+    },
+    {
+      "path": "runtime/src/main.rs",
+      "category": "lock file",
+      "count": 1
+    },
+    {
+      "path": "runtime/src/manager_api/storage_presentation.rs",
+      "category": "lock file",
+      "count": 1
+    },
+    {
+      "path": "scripts/demo.mjs",
+      "category": "lock file",
+      "count": 4
+    },
+    {
+      "path": "scripts/demo.mjs",
+      "category": "user data root",
+      "count": 2
+    },
+    {
+      "path": "scripts/headless-acceptance-mgmt-ops.mjs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
+      "path": "scripts/headless-acceptance-mgmt.mjs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
+      "path": "scripts/headless-acceptance-pairing-compat.mjs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
+      "path": "scripts/headless-acceptance.mjs",
+      "category": "lock file",
+      "count": 7
+    },
+    {
+      "path": "scripts/hevy-import.mjs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
+      "path": "scripts/linux-smoke.mjs",
+      "category": "lock file",
+      "count": 3
+    },
+    {
+      "path": "scripts/linux-smoke.mjs",
+      "category": "user data root",
+      "count": 2
+    }
+  ]
+}

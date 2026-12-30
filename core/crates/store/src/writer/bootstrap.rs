@@ -31,7 +31,7 @@ impl SqliteWriter {
             }
         })?;
 
-        let connection = rusqlite::Connection::open(path).map_err(|error| StoreBootstrapError {
+        let connection = data_guard::sqlite::open(path).map_err(|error| StoreBootstrapError {
             stage: StoreBootstrapStage::Open,
             message: error.to_string(),
         })?;

@@ -146,6 +146,11 @@ fn open_manager() {
         eprintln!("[mundus-engine] Manager executable not found");
         return;
     };
+    // The install roots can hold the official Manager, which reads live data.
+    if let Err(refused) = data_guard::check_launch(&executable) {
+        eprintln!("[mundus-engine] {refused}");
+        return;
+    }
     if let Err(error) = Command::new(&executable).spawn() {
         eprintln!(
             "[mundus-engine] failed to open Manager {}: {error}",

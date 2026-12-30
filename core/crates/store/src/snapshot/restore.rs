@@ -40,7 +40,7 @@ fn restore_snapshot_impl(
 
     // 2. Validate staging: integrity + schema match против live.
     let validated = (|| -> Result<(Vec<String>, i64), String> {
-        let src = Connection::open_with_flags(&staging, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        let src = data_guard::sqlite::open_with_flags(&staging, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| format!("snapshot open failed: {e}"))?;
         crate::open::check_integrity(&src)?;
         Ok((

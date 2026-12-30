@@ -20,6 +20,8 @@
 // Run: MUNDUS_SERVER_BIN=.../mundus-server.exe MUNDUS_LOCK_PERMISSIONS_DISABLED=1 \
 //      node scripts/headless-acceptance-mgmt-ops.mjs
 import assert from "node:assert/strict";
+
+import { assertUnofficialBinary } from "../connectors/lib/data-guard.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile, chmod } from "node:fs/promises";
@@ -31,6 +33,7 @@ const binary = resolve(
   process.env.MUNDUS_SERVER_BIN ?? join(process.cwd(), "target", "debug", "mundus-server"),
 );
 assert.ok(existsSync(binary), `mundus-server binary not found: ${binary}`);
+assertUnofficialBinary(binary);
 const endpoints = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

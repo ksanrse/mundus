@@ -280,7 +280,7 @@ fn validate_staged(
     staging: &Path,
     live: &Connection,
 ) -> Result<(bool, bool, Option<String>), String> {
-    let src = match Connection::open_with_flags(staging, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+    let src = match data_guard::sqlite::open_with_flags(staging, OpenFlags::SQLITE_OPEN_READ_ONLY) {
         Ok(conn) => conn,
         Err(e) => return Ok((false, false, Some(format!("open failed: {e}")))),
     };

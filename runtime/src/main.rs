@@ -124,11 +124,14 @@ fn startup_delay_ms(env_key: &str, default_ms: u64) -> u64 {
 }
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = engine::build_gate::run(&args) {
+        return code;
+    }
     // inside `Mundus Manager.app` the Engine would otherwise claim a
     // second Dock tile at its first WindowServer connection; transform it
     // before anything can touch AppKit.
     engine::macos_dock::suppress_dock_tile();
-    let args: Vec<String> = std::env::args().skip(1).collect();
     // `privileged <install|uninstall|status|run-service>` — dedicated
     // one-shot / SCM modes that never start the Engine runtime.
     if let Some(code) = engine::privileged::cli::run_if_privileged(&args) {
@@ -504,7 +507,9 @@ async fn setup() -> Result<SetupState, DynError> {
     }
 
     #[cfg(target_os = "macos")]
-    engine::macos_cli_shim::ensure_cli_shim();
+    if data_guard::OFFICIAL_BUILD {
+        engine::macos_cli_shim::ensure_cli_shim();
+    }
 
     let db_path = std::env::var("MUNDUS_DB_PATH")
         .unwrap_or_else(|_| lock_dir.join("ark.db").to_string_lossy().into_owned());

@@ -3,7 +3,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -65,8 +65,9 @@ pub fn backup_to_file_chunked_verified(
             pause,
         )?;
 
-        let staged = Connection::open_with_flags(&staged_db, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|error| format!("backup verification open failed: {error}"))?;
+        let staged =
+            data_guard::sqlite::open_with_flags(&staged_db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(|error| format!("backup verification open failed: {error}"))?;
         crate::open::check_integrity(&staged)?;
         let schema_sha256 = digest_bytes(
             &serde_json::to_vec(&schema_fingerprint(&staged)?)
@@ -221,7 +222,7 @@ pub(super) fn verify_snapshot_manifest(
     if manifest.size_bytes != size_bytes || manifest.sha256 != digest_file(staged)? {
         return Err("snapshot manifest checksum mismatch".to_string());
     }
-    let staged_conn = Connection::open_with_flags(staged, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    let staged_conn = data_guard::sqlite::open_with_flags(staged, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|error| format!("staged snapshot open failed: {error}"))?;
     crate::open::check_integrity(&staged_conn)?;
     let schema = serde_json::to_vec(&schema_fingerprint(&staged_conn)?)

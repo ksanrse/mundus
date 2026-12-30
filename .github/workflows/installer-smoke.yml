@@ -143,6 +143,7 @@ jobs:
       # binary, versions\<V> and the installer — the pin file stays untouched.
       - name: Build installer
         env:
+          MUNDUS_OFFICIAL_BUILD: "1"
           MUNDUS_BUILD_VERSION: ${{ steps.version.outputs.version }}
         run: just build-local
 
