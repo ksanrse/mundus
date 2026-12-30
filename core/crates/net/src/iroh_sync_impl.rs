@@ -9,6 +9,7 @@ use iroh::{Endpoint, RelayMode};
 use tokio::sync::mpsc;
 
 use super::connections::{handle_connection, ConnectionParams};
+use super::redial::Redial;
 use super::relay_watch::spawn_relay_connectivity_watch;
 use super::transport::IrohTransport;
 use super::transport_types::{OutgoingMessage, MUNDUS_CORE_SYNC_ALPN};
@@ -21,6 +22,7 @@ impl SyncTransport for IrohTransport {
     /// входящих соединений и (если `config.peer_addr/peer_ticket`) dial-loop
     /// с экспоненциальным backoff.
     async fn start(&self, event_tx: mpsc::UnboundedSender<TransportEvent>) -> Result<(), String> {
+        *self.events.lock().unwrap_or_else(|e| e.into_inner()) = Some(event_tx.downgrade());
         let relay_mode = self.config.relay_mode.clone().unwrap_or(RelayMode::Default);
 
         let mut builder = Endpoint::builder(presets::Minimal)
@@ -169,7 +171,7 @@ impl SyncTransport for IrohTransport {
             let hello = self.make_hello();
 
             self.track(tokio::spawn(async move {
-                let mut backoff_secs: u64 = 1;
+                let mut redial = Redial::new();
 
                 loop {
                     // Проверяем stop до попытки коннекта.
@@ -186,30 +188,26 @@ impl SyncTransport for IrohTransport {
                         return;
                     }
 
-                    eprintln!(
-                        "[iroh] dial attempt peer={} (retry_in={backoff_secs}s if fail)",
-                        peer_addr.id
-                    );
+                    eprintln!("[iroh] dial attempt peer={}", peer_addr.id);
                     match dial_endpoint
                         .connect(peer_addr.clone(), MUNDUS_CORE_SYNC_ALPN)
                         .await
                     {
                         Err(e) => {
+                            let pause = redial.pause(false);
                             eprintln!(
-                                "[iroh] connect to peer={} failed: {e}; retry in {backoff_secs}s",
+                                "[iroh] connect to peer={} failed: {e}; retry in {pause:?}",
                                 peer_addr.id
                             );
                             tokio::select! {
-                                _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                                _ = tokio::time::sleep(pause) => {}
                                 _ = dial_stop.changed() => {
                                     if *dial_stop.borrow() { return; }
                                 }
                             }
-                            backoff_secs = (backoff_secs * 2).min(60);
                         }
                         Ok(conn) => {
                             eprintln!("[iroh] connected to peer={}", conn.remote_id());
-                            backoff_secs = 1; // сбрасываем backoff при успехе
                             let out_rx = out_tx.subscribe();
                             let stop_rx = dial_stop.clone();
                             handle_connection(ConnectionParams {
@@ -230,13 +228,13 @@ impl SyncTransport for IrohTransport {
                             if *dial_stop.borrow() {
                                 return;
                             }
+                            let was_ready = dial_registry.take_readied(&peer_addr.id.to_string());
                             tokio::select! {
-                                _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                                _ = tokio::time::sleep(redial.pause(was_ready)) => {}
                                 _ = dial_stop.changed() => {
                                     if *dial_stop.borrow() { return; }
                                 }
                             }
-                            backoff_secs = (backoff_secs * 2).min(60);
                         }
                     }
                 }
@@ -429,13 +427,20 @@ impl domain::sync_contracts::transport::PeerSessionTransport for IrohTransport {
         &self,
         transport_public_key: &str,
     ) -> Result<domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
-        let endpoint_id = parse_transport_key(transport_public_key)?;
         // Deliberate cut: also stop the dial loop from bringing this
         // endpoint back (declined/cancelled pairing, «Отключить»).
         self.suppressed_endpoints
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(endpoint_id);
+            .insert(parse_transport_key(transport_public_key)?);
+        self.drop_transport_peer(transport_public_key)
+    }
+
+    fn drop_transport_peer(
+        &self,
+        transport_public_key: &str,
+    ) -> Result<domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
+        let endpoint_id = parse_transport_key(transport_public_key)?;
         let conn = self
             .connections
             .lock()
@@ -445,6 +450,14 @@ impl domain::sync_contracts::transport::PeerSessionTransport for IrohTransport {
         match conn {
             Some(conn) => {
                 conn.close(0u32.into(), b"peer removed");
+                // Its connection task no longer finds it in the map and stays
+                // silent, so the session learns about the end from here.
+                let device_id = self.registry.device_id_for(transport_public_key);
+                let events = self.events.lock().unwrap_or_else(|e| e.into_inner());
+                let events = events.as_ref().and_then(|weak| weak.upgrade());
+                if let (Some(device_id), Some(events)) = (device_id, events) {
+                    let _ = events.send(TransportEvent::Disconnected { device_id });
+                }
                 self.registry.remove_endpoint(transport_public_key);
                 Ok(domain::sync_contracts::transport::PeerDisconnectOutcome::PeerClosed)
             }

@@ -19,6 +19,23 @@ impl<S: RegistryAdmissionStorage + ?Sized + 'static> RelayRegistryCoordinator<S>
         Ok(())
     }
 
+    pub(super) async fn send_updates(
+        &self,
+        endpoint: &str,
+        session: &str,
+        events: Vec<RegistryEvent>,
+    ) -> Result<(), String> {
+        for event in events {
+            let session_id = session.to_owned();
+            self.send(
+                endpoint,
+                LanSyncMessage::RegistryEventUpdate { session_id, event },
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn endpoint_is_current(&self, peer: &str, endpoint: &str) -> bool {
         self.peers
             .lock()

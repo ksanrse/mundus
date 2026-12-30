@@ -65,4 +65,12 @@ pub trait PeerSessionTransport: SyncTransport {
         &self,
         transport_public_key: &str,
     ) -> Result<PeerDisconnectOutcome, String>;
+    /// Cut a connection that failed, unlike `disconnect_transport_peer`
+    /// leaving the endpoint free to redial and authenticate again.
+    fn drop_transport_peer(
+        &self,
+        transport_public_key: &str,
+    ) -> Result<PeerDisconnectOutcome, String> {
+        self.disconnect_transport_peer(transport_public_key)
+    }
 }

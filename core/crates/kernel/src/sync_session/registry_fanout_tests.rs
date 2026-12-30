@@ -1,3 +1,5 @@
+#[path = "registry_fanout/iroh_reconnect_tests.rs"]
+mod iroh_reconnect_tests;
 #[path = "registry_fanout/iroh_tests.rs"]
 mod iroh_tests;
 #[path = "registry_fanout/sqlite_catchup_tests.rs"]

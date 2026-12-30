@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 /// Bidirectional mapping between CRDT device IDs and opaque transport keys.
@@ -7,6 +7,8 @@ use std::sync::Mutex;
 pub struct DeviceRegistry {
     by_endpoint: Mutex<HashMap<String, String>>,
     by_device: Mutex<HashMap<String, PeerBinding>>,
+    /// Endpoints that became data-ready since the dial loop last asked.
+    readied: Mutex<HashSet<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,7 +142,20 @@ impl DeviceRegistry {
             return false;
         }
         binding.phase = PeerPhase::DataReady;
+        self.readied
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(transport_public_key.to_owned());
         true
+    }
+
+    /// Whether the endpoint has been data-ready since the previous call, even
+    /// if it has been unbound or removed since.
+    pub(super) fn take_readied(&self, endpoint_id: &str) -> bool {
+        self.readied
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(endpoint_id)
     }
 
     pub fn is_data_ready_endpoint(&self, endpoint_id: &str) -> bool {

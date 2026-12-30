@@ -247,7 +247,7 @@ impl SyncSession {
                     .await
                 {
                     eprintln!("{TAG} registry exchange start failed: {error}");
-                    self.disconnect_iroh_transport_endpoint(endpoint);
+                    self.drop_iroh_transport_endpoint(endpoint);
                 }
             }
             LanSyncMessage::RegistryEventsPage {
@@ -272,7 +272,7 @@ impl SyncSession {
                     .await
                 {
                     eprintln!("{TAG} registry event page rejected: {error}");
-                    self.disconnect_iroh_transport_endpoint(endpoint);
+                    self.drop_iroh_transport_endpoint(endpoint);
                 }
             }
             LanSyncMessage::RegistrySyncReady { session_id, digest } => {
@@ -285,7 +285,7 @@ impl SyncSession {
                     .await
                 {
                     eprintln!("{TAG} registry proof rejected: {error}");
-                    self.disconnect_iroh_transport_endpoint(endpoint);
+                    self.drop_iroh_transport_endpoint(endpoint);
                 }
             }
             LanSyncMessage::RegistryEventUpdate { session_id, event } => {
@@ -298,7 +298,7 @@ impl SyncSession {
                     .await
                 {
                     eprintln!("{TAG} registry event update rejected: {error}");
-                    self.disconnect_iroh_transport_endpoint(endpoint);
+                    self.drop_iroh_transport_endpoint(endpoint);
                 }
             }
 

@@ -156,6 +156,8 @@ mod registry_tests {
         registry.insert(old_endpoint.clone(), "device-A".to_string());
         assert!(registry.bind_peer_for_control("device-A", &old_endpoint.to_string()));
         assert!(registry.mark_data_ready("device-A", &old_endpoint.to_string()));
+        assert!(registry.take_readied(&old_endpoint.to_string()));
+        assert!(!registry.take_readied(&old_endpoint.to_string()));
 
         assert!(!registry.insert_untrusted(new_endpoint.clone(), "device-A".to_string()));
         assert_eq!(

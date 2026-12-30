@@ -485,3 +485,6 @@ async fn non_local_disable_skips_unknown_offline_peers() {
     assert!(transport.disconnected.lock().unwrap().is_empty());
     assert!(outcome.operation_error.is_none());
 }
+
+#[path = "exchange_window_tests.rs"]
+mod window;
