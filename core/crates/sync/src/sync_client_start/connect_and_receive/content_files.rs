@@ -33,9 +33,11 @@ impl Files {
         tx: &ClientMessageSender,
         frame: ContentFileFrame,
     ) {
+        let peer = session.peer_device_id();
         if exchanges(session, authenticated_tx).await {
-            let peer = session.peer_device_id();
             send(self.0.handle(storage.as_ref(), peer, frame).await, tx).await;
+        } else {
+            self.0.hold(peer, frame);
         }
     }
 }

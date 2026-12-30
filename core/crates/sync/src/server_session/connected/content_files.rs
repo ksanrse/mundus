@@ -18,6 +18,10 @@ impl ConnectedServerSession {
         let Some(device_id) = self.peer.device_id.as_deref() else {
             return false;
         };
+        if !self.exchanges_content_files() {
+            self.content_files.hold(device_id, frame);
+            return true;
+        }
         let reply = self
             .content_files
             .handle(self.storage.as_ref(), device_id, frame)

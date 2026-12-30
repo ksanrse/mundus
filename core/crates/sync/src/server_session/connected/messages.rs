@@ -145,9 +145,7 @@ impl ConnectedServerSession {
                     .await
             }
             LanSyncMessage::PeerList { peers } => self.handle_peer_list(actor, peers).await,
-            LanSyncMessage::ContentFile { frame } if self.exchanges_content_files() => {
-                self.handle_content_file(frame, sender).await
-            }
+            LanSyncMessage::ContentFile { frame } => self.handle_content_file(frame, sender).await,
             _ => true,
         }
     }

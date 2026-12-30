@@ -47,6 +47,8 @@ pub struct ContentFileExchange {
     /// The peer's right to the file it is downloading from here.
     grant: Option<ContentFileGrant>,
     permission_checks: u64,
+    /// The peer's request that arrived before this side could answer it.
+    early: Option<(String, ContentFileFrame)>,
 }
 
 impl ContentFileExchange {
@@ -60,11 +62,24 @@ impl ContentFileExchange {
         self.permission_checks
     }
 
-    /// Call about once a second; returns a request when one is due.
+    /// Keep a request that came before the session could answer it: each side
+    /// becomes ready on its own, and a dropped request costs `STALLED_AFTER`.
+    /// A peer has one request out at a time, so one place is enough.
+    pub fn hold(&mut self, peer_device_id: &str, frame: ContentFileFrame) {
+        if matches!(frame, ContentFileFrame::Request { .. }) {
+            self.early = Some((peer_device_id.to_owned(), frame));
+        }
+    }
+
+    /// Call about once a second once the session can exchange files; returns
+    /// the answer to a held request, or a request when one is due.
     pub async fn poll<S>(&mut self, storage: &S) -> Option<LanSyncMessage>
     where
         S: SyncRuntimeStorage + ?Sized,
     {
+        if let Some((peer_device_id, frame)) = self.early.take() {
+            return self.handle(storage, &peer_device_id, frame).await;
+        }
         if let Some(incoming) = &self.incoming {
             if incoming.asked_at.elapsed() < STALLED_AFTER {
                 return None;
