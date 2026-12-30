@@ -1,7 +1,7 @@
 use domain::sync_storage::{InboundApplyOutcome, ReplayNotice};
 use domain::types::{
     MundusCoreObject, ObjectLink, ObjectType, SyncEntity, TrackedApp, UsageDay, UsageEvent,
-    UsageSession,
+    UsageSession, VersionVector,
 };
 use rusqlite::Connection;
 use serde_json::Value;
@@ -30,6 +30,7 @@ pub fn apply_inbound_entity(
     let deleted = entity.deleted == Some(true);
     let (outcome, notices) = apply_mutation(connection, entity)?;
     if outcome == InboundApplyOutcome::Applied {
+        record_revision(connection, entity)?;
         crate::committed_feed::append_committed_change(
             connection,
             r#type,
@@ -41,6 +42,28 @@ pub fn apply_inbound_entity(
         )?;
     }
     Ok((outcome, notices))
+}
+
+/// Links, tracked apps and type definitions keep no revision of their own: the
+/// version vector is the only record of it. Saved with the data, in the same
+/// transaction. A copy stored without it is later sent as brand new and
+/// overwrites a newer edit on the peer.
+fn record_revision(connection: &Connection, entity: &SyncEntity) -> Result<(), String> {
+    if !matches!(
+        entity.entity_type.as_str(),
+        "object_link" | "tracked_app" | "object_type"
+    ) {
+        return Ok(());
+    }
+    let mut vector: VersionVector =
+        match crate::sync_kv::get_sync_kv(connection, crate::VERSION_VECTOR_KEY)? {
+            Some(raw) => serde_json::from_str(&raw).map_err(|e| e.to_string())?,
+            None => VersionVector::default(),
+        };
+    let incoming = VersionVector::from([(entity.id.clone(), entity.hlc.clone())]);
+    domain::sync_storage::merge_version_vector_entries(&mut vector, &incoming);
+    let encoded = serde_json::to_string(&vector).map_err(|e| e.to_string())?;
+    crate::sync_kv::set_sync_kv(connection, crate::VERSION_VECTOR_KEY, &encoded)
 }
 
 fn apply_mutation(

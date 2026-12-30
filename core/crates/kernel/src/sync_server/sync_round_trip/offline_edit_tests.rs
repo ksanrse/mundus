@@ -11,6 +11,9 @@ use std::time::Duration;
 
 const NOTE: &str = "offline-note";
 
+#[path = "offline_edit_interrupted_tests.rs"]
+mod interrupted;
+
 impl TestStorage {
     /// Runs SQL on a second connection, to set up or lift a storage fault.
     fn execute_sql(&self, batch: &str) {
@@ -40,6 +43,7 @@ struct Pair {
     a: Arc<TestStorage>,
     b: Arc<TestStorage>,
     server: SyncServer,
+    endpoint_a: String,
     port: u16,
 }
 
@@ -62,12 +66,22 @@ impl Pair {
             )
             .await
             .unwrap();
-        Self { a, b, server, port }
+        Self {
+            a,
+            b,
+            server,
+            endpoint_a,
+            port,
+        }
     }
 
     fn connect_b(&self) -> Arc<DirectClient> {
+        self.connect(&self.b, "device-b")
+    }
+
+    fn connect(&self, storage: &Arc<TestStorage>, device_id: &str) -> Arc<DirectClient> {
         let client = Arc::new(new_direct_client(
-            self.b.arc() as Arc<dyn SyncRuntimeStorage>,
+            storage.arc() as Arc<dyn SyncRuntimeStorage>,
             PeerRecord {
                 device_id: "device-a".into(),
                 device_name: "Alpha".into(),
@@ -77,8 +91,8 @@ impl Pair {
                 platform: None,
                 app_version: None,
             },
-            "device-b".into(),
-            "Beta".into(),
+            device_id.into(),
+            device_id.into(),
             "space-offline".into(),
             Vec::new(),
             None,
