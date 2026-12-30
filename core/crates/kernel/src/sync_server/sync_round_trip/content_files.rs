@@ -162,7 +162,8 @@ fn stored_files(device: &Device) -> Vec<String> {
 enum Pass {
     Forward(String),
     Delay(String),
-    /// Client frames that stay behind until a content file frame has passed them.
+    /// Client frames that stay behind until the first content file frame has
+    /// passed them; from then on they are forwarded at once.
     Hold(String),
     Cut,
 }
@@ -189,7 +190,7 @@ async fn proxy(
                         .unwrap();
                 let (mut to_client, mut from_client) = client.split();
                 let (mut to_server, mut from_server) = server.split();
-                let mut held = Vec::<String>::new();
+                let (mut held, mut released) = (Vec::<String>::new(), false);
                 loop {
                     let (message, upward) = tokio::select! {
                         message = from_client.next() => (message, true),
@@ -206,7 +207,7 @@ async fn proxy(
                                 text
                             }
                             Pass::Hold(text) => {
-                                if upward {
+                                if upward && !released {
                                     held.push(text);
                                     continue;
                                 }
@@ -233,6 +234,7 @@ async fn proxy(
                             .unwrap()
                             .last()
                             .is_some_and(|frame| frame["type"] == "content_file");
+                    released |= passed_by;
                     for text in held.drain(..if passed_by { held.len() } else { 0 }) {
                         seen.lock()
                             .unwrap()
