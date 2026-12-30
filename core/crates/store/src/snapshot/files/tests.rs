@@ -20,12 +20,13 @@ const FIRST: &str = "ark.db.backup-v1-2026-01-01-000000";
 const SECOND: &str = "ark.db.backup-v1-2026-01-02-000000";
 
 struct Data {
-    _dir: crate::test_support::TestTempDir,
     db: String,
     conn: Connection,
     files: ContentFiles,
     /// Days of cleanup already run.
     day: u32,
+    // Last, so that the connection is closed before the directory goes.
+    _dir: crate::test_support::TestTempDir,
 }
 
 impl Data {

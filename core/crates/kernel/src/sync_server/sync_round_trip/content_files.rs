@@ -107,6 +107,13 @@ impl Device {
     }
 }
 
+/// Stop the databases, so that Windows lets the temporary directories go.
+async fn close<const N: usize>(devices: [Device; N]) {
+    for device in devices {
+        device.storage.shutdown().await;
+    }
+}
+
 fn note(id: &str, counter: u64, device: &str, file: Option<&ContentHash>) -> SyncEntity {
     let mut entity = note_object_entity(id, id, device, counter);
     if let Some(hash) = file {
@@ -282,6 +289,8 @@ async fn both_devices_get_files_while_ordinary_changes_keep_flowing() {
     })
     .await;
     client.stop_and_join().await;
+    server.stop().await;
+    close([a, b]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -293,7 +302,7 @@ async fn a_file_reaches_the_third_device_through_the_server() {
     );
     hub.pair(&a).await;
     hub.pair(&b).await;
-    let (_server, port) = hub.serve().await;
+    let (server, port) = hub.serve().await;
     let second = b.connect(&hub, port);
     let hash = a.put(3, 700_000);
     a.note("travels", 1, Some(&hash)).await;
@@ -303,6 +312,8 @@ async fn a_file_reaches_the_third_device_through_the_server() {
     assert!(hub.has(&hash));
     first.stop_and_join().await;
     second.stop_and_join().await;
+    server.stop().await;
+    close([hub, a, b]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -311,7 +322,7 @@ async fn a_broken_connection_and_damaged_chunks_never_leave_a_wrong_file() {
     a.pair(&b).await;
     let hash = a.put(4, 2 * 1024 * 1024);
     a.note("damaged", 1, Some(&hash)).await;
-    let (_server, upstream) = a.serve().await;
+    let (server, upstream) = a.serve().await;
     let chunks = Arc::new(Mutex::new(0));
     let sent = Arc::clone(&chunks);
     let (port, log) = proxy(upstream, move |text| {
@@ -351,6 +362,8 @@ async fn a_broken_connection_and_damaged_chunks_never_leave_a_wrong_file() {
         "both damaged transfers were repeated"
     );
     client.stop_and_join().await;
+    server.stop().await;
+    close([a, b]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -359,7 +372,7 @@ async fn a_peer_without_the_capability_syncs_as_before() {
     a.pair(&b).await;
     let hash = a.put(5, 1000);
     a.note("old-peer", 1, Some(&hash)).await;
-    let (_server, upstream) = a.serve().await;
+    let (server, upstream) = a.serve().await;
     let (port, log) = proxy(upstream, |text| {
         Pass::Forward(text.replace("\"content_files_v1\"", "\"unknown_to_this_peer\""))
     })
@@ -381,6 +394,8 @@ async fn a_peer_without_the_capability_syncs_as_before() {
         .any(|frame| frame["type"] == "content_file"));
     assert!(!b.has(&hash));
     client.stop_and_join().await;
+    server.stop().await;
+    close([a, b]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -408,7 +423,7 @@ async fn knowing_a_hash_does_not_get_a_file_the_policy_withholds() {
         .unwrap();
     // B names the file in a note of its own, as if it had guessed the hash.
     b.note("guess", 2, Some(&hash)).await;
-    let (_server, upstream) = a.serve().await;
+    let (server, upstream) = a.serve().await;
     let (port, log) = proxy(upstream, Pass::Forward).await;
     let client = b.connect(&a, port);
 
@@ -422,4 +437,6 @@ async fn knowing_a_hash_does_not_get_a_file_the_policy_withholds() {
     assert!(chunk("device-b").await.unwrap().is_none());
     assert!(chunk("device-c").await.unwrap().is_some());
     client.stop_and_join().await;
+    server.stop().await;
+    close([a, b]).await;
 }
