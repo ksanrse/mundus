@@ -98,6 +98,7 @@ pub fn peer_grant(
     peer_device_id: &str,
     hash: &ContentHash,
     previous: Option<ContentFileGrant>,
+    now: Instant,
 ) -> Result<Option<ContentFileGrant>, String> {
     let policy = crate::data_platform::load_accepted_peer_sync_policy(conn, peer_device_id)?
         .filter(|policy| policy.active);
@@ -107,13 +108,13 @@ pub fn peer_grant(
         policy: policy
             .as_ref()
             .map(|policy| (policy.revision, policy.digest.clone())),
-        checked_at: Instant::now(),
+        checked_at: now,
     };
     let standing = previous.filter(|old| {
         old.peer_device_id == grant.peer_device_id
             && old.sha256 == grant.sha256
             && old.policy == grant.policy
-            && old.checked_at.elapsed() < CONTENT_FILE_GRANT_TTL
+            && now.saturating_duration_since(old.checked_at) < CONTENT_FILE_GRANT_TTL
     });
     if standing.is_some() {
         return Ok(standing);

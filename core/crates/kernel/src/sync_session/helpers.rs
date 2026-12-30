@@ -211,7 +211,6 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let rooms: Rooms = Arc::new(StdMutex::new(HashMap::new()));
         tokio::spawn(start_test_relay(rooms, listener));
-        tokio::time::sleep(Duration::from_millis(50)).await;
         format!("ws://127.0.0.1:{port}")
     }
     async fn make_storage(

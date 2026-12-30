@@ -54,18 +54,18 @@ impl Pair {
         pair_storages(&a, "device-a", &endpoint_a, &b, "device-b", &endpoint_b).await;
         a.apply_entity(&note("Before", 1)).await.unwrap();
         let server = SyncServer::new(a.arc() as Arc<dyn SyncRuntimeStorage>);
-        let port = pick_port().await;
-        let address = format!("127.0.0.1:{port}");
-        server
+        let address = server
             .start_with_addr(
                 "space-offline",
                 "device-a",
                 Some("Alpha"),
-                Some(vec![address.clone()]),
-                &address,
+                None,
+                "127.0.0.1:0",
             )
             .await
             .unwrap();
+        server.set_own_addresses(vec![address.to_string()]).await;
+        let port = address.port();
         Self {
             a,
             b,

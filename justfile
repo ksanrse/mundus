@@ -18,6 +18,7 @@ check-fast:
     node scripts/check-toolchain.mjs
     node scripts/check-brand.mjs
     node scripts/check-live-data.mjs
+    node scripts/check-test-flakiness.mjs
     node scripts/check-test-skips.mjs
     node scripts/check-source-size.mjs
     node scripts/check-ui-import-aliases.mjs
@@ -40,7 +41,7 @@ test-rust:
     node runtime/scripts/test-lib.mjs --workspace
 
 # Every Node test that needs no compiler.
-test-static: test-own-runner test-source-size test-formatting test-package-manager test-check-plan test-release-bom test-desktop-contracts test-native-build test-db-writers test-live-data test-kernel-storage test-toolchain test-hevy
+test-static: test-own-runner test-source-size test-formatting test-package-manager test-check-plan test-release-bom test-desktop-contracts test-native-build test-db-writers test-live-data test-flakiness test-kernel-storage test-toolchain test-hevy
 
 [private]
 test-own-runner:
@@ -177,6 +178,11 @@ test-db-writers:
 test-live-data:
     node --test scripts/check-live-data.test.mjs connectors/lib/data-guard.test.mjs
     node scripts/check-live-data.mjs
+
+[private]
+test-flakiness:
+    node --test scripts/check-test-flakiness.test.mjs
+    node scripts/check-test-flakiness.mjs
 
 [private]
 test-kernel-storage:

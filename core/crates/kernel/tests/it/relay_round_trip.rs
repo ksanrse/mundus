@@ -135,9 +135,6 @@ async fn relay_round_trip() {
         start_relay(rooms_srv, listener).await;
     });
 
-    // Allow the server a moment to initialize.
-    tokio::time::sleep(Duration::from_millis(50)).await;
-
     // 2. Create a channel for instance B to signal receipt.
     let (received_tx, mut received_rx) = mpsc::unbounded_channel::<LanSyncMessage>();
 
@@ -161,8 +158,15 @@ async fn relay_round_trip() {
     let (ws_a, _) = connect_async(&url_a).await.expect("A connect");
     let (mut ws_a_tx, _ws_a_rx) = ws_a.split();
 
-    // Allow connections to settle.
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    // The relay joins a client to the room after the handshake the client has
+    // already seen; a broadcast sent before that is lost.
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while rooms.lock().unwrap().get(space_id).map_or(0, HashMap::len) < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("both clients must join the relay room");
 
     // 5. Instance A broadcasts a live_change entity.
     let test_entity = kernel::types::SyncEntity {

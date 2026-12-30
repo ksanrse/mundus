@@ -102,6 +102,12 @@ function commandsFor(plan) {
   commands.push({ name: "brand", command: "node", args: ["scripts/check-brand.mjs"] });
   // A new raw database open or lock reader can appear in any source file.
   commands.push({ name: "live-data", command: "node", args: ["scripts/check-live-data.mjs"] });
+  // And a new sleep, fixed port or environment change in any test.
+  commands.push({
+    name: "test-flakiness",
+    command: "node",
+    args: ["scripts/check-test-flakiness.mjs"],
+  });
   // Same always-on scan as brand: a reintroduced test-skip pattern can hide
   // in any .rs file, so the scan runs on every hook invocation (KOS-282).
   if (!plan.checks.includes("test-skips"))

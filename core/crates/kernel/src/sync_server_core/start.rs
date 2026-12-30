@@ -40,6 +40,7 @@ impl ServerPeerOutboundGuard {
 
 impl SyncServer {
     /// Start the WS server on an explicit bind address for embedders and tests.
+    /// Returns the bound address, so a caller may ask for port 0.
     pub async fn start_with_addr(
         &self,
         space_id: &str,
@@ -47,7 +48,7 @@ impl SyncServer {
         device_name: Option<&str>,
         own_addresses: Option<Vec<String>>,
         bind_addr: &str,
-    ) -> Result<(), String> {
+    ) -> Result<std::net::SocketAddr, String> {
         *self.space_id.write().await = space_id.to_string();
         *self.device_id.write().await = device_id.to_string();
         if let Some(name) = device_name {
@@ -64,6 +65,9 @@ impl SyncServer {
         let listener = ::net::websocket::Listener::bind(bind_addr)
             .await
             .map_err(|e| format!("Failed to bind {bind_addr}: {e}"))?;
+        let bound = listener
+            .local_addr()
+            .map_err(|e| format!("Failed to read the address bound for {bind_addr}: {e}"))?;
 
         eprintln!("{TAG} Server listening on {bind_addr}");
 
@@ -295,6 +299,6 @@ impl SyncServer {
             .await
             .map_err(|_| "Sync server stopped before accepting connections".to_owned())?;
 
-        Ok(())
+        Ok(bound)
     }
 }
