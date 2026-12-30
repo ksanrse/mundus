@@ -97,9 +97,11 @@ jobs:
             && ! grep -Eq '^(scripts/check-plan[^/]*\.mjs|\.github/workflows/ci\.yml$)' changed.txt; then
             test_filter=$(node scripts/check-plan-rust.mjs < changed.txt) || test_filter=
           fi
-          echo "test_filter=$test_filter" >> "$GITHUB_OUTPUT"
-          echo "scope=$scope" >> "$GITHUB_OUTPUT"
-          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          {
+            echo "test_filter=$test_filter"
+            echo "scope=$scope"
+            echo "rust=$rust"
+          } >> "$GITHUB_OUTPUT"
           echo "change plan: scope=$scope rust=$rust tests=${test_filter:-all} event=${{ github.event_name }}"
 
   lint:
