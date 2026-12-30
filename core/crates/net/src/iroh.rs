@@ -102,6 +102,11 @@ mod framing;
 mod message_helpers;
 #[path = "iroh_peer_session_control.rs"]
 mod peer_session_control;
+#[path = "iroh_redial.rs"]
+mod redial;
+#[cfg(test)]
+#[path = "iroh_redial_tests.rs"]
+mod redial_tests;
 #[path = "iroh_registry.rs"]
 mod registry;
 #[path = "iroh_relay_watch.rs"]

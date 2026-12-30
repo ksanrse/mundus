@@ -9,6 +9,7 @@ use iroh::{Endpoint, RelayMode};
 use tokio::sync::mpsc;
 
 use super::connections::{handle_connection, ConnectionParams};
+use super::redial::Redial;
 use super::relay_watch::spawn_relay_connectivity_watch;
 use super::transport::IrohTransport;
 use super::transport_types::{OutgoingMessage, MUNDUS_CORE_SYNC_ALPN};
@@ -170,7 +171,7 @@ impl SyncTransport for IrohTransport {
             let hello = self.make_hello();
 
             self.track(tokio::spawn(async move {
-                let mut backoff_secs: u64 = 1;
+                let mut redial = Redial::new();
 
                 loop {
                     // Проверяем stop до попытки коннекта.
@@ -187,30 +188,26 @@ impl SyncTransport for IrohTransport {
                         return;
                     }
 
-                    eprintln!(
-                        "[iroh] dial attempt peer={} (retry_in={backoff_secs}s if fail)",
-                        peer_addr.id
-                    );
+                    eprintln!("[iroh] dial attempt peer={}", peer_addr.id);
                     match dial_endpoint
                         .connect(peer_addr.clone(), MUNDUS_CORE_SYNC_ALPN)
                         .await
                     {
                         Err(e) => {
+                            let pause = redial.pause(false);
                             eprintln!(
-                                "[iroh] connect to peer={} failed: {e}; retry in {backoff_secs}s",
+                                "[iroh] connect to peer={} failed: {e}; retry in {pause:?}",
                                 peer_addr.id
                             );
                             tokio::select! {
-                                _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                                _ = tokio::time::sleep(pause) => {}
                                 _ = dial_stop.changed() => {
                                     if *dial_stop.borrow() { return; }
                                 }
                             }
-                            backoff_secs = (backoff_secs * 2).min(60);
                         }
                         Ok(conn) => {
                             eprintln!("[iroh] connected to peer={}", conn.remote_id());
-                            backoff_secs = 1; // сбрасываем backoff при успехе
                             let out_rx = out_tx.subscribe();
                             let stop_rx = dial_stop.clone();
                             handle_connection(ConnectionParams {
@@ -231,13 +228,13 @@ impl SyncTransport for IrohTransport {
                             if *dial_stop.borrow() {
                                 return;
                             }
+                            let was_ready = dial_registry.take_readied(&peer_addr.id.to_string());
                             tokio::select! {
-                                _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                                _ = tokio::time::sleep(redial.pause(was_ready)) => {}
                                 _ = dial_stop.changed() => {
                                     if *dial_stop.borrow() { return; }
                                 }
                             }
-                            backoff_secs = (backoff_secs * 2).min(60);
                         }
                     }
                 }
