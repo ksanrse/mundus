@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 mod launch;
 mod live;
+mod lock_origin;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 mod system;
@@ -24,6 +25,7 @@ mod tests;
 
 pub use launch::check_launch;
 pub use live::LiveRoots;
+pub use lock_origin::{check_lock_origin, ForeignLock};
 
 /// Whether this binary was built by a release workflow.
 pub const OFFICIAL_BUILD: bool = is_one(option_env!("MUNDUS_OFFICIAL_BUILD"));
@@ -87,7 +89,12 @@ pub fn check(path: &Path) -> Result<(), LiveDataRefused> {
             path: path.to_path_buf(),
         });
     }
-    system::live_roots()
+    outside_live(system::live_roots(), path)
+}
+
+/// Refuses everything when the system cannot say where the live data is.
+fn outside_live(roots: Option<LiveRoots>, path: &Path) -> Result<(), LiveDataRefused> {
+    roots
         .filter(|roots| !roots.touches(path))
         .map(|_| ())
         .ok_or_else(|| LiveDataRefused {

@@ -49,6 +49,7 @@ pub(crate) fn write_lock(dir: &Path, http_port: u16, auth_token: &str) {
         "pid": 42,
         "http_port": http_port,
         "auth_token": auth_token,
+        "official_build": false,
         "device_id": "local-device",
         "transport": "iroh",
         "transport_public_key": Value::Null,

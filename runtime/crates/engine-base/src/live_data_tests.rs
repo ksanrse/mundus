@@ -1,6 +1,8 @@
 //! Lock discovery and the singleton refuse a fenced folder. A temp folder
 //! stands in for the live one.
 
+#![allow(clippy::unwrap_used)]
+
 use crate::lock_file::{self, LockFileError};
 use crate::singleton::{SingletonError, SingletonGuard};
 
@@ -25,4 +27,28 @@ fn a_fenced_lock_file_is_neither_read_written_nor_held() {
         Err(SingletonError::LiveData(_))
     ));
     assert!(!singleton.exists());
+}
+
+#[test]
+fn an_unofficial_reader_rejects_a_lock_that_does_not_say_unofficial() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("engine.lock.json");
+    let mut lock = serde_json::json!({
+        "format_version": 1,
+        "api_version": { "major": 1, "minor": 0, "patch": 0 },
+        "pid": 1,
+        "http_port": 1,
+        "ws_port": 2,
+        "auth_token": "t",
+        "started_at": "",
+        "correlation_id": "",
+    });
+    for official in [serde_json::Value::Null, true.into()] {
+        lock["official_build"] = official;
+        std::fs::write(&path, lock.to_string()).unwrap();
+        assert!(matches!(
+            lock_file::read_engine(&path),
+            Err(LockFileError::ForeignLock(_))
+        ));
+    }
 }

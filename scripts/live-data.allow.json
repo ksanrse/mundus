@@ -7,6 +7,11 @@
       "count": 5
     },
     {
+      "path": "connectors/lib/data-guard.mjs",
+      "category": "lock file",
+      "count": 1
+    },
+    {
       "path": "connectors/huawei-health/cli.mjs",
       "category": "lock file",
       "count": 2
@@ -152,24 +157,9 @@
       "count": 2
     },
     {
-      "path": "scripts/headless-acceptance-mgmt-ops.mjs",
-      "category": "lock file",
-      "count": 2
-    },
-    {
-      "path": "scripts/headless-acceptance-mgmt.mjs",
-      "category": "lock file",
-      "count": 2
-    },
-    {
-      "path": "scripts/headless-acceptance-pairing-compat.mjs",
-      "category": "lock file",
-      "count": 2
-    },
-    {
       "path": "scripts/headless-acceptance.mjs",
       "category": "lock file",
-      "count": 7
+      "count": 5
     },
     {
       "path": "scripts/hevy-import.mjs",

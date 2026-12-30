@@ -13,6 +13,10 @@ const MAX_LINKS = 40;
 // The home directory comes from the system (getpwuid / the user profile), so
 // overriding HOME or APPDATA does not move the fence.
 function liveRoots(home = os.userInfo().homedir, env = process.env) {
+  // An unknown home would turn the fence into relative paths: refuse instead.
+  if (!home || !path.isAbsolute(home)) {
+    throw new Error("Не удалось определить домашнюю папку: скрипт из исходников не работает.");
+  }
   const bases = [path.join(home, ".config"), path.join(home, ".local", "share")];
   if (process.platform === "darwin") {
     bases.push(path.join(home, "Library", "Application Support"));
@@ -125,4 +129,24 @@ export function assertUnofficialBinary(binary) {
     );
   }
   return binary;
+}
+
+/**
+ * Returns `lock`, or throws unless an unofficial build wrote it: a copied lock,
+ * or the installed Engine on another folder, would still lead to live data.
+ */
+export function assertUnofficialLock(lock, lockPath) {
+  if (lock.official_build !== false) {
+    throw new Error(
+      `Скрипт из исходников не подключается к этому Engine (${lockPath}): в lock-файле нет ` +
+        '"official_build": false. Запустите Engine, собранный из этой копии репозитория.',
+    );
+  }
+  return lock;
+}
+
+/** The local server's lock in `directory`, only if an unofficial server wrote it. */
+export function readServerLock(directory) {
+  const lockPath = path.join(assertNotLive(directory), "mundus-server.lock.json");
+  return assertUnofficialLock(JSON.parse(readFileSync(lockPath, "utf8")), lockPath);
 }

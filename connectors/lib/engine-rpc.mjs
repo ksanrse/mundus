@@ -13,7 +13,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { assertNotLive } from "./data-guard.mjs";
+import { assertNotLive, assertUnofficialLock } from "./data-guard.mjs";
 
 export const LOCK_FILE_NAME = "engine.lock.json";
 
@@ -84,6 +84,7 @@ export async function readEngineLock(lockPath) {
   } catch {
     throw new Error(`${lockPath} is not JSON; the Engine may be starting up`);
   }
+  assertUnofficialLock(lock, lockPath);
   if (typeof lock.auth_token !== "string" || lock.auth_token === "") {
     throw new Error(`${lockPath} holds no auth_token`);
   }

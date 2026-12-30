@@ -36,6 +36,8 @@ pub(crate) struct NodeLock {
     http_port: u16,
     auth_token: String,
     device_id: String,
+    #[serde(default)]
+    official_build: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -204,6 +206,7 @@ fn read_lock(directory: &Path) -> Result<NodeLock, String> {
     {
         return Err(format!("{LOCK_FILE_NAME}: incompatible format"));
     }
+    data_guard::check_lock_origin(lock.official_build).map_err(|refused| refused.to_string())?;
     Ok(lock)
 }
 

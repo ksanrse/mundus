@@ -127,6 +127,7 @@ mod tests {
             correlation_id: "00000000-0000-4000-8000-000000000001".into(),
             engine_version: String::new(),
             source_commit: String::new(),
+            official_build: Some(false),
         }
     }
 

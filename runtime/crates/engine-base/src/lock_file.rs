@@ -79,6 +79,10 @@ pub struct EngineLockFile {
     /// `engine_version`.
     #[serde(default)]
     pub source_commit: String,
+    /// Whether a release workflow built the Engine that wrote this lock.
+    /// Unofficial clients accept only `false`; `None` is an older Engine.
+    #[serde(default)]
+    pub official_build: Option<bool>,
 }
 
 #[derive(Debug, Error)]
@@ -91,6 +95,8 @@ pub enum LockFileError {
     Permissions(String),
     #[error(transparent)]
     LiveData(#[from] data_guard::LiveDataRefused),
+    #[error(transparent)]
+    ForeignLock(#[from] data_guard::ForeignLock),
 }
 
 /// Resolve the Engine data directory (Win / Unix).
@@ -255,7 +261,9 @@ fn apply_owner_only_permissions(path: &Path) -> Result<(), LockFileError> {
 pub fn read_engine(path: &Path) -> Result<EngineLockFile, LockFileError> {
     data_guard::check(path)?;
     let bytes = fs::read(path)?;
-    Ok(serde_json::from_slice(&bytes)?)
+    let lock: EngineLockFile = serde_json::from_slice(&bytes)?;
+    data_guard::check_lock_origin(lock.official_build)?;
+    Ok(lock)
 }
 
 #[cfg(test)]
@@ -291,6 +299,7 @@ mod tests {
             correlation_id: "00000000-0000-4000-8000-000000000001".into(),
             engine_version: "0.9.39".into(),
             source_commit: "a".repeat(40),
+            official_build: Some(false),
         }
     }
 
@@ -299,8 +308,6 @@ mod tests {
         // A lock-file written before lacks these fields; a newer
         // Engine reading it (e.g. during an in-place upgrade race) must not
         // fail to parse.
-        let dir = tempdir().unwrap();
-        let path = dir.path().join(ENGINE_LOCK_FILE_NAME);
         let legacy = serde_json::json!({
             "format_version": ENGINE_LOCK_FILE_FORMAT_VERSION,
             "api_version": ProtocolVersion::CURRENT,
@@ -311,8 +318,10 @@ mod tests {
             "started_at": "2026-07-28T15:00:00Z",
             "correlation_id": "00000000-0000-4000-8000-000000000001",
         });
-        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
-        let read = read_engine(&path).unwrap();
+        // Parsed directly: these tests are an unofficial build, and
+        // `read_engine` there rejects a lock without `official_build`.
+        let read: EngineLockFile = serde_json::from_value(legacy).unwrap();
+        assert_eq!(read.official_build, None);
         assert_eq!(read.engine_version, "");
         assert_eq!(read.source_commit, "");
     }

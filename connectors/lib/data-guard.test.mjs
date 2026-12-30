@@ -5,8 +5,13 @@ import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
-import { assertNotLive, assertUnofficialBinary, touchesLiveData } from "./data-guard.mjs";
-import { resolveDataDir } from "./engine-rpc.mjs";
+import {
+  assertNotLive,
+  assertUnofficialBinary,
+  assertUnofficialLock,
+  touchesLiveData,
+} from "./data-guard.mjs";
+import { readEngineLock, resolveDataDir } from "./engine-rpc.mjs";
 
 const home = mkdtempSync(path.join(tmpdir(), "mundus-js-guard-"));
 after(() => rmSync(home, { recursive: true, force: true }));
@@ -69,4 +74,16 @@ test("only binaries built from source may be started", () => {
   for (const official of [binary("official", "mundus-build: official"), binary("old", "old")]) {
     assert.throws(() => assertUnofficialBinary(official), /не запускает официальный Engine/);
   }
+});
+
+test("a lock that does not say unofficial is refused", async () => {
+  const lockPath = path.join(home, "work", "engine.lock.json");
+  const lock = { http_port: 1, auth_token: "t", api_version: "1.0.0" };
+  for (const official of [{}, { official_build: true }, { official_build: null }]) {
+    writeFileSync(lockPath, JSON.stringify({ ...lock, ...official }));
+    await assert.rejects(readEngineLock(lockPath), /official_build/);
+  }
+  writeFileSync(lockPath, JSON.stringify({ ...lock, official_build: false }));
+  assert.equal((await readEngineLock(lockPath)).httpPort, 1);
+  assert.throws(() => assertUnofficialLock({}, lockPath), /official_build/);
 });

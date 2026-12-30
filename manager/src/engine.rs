@@ -35,6 +35,8 @@ pub(crate) struct Lock {
     api_version: ApiVersion,
     http_port: u16,
     auth_token: String,
+    #[serde(default)]
+    official_build: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -73,6 +75,8 @@ impl Engine {
         {
             return Err("engine.lock.json: incompatible format".to_owned());
         }
+        data_guard::check_lock_origin(lock.official_build)
+            .map_err(|refused| refused.to_string())?;
         Ok(lock)
     }
 

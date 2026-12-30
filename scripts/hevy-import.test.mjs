@@ -216,14 +216,20 @@ test("the lock file is read from the data dir the Engine actually uses", async (
   try {
     const lockPath = path.join(dir, "engine.lock.json");
     const api_version = { major: 1, minor: 0, patch: 0 };
-    await writeFile(lockPath, JSON.stringify({ http_port: 5000, auth_token: "abc", api_version }));
+    await writeFile(
+      lockPath,
+      JSON.stringify({ http_port: 5000, auth_token: "abc", api_version, official_build: false }),
+    );
     assert.deepEqual(await readEngineLock(lockPath), {
       httpPort: 5000,
       authToken: "abc",
       apiVersion: "1.0.0",
       pid: undefined,
     });
-    await writeFile(lockPath, JSON.stringify({ http_port: 5000, api_version }));
+    await writeFile(
+      lockPath,
+      JSON.stringify({ http_port: 5000, api_version, official_build: false }),
+    );
     await assert.rejects(readEngineLock(lockPath), /no auth_token/);
   } finally {
     await rm(dir, { recursive: true, force: true });

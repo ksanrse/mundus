@@ -108,7 +108,10 @@ fn health_ready() -> bool {
     else {
         return false;
     };
-    if lock["format_version"] != 1 || lock["api_version"]["major"] != 1 {
+    if lock["format_version"] != 1
+        || lock["api_version"]["major"] != 1
+        || data_guard::check_lock_origin(lock["official_build"].as_bool()).is_err()
+    {
         return false;
     }
     let mut response = ureq::Agent::config_builder()

@@ -1,6 +1,8 @@
 //! Every way this crate reaches a database refuses a fenced folder. A temp
 //! folder stands in for the live one.
 
+#![allow(clippy::unwrap_used)]
+
 use crate::read_snapshot::SqliteReader;
 use crate::snapshot::recover_interrupted_restore;
 

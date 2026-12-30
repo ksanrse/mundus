@@ -14,7 +14,7 @@
 // parent review).
 import assert from "node:assert/strict";
 
-import { assertUnofficialBinary } from "../connectors/lib/data-guard.mjs";
+import { assertUnofficialBinary, readServerLock } from "../connectors/lib/data-guard.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile, chmod } from "node:fs/promises";
@@ -124,7 +124,7 @@ class Endpoint {
     );
     await waitFor(async () => {
       try {
-        this.lock = JSON.parse(await readFile(join(this.dir, "mundus-server.lock.json"), "utf8"));
+        this.lock = readServerLock(this.dir);
         return true;
       } catch {
         return false;
@@ -137,8 +137,7 @@ class Endpoint {
     assert.ok(this.lock.transport_public_key, "lock must expose the stable transport key");
   }
   async request(path, { method, body, token } = {}) {
-    const lock =
-      this.lock ?? JSON.parse(await readFile(join(this.dir, "mundus-server.lock.json"), "utf8"));
+    const lock = this.lock ?? readServerLock(this.dir);
     this.lock = lock;
     const response = await fetch(`http://127.0.0.1:${lock.http_port}${path}`, {
       method: method ?? (body === undefined ? "GET" : "POST"),

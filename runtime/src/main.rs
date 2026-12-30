@@ -621,6 +621,7 @@ async fn setup() -> Result<SetupState, DynError> {
         correlation_id,
         engine_version: engine::build_info::engine_version().to_string(),
         source_commit: engine::build_info::engine_source_commit().to_string(),
+        official_build: Some(data_guard::OFFICIAL_BUILD),
     };
     lock_file::write_engine_atomic(&engine_lock_path, &engine_lock)?;
     // MIGRATION(KOS-267): remove after 2026-11-01.

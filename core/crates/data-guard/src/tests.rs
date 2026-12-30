@@ -144,3 +144,8 @@ fn this_build_refuses_the_real_roots() {
         }
     }
 }
+
+#[test]
+fn an_unknown_home_refuses_every_path() {
+    assert!(crate::outside_live(None, std::path::Path::new("/tmp/anything")).is_err());
+}

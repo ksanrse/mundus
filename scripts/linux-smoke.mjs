@@ -9,7 +9,11 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { assertNotLive, assertUnofficialBinary } from "../connectors/lib/data-guard.mjs";
+import {
+  assertNotLive,
+  assertUnofficialBinary,
+  assertUnofficialLock,
+} from "../connectors/lib/data-guard.mjs";
 import { flag } from "./argv.mjs";
 import { gitEnv } from "./git-env.mjs";
 
@@ -91,7 +95,7 @@ await runGate("engine-bootstrap", ["preflight"], async () => {
   const readLock = () => {
     try {
       const lock = JSON.parse(fs.readFileSync(path.join(dataDir, "engine.lock.json"), "utf8"));
-      return Number.isInteger(lock.pid) ? lock : undefined;
+      return Number.isInteger(lock.pid) ? assertUnofficialLock(lock, dataDir) : undefined;
     } catch {
       return undefined;
     }
