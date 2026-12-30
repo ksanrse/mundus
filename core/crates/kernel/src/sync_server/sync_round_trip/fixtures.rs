@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 pub(super) struct TestStorage {
     backend: Arc<SqliteStorageBackend>,
-    _database: ::store::test_support::TestDatabase,
+    pub(super) database: ::store::test_support::TestDatabase,
 }
 
 impl TestStorage {
@@ -27,7 +27,7 @@ impl TestStorage {
     }
 
     pub(super) fn files(&self) -> ::store::content_files::ContentFiles {
-        ::store::content_files::ContentFiles::beside_database(self._database.path())
+        ::store::content_files::ContentFiles::beside_database(self.database.path())
             .expect("file store")
     }
 
@@ -71,13 +71,7 @@ pub(super) async fn make_storage_with_identity(device_id: &str) -> (Arc<TestStor
         .public()
         .to_string();
     backend.set_device_id(device_id).unwrap();
-    (
-        Arc::new(TestStorage {
-            backend,
-            _database: database,
-        }),
-        endpoint,
-    )
+    (Arc::new(TestStorage { backend, database }), endpoint)
 }
 
 pub(super) async fn pair_storages(
