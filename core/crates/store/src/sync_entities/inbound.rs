@@ -125,7 +125,9 @@ fn apply_mutation(
         }
         _ => return Err(format!("unknown sync entity type '{}'", entity.entity_type)),
     }
-    if outcome != InboundApplyOutcome::Pending {
+    // A stale or parked copy changes nothing, so it must not erase the record
+    // of a delete that still has to reach other devices.
+    if outcome == InboundApplyOutcome::Applied {
         crate::sync_tombstones::delete(connection, &entity.id)?;
         if sequenced_usage {
             crate::usage_sync_log::finish_usage_entity_sync(connection, entity)?;
