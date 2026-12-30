@@ -2,6 +2,11 @@
   "version": 1,
   "entries": [
     {
+      "path": "connectors/huawei-health/cli.mjs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
       "path": "connectors/lib/data-guard.mjs",
       "category": "user data root",
       "count": 5
@@ -9,12 +14,7 @@
     {
       "path": "connectors/lib/data-guard.mjs",
       "category": "lock file",
-      "count": 1
-    },
-    {
-      "path": "connectors/huawei-health/cli.mjs",
-      "category": "lock file",
-      "count": 2
+      "count": 3
     },
     {
       "path": "connectors/lib/engine-rpc.mjs",
@@ -40,6 +40,16 @@
       "path": "manager/src/engine.rs",
       "category": "lock file",
       "count": 4
+    },
+    {
+      "path": "manager/src/engine/discovery.rs",
+      "category": "lock file",
+      "count": 2
+    },
+    {
+      "path": "manager/src/engine/discovery.rs",
+      "category": "user data root",
+      "count": 3
     },
     {
       "path": "manager/src/node.rs",
@@ -159,7 +169,7 @@
     {
       "path": "scripts/headless-acceptance.mjs",
       "category": "lock file",
-      "count": 5
+      "count": 6
     },
     {
       "path": "scripts/hevy-import.mjs",

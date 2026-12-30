@@ -87,3 +87,14 @@ test("a lock that does not say unofficial is refused", async () => {
   assert.equal((await readEngineLock(lockPath)).httpPort, 1);
   assert.throws(() => assertUnofficialLock({}, lockPath), /official_build/);
 });
+
+test("a custom folder with an official lock is refused", () => {
+  const folder = path.join(home, "custom");
+  mkdirSync(folder, { recursive: true });
+  for (const text of ['{"official_build":true}', "{}", "not json"]) {
+    writeFileSync(path.join(folder, "engine.lock.json"), text);
+    assert.throws(() => assertNotLive(path.join(folder, "ark.db")), /official_build/);
+  }
+  writeFileSync(path.join(folder, "engine.lock.json"), '{"official_build":false}');
+  assert.equal(assertNotLive(folder), folder);
+});

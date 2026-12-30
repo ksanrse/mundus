@@ -17,7 +17,11 @@ fn macos_data_roots_match_application_support() {
 fn seed_legacy_dir(root: &std::path::Path) -> std::path::PathBuf {
     let legacy = root.join("Kosmos"); // MIGRATION(KOS-267)
     fs::create_dir_all(legacy.join("logs")).unwrap();
-    fs::write(legacy.join("engine.lock.json"), b"{}").unwrap(); // MIGRATION(KOS-267)
+    fs::write(
+        legacy.join("engine.lock.json"),
+        br#"{"official_build":false}"#,
+    )
+    .unwrap(); // MIGRATION(KOS-267)
     fs::write(legacy.join("kepler-device-id.txt"), b"dev-1").unwrap(); // MIGRATION(KOS-267)
     legacy
 }

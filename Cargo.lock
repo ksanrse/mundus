@@ -859,6 +859,7 @@ dependencies = [
  "libc",
  "rusqlite",
  "same-file",
+ "serde_json",
  "tempfile",
  "windows",
 ]

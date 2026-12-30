@@ -14,6 +14,7 @@ use std::fmt;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
+mod foreign_lock;
 mod launch;
 mod live;
 mod lock_origin;
@@ -62,10 +63,21 @@ const fn is_one(value: Option<&str>) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveDataRefused {
     pub path: PathBuf,
+    /// Set when the folder is refused for the lock file lying in it.
+    pub foreign_lock: Option<PathBuf>,
 }
 
 impl fmt::Display for LiveDataRefused {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(lock) = &self.foreign_lock {
+            return write!(
+                formatter,
+                "Неофициальная сборка Mundus не открывает эту папку: в {} нет \
+                 \"official_build\": false, то есть с ней работает официальная или \
+                 старая программа. Укажите другую папку",
+                lock.display()
+            );
+        }
         write!(
             formatter,
             "Неофициальная сборка Mundus не открывает рабочие данные: {}. \
@@ -85,11 +97,13 @@ pub fn check(path: &Path) -> Result<(), LiveDataRefused> {
         return Ok(());
     }
     if extra::touches(path) {
-        return Err(LiveDataRefused {
-            path: path.to_path_buf(),
-        });
+        return Err(refused(path, None));
     }
-    outside_live(system::live_roots(), path)
+    outside_live(system::live_roots(), path)?;
+    match foreign_lock::find(path) {
+        Some(lock) => Err(refused(path, Some(lock))),
+        None => Ok(()),
+    }
 }
 
 /// Refuses everything when the system cannot say where the live data is.
@@ -97,9 +111,14 @@ fn outside_live(roots: Option<LiveRoots>, path: &Path) -> Result<(), LiveDataRef
     roots
         .filter(|roots| !roots.touches(path))
         .map(|_| ())
-        .ok_or_else(|| LiveDataRefused {
-            path: path.to_path_buf(),
-        })
+        .ok_or_else(|| refused(path, None))
+}
+
+fn refused(path: &Path, foreign_lock: Option<PathBuf>) -> LiveDataRefused {
+    LiveDataRefused {
+        path: path.to_path_buf(),
+        foreign_lock,
+    }
 }
 
 pub use extra::{also_refuse, ExtraRoot};

@@ -38,7 +38,7 @@ impl LiveRoots {
 
 /// Absolute, with `.`, `..` and every symlink (dangling ones too) resolved; the
 /// part that does not exist yet is kept as written.
-fn resolve(path: &Path) -> Option<PathBuf> {
+pub(crate) fn resolve(path: &Path) -> Option<PathBuf> {
     let absolute = std::path::absolute(path).ok()?;
     let mut pending: VecDeque<OsString> = parts(&absolute);
     let mut resolved = PathBuf::new();

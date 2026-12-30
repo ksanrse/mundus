@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 
 import { assertUnofficialBinary, readServerLock } from "../connectors/lib/data-guard.mjs";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -273,7 +273,12 @@ try {
   // Desktop profile refusal: a dir holding engine.lock.json is never opened.
   const deskDir = join(root, "desk");
   await mkdir(deskDir, { recursive: true });
-  await writeFile(join(deskDir, "engine.lock.json"), "{}", { mode: 0o600 });
+  const deskLock = join(deskDir, "engine.lock.json");
+  await writeFile(deskLock, '{"official_build":true}', { mode: 0o600 });
+  const official = spawnSync(binary, ["--data-dir", deskDir], { encoding: "utf8", timeout: 30000 });
+  assert.match(official.stderr, /official_build/);
+  assert.deepEqual(readdirSync(deskDir), ["engine.lock.json"], "nothing is created there");
+  await writeFile(deskLock, '{"official_build":false}');
   const desk = spawnSync(binary, ["--data-dir", deskDir], { encoding: "utf8", timeout: 30000 });
   assert.notEqual(desk.status, 0, "desktop dir must be refused");
   assert.match(desk.stderr, /refusing to open/);

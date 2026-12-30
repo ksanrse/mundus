@@ -48,7 +48,23 @@ fn an_unofficial_reader_rejects_a_lock_that_does_not_say_unofficial() {
         std::fs::write(&path, lock.to_string()).unwrap();
         assert!(matches!(
             lock_file::read_engine(&path),
-            Err(LockFileError::ForeignLock(_))
+            Err(LockFileError::ForeignLock(_) | LockFileError::LiveData(_))
         ));
     }
+}
+
+#[test]
+fn a_folder_with_an_official_lock_gets_no_singleton() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("engine.lock.json"),
+        r#"{"official_build":true}"#,
+    )
+    .unwrap();
+    let singleton = temp.path().join("mundus-singleton.lock.db");
+    assert!(matches!(
+        SingletonGuard::acquire(&singleton),
+        Err(SingletonError::LiveData(_))
+    ));
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
 }

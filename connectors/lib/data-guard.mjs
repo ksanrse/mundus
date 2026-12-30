@@ -106,12 +106,36 @@ export function touchesLiveData(target, roots = liveRoots()) {
   });
 }
 
+// The first lock at or above `target` that does not say it is unofficial: a
+// custom folder the official program works with.
+function foreignLock(target) {
+  for (const folder of ancestors(resolveLinks(target) ?? path.resolve(target))) {
+    for (const name of ["engine.lock.json", "mundus-server.lock.json"]) {
+      const lock = path.join(folder, name);
+      try {
+        if (JSON.parse(readFileSync(lock, "utf8"))?.official_build === false) continue;
+      } catch (error) {
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") continue;
+      }
+      return lock;
+    }
+  }
+  return null;
+}
+
 /** Returns `target`, or throws when a script must not touch it. */
 export function assertNotLive(target, roots) {
   if (touchesLiveData(target, roots)) {
     throw new Error(
       `Скрипт из исходников не открывает рабочие данные Mundus: ${target}. ` +
         "Они доступны только официальной сборке. Укажите другую папку (MUNDUS_DATA_DIR или --data-dir).",
+    );
+  }
+  const lock = foreignLock(target);
+  if (lock !== null) {
+    throw new Error(
+      `Скрипт из исходников не открывает эту папку: в ${lock} нет "official_build": false. ` +
+        "Укажите другую папку.",
     );
   }
   return target;
