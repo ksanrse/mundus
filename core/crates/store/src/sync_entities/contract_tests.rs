@@ -169,6 +169,38 @@ fn inbound_object_entity(id: &str, data: serde_json::Value, hlc: &str) -> SyncEn
 }
 
 #[test]
+fn a_stale_copy_of_a_deleted_object_keeps_the_delete_record() {
+    let connection = setup_db();
+    let version = domain::r#type::definitions::current_canonical_version("core.note")
+        .unwrap()
+        .unwrap();
+    let data = json!({
+        "typeId": "core.note", "typeVersion": version, "title": "Note",
+        "contentJson": {"type": "doc", "content": []},
+        "propsJson": {"description": null, "kind": "note", "voice": null},
+        "createdAt": "2026-09-08T00:00:00.000Z",
+        "updatedAt": "2026-09-08T00:00:00.000Z",
+        "deletedAt": null
+    });
+    let created = inbound_object_entity("gone", data.clone(), "2026-09-08T00:00:00.000Z:000001:a");
+    let mut deleted = inbound_object_entity("gone", data, "2026-09-08T00:00:00.000Z:000002:a");
+    deleted.deleted = Some(true);
+    for entity in [&created, &deleted] {
+        crate::sync_entities::apply_inbound_entity(&connection, entity).unwrap();
+    }
+
+    let (outcome, _) = crate::sync_entities::apply_inbound_entity(&connection, &created).unwrap();
+
+    assert_eq!(outcome, InboundApplyOutcome::Stale);
+    let tombstones = crate::sync_tombstones::load_all(&connection).unwrap();
+    assert_eq!(
+        tombstones.len(),
+        1,
+        "the delete must still reach other devices"
+    );
+}
+
+#[test]
 fn a_peer_still_on_the_previous_release_lands_on_the_live_note_shape() {
     let connection = setup_db();
     let entity = inbound_object_entity(
