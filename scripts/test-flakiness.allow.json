@@ -1,0 +1,767 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "path": "core/crates/crdt/src/tests_usage.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "ДОЛГ: проверяется верхняя граница длительности; на загруженной машине может покраснеть"
+    },
+    {
+      "path": "core/crates/kernel/src/db/command/tests/production_actor/lifecycle.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "отпускает задержанную команду после паузы; проходит при любом порядке"
+    },
+    {
+      "path": "core/crates/kernel/src/db/command/tests/production_actor/shutdown.rs",
+      "category": "clock",
+      "count": 3,
+      "reason": "ДОЛГ: проверяется верхняя граница длительности; на загруженной машине может покраснеть"
+    },
+    {
+      "path": "core/crates/kernel/src/events.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/events.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/pairing_iroh.rs",
+      "category": "clock",
+      "count": 4,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется. ДОЛГ: проверяется верхняя граница длительности; на загруженной машине может покраснеть (10 с)"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/pairing_iroh.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "опрос состояния до события; предел только ловит зависание. ДОЛГ: ещё пауза 2 с перед проверкой «ничего не пришло»"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/pairing_iroh/failure_cases.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "заведомо закрытый порт loopback: нужен отказ соединения"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/pairing_iroh/mgmt_pause_resume.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/request_config.rs",
+      "category": "fixed port",
+      "count": 3,
+      "reason": "адрес как данные: тест на нём не слушает и не подключается"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/snapshot_restore.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/sync_lifecycle.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/sync_lifecycle.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/sync_ticket_pending.rs",
+      "category": "clock",
+      "count": 6,
+      "reason": "ДОЛГ: проверяется верхняя граница длительности; на загруженной машине может покраснеть"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/sync_ticket_pending.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "заведомо закрытый порт loopback: нужен отказ соединения"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/sync_ticket_pending.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/usage_analytics_fixture.rs",
+      "category": "clock",
+      "count": 1,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/service/tests/usage_timeline.rs",
+      "category": "clock",
+      "count": 1,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_client_start/am_sync_phase2_tests.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_client_start/am_sync_phase3_tests.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_client_start/am_sync_phase3_tests.rs",
+      "category": "environment",
+      "count": 4,
+      "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_client_start/am_sync_phase3_tests.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_client_start/am_sync_tests.rs",
+      "category": "sleep",
+      "count": 5,
+      "reason": "опрос состояния до события; предел только ловит зависание. ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_client_start/registry_admission_tests/registry_exchange.rs",
+      "category": "sleep",
+      "count": 7,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_client_start/task_merge_tests.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/authenticated_and_usage.rs",
+      "category": "guessed port",
+      "count": 4,
+      "reason": "ДОЛГ: порт выбирается заранее и может быть занят до старта сервера"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/authenticated_and_usage.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "опрос состояния до события; предел только ловит зависание. ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/client_discovery.rs",
+      "category": "clock",
+      "count": 6,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/client_discovery.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "заведомо закрытый порт loopback: нужен отказ соединения"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/client_discovery.rs",
+      "category": "sleep",
+      "count": 3,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/content_files.rs",
+      "category": "guessed port",
+      "count": 1,
+      "reason": "ДОЛГ: порт выбирается заранее и может быть занят до старта сервера"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/content_files.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/content_files_load.rs",
+      "category": "clock",
+      "count": 1,
+      "reason": "отметка времени как входные данные, тест её не ждёт"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/content_files_load.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/content_files_wire.rs",
+      "category": "clock",
+      "count": 3,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/content_files_wire.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "опрос состояния до события; предел только ловит зависание (45 с тишины); 200 мс — намеренная задержка кадра в прокси"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/fixtures.rs",
+      "category": "guessed port",
+      "count": 1,
+      "reason": "ДОЛГ: порт выбирается заранее и может быть занят до старта сервера"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/fixtures.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/policy.rs",
+      "category": "guessed port",
+      "count": 1,
+      "reason": "ДОЛГ: порт выбирается заранее и может быть занят до старта сервера"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/policy.rs",
+      "category": "sleep",
+      "count": 6,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/selective_sync.rs",
+      "category": "guessed port",
+      "count": 2,
+      "reason": "ДОЛГ: порт выбирается заранее и может быть занят до старта сервера"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/selective_sync.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/server_round_trip.rs",
+      "category": "guessed port",
+      "count": 3,
+      "reason": "ДОЛГ: порт выбирается заранее и может быть занят до старта сервера"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/server_round_trip.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/six_devices.rs",
+      "category": "clock",
+      "count": 4,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/six_devices.rs",
+      "category": "guessed port",
+      "count": 1,
+      "reason": "ДОЛГ: порт выбирается заранее и может быть занят до старта сервера"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server/sync_round_trip/six_devices.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server_reject_tests.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server_reject_tests.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "заведомо закрытый порт loopback: нужен отказ соединения"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_server_reject_tests.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "опрос состояния до события; предел только ловит зависание. ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/helpers.rs",
+      "category": "sleep",
+      "count": 4,
+      "reason": "ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке (и пауза перед входом второго участника)"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/mgmt_target_tests.rs",
+      "category": "clock",
+      "count": 10,
+      "reason": "отметка времени как входные данные, тест её не ждёт; один предел ожидания 5 с"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/mgmt_target_tests.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/mgmt_tests.rs",
+      "category": "clock",
+      "count": 5,
+      "reason": "отметка времени как входные данные, тест её не ждёт"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/negotiation_auth_tests.rs",
+      "category": "sleep",
+      "count": 3,
+      "reason": "опрос состояния до события; предел только ловит зависание. ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/registry_fanout/iroh_reconnect_tests.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/registry_fanout/iroh_tests.rs",
+      "category": "clock",
+      "count": 10,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/registry_fanout/iroh_tests.rs",
+      "category": "sleep",
+      "count": 5,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/registry_fanout/sqlite_policy_tests.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/registry_fanout/sqlite_test_support.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/registry_fanout/sqlite_test_support.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/revoked_device_catchup_tests.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "опрос состояния до события; предел только ловит зависание. ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/src/sync_session/transport_events_tests.rs",
+      "category": "sleep",
+      "count": 3,
+      "reason": "опрос состояния до события; предел только ловит зависание. ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/kernel/tests/it/iroh_bidirectional_burst.rs",
+      "category": "clock",
+      "count": 6,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется"
+    },
+    {
+      "path": "core/crates/kernel/tests/it/iroh_round_trip.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется"
+    },
+    {
+      "path": "core/crates/kernel/tests/it/iroh_ticket_pairing.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется"
+    },
+    {
+      "path": "core/crates/kernel/tests/net_compatibility.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "адрес как данные: тест на нём не слушает и не подключается"
+    },
+    {
+      "path": "core/crates/net/src/iroh_redial_tests.rs",
+      "category": "clock",
+      "count": 1,
+      "reason": "отметка времени как входные данные, тест её не ждёт"
+    },
+    {
+      "path": "core/crates/net/src/net.rs",
+      "category": "fixed port",
+      "count": 7,
+      "reason": "адрес как данные: тест на нём не слушает и не подключается"
+    },
+    {
+      "path": "core/crates/store/src/content_files/cleanup/tests.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "пауза, чтобы mtime повторной записи отличался"
+    },
+    {
+      "path": "core/crates/store/src/content_files/tests.rs",
+      "category": "sleep",
+      "count": 3,
+      "reason": "пауза, чтобы mtime отличался. ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/store/src/snapshot/files/tests.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "ДОЛГ: «ничего не произошло» после паузы; зря не краснеет, но на медленной машине может пройти при поломке"
+    },
+    {
+      "path": "core/crates/sync/src/client_session.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "адрес как данные: тест на нём не слушает и не подключается"
+    },
+    {
+      "path": "core/crates/sync/src/server_session/handle_tests.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "адрес как данные: тест на нём не слушает и не подключается"
+    },
+    {
+      "path": "core/crates/sync/src/server_session/hello_tests.rs",
+      "category": "fixed port",
+      "count": 4,
+      "reason": "адрес как данные: тест на нём не слушает и не подключается"
+    },
+    {
+      "path": "core/crates/sync/src/server_session/runner_tests.rs",
+      "category": "clock",
+      "count": 3,
+      "reason": "отметка времени как входные данные, тест её не ждёт"
+    },
+    {
+      "path": "core/crates/sync/src/server_session/runner_tests.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "заведомо закрытый порт loopback: нужен отказ соединения"
+    },
+    {
+      "path": "core/crates/sync/src/server_session/runner_tests.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "задача закрывает канал чуть позже старта; проходит при любом порядке"
+    },
+    {
+      "path": "desktop/install-windows-server.fixture.test.mjs",
+      "category": "environment",
+      "count": 3,
+      "reason": "меняет process.env своего файла: node --test даёт файлу отдельный процесс, тесты в нём идут по очереди"
+    },
+    {
+      "path": "desktop/scripts/build-server-zip-windows.test.mjs",
+      "category": "environment",
+      "count": 6,
+      "reason": "меняет process.env своего файла: node --test даёт файлу отдельный процесс, тесты в нём идут по очереди"
+    },
+    {
+      "path": "desktop/scripts/package-macos-dmg.test.mjs",
+      "category": "environment",
+      "count": 9,
+      "reason": "меняет process.env своего файла: node --test даёт файлу отдельный процесс, тесты в нём идут по очереди"
+    },
+    {
+      "path": "desktop/scripts/release-version.test.mjs",
+      "category": "environment",
+      "count": 4,
+      "reason": "меняет process.env своего файла: node --test даёт файлу отдельный процесс, тесты в нём идут по очереди"
+    },
+    {
+      "path": "desktop/scripts/verify-release-channel.test.mjs",
+      "category": "environment",
+      "count": 4,
+      "reason": "меняет process.env своего файла: node --test даёт файлу отдельный процесс, тесты в нём идут по очереди"
+    },
+    {
+      "path": "manager/src/activity/tests/engine_process.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "runtime/crates/engine-base/src/engine_dispatch/tests.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "задача или дочерний процесс намеренно висит, пока тест не прервёт его"
+    },
+    {
+      "path": "runtime/crates/engine-base/src/lock_file.rs",
+      "category": "environment",
+      "count": 13,
+      "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
+    },
+    {
+      "path": "runtime/crates/engine-base/src/observability.rs",
+      "category": "environment",
+      "count": 3,
+      "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
+    },
+    {
+      "path": "runtime/crates/engine-base/src/process_tree_tests.rs",
+      "category": "clock",
+      "count": 4,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "runtime/crates/engine-base/src/process_tree_tests.rs",
+      "category": "sleep",
+      "count": 5,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "runtime/crates/engine-indexes/src/file_index/scanner/tests.rs",
+      "category": "environment",
+      "count": 15,
+      "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
+    },
+    {
+      "path": "runtime/crates/engine-indexes/src/file_index/tests/races.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "runtime/crates/engine-indexes/src/file_index/tests/safety.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "runtime/crates/engine-indexes/src/file_index/tests/settings.rs",
+      "category": "environment",
+      "count": 4,
+      "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
+    },
+    {
+      "path": "runtime/crates/engine-mobile/tests/roundtrip.rs",
+      "category": "clock",
+      "count": 4,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "runtime/crates/engine-mobile/tests/roundtrip.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "runtime/crates/mundus-connectors/tests/sandbox.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "ДОЛГ: проверяется верхняя граница длительности; на загруженной машине может покраснеть"
+    },
+    {
+      "path": "runtime/crates/mundus-node/src/device.rs",
+      "category": "environment",
+      "count": 2,
+      "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
+    },
+    {
+      "path": "runtime/crates/mundus-node/src/dirs.rs",
+      "category": "environment",
+      "count": 9,
+      "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
+    },
+    {
+      "path": "runtime/crates/mundus-node/tests/remote_shared/mod.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется"
+    },
+    {
+      "path": "runtime/crates/mundus-node/tests/remote_shared/mod.rs",
+      "category": "guessed port",
+      "count": 2,
+      "reason": "ДОЛГ: порт выбирается заранее и может быть занят до старта сервера"
+    },
+    {
+      "path": "runtime/crates/mundus-node/tests/remote_shared/mod.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "runtime/crates/mundus-server/tests/cli.rs",
+      "category": "clock",
+      "count": 4,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется"
+    },
+    {
+      "path": "runtime/crates/mundus-server/tests/cli.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "runtime/crates/mundus-server/tests/macos_bundle_pickup.rs",
+      "category": "clock",
+      "count": 4,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "runtime/crates/mundus-server/tests/macos_bundle_pickup.rs",
+      "category": "sleep",
+      "count": 2,
+      "reason": "ДОЛГ: опрос с коротким пределом (секунды), на загруженной машине может не уложиться"
+    },
+    {
+      "path": "runtime/src/appearance/tests.rs",
+      "category": "clock",
+      "count": 1,
+      "reason": "отметка времени как входные данные, тест её не ждёт"
+    },
+    {
+      "path": "runtime/src/engine_api/handlers/files_tests.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "runtime/src/engine_supervisor/tests_lifecycle.rs",
+      "category": "clock",
+      "count": 4,
+      "reason": "проверяется только нижняя граница или время передаётся как данные"
+    },
+    {
+      "path": "runtime/src/engine_supervisor/tests_lifecycle.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "заведомо закрытый порт loopback: нужен отказ соединения"
+    },
+    {
+      "path": "runtime/src/engine_supervisor/tests_lifecycle.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "намеренно поздний старт Core: проверяется повтор подключения"
+    },
+    {
+      "path": "runtime/src/engine_supervisor/tests_modes.rs",
+      "category": "environment",
+      "count": 6,
+      "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
+    },
+    {
+      "path": "runtime/src/installer/processes_tests.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "задача или дочерний процесс намеренно висит, пока тест не прервёт его"
+    },
+    {
+      "path": "runtime/src/main.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "runtime/src/manager_api/storage_clean.rs",
+      "category": "environment",
+      "count": 5,
+      "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
+    },
+    {
+      "path": "runtime/src/native_apps/releases_tests.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "заведомо закрытый порт loopback: нужен отказ соединения"
+    },
+    {
+      "path": "runtime/src/updater/download_tests.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "заведомо закрытый порт loopback: нужен отказ соединения"
+    },
+    {
+      "path": "runtime/src/updater/service_tests.rs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "заведомо закрытый порт loopback: нужен отказ соединения"
+    },
+    {
+      "path": "runtime/src/updater/service_tests.rs",
+      "category": "sleep",
+      "count": 3,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "runtime/src/usage_tracker/mod.rs",
+      "category": "environment",
+      "count": 3,
+      "reason": "меняет окружение; гейт и CI идут под nextest — каждый тест в своём процессе"
+    },
+    {
+      "path": "runtime/src/usage_tracker/windows_wake.rs",
+      "category": "clock",
+      "count": 1,
+      "reason": "отметка времени как входные данные, тест её не ждёт"
+    },
+    {
+      "path": "runtime/src/ws_server/tests/lifecycle.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "ДОЛГ: проверяется верхняя граница длительности; на загруженной машине может покраснеть"
+    },
+    {
+      "path": "runtime/src/ws_server/tests/lifecycle_requests.rs",
+      "category": "sleep",
+      "count": 3,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "runtime/src/ws_server/tests/lifecycle_shutdown.rs",
+      "category": "clock",
+      "count": 2,
+      "reason": "предел ожидания: ловит зависание, длительность не проверяется"
+    },
+    {
+      "path": "runtime/src/ws_server/tests/lifecycle_shutdown.rs",
+      "category": "sleep",
+      "count": 4,
+      "reason": "опрос состояния до события; предел только ловит зависание"
+    },
+    {
+      "path": "runtime/tests/it/engine_control_protocol.rs",
+      "category": "sleep",
+      "count": 1,
+      "reason": "задача или дочерний процесс намеренно висит, пока тест не прервёт его"
+    },
+    {
+      "path": "scripts/check-plan.test.mjs",
+      "category": "environment",
+      "count": 3,
+      "reason": "меняет process.env своего файла: node --test даёт файлу отдельный процесс, тесты в нём идут по очереди"
+    },
+    {
+      "path": "scripts/hevy-import.test.mjs",
+      "category": "fixed port",
+      "count": 1,
+      "reason": "адрес как данные: тест на нём не слушает и не подключается"
+    }
+  ]
+}
