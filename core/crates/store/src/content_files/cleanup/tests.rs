@@ -7,16 +7,17 @@ use super::*;
 use crate::writer::SqliteWriter;
 
 struct Fixture {
-    dir: tempfile::TempDir,
     files: ContentFiles,
     writer: SqliteWriter,
     objects: Connection,
     start: SystemTime,
+    // Last, so that the databases are closed before the directory goes.
+    dir: crate::test_support::TestTempDir,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_support::test_temp_dir().unwrap();
         let db = dir.path().join("ark.db");
         let writer = SqliteWriter::open(db.to_str().unwrap()).unwrap();
         let objects = Connection::open(&db).unwrap();
