@@ -17,6 +17,7 @@ check-fast:
     node scripts/check-core-pin.mjs
     node scripts/check-toolchain.mjs
     node scripts/check-brand.mjs
+    node scripts/check-live-data.mjs
     node scripts/check-test-skips.mjs
     node scripts/check-source-size.mjs
     node scripts/check-ui-import-aliases.mjs
@@ -40,7 +41,11 @@ test-rust:
     node runtime/scripts/test-lib.mjs --workspace
 
 # Every Node test that needs no compiler.
-test-static: test-source-size test-formatting test-package-manager test-check-plan test-release-bom test-desktop-contracts test-native-build test-db-writers test-live-data test-kernel-storage test-toolchain test-hevy
+test-static: test-own-runner test-source-size test-formatting test-package-manager test-check-plan test-release-bom test-desktop-contracts test-native-build test-db-writers test-live-data test-kernel-storage test-toolchain test-hevy
+
+[private]
+test-own-runner:
+    node --test scripts/own-runner/own-runner.test.mjs
 
 [private]
 test-hevy:
@@ -149,7 +154,7 @@ test-package-manager:
 
 [private]
 test-check-plan:
-    node --test scripts/check-plan.test.mjs scripts/check-plan-commands.test.mjs scripts/check-plan-cache.test.mjs scripts/check-plan-commit.test.mjs scripts/check-plan-push.test.mjs scripts/check-test-skips.test.mjs scripts/argv.test.mjs
+    node --test scripts/check-plan.test.mjs scripts/check-plan-commands.test.mjs scripts/check-plan-cache.test.mjs scripts/check-plan-commit.test.mjs scripts/check-plan-push.test.mjs scripts/check-plan-rust.test.mjs scripts/check-test-skips.test.mjs scripts/argv.test.mjs
 
 [private]
 test-release-bom:

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -68,4 +68,21 @@ test("a recorded pass covers the same or a smaller set of checks", (t) => {
 
   writeFileSync(path.join(dir, "a.rs"), "fn b() {}\n");
   assert.equal(coveredByCache(dir, diskTree(dir), ["rustfmt"]), false);
+});
+
+test("a same-size edit in the second the index was written changes the tree", (t) => {
+  const { dir, git, cleanup } = repo();
+  t.after(cleanup);
+  git("config", "core.trustctime", "false");
+  const file = path.join(dir, "a.rs");
+  // Pin both mtimes to one past second: the racy-git case, without timing.
+  const past = new Date("2026-01-01T00:00:00Z");
+  writeFileSync(file, "fn a() {}\n");
+  utimesSync(file, past, past);
+  git("add", "a.rs");
+  utimesSync(path.join(dir, ".git", "index"), past, past);
+  const before = diskTree(dir);
+  writeFileSync(file, "fn b() {}\n");
+  utimesSync(file, past, past);
+  assert.notEqual(diskTree(dir), before);
 });

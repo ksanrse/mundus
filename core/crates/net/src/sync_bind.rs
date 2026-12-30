@@ -51,6 +51,8 @@ impl SyncBind {
     pub fn own_addresses(self, port: u16) -> Vec<String> {
         match self {
             Self::AllInterfaces => crate::host::get_own_addresses(port),
+            // An ephemeral port (loopback tests) has no address to advertise.
+            Self::Loopback if port == 0 => Vec::new(),
             Self::Loopback => vec![format!("127.0.0.1:{port}")],
         }
     }

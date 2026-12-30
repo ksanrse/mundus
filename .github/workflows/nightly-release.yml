@@ -230,10 +230,11 @@ jobs:
 
       # The pins_only path assumes plan.sha's code passed CI — verify that
       # assumption instead of trusting it: poll the ci.yml run on plan.sha,
-      # wait while queued/in_progress, and fail on any other conclusion or on
-      # a sha that never got a run. A retry builds the already-tagged release
-      # commit, pushed by GITHUB_TOKEN, which triggers no CI run: gate on its
-      # parent when that commit only bumps the pin.
+      # wait while queued/in_progress, and fail on any other conclusion
+      # (a newer push can cancel a queued run) or on a sha that never got a
+      # run. One exception: a retry builds the version commit this workflow
+      # pushed with GITHUB_TOKEN, which triggers no CI run — only then gate on
+      # its parent. A version commit pushed by a person is judged by its own run.
       - name: CI passed on the planned sha
         if: needs.plan.outputs.release == 'true' && steps.classify.outputs.pins_only == 'true'
         shell: bash
@@ -243,9 +244,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ "$(git diff --name-only "$RELEASE_SHA~1" "$RELEASE_SHA" 2>/dev/null)" = "desktop/release-versions.json" ]; then
-            RELEASE_SHA="$(git rev-parse "$RELEASE_SHA~1")"
-          fi
+          bot='41898282+github-actions[bot]@users.noreply.github.com'
           deadline=$(( $(date +%s) + 60 * 60 ))
           grace=$(( $(date +%s) + 5 * 60 ))
           while :; do
@@ -263,6 +262,12 @@ jobs:
                 # No CI run yet — a fresh push's run may take a moment to
                 # register; a sha that never got one fails after the grace.
                 if [ "$(date +%s)" -ge "$grace" ]; then
+                  if [ "$(git log -1 --format=%ce "$RELEASE_SHA")" = "$bot" ] &&
+                    [ "$(git diff --name-only "$RELEASE_SHA~1" "$RELEASE_SHA")" = "desktop/release-versions.json" ]; then
+                    RELEASE_SHA="$(git rev-parse "$RELEASE_SHA~1")"
+                    grace=$(( $(date +%s) + 5 * 60 ))
+                    continue
+                  fi
                   echo "no CI run found for $RELEASE_SHA" >&2
                   exit 1
                 fi ;;
@@ -400,7 +405,9 @@ jobs:
 
       - name: Read toolchain pins
         shell: bash
-        run: node -e 'const t=require("./toolchain.json");console.log("NODE_VERSION="+t.node+"\nRUST_VERSION="+t.rust+"\nJUST_VERSION="+t.just+"\nBUN_VERSION="+t.bun)' >> "$GITHUB_ENV"
+        # jq, not node: the own Mac has no node before setup-node.
+        run: |
+          jq -r '"NODE_VERSION=\(.node)\nRUST_VERSION=\(.rust)\nJUST_VERSION=\(.just)\nBUN_VERSION=\(.bun)"' toolchain.json >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
