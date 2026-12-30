@@ -95,7 +95,7 @@ impl EngineApiServer {
             Arc::new(ProtocolUsageStore::open(dir.path()).expect("usage")),
             "00000000-0000-4000-8000-000000000001".into(),
             dispatcher,
-            ContentFiles::beside_database(dir.path().join("ark.db")),
+            ContentFiles::beside_database(dir.path().join("ark.db")).expect("file store"),
             request_timeout,
         )
         .await?;

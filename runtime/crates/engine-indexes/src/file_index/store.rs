@@ -81,7 +81,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS file_search_fts USING fts5(
 
 impl FileStore {
     pub fn open(path: &Path) -> Result<Self> {
-        let conn = Connection::open(path)?;
+        let conn = data_guard::sqlite::open(path)?;
         conn.execute_batch("PRAGMA journal_mode = WAL;")?;
         conn.execute_batch(SCHEMA)?;
         Ok(Self {

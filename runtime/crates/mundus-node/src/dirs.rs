@@ -11,9 +11,16 @@ use std::path::PathBuf;
 
 /// Directory name under the platform data root. Distinct from the Desktop
 /// Engine's `Mundus` config dir on purpose.
-pub(crate) const SERVER_DIR_NAME: &str = "mundus-server";
+/// An unofficial build appends `-dev` and refuses the official directory.
+pub(crate) const SERVER_DIR_NAME: &str = data_guard::SERVER_DIR_NAME;
 
 pub fn resolve_data_dir(flag: Option<&str>) -> Result<PathBuf, String> {
+    data_guard::DataPath::new(requested_data_dir(flag)?)
+        .map(data_guard::DataPath::into_path_buf)
+        .map_err(|refused| refused.to_string())
+}
+
+fn requested_data_dir(flag: Option<&str>) -> Result<PathBuf, String> {
     if let Some(flag) = flag {
         let trimmed = flag.trim();
         if trimmed.is_empty() {
@@ -109,7 +116,7 @@ mod tests {
                 .join("share")
                 .join(SERVER_DIR_NAME)
         );
-        assert_eq!(SERVER_DIR_NAME, "mundus-server");
+        assert_eq!(SERVER_DIR_NAME, "mundus-server-dev");
     }
 
     #[cfg(unix)]

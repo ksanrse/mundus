@@ -7,6 +7,9 @@
     "application": true,
     "clipboard": true,
     "openUrl": true,
+    "network": {
+      "hosts": ["raw.githubusercontent.com"]
+    },
     "windows": {
       "max": 2
     }

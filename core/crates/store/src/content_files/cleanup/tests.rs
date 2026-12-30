@@ -1,24 +1,23 @@
 // Test assertions: a failed setup step should fail the test.
 #![allow(clippy::unwrap_used)]
 
-use std::fs;
-
 use rusqlite::Connection;
 
 use super::*;
 use crate::writer::SqliteWriter;
 
 struct Fixture {
-    dir: tempfile::TempDir,
     files: ContentFiles,
     writer: SqliteWriter,
     objects: Connection,
     start: SystemTime,
+    // Last, so that the databases are closed before the directory goes.
+    dir: crate::test_support::TestTempDir,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_support::test_temp_dir().unwrap();
         let db = dir.path().join("ark.db");
         let writer = SqliteWriter::open(db.to_str().unwrap()).unwrap();
         let objects = Connection::open(&db).unwrap();
@@ -33,7 +32,7 @@ impl Fixture {
                 .unwrap();
         }
         Self {
-            files: ContentFiles::beside_database(&db),
+            files: ContentFiles::beside_database(&db).unwrap(),
             dir,
             writer,
             objects,
@@ -272,6 +271,7 @@ fn a_database_read_error_removes_nothing() {
 #[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_removed_now_is_removed_by_a_later_pass() {
+    use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
     let mut at = Fixture::new();

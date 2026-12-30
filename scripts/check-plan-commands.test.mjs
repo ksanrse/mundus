@@ -38,11 +38,13 @@ test("selective checks emit just recipes and Rust stays on cargo", async () => {
   };
   assert.deepEqual(run(["desktop/scripts/engine-distribution.mjs"]), [
     "brand",
+    "live-data",
     "test-skips",
     "format",
   ]);
   assert.deepEqual(run(["README.md"]), [
     "brand",
+    "live-data",
     "test-skips",
     "package-manager",
     "toolchain",
@@ -52,6 +54,7 @@ test("selective checks emit just recipes and Rust stays on cargo", async () => {
   ]);
   assert.deepEqual(run(["runtime/src/lib.rs"]), [
     "brand",
+    "live-data",
     "test-skips",
     "rustfmt",
     "clippy",
@@ -60,15 +63,17 @@ test("selective checks emit just recipes and Rust stays on cargo", async () => {
   ]);
   assert.deepEqual(run(["core/crates/kernel/src/service.rs"]), [
     "brand",
+    "live-data",
     "test-skips",
     "mundus-core-db-writers",
     "rustfmt",
     "clippy",
     "test:rust",
   ]);
-  assert.deepEqual(run(["manager/src/app.rs"]), ["brand", "test-skips", "manager"]);
+  assert.deepEqual(run(["manager/src/app.rs"]), ["brand", "live-data", "test-skips", "manager"]);
   assert.deepEqual(run(["manager/ui/App.tsx"]), [
     "brand",
+    "live-data",
     "test-skips",
     "manager",
     "bundle-freshness",
@@ -84,6 +89,7 @@ test("pre-commit emits the source-size safeguard", async () => {
   );
   assert.deepEqual(seen, [
     "node scripts/check-brand.mjs",
+    "node scripts/check-live-data.mjs",
     "node scripts/check-test-skips.mjs",
     "node scripts/check-source-size.mjs",
   ]);

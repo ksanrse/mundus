@@ -7,7 +7,7 @@ const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f2001
 
 fn store() -> (tempfile::TempDir, ContentFiles) {
     let dir = tempfile::tempdir().unwrap();
-    let files = ContentFiles::beside_database(dir.path().join("ark.db"));
+    let files = ContentFiles::beside_database(dir.path().join("ark.db")).unwrap();
     (dir, files)
 }
 
@@ -126,4 +126,14 @@ fn a_repeated_write_and_a_removal_of_one_file_take_turns() {
         drop(held);
         assert!(!removal.join().unwrap(), "it was written again");
     });
+}
+
+#[test]
+fn a_refused_data_dir_gives_no_file_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let _live = data_guard::also_refuse(dir.path());
+    assert!(ContentFiles::beside_database(dir.path().join("ark.db")).is_err());
+    let backups = dir.path().join("backups");
+    assert!(crate::snapshot::prune_backup_files(&backups).is_err());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }

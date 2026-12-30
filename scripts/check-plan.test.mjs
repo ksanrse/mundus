@@ -207,7 +207,7 @@ test("command failures aggregate instead of stopping after the first selected gr
     },
   );
   assert.equal(status, 1);
-  assert.deepEqual(seen, ["brand", "test-skips", "desktop-contracts", "manager"]);
+  assert.deepEqual(seen, ["brand", "live-data", "test-skips", "desktop-contracts", "manager"]);
 });
 
 test("the full gate runs the same steps `just check` is made of", async () => {
@@ -273,7 +273,7 @@ test("pre-commit retains the existing source-size safeguard through the planner"
     ),
     0,
   );
-  assert.deepEqual(seen, ["brand", "test-skips", "source-size"]);
+  assert.deepEqual(seen, ["brand", "live-data", "test-skips", "source-size"]);
 });
 
 test("hook entrypoints keep the planner gate", () => {

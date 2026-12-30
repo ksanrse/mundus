@@ -27,8 +27,11 @@ impl Manager {
     /// Поднимает мост и отдаёт состояние для первого кадра. `None` — моста
     /// нет, страницы остаются на демо-значениях.
     pub fn start() -> Option<JsonValue> {
-        if let Err(reason) = crate::guard::check() {
-            eprintln!("bridge: not started: {reason}");
+        // Тесты экранов (`nsh test`) линкуют этот модуль и идут на
+        // демо-значениях: отладочная сборка ищет Engine, только когда папку
+        // назвали явно. Живые данные закрывает `data_guard`, не это.
+        if cfg!(debug_assertions) && std::env::var_os("MUNDUS_DATA_DIR").is_none() {
+            eprintln!("bridge: not started: MUNDUS_DATA_DIR is not set");
             return None;
         }
         crate::probe::mark("bridge start");

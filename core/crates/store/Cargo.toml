@@ -17,6 +17,7 @@ test-support = ["dep:tempfile"]
 automerge.workspace = true
 base64.workspace = true
 crdt = { path = "../crdt" }
+data-guard = { path = "../data-guard", features = ["sqlite"] }
 domain = { path = "../domain" }
 ed25519-dalek.workspace = true
 chrono.workspace = true

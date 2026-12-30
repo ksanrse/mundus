@@ -18,12 +18,17 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracing = "0.1"
 ureq = { version = "3.5", features = ["json"] }
+# Шлюз между неофициальными сборками и живыми данными, общий с Engine.
+data-guard = { path = "../core/crates/data-guard" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = "0.3.1"
 nsh-platform-apple = "=0.11.1"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [profile.dev]
 opt-level = 1

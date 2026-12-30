@@ -183,8 +183,9 @@ impl MundusCoreService {
             .await
             .map_err(|error| MundusCoreServiceError::Unavailable(error.to_string()))?;
         // The database is ours now, so no other host is writing files here.
-        if let Err(error) =
-            ::store::content_files::ContentFiles::beside_database(&db_path).remove_leftovers()
+        if let Err(error) = ::store::content_files::ContentFiles::beside_database(&db_path)
+            .map_err(std::io::Error::other)
+            .and_then(|files| files.remove_leftovers())
         {
             eprintln!("[files] leftover cleanup failed: {error}");
         }

@@ -107,6 +107,13 @@ impl Device {
     }
 }
 
+/// Stop the databases, so that Windows lets the temporary directories go.
+async fn close<const N: usize>(devices: [Device; N]) {
+    for device in devices {
+        device.storage.shutdown().await;
+    }
+}
+
 fn note(id: &str, counter: u64, device: &str, file: Option<&ContentHash>) -> SyncEntity {
     let mut entity = note_object_entity(id, id, device, counter);
     if let Some(hash) = file {
@@ -120,8 +127,12 @@ fn note(id: &str, counter: u64, device: &str, file: Option<&ContentHash>) -> Syn
     entity
 }
 
+/// The limit only ends a test that hangs. It has to stay above the waits a
+/// healthy exchange makes (a relay refuses twice: 5 s, then 10 s) and below the
+/// 60 s after which an unanswered request is repeated, so that a lost frame
+/// still fails the test.
 async fn until(what: &str, mut done: impl FnMut() -> bool) {
-    let waited = tokio::time::timeout(Duration::from_secs(20), async {
+    let waited = tokio::time::timeout(Duration::from_secs(45), async {
         while !done() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -151,6 +162,8 @@ fn stored_files(device: &Device) -> Vec<String> {
 enum Pass {
     Forward(String),
     Delay(String),
+    /// Client frames that stay behind until a content file frame has passed them.
+    Hold(String),
     Cut,
 }
 
@@ -163,7 +176,7 @@ async fn proxy(
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let rule = Arc::new(rule);
-    let log = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::new(Mutex::new(Vec::<Value>::new()));
     let seen = Arc::clone(&log);
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
@@ -176,6 +189,7 @@ async fn proxy(
                         .unwrap();
                 let (mut to_client, mut from_client) = client.split();
                 let (mut to_server, mut from_server) = server.split();
+                let mut held = Vec::<String>::new();
                 loop {
                     let (message, upward) = tokio::select! {
                         message = from_client.next() => (message, true),
@@ -189,6 +203,13 @@ async fn proxy(
                             Pass::Forward(text) => text,
                             Pass::Delay(text) => {
                                 tokio::time::sleep(Duration::from_millis(200)).await;
+                                text
+                            }
+                            Pass::Hold(text) => {
+                                if upward {
+                                    held.push(text);
+                                    continue;
+                                }
                                 text
                             }
                             Pass::Cut => break,
@@ -205,6 +226,19 @@ async fn proxy(
                     };
                     if sent.is_err() {
                         break;
+                    }
+                    let passed_by = upward
+                        && seen
+                            .lock()
+                            .unwrap()
+                            .last()
+                            .is_some_and(|frame| frame["type"] == "content_file");
+                    for text in held.drain(..if passed_by { held.len() } else { 0 }) {
+                        seen.lock()
+                            .unwrap()
+                            .push(serde_json::from_str(&text).unwrap());
+                        // A closed connection shows on the next turn of the loop.
+                        let _ = to_server.send(Message::Text(text.into())).await;
                     }
                 }
             });
@@ -282,6 +316,34 @@ async fn both_devices_get_files_while_ordinary_changes_keep_flowing() {
     })
     .await;
     client.stop_and_join().await;
+    server.stop().await;
+    close([a, b]).await;
+}
+
+/// The client asks for a file as soon as its own snapshot is out, which can be
+/// before the server has heard that its snapshot arrived.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_that_arrives_early_is_answered_once_the_session_is_ready() {
+    let (a, b) = (Device::new("device-a").await, Device::new("device-b").await);
+    a.pair(&b).await;
+    let hash = a.put(8, 1000);
+    a.note("early", 1, Some(&hash)).await;
+    b.note("other", 2, None).await;
+    let (server, upstream) = a.serve().await;
+    let (port, _log) = proxy(upstream, |text| {
+        if text.contains("\"type\":\"sync_ack\"") {
+            Pass::Hold(text)
+        } else {
+            Pass::Forward(text)
+        }
+    })
+    .await;
+    let client = b.connect(&a, port);
+
+    until("the file asked for early", || b.has(&hash)).await;
+    client.stop_and_join().await;
+    server.stop().await;
+    close([a, b]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -293,7 +355,7 @@ async fn a_file_reaches_the_third_device_through_the_server() {
     );
     hub.pair(&a).await;
     hub.pair(&b).await;
-    let (_server, port) = hub.serve().await;
+    let (server, port) = hub.serve().await;
     let second = b.connect(&hub, port);
     let hash = a.put(3, 700_000);
     a.note("travels", 1, Some(&hash)).await;
@@ -303,6 +365,8 @@ async fn a_file_reaches_the_third_device_through_the_server() {
     assert!(hub.has(&hash));
     first.stop_and_join().await;
     second.stop_and_join().await;
+    server.stop().await;
+    close([hub, a, b]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -311,7 +375,7 @@ async fn a_broken_connection_and_damaged_chunks_never_leave_a_wrong_file() {
     a.pair(&b).await;
     let hash = a.put(4, 2 * 1024 * 1024);
     a.note("damaged", 1, Some(&hash)).await;
-    let (_server, upstream) = a.serve().await;
+    let (server, upstream) = a.serve().await;
     let chunks = Arc::new(Mutex::new(0));
     let sent = Arc::clone(&chunks);
     let (port, log) = proxy(upstream, move |text| {
@@ -351,6 +415,8 @@ async fn a_broken_connection_and_damaged_chunks_never_leave_a_wrong_file() {
         "both damaged transfers were repeated"
     );
     client.stop_and_join().await;
+    server.stop().await;
+    close([a, b]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -359,7 +425,7 @@ async fn a_peer_without_the_capability_syncs_as_before() {
     a.pair(&b).await;
     let hash = a.put(5, 1000);
     a.note("old-peer", 1, Some(&hash)).await;
-    let (_server, upstream) = a.serve().await;
+    let (server, upstream) = a.serve().await;
     let (port, log) = proxy(upstream, |text| {
         Pass::Forward(text.replace("\"content_files_v1\"", "\"unknown_to_this_peer\""))
     })
@@ -381,6 +447,8 @@ async fn a_peer_without_the_capability_syncs_as_before() {
         .any(|frame| frame["type"] == "content_file"));
     assert!(!b.has(&hash));
     client.stop_and_join().await;
+    server.stop().await;
+    close([a, b]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -408,7 +476,7 @@ async fn knowing_a_hash_does_not_get_a_file_the_policy_withholds() {
         .unwrap();
     // B names the file in a note of its own, as if it had guessed the hash.
     b.note("guess", 2, Some(&hash)).await;
-    let (_server, upstream) = a.serve().await;
+    let (server, upstream) = a.serve().await;
     let (port, log) = proxy(upstream, Pass::Forward).await;
     let client = b.connect(&a, port);
 
@@ -422,4 +490,6 @@ async fn knowing_a_hash_does_not_get_a_file_the_policy_withholds() {
     assert!(chunk("device-b").await.unwrap().is_none());
     assert!(chunk("device-c").await.unwrap().is_some());
     client.stop_and_join().await;
+    server.stop().await;
+    close([a, b]).await;
 }

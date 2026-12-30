@@ -21,7 +21,8 @@ pub fn start_menu_dir() -> Option<PathBuf> {
             return Some(dir);
         }
     }
-    programs_folder()
+    // The user's real Start menu belongs to the installed product.
+    data_guard::OFFICIAL_BUILD.then(programs_folder).flatten()
 }
 
 /// `<Programs>\Mundus\<display name>.lnk` — the single location a store

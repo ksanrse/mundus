@@ -199,9 +199,10 @@ impl ManagerState {
     }
 
     pub fn autostart(&self) -> Value {
-        // Dev builds too: the Manager's settings toggle registers
-        // `<exe> --start` — headless engine at sign-in, no UI window.
-        let available = cfg!(any(windows, target_os = "macos"))
+        // Official builds only: the toggle registers `<exe> --start` (headless
+        // engine at sign-in), which would replace the installed product's entry.
+        let available = data_guard::OFFICIAL_BUILD
+            && cfg!(any(windows, target_os = "macos"))
             && std::env::var_os("MUNDUS_TEST_MODE").is_none();
         let enabled = available && os_autostart_enabled();
         json!(

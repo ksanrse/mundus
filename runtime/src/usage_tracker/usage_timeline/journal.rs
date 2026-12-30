@@ -133,7 +133,9 @@ fn device_token(device_id: &str) -> String {
 /// The Engine data dir, or nothing when the platform gives us no answer. The
 /// Engine resolves it at start, so this is the same directory it is running in.
 pub(super) fn engine_data_dir() -> Option<PathBuf> {
-    crate::data_dir::mundus_data_dir().ok()
+    crate::data_dir::mundus_data_dir()
+        .ok()
+        .map(data_guard::DataPath::into_path_buf)
 }
 
 pub(super) fn encode(owed: &[JournalEntry], tail: Option<&JournalEntry>) -> String {

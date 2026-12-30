@@ -20,12 +20,13 @@ const FIRST: &str = "ark.db.backup-v1-2026-01-01-000000";
 const SECOND: &str = "ark.db.backup-v1-2026-01-02-000000";
 
 struct Data {
-    _dir: crate::test_support::TestTempDir,
     db: String,
     conn: Connection,
     files: ContentFiles,
     /// Days of cleanup already run.
     day: u32,
+    // Last, so that the connection is closed before the directory goes.
+    _dir: crate::test_support::TestTempDir,
 }
 
 impl Data {
@@ -47,7 +48,7 @@ impl Data {
             },
         )
         .unwrap();
-        let files = ContentFiles::beside_database(&db);
+        let files = ContentFiles::beside_database(&db).unwrap();
         fs::create_dir_all(backups_dir(&db)).unwrap();
         Self {
             _dir: dir,
@@ -85,7 +86,9 @@ impl Data {
     }
 
     fn pooled(&self, hash: &ContentHash) -> PathBuf {
-        ContentFiles::at(backups_dir(&self.db).join("files")).path(hash)
+        ContentFiles::at(backups_dir(&self.db).join("files"))
+            .unwrap()
+            .path(hash)
     }
 
     fn read(&self, hash: &ContentHash) -> Option<Vec<u8>> {

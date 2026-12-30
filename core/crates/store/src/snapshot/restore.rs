@@ -46,7 +46,7 @@ fn restore_snapshot_impl(
     // Whatever goes wrong here, the checks below report it.
     let _ = add_tables_added_since(&staging, conn);
     let validated = (|| -> Result<(Vec<String>, i64), String> {
-        let src = Connection::open_with_flags(&staging, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        let src = data_guard::sqlite::open_with_flags(&staging, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| format!("snapshot open failed: {e}"))?;
         crate::open::check_integrity(&src)?;
         Ok((
@@ -92,11 +92,10 @@ fn restore_snapshot_impl(
     }
 
     // Files first: a database must not come back pointing at nothing.
-    let missing_files = match files::bring_back(
-        &ContentFiles::beside_database(db_path),
-        &backups_dir(db_path),
-        id,
-    ) {
+    let missing_files = match ContentFiles::beside_database(db_path)
+        .map_err(|refused| refused.to_string())
+        .and_then(|live| files::bring_back(&live, &backups_dir(db_path), id))
+    {
         Ok(missing) => missing,
         Err(error) => {
             cleanup_staging(&staging);

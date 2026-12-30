@@ -11,27 +11,39 @@ use kernel::sync_transport::{SyncTransport, TransportEvent};
 use kernel::types::SyncEntity;
 use tokio::sync::mpsc;
 
-async fn receive_change(
-    events: &mut mpsc::UnboundedReceiver<TransportEvent>,
-    id: &str,
-    timeout: Duration,
-) -> bool {
-    tokio::time::timeout(timeout, async {
-        while let Some(event) = events.recv().await {
-            if matches!(
-                event,
-                TransportEvent::MessageReceivedFromTransport {
-                    msg: LanSyncMessage::LiveChange { entity, .. },
-                    ..
-                } if entity.id == id
-            ) {
-                return true;
+type Events = mpsc::UnboundedReceiver<TransportEvent>;
+
+/// The next received frame. The limit only turns a hang into a failure.
+async fn next_frame(events: &mut Events) -> LanSyncMessage {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            match events.recv().await.expect("transport events") {
+                TransportEvent::MessageReceivedFromTransport { msg, .. } => return msg,
+                _ => continue,
             }
         }
-        false
     })
     .await
-    .unwrap_or(false)
+    .expect("no frame arrived")
+}
+
+/// Sends a data frame and then a registry frame, which always passes, and
+/// returns the data ids that arrived ahead of it. The stream is ordered, so
+/// an absent id was refused rather than late.
+async fn deliver(from: &IrohTransport, to: &mut Events, id: &str) -> Vec<String> {
+    from.send(live_change(id)).expect("send data");
+    from.send(LanSyncMessage::RegistrySyncStart {
+        session_id: id.into(),
+    })
+    .expect("send marker");
+    let mut data = Vec::new();
+    loop {
+        match next_frame(to).await {
+            LanSyncMessage::LiveChange { entity, .. } => data.push(entity.id),
+            LanSyncMessage::RegistrySyncStart { session_id } if session_id == id => return data,
+            _ => {}
+        }
+    }
 }
 
 fn live_change(id: &str) -> LanSyncMessage {
@@ -52,7 +64,7 @@ fn live_change(id: &str) -> LanSyncMessage {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn transport_blocks_outbound_and_inbound_data_until_peer_is_ready() {
+async fn transport_blocks_data_of_unready_senders_and_unpaired_peers() {
     let (b_events_tx, mut b_events_rx) = mpsc::unbounded_channel();
     let transport_b = IrohTransport::new(IrohConfig {
         device_id: "device-B".into(),
@@ -83,70 +95,58 @@ async fn transport_blocks_outbound_and_inbound_data_until_peer_is_ready() {
     });
     transport_a.start(a_events_tx).await.expect("start A");
 
-    let hello_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while transport_a.registry().endpoint_id_for("device-B").is_none()
-        || transport_b.registry().endpoint_id_for("device-A").is_none()
-    {
-        assert!(
-            tokio::time::Instant::now() < hello_deadline,
-            "Hello timeout"
-        );
-        let _ = tokio::time::timeout(Duration::from_millis(20), a_events_rx.recv()).await;
-        let _ = tokio::time::timeout(Duration::from_millis(20), b_events_rx.recv()).await;
+    for events in [&mut a_events_rx, &mut b_events_rx] {
+        while !matches!(next_frame(events).await, LanSyncMessage::Hello { .. }) {}
     }
 
-    let endpoint_a = transport_a.endpoint_id().expect("endpoint A");
-    let endpoint_b = transport_b.endpoint_id().expect("endpoint B");
+    let endpoint_a = transport_a.endpoint_id().expect("endpoint A").to_string();
+    let endpoint_b = transport_b.endpoint_id().expect("endpoint B").to_string();
     transport_a
-        .bind_peer_for_control("device-B", &endpoint_b.to_string())
+        .bind_peer_for_control("device-B", &endpoint_b)
         .expect("bind B on A");
     transport_b
-        .bind_peer_for_control("device-A", &endpoint_a.to_string())
+        .bind_peer_for_control("device-A", &endpoint_a)
         .expect("bind A on B");
-
     transport_b
-        .mark_peer_data_ready("device-A", &endpoint_a.to_string())
+        .mark_peer_data_ready("device-A", &endpoint_a)
         .expect("admit A on B");
-    transport_a
-        .send(live_change("outbound-pending"))
-        .expect("send");
+
     assert!(
-        !receive_change(&mut b_events_rx, "outbound-pending", Duration::from_secs(1)).await,
+        deliver(&transport_a, &mut b_events_rx, "outbound-pending")
+            .await
+            .is_empty(),
         "a bound but not admitted sender must not emit user data"
     );
 
     transport_a
-        .mark_peer_data_ready("device-B", &endpoint_b.to_string())
+        .mark_peer_data_ready("device-B", &endpoint_b)
         .expect("admit B on A");
-    transport_a
-        .send(live_change("outbound-ready"))
-        .expect("send");
-    assert!(
-        receive_change(&mut b_events_rx, "outbound-ready", Duration::from_secs(5)).await,
+    assert_eq!(
+        deliver(&transport_a, &mut b_events_rx, "outbound-ready").await,
+        ["outbound-ready"],
         "data should flow after the sender is admitted"
     );
 
+    // B no longer trusts the pairing: A is only an endpoint that said Hello.
     transport_b.unbind_peer("device-A").unwrap();
-    transport_b
-        .bind_peer_for_control("device-A", &endpoint_a.to_string())
-        .expect("rebind A on B");
-    transport_a
-        .send(live_change("inbound-pending"))
-        .expect("send");
     assert!(
-        !receive_change(&mut b_events_rx, "inbound-pending", Duration::from_secs(1)).await,
-        "an unadmitted receiver must not forward user data to SyncSession"
+        deliver(&transport_a, &mut b_events_rx, "inbound-unpaired")
+            .await
+            .is_empty(),
+        "an unpaired sender's data must not reach SyncSession"
     );
 
+    // A is paired again but its registry proof has not been handled by B's
+    // session yet. That is where B stands when A's first data frame follows the
+    // proof: the reader has to queue it for the session, which admits or refuses
+    // frames in order.
     transport_b
-        .mark_peer_data_ready("device-A", &endpoint_a.to_string())
-        .expect("readmit A on B");
-    transport_a
-        .send(live_change("inbound-ready"))
-        .expect("send");
-    assert!(
-        receive_change(&mut b_events_rx, "inbound-ready", Duration::from_secs(5)).await,
-        "data should reach the receiver after admission"
+        .bind_peer_for_control("device-A", &endpoint_a)
+        .expect("rebind A on B");
+    assert_eq!(
+        deliver(&transport_a, &mut b_events_rx, "inbound-early").await,
+        ["inbound-early"],
+        "a paired peer's early frame must not be dropped"
     );
 
     transport_a.stop().await;

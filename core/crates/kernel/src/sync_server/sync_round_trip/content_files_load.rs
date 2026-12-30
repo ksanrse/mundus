@@ -57,6 +57,9 @@ async fn text_without_links_never_reads_every_object_again() {
     let request = exchange.poll(storage.as_ref()).await;
     assert_eq!(requested(request), Some(absent.to_string()));
     assert_eq!(exchange.full_scans(), 1);
+    // A download under way holds its file open.
+    drop(exchange);
+    close([a]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -92,6 +95,9 @@ async fn a_large_file_is_checked_once_until_the_policy_or_time_changes() {
     assert!(renewed.checked_at > old.checked_at);
     withhold_notes(&a, b.id).await;
     assert!(chunk(Some(renewed)).await.unwrap().is_none());
+    // A download under way holds its file open.
+    drop(exchange);
+    close([a, b]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -101,7 +107,7 @@ async fn a_policy_change_stops_a_transfer_under_way() {
     // Sixteen parts take less than the time a grant stands for.
     let hash = a.put(8, 4 * 1024 * 1024);
     a.note("revoked", 1, Some(&hash)).await;
-    let (_server, upstream) = a.serve().await;
+    let (server, upstream) = a.serve().await;
     let (port, log) = proxy(upstream, |text| {
         if text.contains("\"kind\":\"chunk\"") {
             Pass::Delay(text)
@@ -124,6 +130,8 @@ async fn a_policy_change_stops_a_transfer_under_way() {
     assert!(frames(&log.lock().unwrap(), "chunk").count() < 16);
     assert!(!b.has(&hash));
     client.stop_and_join().await;
+    server.stop().await;
+    close([a, b]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -140,8 +148,8 @@ async fn a_file_two_peers_offer_is_downloaded_and_announced_once() {
     assert_eq!(c.put(9, 700_000), hash);
     a.note("from-a", 1, Some(&hash)).await;
     c.note("from-c", 2, Some(&hash)).await;
-    let (_first_server, first_port) = a.serve().await;
-    let (_second_server, second_port) = c.serve().await;
+    let (first_server, first_port) = a.serve().await;
+    let (second_server, second_port) = c.serve().await;
     let slow = |text: String| {
         if text.contains("\"kind\":\"chunk\"") {
             Pass::Delay(text)
@@ -169,6 +177,9 @@ async fn a_file_two_peers_offer_is_downloaded_and_announced_once() {
     assert_eq!(announced, 1);
     first.stop_and_join().await;
     second.stop_and_join().await;
+    first_server.stop().await;
+    second_server.stop().await;
+    close([a, b, c]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -197,6 +208,7 @@ async fn a_file_stored_meanwhile_is_neither_requested_nor_announced() {
     while let Ok(event) = events.try_recv() {
         assert_ne!(event["sha256"], hash.as_str());
     }
+    close([a]).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -212,4 +224,5 @@ async fn one_download_of_a_file_is_under_way_at_a_time() {
         receive().await.unwrap(),
         ContentFileReceipt::Start(_)
     ));
+    close([a]).await;
 }

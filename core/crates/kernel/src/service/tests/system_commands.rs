@@ -35,7 +35,8 @@ async fn files_cleanup_keeps_a_fresh_upload_and_counts_it_as_waiting() {
     initialize_test_database(&state, db_path.clone())
         .await
         .unwrap();
-    let files = ::store::content_files::ContentFiles::beside_database(&db_path);
+    let files =
+        ::store::content_files::ContentFiles::beside_database(&db_path).expect("file store");
     let mut pending = files.begin().unwrap();
     pending.write(b"abc").unwrap();
     let hash = pending.commit().unwrap().hash;

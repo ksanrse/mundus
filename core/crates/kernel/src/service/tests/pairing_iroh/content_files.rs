@@ -2,7 +2,7 @@ use super::*;
 use ::store::content_files::{ContentFiles, ContentHash};
 
 fn files(dir: &crate::test_support::TestTempDir) -> ContentFiles {
-    ContentFiles::beside_database(dir.path().join("ark.db").as_path())
+    ContentFiles::beside_database(dir.path().join("ark.db").as_path()).expect("file store")
 }
 
 fn put(dir: &crate::test_support::TestTempDir, bytes: &[u8]) -> ContentHash {

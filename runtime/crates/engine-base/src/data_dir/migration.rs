@@ -180,7 +180,7 @@ fn write_migration_marker(new_roaming: &Path) {
 pub fn write_legacy_lock_shim(lock: &crate::lock_file::EngineLockFile) {
     // A MUNDUS_DATA_DIR override means a dev/test engine —
     // never let it publish to the real legacy location.
-    if super::has_env_override() {
+    if super::has_env_override() || !data_guard::OFFICIAL_BUILD {
         return;
     }
     let Ok(legacy) = legacy_config_dir() else {
@@ -199,6 +199,9 @@ pub fn write_legacy_lock_shim(lock: &crate::lock_file::EngineLockFile) {
 /// pinned component at a dead Engine.
 // MIGRATION(KOS-267): remove after 2026-11-01.
 pub fn remove_legacy_lock_shim() {
+    if !data_guard::OFFICIAL_BUILD {
+        return;
+    }
     let Ok(legacy) = legacy_config_dir() else {
         return;
     };

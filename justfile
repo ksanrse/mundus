@@ -40,7 +40,7 @@ test-rust:
     node runtime/scripts/test-lib.mjs --workspace
 
 # Every Node test that needs no compiler.
-test-static: test-source-size test-formatting test-package-manager test-check-plan test-release-bom test-desktop-contracts test-native-build test-db-writers test-kernel-storage test-toolchain test-hevy
+test-static: test-source-size test-formatting test-package-manager test-check-plan test-release-bom test-desktop-contracts test-native-build test-db-writers test-live-data test-kernel-storage test-toolchain test-hevy
 
 [private]
 test-hevy:
@@ -158,7 +158,7 @@ test-release-bom:
 [private]
 test-desktop-contracts:
     node scripts/check-brand.mjs
-    node --test desktop/build/installer-shortcut.test.mjs desktop/build/installer-script.test.mjs desktop/build/installer-cwd-contract.test.mjs desktop/scripts/engine-distribution.test.mjs desktop/scripts/engine-bootstrap-contract.test.mjs desktop/scripts/build-package-components.test.mjs desktop/scripts/ensure-nsis.test.mjs desktop/install-linux.test.mjs desktop/install-linux.fixture.test.mjs desktop/scripts/build-server-tarball.test.mjs desktop/install-windows-server.test.mjs desktop/install-windows-server.fixture.test.mjs desktop/scripts/build-server-zip-windows.test.mjs
+    node --test desktop/build/installer-shortcut.test.mjs desktop/build/installer-script.test.mjs desktop/build/installer-cwd-contract.test.mjs desktop/scripts/engine-distribution.test.mjs desktop/scripts/engine-bootstrap-contract.test.mjs desktop/scripts/build-package-components.test.mjs desktop/scripts/ensure-nsis.test.mjs desktop/install-linux.test.mjs desktop/install-linux.fixture.test.mjs desktop/scripts/build-server-tarball.test.mjs desktop/install-windows-server.test.mjs desktop/install-windows-server.fixture.test.mjs desktop/scripts/build-server-zip-windows.test.mjs desktop/scripts/verify-build-info.test.mjs
 
 [private]
 test-native-build:
@@ -168,6 +168,11 @@ test-native-build:
 test-db-writers:
     node --test scripts/audit-db-writers.test.mjs
     node scripts/audit-db-writers.mjs --check
+
+[private]
+test-live-data:
+    node --test scripts/check-live-data.test.mjs connectors/lib/data-guard.test.mjs
+    node scripts/check-live-data.mjs
 
 [private]
 test-kernel-storage:

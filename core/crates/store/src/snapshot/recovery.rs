@@ -41,7 +41,7 @@ pub(super) fn preserve_live_device_identity(
 ) -> Result<(), String> {
     let identity = load_live_identity(live_connection)?;
 
-    let mut target = Connection::open(staged_target)
+    let mut target = data_guard::sqlite::open(staged_target)
         .map_err(|error| format!("restore staging open failed: {error}"))?;
     let transaction = target
         .transaction()

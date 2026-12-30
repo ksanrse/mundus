@@ -16,7 +16,7 @@ to render the connection options; the build reads it to know what to package.
 | --- | --- |
 | `id` | stable connector id, also the package directory name |
 | `name`, `description` | human-readable label and summary shown in the Manager |
-| `icon`, `logo` | icon name and logo path (`connectors/<id>/icon.png`) |
+| `icon`, `logo` | icon name and logo path (`connectors/<id>/icon.png`). The Manager downloads the logo from `main` on GitHub, so replace it in place: released Managers read the same path |
 | `sync` | direction list, today `["in"]` (import into Mundus Core) |
 | `verify` | optional live-verification request: `url` plus `headers`; the API key arrives as the `{key}` placeholder, never embedded |
 | `homepage` | link to the service's own site |
