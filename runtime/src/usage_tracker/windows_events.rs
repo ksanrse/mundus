@@ -4,7 +4,7 @@
 //! One dedicated thread creates a hidden top-level window. It owns the WinEvent
 //! hook, receives `WM_WTSSESSION_CHANGE` and `WM_POWERBROADCAST`, and pumps the
 //! message loop; every callback only records a transition and wakes the waiting
-//! task (`windows_signals`). Dropping [`PlatformSignals`] posts `WM_QUIT` to
+//! task (`signals`). Dropping [`PlatformSignals`] posts `WM_QUIT` to
 //! that thread and joins it, so a restarted tracker never leaves a hook behind.
 
 use std::cell::Cell;
@@ -36,7 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 
-use super::windows_signals::{PendingSignals, TrackerEvent};
+use super::signals::{PendingSignals, TrackerEvent};
 
 thread_local! {
     /// The pump window's shared state, set on the pump thread before its hooks
@@ -70,7 +70,7 @@ pub(super) struct PlatformSignals {
     shared: Arc<PendingSignals>,
     thread_id: u32,
     /// Whether the pump reports lock events at all. False makes every tick
-    /// query the desktop instead (`windows_signals::needs_desktop_lock_probe`).
+    /// query the desktop instead (`signals::needs_desktop_lock_probe`).
     lock_notifications: bool,
     thread: Option<JoinHandle<()>>,
 }

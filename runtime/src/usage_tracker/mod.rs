@@ -17,27 +17,32 @@
 // Когда он просыпается:
 //   * событие платформы — смена foreground, lock/unlock, suspend/resume
 //     (`windows_events`);
-//   * дедлайн idle — `windows_wake` просыпается, когда GetLastInputInfo
+//   * дедлайн idle — `wake` просыпается, когда время без ввода
 //     пересекает порог;
 //   * резервный poll — safety net на случай пропущенного события.
+// На macOS событий платформы нет: смену приложения, блокировку и сон видит
+// резервный poll (`macos_capture`).
 // Остальное время задача спит: busy loop'а нет ни на одном пути.
+
+#[cfg(target_os = "macos")]
+mod macos_capture;
 
 #[cfg(target_os = "windows")]
 mod windows_capture;
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 mod usage_timeline;
 
+#[cfg(any(windows, target_os = "macos", test))]
+mod signals;
+#[cfg(any(windows, target_os = "macos", test))]
+mod wake;
 #[cfg(target_os = "windows")]
 mod windows_events;
 #[cfg(target_os = "windows")]
 mod windows_media;
-#[cfg(target_os = "windows")]
-mod windows_signals;
-#[cfg(target_os = "windows")]
-mod windows_wake;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -45,7 +50,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use tokio::task::JoinHandle;
 
 #[cfg(windows)]
@@ -55,19 +60,51 @@ use crate::app_index::{
 };
 use crate::mundus_core_host::MundusCoreHost;
 
+#[cfg(target_os = "macos")]
+use macos_capture as capture;
 #[cfg(target_os = "windows")]
-use usage_timeline::{UsageTimeline, UsageTimelineKey};
+use windows_capture as capture;
 #[cfg(target_os = "windows")]
-use windows_capture::{
+use windows_events::{is_workstation_locked, PlatformSignals};
+
+#[cfg(target_os = "macos")]
+use macos_capture::is_workstation_locked;
+
+#[cfg(any(windows, target_os = "macos"))]
+use capture::{
     capture_foreground_window_with_diagnostics, ForegroundWindowSample, ProcessProbeDiagnostics,
     PLATFORM,
 };
-#[cfg(target_os = "windows")]
-use windows_events::{is_workstation_locked, PlatformSignals};
-#[cfg(target_os = "windows")]
-use windows_signals::{needs_desktop_lock_probe, Attribution, TrackerEvent};
-#[cfg(target_os = "windows")]
-use windows_wake::{next_wake, IdleState};
+#[cfg(any(windows, target_os = "macos"))]
+use signals::{needs_desktop_lock_probe, Attribution, TrackerEvent};
+#[cfg(any(windows, target_os = "macos"))]
+use usage_timeline::{UsageTimeline, UsageTimelineKey};
+#[cfg(any(windows, target_os = "macos"))]
+use wake::{next_wake, IdleState};
+
+/// macOS has no event pump yet: the fallback poll observes every switch, lock
+/// and sleep, within one poll interval.
+#[cfg(target_os = "macos")]
+struct PlatformSignals;
+
+#[cfg(target_os = "macos")]
+impl PlatformSignals {
+    fn take(&self) -> Vec<TrackerEvent> {
+        Vec::new()
+    }
+
+    async fn changed(&self) {
+        std::future::pending().await
+    }
+
+    fn is_running(&self) -> bool {
+        false
+    }
+
+    fn notifies_lock(&self) -> bool {
+        false
+    }
+}
 
 const TRACKER_DEVICE_ID_KEY: &str = "usage_tracker.device_id";
 const DEFAULT_POLL_MS: u64 = 5_000;
@@ -329,6 +366,15 @@ fn is_system_sample(process_name: &str, exe_path: &str) -> bool {
         "system",
         "registry",
         "memory compression",
+        // macOS: owners of windows that cover the desktop without being apps.
+        "loginwindow",
+        "screensaverengine",
+        "securityagent",
+        "usernotificationcenter",
+        "notificationcenter",
+        "controlcenter",
+        "windowmanager",
+        "dock",
     ];
     let name = process_name.trim().to_ascii_lowercase();
     if SYSTEM_PROCESSES.contains(&name.as_str()) {
@@ -341,20 +387,20 @@ fn is_system_sample(process_name: &str, exe_path: &str) -> bool {
 /// How long the engine waits for the tracker to flush its tail on shutdown
 /// before proceeding. The flush is a few small writes; five seconds is far
 /// past what a healthy store needs and bounds a wedged one.
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 const SHUTDOWN_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A running usage tracker. Dropping the handle detaches the task (fire-and-
 /// forget); calling [`UsageTrackerHandle::shutdown`] asks the tracker to
 /// flush its tail journal and close the open interval before the process
 /// exits, so a restart leaves no unexplained hole.
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 pub struct UsageTrackerHandle {
     shutdown_tx: tokio::sync::watch::Sender<bool>,
     task: JoinHandle<()>,
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 impl UsageTrackerHandle {
     /// Signal the tracker to flush and stop, and wait for it to finish.
     pub async fn shutdown(self) {
@@ -367,7 +413,7 @@ impl UsageTrackerHandle {
 /// resolve'ится при штатной работе (loop бесконечный). Caller может drop'нуть
 /// handle если хочет fire-and-forget, или вызвать `shutdown()` для graceful
 /// остановки с flush'ем tail journal'а.
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn spawn(
     mundus_core: Arc<MundusCoreHost>,
     opts: UsageTrackerOpts,
@@ -402,25 +448,25 @@ pub fn spawn(
     UsageTrackerHandle { shutdown_tx, task }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub struct UsageTrackerHandle;
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl UsageTrackerHandle {
     pub async fn shutdown(self) {}
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn spawn(
     _mundus_core: Arc<MundusCoreHost>,
     _opts: UsageTrackerOpts,
     _diagnostics: Arc<UsageTrackerDiagnosticsState>,
 ) -> UsageTrackerHandle {
-    eprintln!("[usage-tracker] disabled on non-Windows platforms");
+    eprintln!("[usage-tracker] not implemented on this platform");
     UsageTrackerHandle
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 async fn run(
     mundus_core: Arc<MundusCoreHost>,
     opts: UsageTrackerOpts,
@@ -436,6 +482,7 @@ async fn run(
         identity.device_id, identity.device_name
     );
 
+    #[cfg(windows)]
     let signals = match PlatformSignals::start().await {
         Ok(signals) => Some(signals),
         Err(error) => {
@@ -443,6 +490,8 @@ async fn run(
             None
         }
     };
+    #[cfg(target_os = "macos")]
+    let signals: Option<PlatformSignals> = None;
 
     Tracker {
         timeline: UsageTimeline::new(opts.poll_interval).with_gap_markers(),
@@ -464,7 +513,7 @@ async fn run(
 
 /// One foreground observation cycle. Holds everything the tick mutates, so the
 /// loop is a tick followed by a sleep instead of a block of locals.
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 struct Tracker {
     mundus_core: Arc<MundusCoreHost>,
     opts: UsageTrackerOpts,
@@ -483,7 +532,7 @@ struct Tracker {
     media_error_logged: bool,
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 impl Tracker {
     async fn run(
         mut self,
@@ -804,7 +853,7 @@ fn effective_idle(idle: bool, media_playing: bool) -> bool {
     idle && !media_playing
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug)]
 struct TickProbe {
     sample: Option<ForegroundWindowSample>,
@@ -812,7 +861,7 @@ struct TickProbe {
     media: Result<bool, String>,
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 impl TickProbe {
     /// Nothing observed: the user is away or the machine is asleep.
     fn skipped() -> Self {
@@ -824,7 +873,7 @@ impl TickProbe {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 async fn probe_foreground(idle_threshold: Duration) -> TickProbe {
     match tokio::task::spawn_blocking(move || {
         let mut diagnostics = ProcessProbeDiagnostics::default();
@@ -839,10 +888,14 @@ async fn probe_foreground(idle_threshold: Duration) -> TickProbe {
         // Same app, so the audio session probe runs against the window that is
         // actually in front; without a foreground window there is nothing to
         // attribute the playback to.
+        #[cfg(windows)]
         let media = match sample.as_ref() {
             Some(sample) => windows_media::playing_for(sample),
             None => Ok(false),
         };
+        // No playback signal on macOS: a watched video turns idle.
+        #[cfg(target_os = "macos")]
+        let media = Ok(false);
         TickProbe {
             sample,
             diagnostics,
@@ -871,7 +924,7 @@ struct TrackerIdentity {
 /// `UsageTimelineKey::from_session` reads this type, so these field names and
 /// meanings are the timeline's input contract: one app id, the title the store
 /// may show, and the two flags. The time itself lives in the timeline.
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, Clone)]
 struct ActiveSession {
     tracked_app: TrackedAppFields,
@@ -882,7 +935,7 @@ struct ActiveSession {
     current_is_private: bool,
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, Clone)]
 struct PendingWindowTitle {
     title: Option<String>,
@@ -893,7 +946,7 @@ struct PendingWindowTitle {
 /// Локальный snapshot полей TrackedApp. Не используем kernel::types::TrackedApp
 /// напрямую чтобы не плодить дублирующий type-import — JSON envelope build'ится
 /// руками (тот же shape что у RPC operation `upsert_tracked_app`).
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, Clone)]
 struct TrackedAppFields {
     id: String,
@@ -907,7 +960,7 @@ struct TrackedAppFields {
     last_seen_at: String,
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 impl ActiveSession {
     fn tracks(&self, sample: &ForegroundWindowSample) -> bool {
         self.tracked_app.id == sample.tracked_app_id
@@ -987,7 +1040,7 @@ impl ActiveSession {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug)]
 struct UsageTrackerDiagnostics {
     state: Arc<UsageTrackerDiagnosticsState>,
@@ -995,7 +1048,7 @@ struct UsageTrackerDiagnostics {
     tick_ms_samples: Vec<i64>,
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 impl UsageTrackerDiagnostics {
     fn new(state: Arc<UsageTrackerDiagnosticsState>) -> Self {
         Self {
@@ -1042,7 +1095,7 @@ impl UsageTrackerDiagnostics {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 fn percentile(samples: &mut [i64], percentile: usize) -> i64 {
     if samples.is_empty() {
         return 0;
@@ -1098,7 +1151,7 @@ async fn load_or_create_tracker_device_id(
     Ok(generated)
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
 async fn persist_tracked_app(
     mundus_core: &Arc<MundusCoreHost>,
     tracked_app: &TrackedAppFields,
@@ -1126,7 +1179,15 @@ async fn persist_tracked_app(
 
 // ----- utils -----
 
-#[cfg(target_os = "windows")]
+#[cfg(target_os = "macos")]
+async fn resolve_icon_ref(
+    _sample: &ForegroundWindowSample,
+    _icon_cache_dir: Option<PathBuf>,
+) -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
 async fn resolve_icon_ref(
     sample: &ForegroundWindowSample,
     icon_cache_dir: Option<PathBuf>,
@@ -1152,6 +1213,12 @@ async fn resolve_icon_ref(
         .flatten()
 }
 
+#[cfg(target_os = "macos")]
+fn resolve_device_name() -> String {
+    crate::device_name::system_device_name()
+}
+
+#[cfg(not(target_os = "macos"))]
 fn resolve_device_name() -> String {
     std::env::var("MUNDUS_DEVICE_NAME")
         .ok()
@@ -1168,7 +1235,16 @@ fn resolve_device_name() -> String {
 /// is the product's own name, and for a non-browser it is not private (the
 /// privacy filter above only rewrites browser titles). A browser never gets
 /// here: its exe always has a version resource.
-#[cfg(target_os = "windows")]
+#[cfg(target_os = "macos")]
+async fn resolve_display_name(
+    exe_path: &str,
+    _process_name: &str,
+    _window_title: Option<&str>,
+) -> Option<String> {
+    macos_capture::app_name(exe_path)
+}
+
+#[cfg(windows)]
 async fn resolve_display_name(
     exe_path: &str,
     process_name: &str,
@@ -1195,6 +1271,17 @@ async fn resolve_display_name(
         .file_stem()
         .and_then(|value| value.to_str())
         .map(|value| value.to_string())
+}
+
+/// Stable app id from the executable path, the same scheme as on Windows.
+#[cfg(target_os = "macos")]
+fn tracked_app_id_for(exe_path: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let canonical = domain::app_identity::canonical_app_key(exe_path, "");
+    format!(
+        "{:x}",
+        Sha256::digest(format!("{PLATFORM}:{canonical}").as_bytes())
+    )
 }
 
 fn new_uuid_simple() -> String {
@@ -1296,6 +1383,10 @@ mod tests {
             r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.0\OpenConsole.exe"
         ));
         assert!(is_system_sample("explorer.exe", r"c:\windows\explorer.exe"));
+        assert!(is_system_sample(
+            "loginwindow",
+            "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"
+        ));
         // Real apps stay: a game client and a UWP app are not system.
         assert!(!is_system_sample(
             "Client-Win64-Shipping.exe",
@@ -1365,7 +1456,7 @@ mod tests {
         assert!(!state.snapshot().stalled);
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(windows, target_os = "macos"))]
     fn test_session() -> ActiveSession {
         ActiveSession {
             tracked_app: TrackedAppFields {
@@ -1387,7 +1478,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(windows, target_os = "macos"))]
     fn test_sample() -> ForegroundWindowSample {
         ForegroundWindowSample {
             tracked_app_id: "app-1".to_string(),
@@ -1401,7 +1492,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn a_session_only_tracks_its_own_app() {
         let session = test_session();
@@ -1412,7 +1503,7 @@ mod tests {
         assert!(!session.tracks(&other));
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn observe_takes_the_effective_idle_flag() {
         let mut session = test_session();
@@ -1428,7 +1519,7 @@ mod tests {
         assert!(!session.current_is_idle);
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn window_title_is_persisted_only_after_ten_stable_seconds() {
         fn observe(
@@ -1472,7 +1563,7 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn an_idle_window_never_persists_a_flickering_title() {
         // Regression: an idle video or slide deck rewrites its title constantly;
@@ -1494,7 +1585,7 @@ mod tests {
         assert_eq!(session.persisted_window_title, Some("Demo".to_string()));
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn percentile_uses_sorted_rank() {
         let mut samples = vec![10, 1, 7, 3, 5];

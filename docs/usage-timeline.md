@@ -225,7 +225,24 @@ level meter, without recording audio. Silent video can count as idle, and
 audio from a different tab of the same browser can count as activity. These
 are estimates of app use, not a measure of attention.
 
-## Recovery on Windows
+## What counts as activity on macOS
+
+macOS has no event pump: the tracker observes every five seconds, and every
+thirty seconds while the screen is locked, the display sleeps or another user
+has the console. A switch shorter than the poll can go unrecorded, and a
+boundary is off by up to one poll.
+
+The foreground app is the owner of the frontmost ordinary window. An active app
+with no window leaves the time with the window below it. Window titles and
+private browsing are not read, so the tracker asks for no privacy permission.
+There are no app icons and no playback signal: a video watched without input
+turns idle after three minutes.
+
+One observation is a window list, a session and idle read and one process path
+lookup. A five-minute run of an Engine with the tracker used about 0.1 s more
+CPU time than one without it (Apple silicon, release build).
+
+## Recovery after a restart
 
 The tracker periodically checkpoints its open interval and queued writes to
 `usage-timeline/tail-<device digest>.log` under the Engine data directory.

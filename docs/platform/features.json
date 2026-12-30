@@ -108,16 +108,20 @@
           "name": "Foreground app usage tracking",
           "status": {
             "windows": "yes",
-            "macos": "no",
+            "macos": "partial",
             "linux": "no",
             "android": "no",
             "ios": "no"
           },
-          "note": { "android": "Would use UsageStatsManager" },
+          "note": {
+            "macos": "Apps and idle only: no window titles, icons or playback signal",
+            "android": "Would use UsageStatsManager"
+          },
           "boundary": "scattered",
           "code": [
             "runtime/src/usage_tracker/mod.rs",
-            "runtime/src/usage_tracker/windows_capture.rs"
+            "runtime/src/usage_tracker/windows_capture.rs",
+            "runtime/src/usage_tracker/macos_capture.rs"
           ]
         }
       ]
