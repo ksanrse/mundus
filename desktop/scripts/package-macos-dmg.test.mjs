@@ -26,6 +26,19 @@ async function writeFakeBinary(file, text) {
   else await writeFile(file, text);
 }
 
+// What `nsh package --target macos` leaves: the Manager binary and its pages.
+async function makeFixtureManagerApp(parent) {
+  const app = path.join(parent, "nsh-out", `${PRODUCT_NAME}.app`);
+  await mkdir(path.join(app, "Contents", "MacOS"), { recursive: true });
+  await mkdir(path.join(app, "Contents", "Resources", "nsh"), { recursive: true });
+  const binary = path.join(app, "Contents", "MacOS", MANAGER_MAC_BIN);
+  await writeFakeBinary(binary, "manager-bin");
+  await chmod(binary, 0o755);
+  await writeFile(path.join(app, "Contents", "Resources", "nsh", "app.json"), "{}\n");
+  await writeFile(path.join(app, "Contents", "Info.plist"), "<plist>nsh</plist>\n");
+  return app;
+}
+
 // A hermetic checkout root for the independent connector build: the real
 // build script + its manifest mirror + one demo connector with a valid
 // source manifest (the same fixture pattern the tarball/zip tests use).
@@ -66,14 +79,13 @@ async function makeFixtureBundleRoot(parent) {
   return root;
 }
 
-// Fake the three staged binaries under CARGO_TARGET_DIR (the layout the
+// Fake the two staged binaries under CARGO_TARGET_DIR (the layout the
 // packager reads) and the tray helper under the repo's desktop/.tmp.
 async function fakeStagedInputs(root) {
   const cargoTarget = path.join(root, "cargo-target");
   await mkdir(path.join(cargoTarget, "release"), { recursive: true });
   for (const [name, text] of [
     [ENGINE_BINARY_UNIX, "engine-bin"],
-    ["manager", "manager-bin"],
     [SERVER_BINARY_UNIX, "server-bin"],
   ]) {
     const file = path.join(cargoTarget, "release", name);
@@ -105,13 +117,10 @@ test("stageMacosApp lays out Engine + Manager + CLI + helpers for lookup", async
     const cargoTarget = path.join(root, "cargo-target");
     await mkdir(path.join(cargoTarget, "release"), { recursive: true });
     const engine = path.join(cargoTarget, "release", ENGINE_BINARY_UNIX);
-    const manager = path.join(cargoTarget, "release", "manager");
     const server = path.join(cargoTarget, "release", SERVER_BINARY_UNIX);
     await writeFakeBinary(engine, "engine-bin");
-    await writeFakeBinary(manager, "manager-bin");
     await writeFakeBinary(server, "server-bin");
     await chmod(engine, 0o755);
-    await chmod(manager, 0o755);
     await chmod(server, 0o755);
     process.env.CARGO_TARGET_DIR = cargoTarget;
 
@@ -130,7 +139,13 @@ test("stageMacosApp lays out Engine + Manager + CLI + helpers for lookup", async
     try {
       const stageDir = path.join(root, "stage");
       const bundleRoot = await makeFixtureBundleRoot(root);
-      const appPath = stageMacosApp({ version: "1.2.3", stageDir, bundleRoot });
+      const managerApp = await makeFixtureManagerApp(root);
+      const appPath = stageMacosApp({ version: "1.2.3", stageDir, bundleRoot, managerApp });
+      // NSH's pages travel with the binary; its plist gives way to ours.
+      assert.equal(
+        existsSync(path.join(appPath, "Contents", "Resources", "nsh", "app.json")),
+        true,
+      );
       // The official connector packages stage into Contents/Resources from
       // the fixture root (hermetic); the real-catalog content is asserted by
       // the dedicated bundle test below.
@@ -192,14 +207,13 @@ test("stageMacosApp fails closed when the CLI binary was not built", async () =>
   try {
     const cargoTarget = path.join(root, "cargo-target");
     await mkdir(path.join(cargoTarget, "release"), { recursive: true });
-    // Engine + Manager present, the mundus-server CLI binary absent.
+    // Engine present, the mundus-server CLI binary absent.
     const engine = path.join(cargoTarget, "release", ENGINE_BINARY_UNIX);
-    const manager = path.join(cargoTarget, "release", "manager");
     await writeFakeBinary(engine, "engine-bin");
-    await writeFakeBinary(manager, "manager-bin");
     process.env.CARGO_TARGET_DIR = cargoTarget;
+    const managerApp = await makeFixtureManagerApp(root);
     assert.throws(
-      () => stageMacosApp({ version: "1.2.3", stageDir: path.join(root, "stage") }),
+      () => stageMacosApp({ version: "1.2.3", stageDir: path.join(root, "stage"), managerApp }),
       (error) => {
         assert.match(error.message, new RegExp(`missing ${SERVER_BINARY_UNIX}`));
         return true;
@@ -209,6 +223,25 @@ test("stageMacosApp fails closed when the CLI binary was not built", async () =>
     if (previous === undefined) delete process.env.CARGO_TARGET_DIR;
     else process.env.CARGO_TARGET_DIR = previous;
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("stageMacosApp fails closed when the Manager app was not packaged", async () => {
+  const { stageMacosApp } = await import("./package-macos-dmg.mjs");
+  const root = await mkdtemp(path.join(os.tmpdir(), "mundus-dmg-"));
+  const { previous, createdTrayHelper, trayHelper } = await fakeStagedInputs(root);
+  try {
+    assert.throws(
+      () =>
+        stageMacosApp({
+          version: "1.2.3",
+          stageDir: path.join(root, "stage"),
+          managerApp: path.join(root, "nowhere.app"),
+        }),
+      /run `nsh package --target macos` in manager\/ui/,
+    );
+  } finally {
+    await restoreStagedInputs(root, previous, createdTrayHelper, trayHelper);
   }
 });
 
@@ -249,7 +282,9 @@ test("stageMacosApp stages the official connectors bundle into Contents/Resource
     // Default bundle root: the REAL checkout, so the staged bundle carries
     // the real official connectors (hevy + huawei-health) built by the real
     // build script — the reviewer NO-GO scenario, asserted end to end.
-    const appPath = stageMacosApp({ version: "1.2.3", stageDir: path.join(root, "stage") });
+    const managerApp = await makeFixtureManagerApp(root);
+    const stageDir = path.join(root, "stage");
+    const appPath = stageMacosApp({ version: "1.2.3", stageDir, managerApp });
     const bundle = path.join(appPath, "Contents", "Resources", "connectors-bundle");
 
     const catalog = JSON.parse(await readFile(path.join(bundle, "catalog.json"), "utf8"));

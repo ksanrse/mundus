@@ -46,7 +46,9 @@ test("live folders are refused, however they are spelled", () => {
 
 test("the default and the override of connector scripts never reach live data", () => {
   // Only paths are compared: nothing below the real home is opened.
-  assert.match(resolveDataDir({ env: process.env }), /Mundus Dev|mundus/i);
+  // Whoever runs the tests may have pointed them at their own folder.
+  const { MUNDUS_DATA_DIR: _, KOSMOS_DATA_DIR: __, ...env } = process.env;
+  assert.match(resolveDataDir({ env }), /Mundus Dev|mundus/i);
   assert.throws(
     () => resolveDataDir({ env: { ...process.env, MUNDUS_DATA_DIR: realLiveDir() } }),
     /рабочие данные/,

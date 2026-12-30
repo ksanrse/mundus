@@ -284,7 +284,7 @@ payload_swapped:
     Abort "$(ABORT_ENGINE_INSTALL): $1"
   engine_ready:
 
-  ; Windows entry points open the GPUI Manager.
+  ; Windows entry points open the Manager.
   CreateShortCut "$SMPROGRAMS\Mundus.lnk" "$INSTDIR\resources\components\manager\${MANAGER_EXE}" "" "$INSTDIR\resources\icon.ico" 0
   CreateShortCut "$DESKTOP\Mundus.lnk" "$INSTDIR\resources\components\manager\${MANAGER_EXE}" "" "$INSTDIR\resources\icon.ico" 0
 

@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "manager",
+      "version": "0.1.0",
+      "path": "..",
+      "module": "manager"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { effect, mount, nativeComponent, signal, Text, View } from "nsh";
+import { effect, mount, cleanup, signal, Text, View } from "nsh";
 import { TitleBar } from "nsh/base";
 import { currentWindow, Window as DesktopWindow } from "nsh/desktop";
 import { cobaltFoundry, settingsMetrics, type ApplicationTheme, type NavGroup } from "@/nsh-ui";
@@ -8,7 +8,9 @@ import { TITLEBAR_HEIGHT, drawsWindowMenu, sidebarTopInset } from "@/chrome";
 import { Sidebar } from "@/sidebar";
 import { sidebarWidth, slideSidebar } from "@/sidebarSlide";
 import { PageBar, Sheet } from "@/page";
-import { connectHost, dragBinding } from "@/host";
+import { dragBinding } from "@/host";
+import { bridgeCommand, startBridge } from "@/bridge";
+import { installMenu, installWindowLifecycle, windowCommand } from "@/windowMenuBar";
 import {
   activityDetail,
   demoState,
@@ -54,20 +56,6 @@ const engineStatus = signal(state().engine.status);
 // The history owns the route: the sidebar and the Engine's `navigate` push
 // onto it, and the header's anchors walk it (`history.ts`).
 
-const Bridge = nativeComponent<
-  { route: string },
-  {
-    state: ManagerState;
-    navigate: { route: string };
-    activity: ActivityDetail;
-  }
->("manager.bridge", {
-  props: ["route"],
-  events: ["state", "navigate", "activity"],
-});
-
-let session: { command: (name: string, args?: CommandArgs) => void } | undefined;
-
 /** The palette the pages wear. Mundus keeps one: themes belong to the apps the
  * person runs inside it, not to the Manager's own window. */
 const colors = (): ApplicationTheme => cobaltFoundry;
@@ -88,11 +76,7 @@ function dispatch(name: string, args: CommandArgs = {}) {
   ) {
     return;
   }
-  try {
-    session?.command(name, args);
-  } catch {
-    /* `nsh dev` and the screenshot tests have no manager.bridge. */
-  }
+  bridgeCommand(name, args);
 }
 
 /** The stored value of a settings toggle that is not the pressed boolean. */
@@ -116,6 +100,7 @@ function command(name: string, args: CommandArgs = {}) {
     return;
   }
   if (handleDevUpdateCommand(name, state())) return;
+  if (windowCommand(name)) return;
   switch (name) {
     case "server.stop":
       confirmStop.set(true);
@@ -163,7 +148,15 @@ function command(name: string, args: CommandArgs = {}) {
 function useHiddenChrome() {
   // NSH 0.5 dropped the module-level `Window` helper: the running window's
   // attributes are set through its `WindowRef`.
-  effect(() => currentWindow().set({ titleBar: { style: "hidden", height: TITLEBAR_HEIGHT } }));
+  effect(() =>
+    currentWindow().set({
+      titleBar: {
+        style: "hidden",
+        height: TITLEBAR_HEIGHT,
+        controlsOffset: { x: 20, y: 18 },
+      },
+    }),
+  );
 }
 
 /** Opens the Connector Store in its own sidebar-less OS window (matching
@@ -322,8 +315,36 @@ function reportPortsOf(): ReportPorts {
 
 const reportPorts = reportPortsOf();
 
+const bridgeEvents = {
+  state: (next: ManagerState) => {
+    // A page that read the Engine while it was down holds defaults, not
+    // answers — the autostart switch read "off" after a reboot although
+    // the Engine had started itself. When it comes up, the page asks
+    // again.
+    const before = state().engine.status;
+    state.set(next);
+    if (engineStatus() !== next.engine.status) engineStatus.set(next.engine.status);
+    reportResult.set(next.report ?? null);
+    checkAnswer.set(next.connectors?.check ?? null);
+    rememberActivity(next.activity);
+    if (before !== "running" && next.engine.status === "running") {
+      dispatch("route.reload");
+    }
+  },
+  navigate: (event: { route: string }) => {
+    if (event.route === "connectors" && openConnectorsWindow()) return;
+    go(event.route);
+  },
+  activity: (event: ActivityDetail) => activityDetail.set(event),
+};
+
 function App() {
   useHiddenChrome();
+  installMenu();
+  installWindowLifecycle();
+  // Мост поднимается раньше первых команд и живёт вместе с окном.
+  cleanup(startBridge(bridgeEvents));
+  effect(() => dispatch("route.set", { route: route() }));
   // All four activity periods are read as the window opens, so switching the
   // period later shows its cached answer while a fresh one loads behind it.
   // No signal is read here: the prefetch fires once, at mount.
@@ -339,34 +360,6 @@ function App() {
   });
   return (
     <View class="h-full w-full" style={{ backgroundColor: colors().shell }}>
-      <Bridge
-        ref={(node) => {
-          session = { command: (name, args) => node.command(name, args) };
-          connectHost((name) => node.command(name, {}));
-        }}
-        route={route()}
-        onState={(next: ManagerState) => {
-          // A page that read the Engine while it was down holds defaults, not
-          // answers — the autostart switch read "off" after a reboot although
-          // the Engine had started itself. When it comes up, the page asks
-          // again.
-          const before = state().engine.status;
-          state.set(next);
-          if (engineStatus() !== next.engine.status) engineStatus.set(next.engine.status);
-          reportResult.set(next.report ?? null);
-          checkAnswer.set(next.connectors?.check ?? null);
-          rememberActivity(next.activity);
-          if (before !== "running" && next.engine.status === "running") {
-            dispatch("route.reload");
-          }
-        }}
-        onNavigate={(event: { route: string }) => {
-          if (event.route === "connectors" && openConnectorsWindow()) return;
-          go(event.route);
-        }}
-        onActivity={(event: ActivityDetail) => activityDetail.set(event)}
-      />
-
       <View class="min-h-0 flex-1 flex-row">
         {/* The sidebar is the window's other titlebar: the band above its rows
             drags, and the drag is a background of its own under the rows,

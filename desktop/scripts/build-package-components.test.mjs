@@ -30,15 +30,13 @@ test("the component build produces exactly a manager stage", () => {
   expect(source).toContain('".tmp", "components"');
   expect(source).toContain("rmSync(componentsRoot, { recursive: true, force: true })");
   expect(source).toContain('"manager", "win-unpacked"');
-  // The Manager is built for the Windows target and staged under the
-  // packaged name the tray resolves.
-  expect(source).toContain('"cargo"');
-  expect(source).toContain('"--locked"');
-  expect(source).toContain("x86_64-pc-windows-msvc");
-  expect(source).toContain("MANAGER_EXE");
+  // The Manager is packaged by NSH for Windows, stamped with the product's
+  // version resource and staged under the packaged name the tray resolves.
+  expect(source).toContain('packageManager("windows", identity.env)');
+  expect(source).toContain("stampExe(");
   expect(MANAGER_EXE).toBe("Mundus.exe");
   // A missing build product fails the script instead of shipping nothing.
-  expect(source).toMatch(/missing \$\{?managerExe|missing.*manager\.exe/i);
+  expect(source).toContain("missing ${managerExe}");
 });
 
 test("build-desktop fails closed when the staged manager payload is stale or incomplete", () => {

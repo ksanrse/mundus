@@ -5,7 +5,7 @@ use crate::replication_storage::{PeerIdentityBackend, SyncRuntimeStorage};
 use crate::sync_bind::SyncBind;
 use ::net::iroh::{EndpointAddr, RelayMode};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 async fn start(
     peer: &ActorPeer,
@@ -53,6 +53,16 @@ async fn until(what: &str, condition: impl Fn() -> bool) {
     .unwrap_or_else(|_| panic!("timed out: {what}"));
 }
 
+/// Windows cannot delete a test database while its actor still has it open.
+async fn close(a: ActorPeer, b: ActorPeer) {
+    for mut peer in [a, b] {
+        peer.owner
+            .shutdown(Instant::now() + Duration::from_secs(5))
+            .await
+            .expect("database actor shutdown");
+    }
+}
+
 /// A peer that comes back before this side saw its old connection die replaces
 /// that connection. The registry exchange has to start over, or the returning
 /// peer never becomes data-ready.
@@ -97,6 +107,7 @@ async fn peer_returns_over_a_replaced_connection(listener: &str, dialer: &str) {
 
     new_session.stop().await;
     session_a.stop().await;
+    close(a, b).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -146,6 +157,7 @@ async fn a_dropped_connection_comes_back(listener_drops: bool) {
 
     session_b.stop().await;
     session_a.stop().await;
+    close(a, b).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

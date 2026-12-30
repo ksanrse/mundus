@@ -64,9 +64,9 @@ jobs:
             exit 1
           fi
 
-          read -r EVENT ATTEMPT WORKFLOW_ID HEAD_BRANCH < <(
+          read -r EVENT ATTEMPT WORKFLOW_ID HEAD_BRANCH HEAD_REPO < <(
             gh api "/repos/$REPO/actions/runs/$RUN_ID" \
-              --jq '"\(.event) \(.run_attempt) \(.workflow_id) \(.head_branch)"')
+              --jq '"\(.event) \(.run_attempt) \(.workflow_id) \(.head_branch) \(.head_repository.full_name)"')
 
           if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
             echo "run $RUN_ID is already on attempt $ATTEMPT; leaving it for a human"
@@ -90,6 +90,25 @@ jobs:
                             and ((.runner_name // "") == "")
                             and ((.steps | length) == 0))
                    | .id')
+
+          # The own Mac (scripts/own-runner): the guard cancelled a job it never
+          # took, or it went away mid-job. The re-run goes to GitHub's machines.
+          # Never for a fork, whose jobs are not sent there.
+          if [ "$EVENT" != "pull_request" ] || [ "$HEAD_REPO" = "$REPO" ]; then
+            while IFS=$'\t' read -r job_id pattern; do
+              [ -n "$job_id" ] || continue
+              seen=$(gh api "/repos/$REPO/check-runs/$job_id/annotations" \
+                --jq "[.[].message | select(test(\"$pattern\"))] | length" \
+                2>/dev/null || echo 0)
+              [ "${seen:-0}" -gt 0 ] && stranded="$stranded own-runner"
+            done < <(gh api "/repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+              --jq '.jobs[]
+                     | if .name == "Own runner guard" then
+                         "\(.id)\town runner did not take the job"
+                       elif .conclusion == "failure" and (.labels | index("own-mac")) then
+                         "\(.id)\tlost communication with the server"
+                       else empty end')
+          fi
 
           if [ -z "$stranded" ]; then
             echo "run $RUN_ID (attempt $ATTEMPT, $EVENT): no job was stranded without a runner"

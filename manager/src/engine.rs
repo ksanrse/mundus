@@ -11,14 +11,13 @@ use std::{
     time::Duration,
 };
 
-use manager_nsh::ComponentContext;
+use crate::events::Events;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// The Engine's wire protocol still carries its pre-rename names for the API
-/// version and the client pid, and running Engines accept only those — the
-/// client *class* header is the neutral one (`identity::CLIENT_CLASS_HEADER`),
-/// so a product rename never reaches the protocol.
+/// version and the client pid, and running Engines accept only those; only the
+/// client *class* header is neutral (`identity::CLIENT_CLASS_HEADER`).
 const API_VERSION: &str = "1.0.0";
 
 /// How often the Engine is asked whether it is there.
@@ -181,11 +180,12 @@ fn request_id() -> String {
 
 /// Polls the Engine for as long as the window lives, and pushes every change
 /// into the pages' state. Runs on its own thread: a hung Engine must not hang
-/// the window, and `ComponentContext` is made to be used from any thread.
-pub fn watch(engine: Engine, context: ComponentContext, state: Arc<Mutex<Value>>) {
+/// the window, and `Events` is made to be used from any thread.
+pub fn watch(engine: Engine, context: Events, state: Arc<Mutex<Value>>) {
     std::thread::spawn(move || {
         let mut last: Option<Reading> = None;
-        loop {
+        // Экраны перезапустили мост (hot reload) — старый опрос выходит.
+        while !context.closed() {
             let probe = probe(&engine);
             // An Engine the user stopped on purpose is not a broken connection:
             // the answer says "stopped" while the health surface stays quiet.
