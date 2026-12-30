@@ -29,6 +29,7 @@ struct FailOncePairingAcceptedTransport {
     acceptance_attempts: AtomicUsize,
     data_ready: AtomicBool,
     registry_ready_digest: Mutex<Option<String>>,
+    deliberate_cuts: AtomicUsize,
 }
 
 #[async_trait::async_trait]
@@ -90,6 +91,13 @@ impl PeerSessionTransport for FailOncePairingAcceptedTransport {
         Ok(::domain::sync_contracts::transport::PeerDisconnectOutcome::PeerClosed)
     }
     fn disconnect_transport_peer(
+        &self,
+        _: &str,
+    ) -> Result<::domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
+        self.deliberate_cuts.fetch_add(1, Ordering::SeqCst);
+        Ok(::domain::sync_contracts::transport::PeerDisconnectOutcome::PeerClosed)
+    }
+    fn drop_transport_peer(
         &self,
         _: &str,
     ) -> Result<::domain::sync_contracts::transport::PeerDisconnectOutcome, String> {
@@ -159,6 +167,7 @@ async fn persisted_pairing_retries_acceptance_after_send_failure_without_duplica
         acceptance_attempts: AtomicUsize::new(0),
         data_ready: AtomicBool::new(false),
         registry_ready_digest: Mutex::new(None),
+        deliberate_cuts: AtomicUsize::new(0),
     });
     let relay = SyncSession::with_peer_transport(
         storage.clone() as Arc<dyn SyncRuntimeStorage>,
@@ -185,6 +194,8 @@ async fn persisted_pairing_retries_acceptance_after_send_failure_without_duplica
 
     assert!(!transport.data_ready.load(Ordering::SeqCst));
     assert_eq!(transport.acceptance_attempts.load(Ordering::SeqCst), 1);
+    // A lost link is not a refusal: the peer has to be able to redial.
+    assert_eq!(transport.deliberate_cuts.load(Ordering::SeqCst), 0);
     assert_eq!(
         storage
             .load_peer_transport_keys()
@@ -268,6 +279,7 @@ async fn registry_ready_replay_is_idempotent_but_conflicting_digest_is_rejected(
         acceptance_attempts: AtomicUsize::new(0),
         data_ready: AtomicBool::new(false),
         registry_ready_digest: Mutex::new(None),
+        deliberate_cuts: AtomicUsize::new(0),
     });
     let relay = SyncSession::with_peer_transport(
         storage.clone() as Arc<dyn SyncRuntimeStorage>,
@@ -337,6 +349,7 @@ async fn applied_registry_events_are_not_lost_when_core_reports_a_later_error() 
         acceptance_attempts: AtomicUsize::new(0),
         data_ready: AtomicBool::new(false),
         registry_ready_digest: Mutex::new(None),
+        deliberate_cuts: AtomicUsize::new(0),
     });
     let relay = SyncSession::with_peer_transport(
         storage.clone() as Arc<dyn SyncRuntimeStorage>,

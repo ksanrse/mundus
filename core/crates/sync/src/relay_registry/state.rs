@@ -1,3 +1,5 @@
+use domain::device_registry::RegistryEvent;
+
 #[derive(Clone, Debug)]
 pub(super) enum Admission {
     Waiting,
@@ -8,6 +10,8 @@ pub(super) enum Admission {
         next_page: u32,
         local_digest: Option<String>,
         remote_digest: Option<String>,
+        /// Changes published before the peer became ready; sent once it is.
+        unsent: Vec<RegistryEvent>,
     },
     Ready {
         session_id: String,
@@ -34,6 +38,15 @@ impl RelayRegistryPeer {
         }
     }
 
+    pub(super) fn become_ready(&mut self, session_id: String) -> Vec<RegistryEvent> {
+        let unsent = match &mut self.admission {
+            Admission::Exchanging { unsent, .. } => std::mem::take(unsent),
+            _ => Vec::new(),
+        };
+        self.admission = Admission::Ready { session_id };
+        unsent
+    }
+
     pub(super) fn session_id(&self) -> Option<&str> {
         match &self.admission {
             Admission::Exchanging { session_id, .. } | Admission::Ready { session_id } => {
@@ -52,6 +65,7 @@ pub(super) fn exchanging(session_id: String, retry_count: u8) -> Admission {
         next_page: 0,
         local_digest: None,
         remote_digest: None,
+        unsent: Vec::new(),
     }
 }
 

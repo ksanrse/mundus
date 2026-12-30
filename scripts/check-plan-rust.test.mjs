@@ -57,5 +57,8 @@ test("the local gate passes the same filter to the test runner", () => {
   const tests = commands.find((command) => command.name === "test:rust");
   assert.deepEqual(tests.args.slice(-2), ["-E", "rdeps(=net)"]);
   for (const name of ["source-size", "kernel-storage"])
-    assert.ok(commands.some((command) => command.name === name), name);
+    assert.ok(
+      commands.some((command) => command.name === name),
+      name,
+    );
 });
