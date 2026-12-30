@@ -45,6 +45,7 @@ jobs:
       scope: ${{ steps.plan.outputs.scope }}
       rust: ${{ steps.plan.outputs.rust }}
       test_filter: ${{ steps.plan.outputs.test_filter }}
+      mac: ${{ steps.mac.outputs.label }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -112,6 +113,20 @@ jobs:
             echo "rust=$rust"
           } >> "$GITHUB_OUTPUT"
           echo "change plan: scope=$scope rust=$rust tests=${test_filter:-all} event=${{ github.event_name }}"
+
+      # A push to main may run its macOS leg on the owner's Mac, when that is
+      # online and idle; pull requests never do (the Mac also refuses them
+      # itself, scripts/own-runner/job-gate.sh). No secret means GitHub.
+      - name: Pick the Mac
+        id: mac
+        if: >-
+          github.event_name == 'push' && github.run_attempt == 1
+          && steps.plan.outputs.rust == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.OWN_RUNNER_PROBE }}
+          REPO: ${{ github.repository }}
+          LABEL: own-mac
+        run: bash scripts/own-runner/pick.sh >> "$GITHUB_OUTPUT"
 
   lint:
     needs: plan
@@ -228,7 +243,10 @@ jobs:
             mundus_core_target: aarch64-apple-darwin
     # Without Rust work the steps below are no-ops, so the required status
     # comes from Linux instead of queueing for a scarce macOS runner.
-    runs-on: ${{ needs.plan.outputs.rust == 'false' && 'ubuntu-24.04' || matrix.os }}
+    runs-on: >-
+      ${{ needs.plan.outputs.rust == 'false' && 'ubuntu-24.04'
+      || matrix.os == 'macos-15' && github.run_attempt == 1 && needs.plan.outputs.mac
+      || matrix.os }}
     # Concurrency group is per run for every OS. A repo-wide shared macOS
     # group let any newer push cancel every other PR's still-pending macOS
     # job ("Canceling since a higher priority waiting request for
@@ -283,7 +301,8 @@ jobs:
           tool: cargo-nextest
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        if: needs.plan.outputs.rust != 'false'
+        # The own Mac keeps its build cache on disk.
+        if: needs.plan.outputs.rust != 'false' && runner.environment == 'github-hosted'
         with:
           key: ${{ matrix.os }}
           workspaces: |
@@ -401,6 +420,29 @@ jobs:
           else
             echo "::warning::could not download latest release DMG; skipping before/after evidence"
           fi
+
+  # The own Mac can fall asleep after it was picked: a job still queued for it
+  # is cancelled here and re-run on GitHub (requeue-stranded-jobs.yml).
+  own-runner-guard:
+    name: Own runner guard
+    needs: plan
+    if: github.run_attempt == 1 && needs.plan.outputs.mac != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Watch the job sent to the own Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          JOB: Check (macos-15)
+        run: bash scripts/own-runner/guard.sh
 
   mobile-architecture:
     name: ARK graph / Android release

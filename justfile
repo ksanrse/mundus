@@ -41,7 +41,11 @@ test-rust:
     node runtime/scripts/test-lib.mjs --workspace
 
 # Every Node test that needs no compiler.
-test-static: test-source-size test-formatting test-package-manager test-check-plan test-release-bom test-desktop-contracts test-native-build test-db-writers test-live-data test-kernel-storage test-toolchain test-hevy
+test-static: test-own-runner test-source-size test-formatting test-package-manager test-check-plan test-release-bom test-desktop-contracts test-native-build test-db-writers test-live-data test-kernel-storage test-toolchain test-hevy
+
+[private]
+test-own-runner:
+    node --test scripts/own-runner/own-runner.test.mjs
 
 [private]
 test-hevy:
