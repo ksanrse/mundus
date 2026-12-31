@@ -157,4 +157,20 @@ pub trait PeerIdentityBackend: Send + Sync {
     ) -> Result<(), String> {
         Ok(())
     }
+
+    /// Locally trusted dial tickets (endpoint id -> ticket): the user
+    /// entered this device's pairing code or it came from the stored boot
+    /// ticket. Loaded into the iroh dial pool at start.
+    async fn load_peer_dial_tickets(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>, String> {
+        Ok(std::collections::HashMap::new())
+    }
+
+    async fn store_peer_dial_tickets(
+        &self,
+        _tickets: &std::collections::HashMap<String, String>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
 }

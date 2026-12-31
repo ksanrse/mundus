@@ -258,6 +258,63 @@ async fn mesh_peer_tickets_connect_peers_directly_and_survive_hub_shutdown() {
     }
 }
 
+/// A ticket the user paired with, remembered locally (an accepted pairing
+/// code or the legacy boot ticket), is dialed again after a restart even when
+/// the peer never gossips a signed mesh ticket (a pre-mesh peer).
+#[tokio::test(flavor = "multi_thread")]
+async fn trusted_dial_ticket_reconnects_without_signed_tickets() {
+    let database_a = ::store::test_support::TestDatabase::create().unwrap();
+    let database_b = ::store::test_support::TestDatabase::create().unwrap();
+    let a = open_peer(database_a.path(), "device-A").await;
+    let b = open_peer(database_b.path(), "device-B").await;
+    let endpoint_a = a.secret.public().to_string();
+    let endpoint_b = b.secret.public().to_string();
+    a.storage
+        .enroll_paired_device("device-A", "device-B", &endpoint_b)
+        .await
+        .unwrap();
+    b.storage
+        .enroll_paired_device("device-B", "device-A", &endpoint_a)
+        .await
+        .unwrap();
+
+    let (session_a, transport_a) = start(&a, "device-A", None).await;
+    let ticket_a = transport_a.our_ticket().await.expect("device-A ticket");
+
+    // The first session remembers the ticket the way an accepted pairing
+    // does; neither side publishes a signed mesh ticket here.
+    let (session_b1, _) = start(&b, "device-B", None).await;
+    session_b1.remember_peer_dial_ticket(&ticket_a).await;
+    session_b1.stop().await;
+
+    let (session_b2, transport_b2) = start(&b, "device-B", None).await;
+    assert!(
+        session_b2.load_persisted_peer_tickets().await.is_empty(),
+        "no peer-signed tickets exist in this scenario"
+    );
+    session_b2.start_persisted_peer_dialers().await;
+
+    until("B dials A from its trusted dial ticket", || {
+        transport_a.registry().is_data_ready_endpoint(&endpoint_b)
+            && transport_b2.registry().is_data_ready_endpoint(&endpoint_a)
+    })
+    .await;
+
+    // Disconnecting the peer drops the trusted ticket and stops its dialer.
+    session_b2
+        .disconnect_peer("device-A")
+        .await
+        .expect("disconnect peer");
+    assert!(
+        b.storage.load_peer_dial_tickets().await.unwrap().is_empty(),
+        "disconnect must drop the trusted dial ticket"
+    );
+
+    session_a.stop().await;
+    session_b2.stop().await;
+    close(a, b).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connection_dropped_by_the_listener_restarts_the_exchange() {
     a_dropped_connection_comes_back(true).await;

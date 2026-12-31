@@ -268,4 +268,26 @@ impl PeerIdentityBackend for SqliteStorageBackend {
     ) -> Result<(), String> {
         store_progress_value(self, ::store::device_registry::PEER_TICKETS_KEY, tickets).await
     }
+
+    async fn load_peer_dial_tickets(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>, String> {
+        Ok(
+            load_progress_value(self, ::store::device_registry::PEER_DIAL_TICKETS_KEY)
+                .await?
+                .unwrap_or_default(),
+        )
+    }
+
+    async fn store_peer_dial_tickets(
+        &self,
+        tickets: &std::collections::HashMap<String, String>,
+    ) -> Result<(), String> {
+        store_progress_value(
+            self,
+            ::store::device_registry::PEER_DIAL_TICKETS_KEY,
+            tickets,
+        )
+        .await
+    }
 }

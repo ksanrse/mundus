@@ -11,14 +11,29 @@ use std::time::{Duration, Instant};
 impl SyncSession {
     /// Record the ticket endpoint before dialing so only its `PairingAccepted`
     /// can complete this attempt.
-    pub async fn begin_outgoing_pairing(&self, endpoint: String) {
+    pub async fn begin_outgoing_pairing(&self, endpoint: String, ticket: String) {
         *self.outgoing_pairing.lock().await = Some(OutgoingPairing {
             endpoint,
+            ticket,
             started_at: Instant::now(),
             declined: false,
             accepted: false,
         });
         self.notify_pairing_changed().await;
+    }
+
+    /// A start that is a pairing intent (`pairing_connect` with a ticket)
+    /// records the outgoing attempt before the transport starts dialing.
+    pub async fn begin_pairing_from_ticket(
+        &self,
+        pairing_connect: bool,
+        endpoint: Option<String>,
+        ticket: Option<&str>,
+    ) {
+        if let (true, Some(endpoint), Some(ticket)) = (pairing_connect, endpoint, ticket) {
+            self.begin_outgoing_pairing(endpoint, ticket.to_string())
+                .await;
+        }
     }
 
     /// The responder accepted the pairing request on the endpoint we dialed.
@@ -27,7 +42,12 @@ impl SyncSession {
         match guard.as_mut() {
             Some(o) if o.endpoint == transport_public_key && !o.accepted => {
                 o.accepted = true;
+                let ticket = o.ticket.clone();
                 drop(guard);
+                // A pairing accepted by the peer is a trusted dial target for
+                // every later boot, whether or not the peer gossips a signed
+                // mesh ticket (pre-0.12.4 peers never do).
+                self.remember_peer_dial_ticket(&ticket).await;
                 self.notify_pairing_changed().await;
             }
             _ => {}
@@ -48,6 +68,7 @@ impl SyncSession {
         self.peers.lock().await.remove(responder_device_id);
         self.pending_responder_hellos.lock().await.remove(endpoint);
         self.transport_keys.lock().await.remove(responder_device_id);
+        self.forget_peer_dial_ticket_for_endpoint(endpoint).await;
         let mut keys = match crate::sync_server::load_peer_transport_keys(&self.storage).await {
             Ok(keys) => keys,
             Err(error) => {
@@ -140,10 +161,16 @@ impl SyncSession {
             .session()
             .ok_or_else(|| "Iroh peer session is required for pairing admission".to_owned())?;
         session.bind_peer_for_control(&from_device_id, &transport_public_key)?;
-        self.transport_keys
-            .lock()
-            .await
-            .insert(from_device_id.clone(), transport_public_key.clone());
+        let stale_endpoint = {
+            let mut keys = self.transport_keys.lock().await;
+            keys.insert(from_device_id.clone(), transport_public_key.clone())
+                .filter(|previous| previous != &transport_public_key)
+        };
+        if let Some(stale) = stale_endpoint {
+            // The device was re-paired with a new endpoint key: its trusted
+            // dial ticket for the old endpoint must not keep dialing it.
+            self.forget_peer_dial_ticket_for_endpoint(&stale).await;
+        }
         // Authenticate the Hello and update in-memory peer state, but hold the
         // initial sync vector until the identity is durable below. The
         // connection key travels with the Hello so the negotiation can be

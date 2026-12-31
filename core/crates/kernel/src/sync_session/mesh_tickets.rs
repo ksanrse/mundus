@@ -75,12 +75,84 @@ impl SyncSession {
         tickets
     }
 
-    /// Starts dial-loops for every persisted, non-removed mesh peer ticket.
+    /// Starts dial-loops for every persisted, non-removed mesh peer ticket and
+    /// every locally trusted dial ticket (accepted pairing codes and the stored
+    /// boot ticket). The latter keep reconnecting to peers that never gossip a
+    /// signed mesh ticket, e.g. devices paired before mesh tickets existed.
     pub async fn start_persisted_peer_dialers(&self) {
-        for ticket in self.load_persisted_peer_tickets().await {
+        let mut tickets = self.load_persisted_peer_tickets().await;
+        let dial = self.load_peer_dial_tickets_map().await;
+        if !dial.is_empty() {
+            let removed = self.load_removed_peer_ids().await;
+            let transport_keys = self
+                .storage
+                .load_peer_transport_keys()
+                .await
+                .unwrap_or_default();
+            for (endpoint, ticket) in dial {
+                if tickets.iter().any(|existing| existing == &ticket) {
+                    continue;
+                }
+                if let Some((device_id, _)) =
+                    transport_keys.iter().find(|(_, key)| *key == &endpoint)
+                {
+                    if removed.contains(device_id) {
+                        continue;
+                    }
+                    if matches!(
+                        self.storage.registry_device_is_enabled(device_id).await,
+                        Ok(Some(false))
+                    ) {
+                        continue;
+                    }
+                }
+                tickets.push(ticket);
+            }
+        }
+        for ticket in tickets {
             if let Err(error) = self.add_peer_ticket(&ticket) {
                 eprintln!("{TAG} skipped persisted peer ticket: {error}");
             }
+        }
+    }
+
+    /// Persists a ticket the user explicitly paired with (entered pairing
+    /// code or stored boot ticket) as a trusted dial target, keyed by its
+    /// endpoint id. No peer signature is needed: the consent is local, and an
+    /// older peer may never send a signed mesh ticket.
+    pub async fn remember_peer_dial_ticket(&self, ticket: &str) {
+        let trimmed = ticket.trim();
+        let endpoint = match ::net::iroh::from_pairing_ticket(trimmed) {
+            Ok(addr) => addr.id.to_string(),
+            Err(error) => {
+                eprintln!("{TAG} ignored invalid dial ticket: {error}");
+                return;
+            }
+        };
+        let mut map = self.load_peer_dial_tickets_map().await;
+        if map.get(&endpoint).map(String::as_str) == Some(trimmed) {
+            return;
+        }
+        map.insert(endpoint, trimmed.to_owned());
+        self.store_peer_dial_tickets_map(&map).await;
+    }
+
+    /// A boot start that is not a pairing attempt replays a stored ticket
+    /// (the server's peer-ticket file or the desktop env ticket): remember it
+    /// so it survives a later pairing from the same data dir.
+    pub async fn boot_ticket(&self, pairing_connect: bool, ticket: Option<&str>) {
+        if !pairing_connect {
+            if let Some(ticket) = ticket {
+                self.remember_peer_dial_ticket(ticket).await;
+            }
+        }
+    }
+
+    /// Drops the locally trusted dial ticket for `endpoint`, when present.
+    pub(super) async fn forget_peer_dial_ticket_for_endpoint(&self, endpoint: &str) {
+        let mut map = self.load_peer_dial_tickets_map().await;
+        if map.remove(endpoint).is_some() {
+            self.store_peer_dial_tickets_map(&map).await;
         }
     }
 
@@ -289,6 +361,26 @@ impl SyncSession {
         if changed {
             self.store_peer_tickets_map(&stored).await;
         }
+        let mut dial = self.load_peer_dial_tickets_map().await;
+        let mut dial_changed = false;
+        let transport_keys = self
+            .storage
+            .load_peer_transport_keys()
+            .await
+            .unwrap_or_default();
+        for device_id in device_ids {
+            if let Some(endpoint) = transport_keys.get(device_id) {
+                if dial.remove(endpoint).is_some() {
+                    dial_changed = true;
+                    if let Some(session) = &session {
+                        let _ = session.remove_peer_endpoint(endpoint);
+                    }
+                }
+            }
+        }
+        if dial_changed {
+            self.store_peer_dial_tickets_map(&dial).await;
+        }
     }
 
     async fn peer_supports_mesh_tickets(&self, peer_device_id: &str) -> bool {
@@ -365,6 +457,19 @@ impl SyncSession {
     async fn store_peer_tickets_map(&self, map: &HashMap<String, SignedPeerTicket>) {
         if let Err(error) = self.storage.store_peer_tickets(map).await {
             eprintln!("{TAG} failed to persist mesh peer tickets: {error}");
+        }
+    }
+
+    async fn load_peer_dial_tickets_map(&self) -> HashMap<String, String> {
+        self.storage
+            .load_peer_dial_tickets()
+            .await
+            .unwrap_or_default()
+    }
+
+    async fn store_peer_dial_tickets_map(&self, map: &HashMap<String, String>) {
+        if let Err(error) = self.storage.store_peer_dial_tickets(map).await {
+            eprintln!("{TAG} failed to persist trusted peer dial tickets: {error}");
         }
     }
 

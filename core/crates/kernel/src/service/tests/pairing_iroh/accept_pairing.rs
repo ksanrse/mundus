@@ -151,3 +151,71 @@ async fn accept_pairing_connects_persists_and_survives_restart() {
     handle_request(&state_a, Request::StopSync).await.unwrap();
     handle_request(&state_b, Request::StopSync).await.unwrap();
 }
+
+/// The entered pairing code is remembered as a trusted dial ticket on the
+/// initiator: a restart without a ticket parameter redials the peer even
+/// when no signed mesh ticket was gossiped (a peer from before mesh tickets).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn accepted_pairing_remembers_the_dial_ticket_for_restart() {
+    let (fixture_a, fixture_b, ticket) = pending_pairing().await;
+    let state_a = fixture_a.state.clone();
+    let state_b = fixture_b.state.clone();
+
+    handle_request(
+        &state_a,
+        Request::AcceptPairing {
+            device_id: "device-b".to_string(),
+        },
+    )
+    .await
+    .expect("accept pairing");
+    wait_until("the responder's accept resolves B's attempt", async || {
+        snapshot(&state_b).await["outgoing_pairing"]["status"].as_str() == Some("connected")
+    })
+    .await;
+    wait_until("both sides online", async || {
+        peer_online(&snapshot(&state_a).await, "device-b")
+            && peer_online(&snapshot(&state_b).await, "device-a")
+    })
+    .await;
+
+    let dial = handle_request(
+        &state_b,
+        Request::GetSyncKv {
+            key: "sync.peer_dial_tickets".to_string(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        dial.as_str().is_some_and(|raw| raw.contains(&ticket)),
+        "the entered pairing code must be preserved as a dial ticket: {dial}"
+    );
+
+    // Drop every peer-signed mesh ticket (as if the peer were too old to
+    // gossip one), then restart without a ticket parameter (boot restore).
+    handle_request(&state_b, Request::StopSync).await.unwrap();
+    handle_request(
+        &state_b,
+        Request::SetSyncKv {
+            key: "sync.peer_tickets".to_string(),
+            value: "{}".to_string(),
+        },
+    )
+    .await
+    .unwrap();
+    handle_request(
+        &state_b,
+        Request::StartSync(iroh_params("device-b", "Device B", None)),
+    )
+    .await
+    .unwrap();
+    wait_until("B reconnects from its remembered dial ticket", async || {
+        peer_online(&snapshot(&state_a).await, "device-b")
+            && peer_online(&snapshot(&state_b).await, "device-a")
+    })
+    .await;
+
+    handle_request(&state_a, Request::StopSync).await.unwrap();
+    handle_request(&state_b, Request::StopSync).await.unwrap();
+}
