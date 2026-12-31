@@ -4,7 +4,8 @@ import { currentWindow, Window as DesktopWindow } from "nsh/desktop";
 import { cobaltFoundry, settingsMetrics, type ApplicationTheme, type NavGroup } from "@/nsh-ui";
 import { navigation, routeTitle } from "@/navigation";
 import { currentRoute as route, back, canBack, canForward, forward, go } from "@/history";
-import { TITLEBAR_HEIGHT, drawsWindowMenu, sidebarTopInset } from "@/chrome";
+import { TITLEBAR_HEIGHT, drawsCaptionButtons, drawsWindowMenu, sidebarTopInset } from "@/chrome";
+import { CaptionButtons } from "@/captionButtons";
 import { Sidebar } from "@/sidebar";
 import { sidebarWidth, slideSidebar } from "@/sidebarSlide";
 import { PageBar, Sheet } from "@/page";
@@ -154,6 +155,9 @@ function useHiddenChrome() {
         style: "hidden",
         height: TITLEBAR_HEIGHT,
         controlsOffset: { x: 20, y: 18 },
+        // Windows and Linux get the Manager's own caption buttons; macOS
+        // keeps the system's traffic lights.
+        controls: drawsCaptionButtons() ? "app" : "system",
       },
     }),
   );
@@ -171,6 +175,7 @@ function openConnectorsWindow(): boolean {
           <View class="min-h-0 flex-1">
             <ConnectorStorePage colors={colors()} state={() => state()} onCommand={command} />
           </View>
+          {drawsCaptionButtons() ? <CaptionButtons colors={colors()} /> : null}
           {connectFor() ? (
             <ConnectorDialog colors={colors()} state={() => state()} onCommand={command} />
           ) : null}
@@ -181,14 +186,23 @@ function openConnectorsWindow(): boolean {
         title: "Магазин коннекторов",
         defaultSize: { width: 760, height: 580 },
         minSize: { width: 560, height: 420 },
-        titleBar: { style: "hidden", height: TITLEBAR_HEIGHT },
+        titleBar: {
+          style: "hidden",
+          height: TITLEBAR_HEIGHT,
+          controls: drawsCaptionButtons() ? "app" : "system",
+        },
         closeOnEscape: true,
         restoreBounds: true,
       },
     );
     setTimeout(() => {
       win.set({
-        titleBar: { style: "hidden", height: TITLEBAR_HEIGHT, controlsOffset: { x: 18, y: 18 } },
+        titleBar: {
+          style: "hidden",
+          height: TITLEBAR_HEIGHT,
+          controlsOffset: { x: 18, y: 18 },
+          controls: drawsCaptionButtons() ? "app" : "system",
+        },
       });
     }, 50);
     return true;
@@ -396,6 +410,7 @@ function App() {
               canForward={canForward()}
               onBack={() => (canBack() ? back() : go("sources"))}
               onForward={forward}
+              onCommand={command}
             />
             <View class="min-h-0 flex-1">{renderPage(route())}</View>
           </Sheet>
@@ -434,7 +449,6 @@ function App() {
       {drawsWindowMenu() && burgerOpen() ? (
         <WindowMenu colors={colors()} onCommand={command} />
       ) : null}
-
       <AppDialogs colors={colors()} dev={isDevBuild(state())} onDispatch={dispatch} />
     </View>
   );

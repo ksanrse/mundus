@@ -6,9 +6,10 @@ import {
   PAGE_BODY_TOP,
   PAGE_GUTTER,
   SECTION_GAP,
-  captionStrip,
+  drawsCaptionButtons,
   headerHeight,
 } from "@/chrome";
+import { CaptionButtons } from "@/captionButtons";
 import { dragBinding } from "@/host";
 import { mixHex, rowDivider } from "@/kit";
 
@@ -55,6 +56,7 @@ export function PageBar(props: {
   canForward: boolean;
   onBack: () => void;
   onForward: () => void;
+  onCommand: (command: string) => void;
 }) {
   const ink = (amount: number) => mixHex(props.colors.background, props.colors.foreground, amount);
   return (
@@ -64,7 +66,9 @@ export function PageBar(props: {
         height: headerHeight(),
         flexShrink: 0,
         paddingLeft: (props.leftInset ?? 0) + PAGE_GUTTER,
-        paddingRight: PAGE_GUTTER + captionStrip(),
+        // Windows and Linux end the row with the app's own caption buttons,
+        // which take their own trailing inset; macOS keeps the page's gutter.
+        paddingRight: drawsCaptionButtons() ? 0 : PAGE_GUTTER,
         gap: 12,
       }}
       {...dragBinding()}
@@ -132,6 +136,10 @@ export function PageBar(props: {
       >
         {props.title}
       </Text>
+      <View class="flex-1" />
+      {drawsCaptionButtons() ? (
+        <CaptionButtons colors={props.colors} onCommand={props.onCommand} inline />
+      ) : null}
     </View>
   );
 }

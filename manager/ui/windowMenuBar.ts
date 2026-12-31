@@ -72,6 +72,14 @@ export function windowCommand(name: string): boolean {
     case "window.minimize":
       mainWindow?.minimize();
       return true;
+    case "window.zoom": {
+      const window = mainWindow;
+      if (!window) return true;
+      // The window's own state, not a flag of ours: a press while the system
+      // restored it must maximize it again.
+      window.setMode(window.state()?.mode === "maximized" ? "normal" : "maximized");
+      return true;
+    }
     case "window.close":
       if (reservesCaptions()) mainWindow?.hide();
       else Application.quit();

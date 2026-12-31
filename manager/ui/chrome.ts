@@ -31,9 +31,26 @@ export const SECTION_GAP = 36;
 export const LABEL_GAP = 8;
 export const CARD_PADDING_X = 10;
 
-export function reservesCaptions(): boolean {
+/** The host, in NSH's words rather than the platform module's. */
+export function hostOs(): string {
   const host = platform();
-  return host === "win32" || host === "windows";
+  if (host === "darwin" || host === "macos") return "macos";
+  if (host === "win32" || host === "windows") return "windows";
+  return host;
+}
+
+/**
+ * Whether this platform's own caption buttons are hidden and the app draws
+ * them (`titleBar().controls === "app"`): everywhere but macOS, whose traffic
+ * lights stay the system's.
+ */
+export function drawsCaptionButtons(host: string = hostOs()): boolean {
+  return host !== "macos";
+}
+
+/** Whether the window's caption buttons take the right end of the titleband. */
+export function reservesCaptions(): boolean {
+  return drawsCaptionButtons();
 }
 
 /**
@@ -52,6 +69,11 @@ export function drawsWindowMenu(host: string = platform()): boolean {
 /** The width of the strip the caption buttons take, in points. */
 export function captionStrip(): number {
   return reservesCaptions() ? CAPTION_BUTTON_SIZE * 3 + CAPTION_INSET : 0;
+}
+
+/** Where a caption button's square starts, centred on the titleband. */
+export function captionButtonTop(): number {
+  return (TITLEBAR_HEIGHT - CAPTION_BUTTON_SIZE) / 2;
 }
 
 /**
