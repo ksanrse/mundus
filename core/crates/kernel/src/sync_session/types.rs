@@ -58,6 +58,9 @@ pub(super) struct PendingPairingRequest {
 #[derive(Clone)]
 pub(super) struct OutgoingPairing {
     pub(super) endpoint: String,
+    /// The ticket the user entered; persisted as a trusted dial ticket once
+    /// the responder accepts so a restart redials this peer.
+    pub(super) ticket: String,
     pub(super) started_at: Instant,
     pub(super) declined: bool,
     pub(super) accepted: bool,

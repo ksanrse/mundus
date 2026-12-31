@@ -94,7 +94,7 @@ pub(crate) async fn handle_connect_with_pairing_code(
     if runtime.start_params.use_iroh && runtime.start_params.bind == bind {
         if let Some(relay) = runtime.relay.as_ref() {
             relay
-                .begin_outgoing_pairing(expected_endpoint.clone())
+                .begin_outgoing_pairing(expected_endpoint.clone(), code.to_string())
                 .await;
             relay.add_peer_ticket(code)?;
             return Ok(json!({

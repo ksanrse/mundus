@@ -51,6 +51,12 @@ pub struct IrohTransport {
     pub(super) extra_peer_addrs: Mutex<Vec<EndpointAddr>>,
     /// Active per-peer dial-loop tasks, keyed by remote `EndpointId`.
     pub(super) dial_tasks: Arc<Mutex<HashMap<EndpointId, tokio::task::JoinHandle<()>>>>,
+    /// The newest address known for each dialed peer. A refreshed ticket for
+    /// the same endpoint replaces it, and the running dial-loop retries with
+    /// the fresh address instead of holding the stale one forever.
+    pub(super) peer_addrs: Arc<Mutex<HashMap<EndpointId, EndpointAddr>>>,
+    /// Wakes dial-loops when a peer's address was refreshed.
+    pub(super) peer_addrs_changed: Arc<tokio::sync::Notify>,
     /// Wakes idle dial-loops whenever an active connection closes.
     pub(super) connection_closed: Arc<tokio::sync::Notify>,
 }
@@ -75,6 +81,8 @@ impl IrohTransport {
             tasks: Arc::new(Mutex::new(Vec::new())),
             extra_peer_addrs: Mutex::new(Vec::new()),
             dial_tasks: Arc::new(Mutex::new(HashMap::new())),
+            peer_addrs: Arc::new(Mutex::new(HashMap::new())),
+            peer_addrs_changed: Arc::new(tokio::sync::Notify::new()),
             connection_closed: Arc::new(tokio::sync::Notify::new()),
         }
     }

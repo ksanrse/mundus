@@ -238,12 +238,13 @@ pub(crate) async fn handle_start_sync(
         // no outgoing attempt must appear in the snapshot. Set it *before*
         // the transport starts dialing, or the responder's first Hello
         // would be parked as an unsolicited request.
-        if pairing_connect {
-            if let Some(endpoint) = peer_endpoint {
-                sync_session.begin_outgoing_pairing(endpoint).await;
-            }
-        }
+        sync_session
+            .begin_pairing_from_ticket(pairing_connect, peer_endpoint, iroh_peer_ticket.as_deref())
+            .await;
         sync_session.start().await?;
+        sync_session
+            .boot_ticket(pairing_connect, iroh_peer_ticket.as_deref())
+            .await;
         sync_session.start_persisted_peer_dialers().await;
         // Resolve `our_ticket()` once bound: offline tests do it inline;
         // production spawns a tracked task so relay homing never blocks RPCs.

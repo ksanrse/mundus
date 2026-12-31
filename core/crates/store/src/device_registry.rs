@@ -9,6 +9,11 @@ pub const MAX_REGISTRY_EVENTS_PAGE_SIZE: usize = 64;
 pub const PEER_TRANSPORT_KEYS_KEY: &str = "sync.peer_transport_keys";
 pub const PEER_TRANSPORT_KINDS_KEY: &str = "sync.peer_transport_kinds";
 pub const PEER_TICKETS_KEY: &str = "sync.peer_tickets";
+/// Locally trusted dial tickets: endpoint id -> the iroh ticket the user
+/// paired with on this device (an entered code or the stored boot ticket).
+/// Not peer-signed: consent is local, and the peer may be too old to gossip
+/// a `SignedPeerTicket`.
+pub const PEER_DIAL_TICKETS_KEY: &str = "sync.peer_dial_tickets";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportKeyPinError {
