@@ -181,13 +181,8 @@ jobs:
         shell: bash
         run: node scripts/check-toolchain.mjs
 
-      # Two cargo workspaces: the root workspace and the standalone Manager.
-      - name: Rustfmt
-        if: needs.plan.outputs.rust != 'false'
-        shell: bash
-        run: |
-          cargo fmt --all -- --check
-          cargo fmt --manifest-path manager/Cargo.toml --all -- --check
+      # Formatting (`rustfmt` and `scripts/check-format.mjs`) runs locally on
+      # pre-commit/pre-push rather than blocking CI and releases.
 
       - name: Actionlint
         uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2
