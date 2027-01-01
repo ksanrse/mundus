@@ -392,9 +392,14 @@ test("an invalid or mismatched manifest.json fails the baseline check", () => {
 
 // ── nightly channel ─────────────────────────────────────────────────────────
 
-function nightlyHandlers({ diffStatus = 1, tags = [] } = {}) {
+function nightlyHandlers({ diffFiles = ["core/crates/store/src/lib.rs"], tags = [] } = {}) {
   return [
-    ...baseHandlers({ diffStatus }),
+    ...baseHandlers({ diffStatus: diffFiles.length > 0 ? 1 : 0 }),
+    [`gh api repos/${RELEASE_REPO}/releases/tags/nightly`, { status: 1, stderr: "404" }],
+    [
+      `git diff --name-only ${BASE_COMMIT} ${HEAD} --`,
+      { stdout: diffFiles.length > 0 ? `${diffFiles.join("\n")}\n` : "" },
+    ],
     [
       "git ls-remote --tags origin refs/tags/v",
       { stdout: tags.map((tag) => `${HEAD}\trefs/tags/${tag}\n`).join("") },
@@ -421,6 +426,7 @@ test("a nightly numbers itself beside the next stable version and rebuilds HEAD"
   assert.deepEqual(plan, {
     release: true,
     version: "0.11.0-nightly.3",
+    platforms: ["win", "mac", "linux"],
     sha: HEAD,
     previousTag: "v0.10.0",
     previousCommit: BASE_COMMIT,
@@ -443,20 +449,23 @@ test("after a stable ships, the next nightly is that version plus one patch", ()
     ["gh api -H Accept: application/octet-stream", { stdout: manifestJson({ version: "0.11.0" }) }],
     ["git rev-parse HEAD", { stdout: HEAD }],
     [`git merge-base --is-ancestor ${BASE_COMMIT} HEAD`, {}],
-    [`git diff --quiet ${BASE_COMMIT} HEAD --`, { status: 1 }],
+    [`gh api repos/${RELEASE_REPO}/releases/tags/nightly`, { status: 1, stderr: "404" }],
+    [`git diff --name-only ${BASE_COMMIT} ${HEAD} --`, { stdout: "runtime/src/lib.rs\n" }],
     ["git ls-remote --tags origin refs/tags/v0.11.1-nightly.", { stdout: "" }],
   ];
   const { run } = fakeRun(handlers);
   const plan = planNightly({ run, currentVersion: "0.11.0" });
   assert.equal(plan.version, "0.11.1-nightly.1");
   assert.equal(plan.previousTag, "v0.11.0");
+  assert.deepEqual(plan.platforms, ["win", "mac", "linux"]);
 });
 
 test("a nightly with nothing new since the last stable release publishes nothing", () => {
-  const { run, calls } = fakeRun(nightlyHandlers({ diffStatus: 0 }));
+  const { run, calls } = fakeRun(nightlyHandlers({ diffFiles: [] }));
   const plan = planNightly({ run, currentVersion: "0.11.0" });
   assert.equal(plan.release, false);
   assert.equal(plan.version, "");
+  assert.deepEqual(plan.platforms, []);
   // A version that will not be published needs no tag lookup.
   assert.equal(
     calls.some((call) => call.startsWith("git ls-remote")),

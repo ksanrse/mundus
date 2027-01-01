@@ -25,6 +25,12 @@ import {
 } from "./release-receipt.mjs";
 import { dmgName, installerName } from "./brand.mjs";
 import { isNightlyVersion } from "./release-version.mjs";
+import {
+  fetchNightlyState,
+  mergeNightlyState,
+  NIGHTLY_STATE_FILE,
+  platformManifestFile,
+} from "./nightly-plan.mjs";
 import { buildReleaseNotes } from "./release-notes.mjs";
 import { serverTarballStem } from "./build-server-tarball.mjs";
 
@@ -41,9 +47,21 @@ function die(message) {
   throw new Error(message);
 }
 
-/** True when gh release view succeeds for v${version}. */
-export function releaseExists(repository, version, run = spawnSync) {
-  const result = run("gh", ["release", "view", `v${version}`, "--repo", repository], {
+function runGh(cmd, args) {
+  const result = spawnSync(cmd, args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+    env: process.env,
+  });
+  if (result.error) throw result.error;
+  return result;
+}
+
+/** True when gh release view succeeds for `tag`. */
+export function releaseTagExists(repository, tag, run = spawnSync) {
+  const result = run("gh", ["release", "view", tag, "--repo", repository], {
     cwd: ROOT,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
@@ -52,6 +70,11 @@ export function releaseExists(repository, version, run = spawnSync) {
   });
   if (result.error) throw result.error;
   return result.status === 0;
+}
+
+/** True when gh release view succeeds for v${version}. */
+export function releaseExists(repository, version, run = spawnSync) {
+  return releaseTagExists(repository, `v${version}`, run);
 }
 
 export function duplicateRelease(repository, version, run = spawnSync) {
@@ -79,10 +102,10 @@ function installerFileName(platform, version) {
 }
 
 /**
- * manifest.json already attached to release v<version>, or null when the
+ * manifest.json already attached to release `tag`, or null when the
  * release has none yet. Fails closed on any gh/API error.
  */
-export function fetchReleaseManifest(repository, version, run = spawnSync) {
+export function fetchReleaseManifestByTag(repository, tag, run = spawnSync) {
   const options = {
     cwd: ROOT,
     encoding: "utf8",
@@ -90,10 +113,10 @@ export function fetchReleaseManifest(repository, version, run = spawnSync) {
     windowsHide: true,
     env: process.env,
   };
-  const view = run("gh", ["api", `repos/${repository}/releases/tags/v${version}`], options);
+  const view = run("gh", ["api", `repos/${repository}/releases/tags/${tag}`], options);
   if (view.error) throw view.error;
   if (view.status !== 0)
-    die(`cannot read release v${version} assets: ${view.stderr?.trim() || "gh api failed"}`);
+    die(`cannot read release ${tag} assets: ${view.stderr?.trim() || "gh api failed"}`);
   const asset = (JSON.parse(view.stdout).assets ?? []).find(
     ({ name }) => name === RELEASE_MANIFEST_FILE,
   );
@@ -110,8 +133,16 @@ export function fetchReleaseManifest(repository, version, run = spawnSync) {
   );
   if (raw.error) throw raw.error;
   if (raw.status !== 0)
-    die(`cannot download ${RELEASE_MANIFEST_FILE} of v${version}: ${raw.stderr?.trim()}`);
+    die(`cannot download ${RELEASE_MANIFEST_FILE} of ${tag}: ${raw.stderr?.trim()}`);
   return parseReleaseManifest(raw.stdout);
+}
+
+/**
+ * manifest.json already attached to release v<version>, or null when the
+ * release has none yet. Fails closed on any gh/API error.
+ */
+export function fetchReleaseManifest(repository, version, run = spawnSync) {
+  return fetchReleaseManifestByTag(repository, `v${version}`, run);
 }
 
 /**
@@ -142,7 +173,7 @@ export function publishAssetPaths({
  * the document and the macOS job merges its entry in, so whichever finishes
  * last leaves the pointer describing the complete release.
  */
-function refreshFeedPointer({ repository, version, outputDir, dryRun }) {
+function refreshFeedPointer({ repository, version, platform, localManifest, outputDir, dryRun }) {
   const dir = path.join(outputDir, "feed-pointer");
   mkdirSync(dir, { recursive: true });
   console.log(`[publish-release] feed pointer: ${FEED_POINTER_TAG} -> v${version} (${repository})`);
@@ -172,6 +203,9 @@ function refreshFeedPointer({ repository, version, outputDir, dryRun }) {
     die(`gh release download failed for v${version} ${RELEASE_MANIFEST_FILE}`);
   const manifestPath = path.join(dir, RELEASE_MANIFEST_FILE);
   if (!existsSync(manifestPath)) die(`gh release download produced no ${manifestPath}`);
+  const platformManifestPath = path.join(dir, platformManifestFile(platform));
+  writeFileSync(platformManifestPath, manifestBytes(localManifest));
+  const pointerFiles = [manifestPath, platformManifestPath];
 
   const pointer = spawnSync("gh", ["release", "view", FEED_POINTER_TAG, "--repo", repository], {
     cwd: ROOT,
@@ -181,7 +215,7 @@ function refreshFeedPointer({ repository, version, outputDir, dryRun }) {
   });
   if (pointer.status === 0) {
     ghRelease(
-      ["release", "upload", FEED_POINTER_TAG, manifestPath, "--repo", repository, "--clobber"],
+      ["release", "upload", FEED_POINTER_TAG, ...pointerFiles, "--repo", repository, "--clobber"],
       false,
     );
     return;
@@ -191,19 +225,101 @@ function refreshFeedPointer({ repository, version, outputDir, dryRun }) {
       "release",
       "create",
       FEED_POINTER_TAG,
-      manifestPath,
+      ...pointerFiles,
       "--repo",
       repository,
       "--title",
       "Mundus — сборки для обновления",
       "--notes",
-      "Указатель ленты обновлений: здесь лежит manifest.json последней сборки Mundus. " +
-        "Сама сборка — в релизе с её версией; этот релиз не для скачивания вручную.",
+      "Скользящий релиз ночных сборок и указатель ленты обновлений Mundus.",
       "--prerelease",
       "--latest=false",
     ],
     false,
   );
+}
+
+function publishRollingNightly({
+  repository,
+  platform,
+  version,
+  commit,
+  localManifest,
+  outputDir,
+  dryRun,
+}) {
+  const installerPath = path.join(outputDir, installerFileName(platform, version));
+  if (!existsSync(installerPath)) die(`missing publish artifact: ${installerPath}`);
+  const alreadyExists = dryRun ? false : releaseTagExists(repository, FEED_POINTER_TAG);
+  const stageDir = path.join(outputDir, "publish-nightly");
+  mkdirSync(stageDir, { recursive: true });
+  const platformManifestPath = path.join(stageDir, platformManifestFile(platform));
+  writeFileSync(platformManifestPath, manifestBytes(localManifest));
+
+  const remoteManifest = alreadyExists
+    ? fetchReleaseManifestByTag(repository, FEED_POINTER_TAG)
+    : null;
+  const merged = mergeReleaseManifest(remoteManifest, localManifest, platform);
+  const manifestPath = path.join(stageDir, RELEASE_MANIFEST_FILE);
+  writeFileSync(manifestPath, manifestBytes(merged));
+
+  const prevState = alreadyExists ? fetchNightlyState(runGh, repository) : null;
+  const { state, staleAssets } = mergeNightlyState(prevState, {
+    version,
+    platform,
+    sha: commit,
+    assets: [path.basename(installerPath)],
+  });
+  const statePath = path.join(stageDir, NIGHTLY_STATE_FILE);
+  writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+
+  const files = [installerPath, platformManifestPath, manifestPath, statePath];
+  console.log(
+    `[publish-release] verified local nightly artifacts; uploading ${files.map((f) => path.basename(f)).join(", ")} to ${FEED_POINTER_TAG}`,
+  );
+  if (dryRun) return;
+
+  if (alreadyExists) {
+    ghRelease(
+      ["release", "upload", FEED_POINTER_TAG, ...files, "--repo", repository, "--clobber"],
+      false,
+    );
+  } else {
+    ghRelease(
+      [
+        "release",
+        "create",
+        FEED_POINTER_TAG,
+        ...files,
+        "--repo",
+        repository,
+        "--title",
+        "Mundus Nightly",
+        "--notes",
+        `Rolling nightly build (\`${version}\`, commit \`${commit.slice(0, 12)}\`).\n\n` +
+          "This single prerelease updates in place only for platforms with changes. " +
+          "Stable releases are published separately as vX.Y.Z.",
+        "--prerelease",
+        "--latest=false",
+      ],
+      false,
+    );
+  }
+
+  for (const stale of staleAssets) {
+    const del = runGh("gh", [
+      "release",
+      "delete-asset",
+      FEED_POINTER_TAG,
+      stale,
+      "--repo",
+      repository,
+      "--yes",
+    ]);
+    if (del.status === 0) {
+      console.log(`[publish-release] removed superseded nightly asset: ${stale}`);
+    }
+  }
 }
 
 function ghRelease(args, dryRun) {
@@ -263,118 +379,96 @@ export async function main() {
   assertExactArtifactSet(receipt, [installerFileName(platform, version), RELEASE_MANIFEST_FILE]);
   await verifyReceiptArtifacts(receipt, outputDir);
 
-  const alreadyExists = dryRun ? false : releaseExists(repository, version);
-  if (platform !== MANIFEST_CREATOR_PLATFORM && !alreadyExists && !dryRun)
-    die(
-      `${platform} publish requires cortex release v${version} to exist first (created by the Windows publish job)`,
-    );
-  let manifestPath;
-  if (alreadyExists) {
-    // Merge into the release's manifest so neither platform drops the
-    // other's entry; macOS never rewrites the Windows-owned fields.
-    const merged = mergeReleaseManifest(
-      fetchReleaseManifest(repository, version),
-      localManifest,
+  if (isNightlyVersion(version)) {
+    publishRollingNightly({
+      repository,
       platform,
-    );
-    const mergeDir = path.join(outputDir, "publish-manifest");
-    mkdirSync(mergeDir, { recursive: true });
-    manifestPath = path.join(mergeDir, RELEASE_MANIFEST_FILE);
-    writeFileSync(manifestPath, manifestBytes(merged));
-    console.log(
-      `[publish-release] merged ${RELEASE_MANIFEST_FILE} platforms: ${Object.keys(merged.platforms).sort().join(", ")}`,
-    );
-  } else if (dryRun && platform !== MANIFEST_CREATOR_PLATFORM) {
-    console.log(
-      `[publish-release] dry run: would merge platforms.${platform} into the v${version} ${RELEASE_MANIFEST_FILE}`,
-    );
-  }
-  const files = publishAssetPaths({
-    platform,
-    version,
-    outputDir,
-    manifestPath,
-  });
-  console.log(
-    `[publish-release] verified local artifacts; uploading ${files.map((f) => path.basename(f)).join(", ")}`,
-  );
-  console.log(
-    `[publish-release] plan: gh release ${alreadyExists ? "upload" : "create"} v${version} --repo ${repository}`,
-  );
-
-  // Release notes are built only on the Windows create path: the body lists
-  // every non-merge commit since the previous published release's source
-  // commit — the same baseline release-plan.mjs plans against, which on the
-  // publish job is still the latest published stable release.
-  let releaseNotes = null;
-  const trial = isNightlyVersion(version);
-  if (platform === MANIFEST_CREATOR_PLATFORM && !alreadyExists) {
-    if (dryRun) {
-      // Dry-run has no GH_TOKEN: never call `gh` for the baseline.
+      version,
+      commit,
+      localManifest,
+      outputDir,
+      dryRun,
+    });
+    if (dryRun) return;
+  } else {
+    const alreadyExists = dryRun ? false : releaseExists(repository, version);
+    if (platform !== MANIFEST_CREATOR_PLATFORM && !alreadyExists && !dryRun)
+      die(
+        `${platform} publish requires cortex release v${version} to exist first (created by the Windows publish job)`,
+      );
+    let manifestPath;
+    if (alreadyExists) {
+      const merged = mergeReleaseManifest(
+        fetchReleaseManifest(repository, version),
+        localManifest,
+        platform,
+      );
+      const mergeDir = path.join(outputDir, "publish-manifest");
+      mkdirSync(mergeDir, { recursive: true });
+      manifestPath = path.join(mergeDir, RELEASE_MANIFEST_FILE);
+      writeFileSync(manifestPath, manifestBytes(merged));
       console.log(
-        `[publish-release] dry run: would generate release notes for v${version} from previous published baseline`,
+        `[publish-release] merged ${RELEASE_MANIFEST_FILE} platforms: ${Object.keys(merged.platforms).sort().join(", ")}`,
+      );
+    } else if (dryRun && platform !== MANIFEST_CREATOR_PLATFORM) {
+      console.log(
+        `[publish-release] dry run: would merge platforms.${platform} into the v${version} ${RELEASE_MANIFEST_FILE}`,
+      );
+    }
+    const files = publishAssetPaths({ platform, version, outputDir, manifestPath });
+    console.log(
+      `[publish-release] verified local artifacts; uploading ${files.map((f) => path.basename(f)).join(", ")}`,
+    );
+    console.log(
+      `[publish-release] plan: gh release ${alreadyExists ? "upload" : "create"} v${version} --repo ${repository}`,
+    );
+
+    let releaseNotes = null;
+    if (platform === MANIFEST_CREATOR_PLATFORM && !alreadyExists) {
+      if (dryRun) {
+        console.log(
+          `[publish-release] dry run: would generate release notes for v${version} from previous published baseline`,
+        );
+      } else {
+        const baseline = previousReleaseBaseline({ repo: repository });
+        releaseNotes = buildReleaseNotes({
+          version,
+          fromCommit: baseline.commit,
+          toCommit: commit,
+          repository,
+        });
+      }
+    }
+
+    if (dryRun) return;
+
+    if (platform === "mac" || platform === "linux" || alreadyExists) {
+      ghRelease(
+        ["release", "upload", `v${version}`, ...files, "--repo", repository, "--clobber"],
+        false,
       );
     } else {
-      const baseline = previousReleaseBaseline({ repo: repository });
-      releaseNotes = buildReleaseNotes({
-        version,
-        fromCommit: baseline.commit,
-        toCommit: commit,
-        repository,
-      });
+      duplicateRelease(repository, version);
+      ghRelease(
+        [
+          "release",
+          "create",
+          `v${version}`,
+          ...files,
+          "--repo",
+          repository,
+          "--title",
+          `Mundus ${version}`,
+          "--notes",
+          releaseNotes,
+          "--latest",
+        ],
+        false,
+      );
     }
+
+    refreshFeedPointer({ repository, version, platform, localManifest, outputDir, dryRun });
   }
-
-  if (dryRun) return;
-
-  if (platform === "mac" || platform === "linux") {
-    // Mac and the Linux server never create the GitHub release or tag — that
-    // is Windows' job — so they cannot race on refs/tags/vX. The nightly
-    // jobs wait for the release (and its manifest.json) to exist, then
-    // attach their artifact and the merged manifest.
-    ghRelease(
-      ["release", "upload", `v${version}`, ...files, "--repo", repository, "--clobber"],
-      false,
-    );
-  } else if (alreadyExists) {
-    // Retry after a partial publish (or a future mac-first create): attach
-    // Windows assets without recreating the release.
-    ghRelease(
-      ["release", "upload", `v${version}`, ...files, "--repo", repository, "--clobber"],
-      false,
-    );
-  } else {
-    duplicateRelease(repository, version);
-    // A nightly is a trial build: it is never the release a person downloads
-    // on purpose, so it is a prerelease and never takes the latest badge. The
-    // stable release — a manual run — is the one that does.
-    const channelFlags = isNightlyVersion(version)
-      ? ["--prerelease", "--latest=false"]
-      : ["--latest"];
-    ghRelease(
-      [
-        "release",
-        "create",
-        `v${version}`,
-        ...files,
-        "--repo",
-        repository,
-        "--title",
-        `Mundus ${version}`,
-        "--notes",
-        // A nightly says what it is on the release page itself.
-        trial
-          ? `Nightly build from \`${commit.slice(0, 12)}\`.\n\n` +
-            "This is not a stable release. Stable releases are published separately " +
-            `through a manual workflow run.\n\n${releaseNotes}`
-          : releaseNotes,
-        ...channelFlags,
-      ],
-      false,
-    );
-  }
-
-  refreshFeedPointer({ repository, version, outputDir, dryRun });
 
   const verify = spawnSync(
     process.execPath,

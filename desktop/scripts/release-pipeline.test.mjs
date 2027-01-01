@@ -87,7 +87,7 @@ test("publish targets: the removed --also-bridge-repo flag dies", async () => {
 test("the duplicate-release probe runs before the create", async () => {
   const publish = await readFile(path.join(scripts, "publish-release.mjs"), "utf8");
   const probes = publish.indexOf("duplicateRelease(repository, version)");
-  const create = publish.indexOf('"release",\n        "create"');
+  const create = publish.indexOf('"release",\n          "create",\n          `v${version}`');
   assert.ok(probes >= 0 && create > probes);
 });
 
@@ -347,7 +347,7 @@ test("publish jobs never write the release at the same time", async () => {
   const linux = (results, cancelled = false) =>
     runs(
       {
-        plan: { outputs: { release: "true" } },
+        plan: { outputs: { release: "true", build_linux: "true", channel: "stable" } },
         release: { result: "success" },
         "release-linux-server": { result: "success" },
         "publish-mac": { result: "success" },
@@ -358,6 +358,14 @@ test("publish jobs never write the release at the same time", async () => {
   for (const result of ["success", "failure", "skipped"])
     assert.equal(linux({ "publish-mac": { result } }), true, `publish-mac ${result}`);
   assert.equal(linux({ release: { result: "failure" } }), false);
+  assert.equal(linux({ release: { result: "skipped" } }), false);
+  assert.equal(
+    linux({
+      plan: { outputs: { release: "true", build_linux: "true", channel: "nightly" } },
+      release: { result: "skipped" },
+    }),
+    true,
+  );
   assert.equal(linux({ "release-linux-server": { result: "failure" } }), false);
   assert.equal(linux({}, true), false);
 });

@@ -68,6 +68,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseReleaseManifest, RELEASE_MANIFEST_FILE } from "./release-manifest.mjs";
 import {
+  fetchNightlyState,
+  nextNightlyNumber,
+  NIGHTLY_PLATFORMS,
+  selectNightlyPlatforms,
+} from "./nightly-plan.mjs";
+import {
   isNewerBuildVersion,
   latestPublishedRelease,
   parseStableVersion,
@@ -304,7 +310,12 @@ function remoteNightlyTags(run, base) {
  * the caller publishes nothing and says so, instead of cutting a nightly for a
  * commit that is already out.
  */
-export function planNightly({ run = defaultRun, currentVersion, repo = RELEASE_REPO } = {}) {
+export function planNightly({
+  run = defaultRun,
+  currentVersion,
+  repo = RELEASE_REPO,
+  platforms = "auto",
+} = {}) {
   const baseline = latestPublishedRelease(listReleases(run, repo));
   if (!baseline)
     throw new Error(
@@ -315,22 +326,39 @@ export function planNightly({ run = defaultRun, currentVersion, repo = RELEASE_R
   const current = currentVersion ?? readReleaseVersion();
   const previousCommit = baselineCommit(run, repo, baseline);
   must(run("git", ["merge-base", "--is-ancestor", previousCommit, "HEAD"]), "git merge-base");
-  const diff = run("git", ["diff", "--quiet", previousCommit, "HEAD", "--"]);
-  if (diff.status !== 0 && diff.status !== 1)
-    throw new Error(`git diff failed (${diff.status}): ${diff.stderr.trim()}`);
-  const changed = diff.status === 1;
+  const state = fetchNightlyState(run, repo);
+  const changedFilesSince = (baseCommit, toCommit) => {
+    if (baseCommit !== previousCommit) {
+      const check = run("git", ["merge-base", "--is-ancestor", baseCommit, toCommit]);
+      if (check.status !== 0) {
+        return changedFilesSince(previousCommit, toCommit);
+      }
+    }
+    const out = must(run("git", ["diff", "--name-only", baseCommit, toCommit, "--"]), "git diff");
+    return out
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+  };
+  const selected = selectNightlyPlatforms({
+    requested: platforms,
+    state,
+    fallbackCommit: previousCommit,
+    head,
+    changedFilesSince,
+  });
+  const changed = selected.length > 0;
   // `true` for "changed": the base is the pin when it is already ahead of
   // the latest published stable, otherwise that stable plus one patch.
   const base = nextReleaseVersion(current, baseline.version, true);
-  const version = changed ? nextNightlyVersion(base, remoteNightlyTags(run, base)) : "";
+  const version = changed ? nextNightlyNumber(base, state, remoteNightlyTags(run, base)) : "";
   return {
     release: changed,
     version,
+    platforms: selected,
     sha: head,
     previousTag: baseline.tag,
     previousCommit,
-    // A nightly rebuilds HEAD; there is no tag to retry, because the tag is
-    // created from this run's version.
     retry: false,
   };
 }
@@ -371,11 +399,18 @@ function channelFromArgs(rest) {
   return channel;
 }
 
+function platformsFromArgs(rest) {
+  const index = rest.indexOf("--platforms");
+  return index === -1 ? "auto" : rest[index + 1];
+}
+
 function cli() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "plan") {
     const channel = channelFromArgs(rest);
-    const plan = channel === "nightly" ? planNightly() : planRelease();
+    const platforms = platformsFromArgs(rest);
+    const plan = channel === "nightly" ? planNightly({ platforms }) : planRelease();
+    const selected = channel === "nightly" ? plan.platforms : NIGHTLY_PLATFORMS;
     const outputs = {
       channel,
       prerelease: String(channel === "nightly"),
@@ -384,6 +419,10 @@ function cli() {
       // The version the build must carry: a nightly names itself in the plan,
       // a stable release is the one the pin is committed to.
       build_version: channel === "nightly" ? plan.version : plan.buildVersion,
+      platforms: selected.join(","),
+      build_win: String(selected.includes("win")),
+      build_mac: String(selected.includes("mac")),
+      build_linux: String(selected.includes("linux")),
       sha: plan.sha,
       previous_tag: plan.previousTag,
       previous_commit: plan.previousCommit,
@@ -403,7 +442,7 @@ function cli() {
     }
     console.log(
       channel === "nightly"
-        ? `Nightly v${plan.version} (baseline ${plan.previousTag} at ${plan.sha})`
+        ? `Nightly ${plan.version} [${selected.join(", ")}] (baseline ${plan.previousTag} at ${plan.sha})`
         : `Release v${plan.version} (baseline ${plan.previousTag || "none"}, bump: ${plan.bumped}${plan.retry ? `, retrying tagged commit ${plan.sha}` : ""})`,
     );
     return;

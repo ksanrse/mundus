@@ -37,6 +37,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { releaseTagForVersion } from "./nightly-plan.mjs";
+import { isNightlyVersion } from "./release-version.mjs";
 import { bytes, fail, semver } from "./release-utils.mjs";
 
 export const RELEASE_MANIFEST_FILE = "manifest.json";
@@ -57,7 +59,7 @@ const isObject = (value) =>
 const isString = (value) => Object.prototype.toString.call(value) === "[object String]";
 
 export function assetDownloadUrl(repository, version, file) {
-  return `https://github.com/${repository}/releases/download/v${version}/${file}`;
+  return `https://github.com/${repository}/releases/download/${releaseTagForVersion(version)}/${file}`;
 }
 
 export function sha512Base64(data) {
@@ -109,7 +111,9 @@ function validatePlatformEntry(manifest, platform, entry) {
   if (!isString(entry.file) || !SAFE_FILE.test(entry.file) || entry.file.startsWith("."))
     fail(`${where}.file is not a safe asset name`);
   if (entry.url !== assetDownloadUrl(manifest.source.repository, manifest.version, entry.file))
-    fail(`${where}.url does not point at the v${manifest.version} release asset`);
+    fail(
+      `${where}.url does not point at the ${releaseTagForVersion(manifest.version)} release asset`,
+    );
   if (!Number.isSafeInteger(entry.size) || entry.size <= 0)
     fail(`${where}.size must be a positive integer`);
   if (!isString(entry.sha512) || !SHA512_BASE64.test(entry.sha512))
@@ -168,20 +172,23 @@ export function manifestBytes(manifest) {
 export function mergeReleaseManifest(remote, local, platform) {
   validateReleaseManifest(local);
   const entry = local.platforms[platform] ?? fail(`local manifest has no ${platform} entry`);
+  const nightly = isNightlyVersion(local.version);
   if (remote === null || remote === undefined) {
-    if (platform !== MANIFEST_CREATOR_PLATFORM)
+    if (!nightly && platform !== MANIFEST_CREATOR_PLATFORM)
       fail(
         `release v${local.version} has no ${RELEASE_MANIFEST_FILE} yet — the ${MANIFEST_CREATOR_PLATFORM} publish creates it first`,
       );
     return structuredClone(local);
   }
   validateReleaseManifest(remote);
-  if (remote.version !== local.version)
+  if (remote.version !== local.version) {
+    if (nightly) return structuredClone(local);
     fail(`release manifest version ${remote.version} does not match ${local.version}`);
+  }
   if (platform === MANIFEST_CREATOR_PLATFORM) {
     if (remote.source.commit !== local.source.commit)
       fail(
-        `release v${local.version} manifest was built from ${remote.source.commit}, not ${local.source.commit}`,
+        `release ${releaseTagForVersion(local.version)} manifest was built from ${remote.source.commit}, not ${local.source.commit}`,
       );
     return validateReleaseManifest({
       ...structuredClone(local),

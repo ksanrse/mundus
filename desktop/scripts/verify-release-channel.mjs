@@ -54,6 +54,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseReleaseManifest } from "./release-manifest.mjs";
+import { platformManifestFile, releaseTagForVersion } from "./nightly-plan.mjs";
 import {
   isNightlyVersion,
   readReleaseVersion,
@@ -222,18 +223,19 @@ async function main() {
     die(error instanceof Error ? error.message : String(error));
   }
 
-  const tag = `v${version}`;
+  const nightly = isNightlyVersion(version);
+  const tag = releaseTagForVersion(version);
+  const primaryManifestFile = nightly ? platformManifestFile(platform) : manifestFile;
   log(`Platform:     ${platform}`);
-  log(`Verifying release ${tag} on ${ownerRepo}`);
-  log(`Manifest:     ${manifestFile}`);
+  log(`Verifying release ${tag} (${version}) on ${ownerRepo}`);
+  log(`Manifest:     ${primaryManifestFile}`);
   log("");
 
-  // ── 3. Download manifest.json (with retry for post-publish propagation lag)
-  // KOS-350: manifest.json is the source of truth. The other platform's
-  // publish may be re-uploading a merged manifest (--clobber) right now, so
-  // the retry also covers that short window.
+  // ── 3. Download manifest (with retry for post-publish propagation lag)
+  // KOS-350: manifest.json is the source of truth. Nightly builds verify the
+  // per-platform manifest on the static rolling `nightly` release.
   const assetBaseUrl = `https://github.com/${ownerRepo}/releases/download/${tag}`;
-  const manifestUrl = `${assetBaseUrl}/${manifestFile}`;
+  const manifestUrl = `${assetBaseUrl}/${primaryManifestFile}`;
   log(`Fetching ${manifestUrl} (retries until the ${platform} entry appears)...`);
   let manifest;
   try {
@@ -247,8 +249,8 @@ async function main() {
     ).manifest;
   } catch (err) {
     die(
-      `Failed to read ${manifestFile} for ${tag}: ${err.message}\n\n` +
-        `Fix: ensure the release ${tag} exists on ${ownerRepo} and ${manifestFile} was published.`,
+      `Failed to read ${primaryManifestFile} for ${tag}: ${err.message}\n\n` +
+        `Fix: ensure the release ${tag} exists on ${ownerRepo} and ${primaryManifestFile} was published.`,
     );
   }
 
