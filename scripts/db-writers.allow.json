@@ -264,7 +264,7 @@
     {
       "path": "core/crates/store/src/sync_versions/local_revision.rs",
       "category": "SQLite mutation API",
-      "count": 3
+      "count": 5
     },
     {
       "path": "core/crates/store/src/task_merge/append.rs",
