@@ -60,7 +60,10 @@ pub(crate) fn build_client() -> Result<reqwest::Client, UpdaterError> {
 /// is capped. The download path does not use this.
 const FEED_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, UpdaterError> {
+async fn fetch_optional_text(
+    client: &reqwest::Client,
+    url: &str,
+) -> Result<Option<String>, UpdaterError> {
     let response = client
         .get(url)
         .timeout(FEED_TIMEOUT)
@@ -68,6 +71,9 @@ async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, Updat
         .send()
         .await
         .map_err(|error| UpdaterError::Network(error.to_string()))?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
     if !response.status().is_success() {
         return Err(UpdaterError::Network(format!(
             "GET {url}: HTTP {}",
@@ -77,7 +83,17 @@ async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, Updat
     response
         .text()
         .await
+        .map(Some)
         .map_err(|error| UpdaterError::Network(error.to_string()))
+}
+
+async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, UpdaterError> {
+    fetch_optional_text(client, url).await?.ok_or_else(|| {
+        UpdaterError::Network(format!(
+            "GET {url}: HTTP {}",
+            reqwest::StatusCode::NOT_FOUND
+        ))
+    })
 }
 
 /// The feed a channel reads: the rolling pointer for nightly, the newest
@@ -135,15 +151,20 @@ struct AssetRow {
     name: String,
 }
 
-/// Newest release for `platform`. A manifest without an entry for it means
-/// no installable update yet (`file: None`); the next check sees it once the
-/// platform's build is merged in and the CDN refreshes.
+/// Newest release for `platform`. Prefers `manifest-<platform>.json` when
+/// published (the smart static nightly feed writes one per platform so an
+/// unrelated platform bump never disturbs other platforms), falling back to
+/// `manifest.json` on 404.
 pub(crate) async fn fetch_release(
     client: &reqwest::Client,
     feed_base: &str,
     platform: &str,
 ) -> Result<FeedRelease, UpdaterError> {
-    let text = fetch_text(client, &format!("{feed_base}/{MANIFEST_FILE}")).await?;
+    let platform_url = format!("{feed_base}/manifest-{platform}.json");
+    let text = match fetch_optional_text(client, &platform_url).await? {
+        Some(text) => text,
+        None => fetch_text(client, &format!("{feed_base}/{MANIFEST_FILE}")).await?,
+    };
     parse_release_manifest(&text, platform)
 }
 

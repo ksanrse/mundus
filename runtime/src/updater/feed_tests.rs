@@ -46,6 +46,27 @@ async fn mac_reads_its_own_manifest_entry() {
 }
 
 #[tokio::test]
+async fn prefers_platform_manifest_when_present() {
+    let server = MockServer::start_async().await;
+    let url = format!("{RELEASE_DOWNLOAD_ROOT}/nightly/Mundus-Setup-0.6.1-nightly.4.exe");
+    let win_manifest = format!(
+        r#"{{"schema":"mundus-release-manifest","schema_version":1,"version":"0.6.1-nightly.4",
+          "platforms":{{"win":{{"file":"Mundus-Setup-0.6.1-nightly.4.exe","url":"{url}",
+          "size":12,"sha512":"WINONLY=="}}}}}}"#
+    );
+    let platform_mock = mock(&server, "/manifest-win.json", 200, &win_manifest).await;
+    mock(&server, "/manifest.json", 200, MANIFEST).await;
+    let release = fetch_release(&build_client().unwrap(), &server.base_url(), "win")
+        .await
+        .unwrap();
+    assert_eq!(release.version, "0.6.1-nightly.4");
+    let file = release.file.unwrap();
+    assert_eq!(file.sha512, "WINONLY==");
+    assert_eq!(installer_url(NIGHTLY_FEED_BASE, &file, "win").unwrap(), url);
+    platform_mock.assert_async().await;
+}
+
+#[tokio::test]
 async fn surfaces_non_success_status_as_network_error() {
     let server = MockServer::start_async().await;
     mock(&server, "/manifest.json", 404, "").await;
