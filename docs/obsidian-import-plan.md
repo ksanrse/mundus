@@ -6,7 +6,7 @@
 
 - Заметка → `core.note`, `kind: note`. Дневник → `core.note`, `kind: journal`.
 - Дата записи дневника = `createdAt` (так Atlas сортирует ленту).
-  Порядок: формат из `.obsidian/daily-notes.json` / Periodic Notes → типовые форматы
+  Порядок: формат из настроек Daily Notes (`daily-notes.json`) / Periodic Notes → типовые форматы
   в имени → `date:`/`created:` во frontmatter → birthtime файла → mtime.
   Если время неизвестно — 12:00 локального времени.
 - `[[ссылка]]` → `related` + `link` в тексте; `#тег`, `tags:` → `core.tag` + `tag`.
