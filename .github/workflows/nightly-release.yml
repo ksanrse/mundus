@@ -82,6 +82,9 @@ jobs:
       # normally, the already-tagged commit on a retry — never a main HEAD
       # that may have moved since the trigger.
       ref: ${{ needs.plan.outputs.sha }}
+      # On nightly, HEAD == plan.sha (no version-bump commit), so smoke builds
+      # the publishable installer + receipt once and `release` reuses it.
+      emit_release: ${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.channel == 'nightly' }}
 
   release:
     needs: [plan, smoke]
@@ -134,6 +137,7 @@ jobs:
           rustup default "$RUST_VERSION"
 
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2
+        if: needs.plan.outputs.release == 'true' && needs.plan.outputs.channel != 'nightly'
         with:
           tool: cargo-nextest
 
@@ -141,8 +145,10 @@ jobs:
       # restores the cache the smoke just wrote on the same commit — the
       # release-profile dep tree is warm and `Build installer` only
       # rebuilds the env-stamped leaf crates. Cargo fingerprints still
-      # validate every restored artifact.
+      # validate every restored artifact. Nightly skips this because it
+      # publishes the smoke-verified `win-release` artifact directly.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        if: needs.plan.outputs.release == 'true' && needs.plan.outputs.channel != 'nightly'
         with:
           shared-key: win-installer
           cache-on-failure: true
@@ -293,17 +299,26 @@ jobs:
           just test-static
           node --test desktop/scripts/runtime-staging.test.mjs
 
+      # Nightly publishes the exact installer + manifest + receipt that `smoke`
+      # just built and verified on `plan.sha`, avoiding a second ~25m build.
+      - name: Download smoke-verified release bundle (nightly)
+        if: needs.plan.outputs.release == 'true' && needs.plan.outputs.channel == 'nightly'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: win-release
+          path: desktop/release
+
       - name: Install NSH CLI
-        if: needs.plan.outputs.release == 'true'
+        if: needs.plan.outputs.release == 'true' && needs.plan.outputs.channel != 'nightly'
         uses: ./.github/actions/install-nsh
 
       # The release recipe: `just build`, without the local preflight.
       # Engine from this tree + Manager + NSIS installer + receipt.
       # MUNDUS_BUILD_VERSION is how every script learns the version this run
       # publishes: on the stable path it equals the pin just committed, and a
-      # nightly has no pin commit at all.
+      # nightly reuses the smoke-verified bundle downloaded above.
       - name: Build installer
-        if: needs.plan.outputs.release == 'true'
+        if: needs.plan.outputs.release == 'true' && needs.plan.outputs.channel != 'nightly'
         env:
           MUNDUS_BUILD_VERSION: ${{ needs.plan.outputs.version }}
           MUNDUS_OFFICIAL_BUILD: "1"
@@ -311,7 +326,7 @@ jobs:
 
       # An unofficial binary would open an empty database for every user.
       - name: Verify the binaries are official
-        if: needs.plan.outputs.release == 'true'
+        if: needs.plan.outputs.release == 'true' && needs.plan.outputs.channel != 'nightly'
         shell: bash
         run: >-
           node desktop/scripts/verify-build-info.mjs official
@@ -394,12 +409,12 @@ jobs:
   release-mac:
     needs: [plan]
     if: needs.plan.outputs.release == 'true'
-    runs-on: macos-latest
-    # Shares CI's `macos-hosted` group: the hosted macOS arm64 pool starves when
-    # one account asks for several runners at once, and a nightly must not cost
-    # the check its runner (or the other way round). Queued, never cancelled.
+    # First attempt runs on the owner's Mac when OWN_MAC=on (job-gate.sh on the
+    # machine enforces main-only); retries and asleep-Mac fallbacks use macos-15
+    # instead of macos-latest (macos-26-arm64 starves more often).
+    runs-on: ${{ github.run_attempt == 1 && vars.OWN_MAC == 'on' && github.ref == 'refs/heads/main' && 'own-mac' || 'macos-15' }}
     concurrency:
-      group: macos-hosted
+      group: release-mac-${{ github.run_id }}
       cancel-in-progress: false
     timeout-minutes: 60
     steps:
@@ -753,3 +768,25 @@ jobs:
           path: desktop/release/mundus-server-*
           if-no-files-found: error
           retention-days: 1
+
+  # Cancels the run if `release-mac` stays queued on the own Mac (e.g. Mac is
+  # asleep during the midnight schedule) once nothing else is running, so
+  # requeue-stranded-jobs.yml retries it on macos-15.
+  own-runner-guard:
+    name: Own runner guard
+    needs: [plan]
+    if: needs.plan.outputs.release == 'true' && github.run_attempt == 1 && vars.OWN_MAC == 'on' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Fall back to GitHub if the own Mac never wakes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          JOB: release-mac
+        run: bash scripts/own-runner/guard.sh

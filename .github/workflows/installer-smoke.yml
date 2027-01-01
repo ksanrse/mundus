@@ -49,6 +49,13 @@ on:
         type: string
         required: false
         default: ""
+      # Emit manifest.json + release-receipt.v2.json and upload desktop/release/
+      # as `win-release` so a nightly release publishes the exact installer that
+      # smoke just built and verified instead of compiling a second time.
+      emit_release:
+        type: boolean
+        required: false
+        default: false
   workflow_dispatch:
   pull_request:
     paths:
@@ -141,20 +148,46 @@ jobs:
       - name: Install NSH CLI
         uses: ./.github/actions/install-nsh
 
-      # Same recipe as the release's "Build installer" step, minus the
-      # receipt/preflight (--local): identical NSIS compile and staging.
-      # MUNDUS_BUILD_VERSION stamps the resolved smoke version into every
-      # binary, versions\<V> and the installer — the pin file stays untouched.
+      # Same recipe as the release's "Build installer" step. When called from a
+      # nightly release (`emit_release: true`), runs `just build` so the BOM,
+      # manifest.json, and release-receipt.v2.json are emitted once and handed
+      # directly to the `release` job without recompiling on a second runner.
+      # PRs and manual dispatches keep `--local` (`just build-local`).
       - name: Build installer
         env:
           MUNDUS_OFFICIAL_BUILD: "1"
           MUNDUS_BUILD_VERSION: ${{ steps.version.outputs.version }}
-        run: just build-local
+          EMIT_RELEASE: ${{ inputs.emit_release }}
+        shell: bash
+        run: |
+          if [ "$EMIT_RELEASE" = "true" ]; then
+            just build
+          else
+            just build-local
+          fi
+
+      # An unofficial binary would open an empty database for every user.
+      - name: Verify the binaries are official
+        if: inputs.emit_release
+        shell: bash
+        run: >-
+          node desktop/scripts/verify-build-info.mjs official
+          desktop/.tmp/installer-stage/resources/engine/mundus-engine.exe
+          desktop/.tmp/installer-stage/resources/components/manager/Mundus.exe
+          desktop/.tmp/installer-stage/resources/cli/mundus-server.exe
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mundus-setup
           path: desktop/release/Mundus-Setup-*.exe
+          retention-days: 1
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.emit_release
+        with:
+          name: win-release
+          path: desktop/release/
+          if-no-files-found: error
           retention-days: 1
 
   fresh:
