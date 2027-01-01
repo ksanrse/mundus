@@ -446,6 +446,12 @@ jobs:
       - name: Install Rust toolchain
         shell: bash
         run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl -fsSL https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init -o /tmp/rustup-init.$$
+            chmod +x /tmp/rustup-init.$$
+            /tmp/rustup-init.$$ -y --no-modify-path --profile minimal --default-toolchain "$RUST_VERSION"
+            rm -f /tmp/rustup-init.$$
+          fi
           rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
           rustup default "$RUST_VERSION"
 
@@ -458,7 +464,10 @@ jobs:
       # The build can legitimately end on failure/cancel; without
       # cache-on-failure the built target dirs are discarded and the next
       # nightly rebuilds ~15 min from cold.
+      # The own Mac keeps its build cache on disk; running rust-cache there
+      # cleans ~/.cargo/bin on post-job cleanup and deletes rustup.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        if: runner.environment == 'github-hosted'
         with:
           cache-on-failure: true
           workspaces: |

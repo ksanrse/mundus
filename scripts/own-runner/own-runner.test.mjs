@@ -5,6 +5,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -271,4 +273,30 @@ test("the installer's dry run changes nothing and uninstall mirrors it", unix, (
     () => run(["install", "o/r"], scratch(t)),
     /missing on this Mac:.*jq.*python3.*metal/,
   );
+});
+
+// Swatinem/rust-cache cleans ~/.cargo/bin in its post-job cleanup when
+// cache-bin is enabled (default), deleting rustup/cargo/rustc on ownrunner.
+// Every job that can route to own-mac must restrict rust-cache to github-hosted.
+test("workflows that target own-mac never run Swatinem/rust-cache on the own Mac", () => {
+  const workflowsDir = join(here, "..", "..", ".github", "workflows");
+  const files = readdirSync(workflowsDir).filter((name) => name.endsWith(".yml"));
+  let checked = 0;
+  for (const file of files) {
+    const body = readFileSync(join(workflowsDir, file), "utf8").split(/^jobs:$/m)[1];
+    if (!body) continue;
+    for (const job of body.split(/^  (?=[a-z0-9-]+:$)/m)) {
+      if (!/runs-on:[\s\S]*?(?:own-mac|outputs\.mac)/.test(job)) continue;
+      if (!job.includes("Swatinem/rust-cache")) continue;
+      checked += 1;
+      const name = job.slice(0, job.indexOf(":"));
+      const rustCacheStep = job.split("Swatinem/rust-cache")[1].split(/\n {6}- /)[0];
+      assert.match(
+        rustCacheStep,
+        /if:.*runner\.environment == 'github-hosted'/,
+        `${file} job ${name} must guard Swatinem/rust-cache with runner.environment == 'github-hosted'`,
+      );
+    }
+  }
+  assert.ok(checked >= 2, `expected at least 2 own-mac jobs checked, got ${checked}`);
 });

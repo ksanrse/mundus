@@ -392,3 +392,26 @@ test("every job that runs a just recipe installs just", async () => {
   }
   assert.ok(checked > 0, "expected at least one job to run a just recipe");
 });
+
+// Smoke builds a detached SHA; `just build` runs release-preflight, which
+// refuses any ref other than branch `main`. Nightly reuses that smoke-built
+// `win-release` bundle instead of compiling the Windows installer twice.
+test("installer-smoke emit_release checks out main and nightly reuses win-release", async () => {
+  const workflowsDir = path.join(scripts, "..", "..", ".github", "workflows");
+  const smoke = await readFile(path.join(workflowsDir, "installer-smoke.yml"), "utf8");
+  assert.match(smoke, /emit_release:/);
+  assert.match(smoke, /git checkout -B main[\s\S]*?just build/);
+  assert.match(smoke, /verify-build-info\.mjs official/);
+  assert.match(smoke, /name: win-release[\s\S]*?path: desktop\/release\//);
+
+  const nightly = await readFile(path.join(workflowsDir, "nightly-release.yml"), "utf8");
+  const smokeCall = nightly.split("\n  smoke:\n")[1].split("\n  release:\n")[0];
+  assert.match(smokeCall, /emit_release:.*channel == 'nightly'/);
+  const winRelease = nightly.split("\n  release:\n")[1].split("\n  release-mac:\n")[0];
+  assert.match(winRelease, /name: win-release/);
+  assert.match(winRelease, /Build installer[\s\S]*?channel != 'nightly'/);
+
+  const macRelease = nightly.split("\n  release-mac:\n")[1].split("\n  publish-mac:\n")[0];
+  assert.match(macRelease, /runs-on:.*own-mac.*macos-15/);
+  assert.match(nightly, /own-runner-guard:[\s\S]*?JOB: release-mac/);
+});
