@@ -402,13 +402,16 @@ test("installer-smoke emit_release checks out main and nightly reuses win-releas
   assert.match(smoke, /emit_release:/);
   assert.match(smoke, /git checkout -B main[\s\S]*?just build/);
   assert.match(smoke, /verify-build-info\.mjs official/);
-  assert.match(smoke, /name: win-release[\s\S]*?path: desktop\/release\//);
+  assert.match(
+    smoke,
+    /name: win-release[\s\S]*?desktop\/release\/[\s\S]*?desktop\/\.tmp\/engine\.next\/engine-manifest\.json[\s\S]*?include-hidden-files: true/,
+  );
 
   const nightly = await readFile(path.join(workflowsDir, "nightly-release.yml"), "utf8");
   const smokeCall = nightly.split("\n  smoke:\n")[1].split("\n  release:\n")[0];
   assert.match(smokeCall, /emit_release:.*channel == 'nightly'/);
   const winRelease = nightly.split("\n  release:\n")[1].split("\n  release-mac:\n")[0];
-  assert.match(winRelease, /name: win-release/);
+  assert.match(winRelease, /name: win-release\s+path: desktop\n/);
   assert.match(winRelease, /Build installer[\s\S]*?channel != 'nightly'/);
 
   const macRelease = nightly.split("\n  release-mac:\n")[1].split("\n  publish-mac:\n")[0];

@@ -306,7 +306,7 @@ jobs:
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: win-release
-          path: desktop/release
+          path: desktop
 
       - name: Install NSH CLI
         if: needs.plan.outputs.release == 'true' && needs.plan.outputs.channel != 'nightly'

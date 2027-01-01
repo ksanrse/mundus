@@ -188,7 +188,10 @@ jobs:
         if: inputs.emit_release
         with:
           name: win-release
-          path: desktop/release/
+          path: |
+            desktop/release/
+            desktop/.tmp/engine.next/engine-manifest.json
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
 
