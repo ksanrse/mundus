@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::files::{keep_files, remove_list};
+use super::publish::publish_no_clobber;
 use super::{backups_dir, open_no_follow, schema_fingerprint, sync_file};
 use crate::content_files::{hold_for_backup, ContentFiles};
 
@@ -120,12 +121,13 @@ pub(super) fn publish_snapshot(
             .and_then(|()| file.sync_all())
             .map_err(|error| format!("backup manifest write failed: {error}"))?;
 
-        // hard_link is an atomic no-clobber publication on supported local filesystems.
+        // Publish without clobbering: hard_link where allowed, atomic rename
+        // fallback on Android SELinux (where link(2) returns EACCES).
         // The manifest goes first: a crash at either boundary leaves an ignored orphan.
-        fs::hard_link(&staged_manifest, &manifest)
+        publish_no_clobber(&staged_manifest, &manifest)
             .map_err(|error| format!("backup manifest publish failed: {error}"))?;
         manifest_published = true;
-        fs::hard_link(&staged_db, dest)
+        publish_no_clobber(&staged_db, dest)
             .map_err(|error| format!("backup database publish failed: {error}"))?;
         sync_directory(parent).map_err(|error| format!("backup directory sync failed: {error}"))?;
         Ok(missing)

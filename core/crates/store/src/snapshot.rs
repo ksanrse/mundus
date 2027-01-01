@@ -33,6 +33,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 mod files;
 mod manifest;
+mod publish;
 mod recovery;
 mod restore;
 mod restore_journal;

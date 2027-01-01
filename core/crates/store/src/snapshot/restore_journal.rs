@@ -6,6 +6,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::publish::{copy_no_clobber, publish_no_clobber};
 use super::{backups_dir, open_no_follow, sync_file};
 
 const INTENT_SUFFIX: &str = ".restore-intent.json";
@@ -82,7 +83,7 @@ impl RestoreJournal {
             file.write_all(&bytes)
                 .and_then(|()| file.sync_all())
                 .map_err(|error| format!("restore recovery intent sync failed: {error}"))?;
-            fs::hard_link(&staged_intent, &intent_path)
+            publish_no_clobber(&staged_intent, &intent_path)
                 .map_err(|error| format!("restore recovery intent publish failed: {error}"))?;
             sync_directory(&directory)
                 .map_err(|error| format!("restore recovery directory sync failed: {error}"))?;
@@ -110,7 +111,7 @@ impl RestoreJournal {
     pub(super) fn preserve_visible_backup(&self, db_path: &str) -> Result<String, String> {
         let name = format!("ark.db.pre-restore-failed-{}.db", self.operation_id);
         let visible = backups_dir(db_path).join(&name);
-        fs::hard_link(&self.capsule_path, &visible)
+        copy_no_clobber(&self.capsule_path, &visible)
             .map_err(|error| format!("pre-restore snapshot visibility failed: {error}"))?;
         sync_directory(&backups_dir(db_path))
             .map_err(|error| format!("pre-restore snapshot directory sync failed: {error}"))?;
