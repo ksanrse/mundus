@@ -18,7 +18,7 @@ pub fn prepare_object(
         requested_version.as_deref(),
     )
     .map_err(|_| CanonicalIngressError::invalid("unknown_type_or_version"))?;
-    let registrations = domain::r#type::definitions::canonical_type_registrations()
+    let registrations = domain::r#type::definitions::canonical_type_registrations_ref()
         .map_err(|_| CanonicalIngressError::invariant("canonical_registry"))?;
     let registration = registrations.iter().find(|registration| {
         registration.type_id == canonical_type_id && registration.version == resolved_version
@@ -128,6 +128,46 @@ pub(crate) fn apply_local_object_upsert_in(
     }
 
     Ok(outcome)
+}
+
+pub(crate) fn apply_local_object_upsert_batch_in(
+    transaction: &Transaction<'_>,
+    writes: Vec<crate::object_mutation::LocalObjectUpsert>,
+) -> Result<
+    Vec<crate::object_mutation::ObjectUpsertCommit>,
+    crate::object_mutation::ObjectUpsertError,
+> {
+    use crate::object_mutation::{
+        build_local_object_upsert_commit, validate_local_object_upsert,
+        validate_local_object_upsert_type, ObjectUpsertError,
+    };
+
+    let mut vv = crate::sync_versions::VersionVectorBatch::load(transaction)
+        .map_err(ObjectUpsertError::Storage)?;
+    let mut commits = Vec::with_capacity(writes.len());
+    for write in writes {
+        validate_local_object_upsert_type(&write).map_err(ObjectUpsertError::Conflict)?;
+        let current_snapshot = write
+            .expected_snapshot
+            .as_ref()
+            .map(|_| read_object_write_snapshot(transaction, &write.object.id))
+            .transpose()
+            .map_err(ObjectUpsertError::Storage)?;
+        validate_local_object_upsert(&write, current_snapshot.as_ref())
+            .map_err(ObjectUpsertError::Conflict)?;
+
+        let object = prepare_object(transaction, write.object)
+            .map_err(|error| ObjectUpsertError::Storage(error.to_string()))?;
+        crate::objects::upsert_object(transaction, &object).map_err(ObjectUpsertError::Storage)?;
+        let hlc = vv
+            .bump(transaction, "object", &object.id, &write.device_id, false)
+            .map_err(ObjectUpsertError::Storage)?;
+        crate::sync_tombstones::delete(transaction, &object.id)
+            .map_err(ObjectUpsertError::Storage)?;
+        commits.push(build_local_object_upsert_commit(object, hlc));
+    }
+    vv.flush(transaction).map_err(ObjectUpsertError::Storage)?;
+    Ok(commits)
 }
 
 pub fn read_object_write_snapshot(

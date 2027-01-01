@@ -2,6 +2,8 @@ use super::*;
 use crate::r#type::TypeRegistration;
 pub use crate::r#type::{CanonicalValidationCode, CanonicalValidationError};
 use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock, RwLock};
 
 // Pure validation for the frozen canonical props/content subset.
 
@@ -17,20 +19,43 @@ pub fn validate_type_schema(schema: &Value) -> Result<(), CanonicalValidationErr
     check_schema(schema, "", true)
 }
 
+type ParsedCanonical = Arc<(Value, Value)>;
+
+fn cached_canonical_schema(
+    registration: &TypeRegistration,
+) -> Result<ParsedCanonical, CanonicalValidationError> {
+    static CACHE: OnceLock<RwLock<HashMap<(String, String), ParsedCanonical>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    let key = (
+        registration.schema_json.clone(),
+        registration.content_contract_json.clone(),
+    );
+    if let Ok(guard) = cache.read() {
+        if let Some(entry) = guard.get(&key) {
+            return Ok(Arc::clone(entry));
+        }
+    }
+    let schema: Value =
+        serde_json::from_str(&registration.schema_json).map_err(|_| invariant("", "schema"))?;
+    validate_type_schema(&schema)?;
+    let contract: Value = serde_json::from_str(&registration.content_contract_json)
+        .map_err(|_| invariant("", "contentContract"))?;
+    check_content_contract(registration, &contract)?;
+    let parsed = Arc::new((schema, contract));
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(key, Arc::clone(&parsed));
+    }
+    Ok(parsed)
+}
+
 pub fn validate_canonical(
     registration: &TypeRegistration,
     props: &Value,
     content: &Value,
 ) -> Result<(), CanonicalValidationError> {
-    let schema: Value =
-        serde_json::from_str(&registration.schema_json).map_err(|_| invariant("", "schema"))?;
-    validate_type_schema(&schema)?;
-    validate_schema(&schema, props, "", false)?;
-
-    let contract: Value = serde_json::from_str(&registration.content_contract_json)
-        .map_err(|_| invariant("", "contentContract"))?;
-    check_content_contract(registration, &contract)?;
-    validate_content(&contract, content)
+    let parsed = cached_canonical_schema(registration)?;
+    validate_schema(&parsed.0, props, "", false)?;
+    validate_content(&parsed.1, content)
 }
 
 pub(crate) fn invariant(pointer: &str, keyword: &str) -> CanonicalValidationError {

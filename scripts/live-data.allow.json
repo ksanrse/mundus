@@ -157,6 +157,11 @@
       "count": 1
     },
     {
+      "path": "runtime/src/obsidian_import/config.rs",
+      "category": "user data root",
+      "count": 2
+    },
+    {
       "path": "scripts/demo.mjs",
       "category": "lock file",
       "count": 4

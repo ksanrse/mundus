@@ -114,23 +114,19 @@ test("server owns engine settings and links to devices without duplicating pairi
   await app.waitFor("Новое устройство");
 
   await app.press("Общие");
-  await app.waitFor("Телеметрия");
+  await app.waitFor("Способности");
+  await app.waitFor("Сбор активности выключен");
   expect(app.shows("Запуск при входе")).toBe(false);
   expect(app.shows("Отчёты о сбоях")).toBe(false);
   expect(app.shows("Сообщить об ошибке")).toBe(false);
 });
 
-test("sources page toggles activity and shows the illustrated external services card", async () => {
+test("sources page shows only external services and opens the connector store", async () => {
   const app = await open("./.capture/devices.probe.tsx");
   await app.setViewport(1024, 700);
   await app.press("Источники");
   await app.waitFor("Нет подключённых сервисов");
-  await app.waitFor("Сбор активности выключен");
-
-  await app.press("role:switch");
-  await app.waitFor("Время работы в приложениях");
-  await app.press("role:switch");
-  await app.waitFor("Сбор активности выключен");
+  expect(app.shows("На этом компьютере")).toBe(false);
 
   await app.press("label:Перейти в магазин коннекторов");
   // In a multi-window host the Connector Store opens in its own OS window

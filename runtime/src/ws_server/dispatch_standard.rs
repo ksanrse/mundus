@@ -130,6 +130,19 @@ pub(super) async fn dispatch_standard(
             Ok(answer) => LocalResponse::ok(answer),
             Err(error) => LocalResponse::err(error),
         }
+    } else if crate::obsidian_import::is_obsidian_import_operation(&operation) {
+        match crate::obsidian_import::handle_operation(
+            &operation,
+            params,
+            mundus_core_host.clone(),
+            manager_state.data_dir(),
+            manager_state.obsidian_import(),
+        )
+        .await
+        {
+            Ok(answer) => LocalResponse::ok(answer),
+            Err(error) => LocalResponse::err(error),
+        }
     } else if let Some(rest) = operation.strip_prefix("manager.") {
         let result = match rest {
             "data.summary" => manager_state

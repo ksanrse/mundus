@@ -15,6 +15,7 @@ mod identity;
 mod live_data_tests;
 mod log;
 mod node;
+mod obsidian_import;
 #[cfg(test)]
 mod op_names;
 mod report;

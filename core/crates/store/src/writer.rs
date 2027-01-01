@@ -110,6 +110,16 @@ impl ObjectWrites<'_, '_> {
         )
     }
 
+    pub fn apply_local_object_upsert_batch(
+        &mut self,
+        writes: Vec<crate::object_mutation::LocalObjectUpsert>,
+    ) -> Result<
+        Vec<crate::object_mutation::ObjectUpsertCommit>,
+        crate::object_mutation::ObjectUpsertError,
+    > {
+        crate::object_write::apply_local_object_upsert_batch_in(self.transaction, writes)
+    }
+
     pub fn apply_local_object_delete(
         &mut self,
         write: crate::object_mutation::LocalObjectDelete,
@@ -262,6 +272,40 @@ impl SqliteWriter {
             let session =
                 crate::object_link_mutation::SqliteObjectLinkMutationSession::new(transaction);
             crate::type_mutation::upsert_object_link(&session, object_link, device_id.as_deref())
+        })
+    }
+
+    pub fn upsert_object_links_batch(
+        &mut self,
+        object_links: Vec<domain::types::ObjectLink>,
+        device_id: Option<String>,
+    ) -> Result<crate::type_mutation::TypeMutationCommit, TransactionFailure<String>> {
+        self.immediate(|transaction| {
+            let mut vv = crate::sync_versions::VersionVectorBatch::load(transaction)?;
+            let device = device_id.as_deref().unwrap_or("local");
+            let mut entities = Vec::with_capacity(object_links.len());
+            for object_link in object_links {
+                crate::objects::upsert_object_link(transaction, &object_link)?;
+                let hlc = vv.bump(transaction, "object_link", &object_link.id, device, false)?;
+                let data = serde_json::to_value(&object_link)
+                    .ok()
+                    .and_then(|value| value.as_object().cloned())
+                    .unwrap_or_default();
+                entities.push(domain::types::SyncEntity {
+                    entity_type: "object_link".to_string(),
+                    id: object_link.id.clone(),
+                    data,
+                    hlc,
+                    deleted: None,
+                    origin_device_id: None,
+                    origin_seq: None,
+                });
+            }
+            vv.flush(transaction)?;
+            Ok(crate::type_mutation::TypeMutationCommit {
+                entities,
+                replay_notices: Vec::new(),
+            })
         })
     }
 

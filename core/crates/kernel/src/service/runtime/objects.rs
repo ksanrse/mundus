@@ -167,6 +167,50 @@ pub(super) async fn upsert_object(
     Ok(json!(true))
 }
 
+pub(super) async fn upsert_objects_batch(
+    state: &Arc<ServiceState>,
+    objects: Vec<MundusCoreObjectWrite>,
+    device_id: Option<String>,
+) -> Result<Value, String> {
+    if objects.is_empty() {
+        return Ok(json!(0));
+    }
+    let resolved_device = local_write_device_id(device_id);
+    let mut meta = Vec::with_capacity(objects.len());
+    let mut writes = Vec::with_capacity(objects.len());
+    for object in objects {
+        if object.type_id == "core.task" {
+            return Err("objects.batch does not support core.task".into());
+        }
+        meta.push((object.id.clone(), object.type_id.clone()));
+        writes.push(::store::object_mutation::LocalObjectUpsert {
+            object,
+            expected_snapshot: None,
+            device_id: resolved_device.clone(),
+        });
+    }
+    let commits = get_db_handle(state)?
+        .submit_local_object_upsert_batch(db::CommandContext::engine(), writes)
+        .await
+        .map_err(|error| error.to_string())?;
+    let count = commits.len();
+    let entities = commits.into_iter().map(|c| c.entity).collect();
+    maybe_broadcast_local_changes(state, entities).await;
+    for (object_id, object_type_id) in meta {
+        emit_event(json!({
+            "event": "object_upserted",
+            "id": object_id,
+            "type_id": object_type_id,
+        }));
+        emit_event(crate::events::objects_changed(
+            &object_id,
+            Some(&object_type_id),
+            "upsert",
+        ));
+    }
+    Ok(json!(count))
+}
+
 pub(super) async fn delete_object(
     state: &Arc<ServiceState>,
     id: String,

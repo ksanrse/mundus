@@ -30,6 +30,11 @@ const ENGINE_LOCAL: &[&str] = &[
     "engine.autostart.set",
     "engine.settings.get",
     "engine.settings.set",
+    "import.obsidian.cancel",
+    "import.obsidian.run",
+    "import.obsidian.scan",
+    "import.obsidian.status",
+    "import.obsidian.vaults",
     "manager.data.clean",
     "manager.data.storage",
     "manager.db_backups.create",
@@ -256,6 +261,40 @@ fn the_connector_commands_reach_the_node_client() {
         assert!(
             connectors.contains(&format!("\"{command}\" =>")),
             "connectors.rs lists {command} in COMMANDS but run() maps it to no client method"
+        );
+    }
+}
+
+#[test]
+fn the_obsidian_import_commands_reach_the_obsidian_module() {
+    let bridge = include_str!("bridge.rs");
+    let obsidian = include_str!("obsidian_import.rs");
+    assert!(
+        bridge.contains("obsidian_import::ask"),
+        "bridge.rs no longer routes obsidian commands"
+    );
+    assert!(
+        bridge.contains("obsidian_import::COMMANDS"),
+        "bridge.rs no longer dispatches obsidian_import::COMMANDS"
+    );
+    let declared = obsidian
+        .find("pub const COMMANDS")
+        .expect("obsidian_import.rs declares COMMANDS");
+    let table = &obsidian[declared..];
+    let open = table.find("= &[").expect("COMMANDS is a slice literal");
+    let close = table[open..].find("];").expect("COMMANDS closes");
+    let commands: Vec<&str> = literals(&table[open..open + close])
+        .into_iter()
+        .map(|(_, _, content)| content)
+        .collect();
+    assert!(
+        commands.len() >= 6,
+        "obsidian COMMANDS parse missed entries"
+    );
+    for command in commands {
+        assert!(
+            obsidian.contains(&format!("\"{command}\" =>")),
+            "obsidian_import.rs lists {command} in COMMANDS without handling it"
         );
     }
 }

@@ -5,6 +5,7 @@
  * readable instead of blank.
  */
 import { signal } from "nsh";
+import { emptyObsidianImportState, type ObsidianImportState } from "@/obsidianImportTypes";
 
 /** What the bridge and the poller report: a stopped Engine simply stops
  * answering, so that is `unreachable`, not a state of its own. */
@@ -240,6 +241,7 @@ export type ManagerState = {
     backupRetentionCount: number;
     appIcon?: AppIconVariant;
   };
+  obsidianImport?: ObsidianImportState;
 };
 
 /** Demo columns for the chart, so `nsh dev` has a week, a month and a year to
@@ -367,6 +369,7 @@ export const demoState: ManagerState = {
     backupRetentionCount: 7,
     appIcon: "dynamic",
   },
+  obsidianImport: emptyObsidianImportState,
 };
 
 /**

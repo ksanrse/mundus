@@ -75,6 +75,7 @@ export const navigation: NavGroup[] = [
 
 /** The human-readable title of a route for the top titlebar. */
 export function routeTitle(page: string): string {
+  if (page === "obsidian-import") return "Импорт из Obsidian";
   for (const group of navigation) {
     const match = group.entries.find((entry) => entry.route === page);
     if (match) return match.label;

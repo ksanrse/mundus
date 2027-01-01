@@ -191,15 +191,18 @@ test("the labels say where execution happens, Hevy's key state is honest, Huawei
   await app.waitFor("Установлен · v0.4.0 · только экспорт — живого API нет");
 });
 
-test("the connectors page carries the runtime section", async () => {
+test("the connector store opens cleanly and navigates into Hevy without modal duplication", async () => {
   const app = await open("./App.tsx");
   await app.setViewport(1024, 700);
   await app.press("Источники");
   await app.waitFor("Перейти в магазин коннекторов");
   await app.press("Перейти в магазин коннекторов");
   await app.waitFor("Магазин коннекторов");
-  await app.waitFor("Рантайм коннекторов");
-  await app.waitFor("Узел запуска");
-  await app.waitFor("Этот ПК");
-  await app.waitFor("Установить");
+  await app.waitFor("Obsidian");
+  await app.waitFor("Hevy");
+  expect(app.shows("Рантайм коннекторов")).toBe(false);
+  await app.press("Hevy");
+  await app.waitFor("API-ключ");
+  await app.press("label:Назад");
+  await app.waitFor("Магазин коннекторов");
 });

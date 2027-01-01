@@ -84,9 +84,10 @@ test("the settings page switches the update channel via dropdown", async () => {
 test("the settings page toggles switches", async () => {
   const app = await open("./App.tsx");
   await app.press("Общие");
-  await app.waitFor("Телеметрия");
-  await app.press("label:Телеметрия");
-  await app.waitFor("Телеметрия");
+  await app.waitFor("Способности");
+  await app.waitFor("Сбор активности выключен");
+  await app.press("role:switch");
+  await app.waitFor("Время работы в приложениях — хранится только на этом устройстве");
 });
 
 /// The top titlebar carries back/forward history navigation.

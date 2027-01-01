@@ -148,3 +148,20 @@ pub(super) async fn replace_object_link(
     ));
     serde_json::to_value(&commit.object_link).map_err(|e| e.to_string())
 }
+
+pub(super) async fn upsert_object_links_batch(
+    state: &Arc<ServiceState>,
+    object_links: Vec<ObjectLink>,
+    device_id: Option<String>,
+) -> Result<Value, String> {
+    if object_links.is_empty() {
+        return Ok(json!(0));
+    }
+    let count = object_links.len();
+    let commit = get_db_handle(state)?
+        .submit_upsert_object_links_batch(db::CommandContext::engine(), object_links, device_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    maybe_broadcast_local_changes(state, commit.entities).await;
+    Ok(json!(count))
+}

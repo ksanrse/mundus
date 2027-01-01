@@ -1,6 +1,7 @@
 use crate::appearance::AppearanceStore;
 use crate::diagnostics::SharedRpcDiagnostics;
 use crate::engine_settings;
+use crate::obsidian_import::ObsidianImportState;
 use crate::protocol_usage::ProtocolUsageStore;
 use crate::updater::UpdaterService;
 use crate::usage_tracker::UsageTrackerDiagnosticsState;
@@ -24,6 +25,7 @@ pub struct ManagerState {
     bundles: Arc<Mutex<HashMap<String, BundleEntry>>>,
     updater: Arc<UpdaterService>,
     appearance: Arc<AppearanceStore>,
+    obsidian_import: ObsidianImportState,
 }
 
 struct BundleEntry {
@@ -36,6 +38,7 @@ impl ManagerState {
         Self {
             updater: UpdaterService::new(data_dir.clone()),
             appearance: Arc::new(AppearanceStore::new(data_dir.clone())),
+            obsidian_import: ObsidianImportState::new(),
             data_dir: Arc::new(data_dir),
             bundles: Arc::new(Mutex::new(HashMap::new())),
         }
@@ -51,6 +54,10 @@ impl ManagerState {
 
     pub fn appearance(&self) -> &AppearanceStore {
         &self.appearance
+    }
+
+    pub fn obsidian_import(&self) -> &ObsidianImportState {
+        &self.obsidian_import
     }
 
     pub async fn diagnostics_snapshot(

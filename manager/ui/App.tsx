@@ -1,11 +1,9 @@
 import { effect, mount, cleanup, signal, Text, View } from "nsh";
-import { TitleBar } from "nsh/base";
-import { currentWindow, Window as DesktopWindow } from "nsh/desktop";
+import { currentWindow } from "nsh/desktop";
 import { cobaltFoundry, settingsMetrics, type ApplicationTheme, type NavGroup } from "@/nsh-ui";
 import { navigation, routeTitle } from "@/navigation";
 import { currentRoute as route, back, canBack, canForward, forward, go } from "@/history";
 import { TITLEBAR_HEIGHT, drawsCaptionButtons, drawsWindowMenu, sidebarTopInset } from "@/chrome";
-import { CaptionButtons } from "@/captionButtons";
 import { Sidebar } from "@/sidebar";
 import { sidebarWidth, slideSidebar } from "@/sidebarSlide";
 import { PageBar, Sheet } from "@/page";
@@ -46,7 +44,19 @@ import { handleDevDeviceCommand } from "@/devDevices";
 import { ServerPage } from "@/pages/server";
 import { PreferencesPage } from "@/pages/system";
 import { ActivityPage } from "@/pages/activity";
-import { checkAnswer, ConnectorDialog, ConnectorStorePage, connectFor } from "@/pages/connectors";
+import { checkAnswer } from "@/pages/connectorDetail";
+import {
+  ConnectorStoreShell,
+  openConnectorsWindow,
+  setStoreInitialRoute,
+  storeBack,
+  storeCanBack,
+  storeCanForward,
+  storeForward,
+  storeRoute,
+  storeTitle,
+  syncStoreWindowState,
+} from "@/pages/connectorWindow";
 import { StoragePage } from "@/pages/storage";
 import { DevicesPage, SourcesPage } from "@/pages/network";
 
@@ -62,7 +72,9 @@ const engineStatus = signal(state().engine.status);
 const colors = (): ApplicationTheme => cobaltFoundry;
 
 function patch(next: Partial<ManagerState>) {
-  state.set({ ...state(), ...next });
+  const merged = { ...state(), ...next };
+  state.set(merged);
+  syncStoreWindowState(merged);
 }
 
 /** Sends an Engine operation. Without a host the call goes nowhere, and the
@@ -132,7 +144,19 @@ function command(name: string, args: CommandArgs = {}) {
       return;
     case "route": {
       const target = String(args.route);
-      if (target === "connectors" && openConnectorsWindow()) return;
+      if (target === "connectors") {
+        const initial = typeof args.id === "string" ? args.id : undefined;
+        if (openConnectorsWindow(colors, () => state(), command, initial)) return;
+        setStoreInitialRoute(initial);
+        go("connectors");
+        return;
+      }
+      if (target === "obsidian-import") {
+        if (openConnectorsWindow(colors, () => state(), command, "obsidian")) return;
+        setStoreInitialRoute("obsidian");
+        go("connectors");
+        return;
+      }
       go(target);
       return;
     }
@@ -163,54 +187,6 @@ function useHiddenChrome() {
   );
 }
 
-/** Opens the Connector Store in its own sidebar-less OS window (matching
- * Atlas's Settings window). Returns false when multi-window is unavailable
- * (such as in headless `nsh test`), so the caller falls back to the route. */
-function openConnectorsWindow(): boolean {
-  try {
-    const win = DesktopWindow.open(
-      () => (
-        <View class="h-full w-full flex-col" style={{ backgroundColor: colors().shell }}>
-          <TitleBar style={{ height: TITLEBAR_HEIGHT, backgroundColor: colors().shell }} />
-          <View class="min-h-0 flex-1">
-            <ConnectorStorePage colors={colors()} state={() => state()} onCommand={command} />
-          </View>
-          {drawsCaptionButtons() ? <CaptionButtons colors={colors()} /> : null}
-          {connectFor() ? (
-            <ConnectorDialog colors={colors()} state={() => state()} onCommand={command} />
-          ) : null}
-        </View>
-      ),
-      {
-        id: "connectors",
-        title: "Магазин коннекторов",
-        defaultSize: { width: 760, height: 580 },
-        minSize: { width: 560, height: 420 },
-        titleBar: {
-          style: "hidden",
-          height: TITLEBAR_HEIGHT,
-          controls: drawsCaptionButtons() ? "app" : "system",
-        },
-        closeOnEscape: true,
-        restoreBounds: true,
-      },
-    );
-    setTimeout(() => {
-      win.set({
-        titleBar: {
-          style: "hidden",
-          height: TITLEBAR_HEIGHT,
-          controlsOffset: { x: 18, y: 18 },
-          controls: drawsCaptionButtons() ? "app" : "system",
-        },
-      });
-    }, 50);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function renderPage(page: string) {
   const props = { colors: colors(), state: () => state(), onCommand: command };
   switch (page) {
@@ -219,7 +195,8 @@ function renderPage(page: string) {
     case "storage":
       return <StoragePage {...props} />;
     case "connectors":
-      return <ConnectorStorePage {...props} />;
+    case "obsidian-import":
+      return <ConnectorStoreShell {...props} showBar={false} />;
     case "activity":
       return <ActivityPage {...props} />;
     case "devices":
@@ -337,6 +314,7 @@ const bridgeEvents = {
     // again.
     const before = state().engine.status;
     state.set(next);
+    syncStoreWindowState(next);
     if (engineStatus() !== next.engine.status) engineStatus.set(next.engine.status);
     reportResult.set(next.report ?? null);
     checkAnswer.set(next.connectors?.check ?? null);
@@ -346,7 +324,8 @@ const bridgeEvents = {
     }
   },
   navigate: (event: { route: string }) => {
-    if (event.route === "connectors" && openConnectorsWindow()) return;
+    if (event.route === "connectors" && openConnectorsWindow(colors, () => state(), command))
+      return;
     go(event.route);
   },
   activity: (event: ActivityDetail) => activityDetail.set(event),
@@ -370,7 +349,8 @@ function App() {
   // The store is the one page without a sidebar: the column slides away as
   // Atlas's sidebar-less layouts do, and back when another page arrives.
   effect(() => {
-    slideSidebar(route() === "connectors" ? 0 : settingsMetrics.sidebarWidth);
+    const hide = route() === "connectors" || route() === "obsidian-import";
+    slideSidebar(hide ? 0 : settingsMetrics.sidebarWidth);
   });
   return (
     <View class="h-full w-full" style={{ backgroundColor: colors().shell }}>
@@ -404,12 +384,33 @@ function App() {
           <Sheet colors={colors()}>
             <PageBar
               colors={colors()}
-              title={routeTitle(route())}
-              leftInset={route() === "connectors" ? (drawsWindowMenu() ? 36 : 74) : 0}
-              canBack={canBack()}
-              canForward={canForward()}
-              onBack={() => (canBack() ? back() : go("sources"))}
-              onForward={forward}
+              title={route() === "connectors" ? storeTitle(storeRoute()) : routeTitle(route())}
+              leftInset={
+                route() === "connectors" || route() === "obsidian-import"
+                  ? drawsWindowMenu()
+                    ? 36
+                    : 74
+                  : 0
+              }
+              canBack={route() === "connectors" ? storeCanBack() || canBack() : canBack()}
+              canForward={
+                route() === "connectors" ? storeCanForward() || canForward() : canForward()
+              }
+              onBack={() => {
+                if (route() === "connectors" && storeCanBack()) {
+                  storeBack();
+                  return;
+                }
+                if (canBack()) back();
+                else go("sources");
+              }}
+              onForward={() => {
+                if (route() === "connectors" && storeCanForward()) {
+                  storeForward();
+                  return;
+                }
+                forward();
+              }}
               onCommand={command}
             />
             <View class="min-h-0 flex-1">{renderPage(route())}</View>
@@ -443,9 +444,6 @@ function App() {
       ) : null}
 
       {reportComposing() ? <ReportDialog colors={colors()} ports={reportPorts} /> : null}
-      {connectFor() ? (
-        <ConnectorDialog colors={colors()} state={() => state()} onCommand={command} />
-      ) : null}
       {drawsWindowMenu() && burgerOpen() ? (
         <WindowMenu colors={colors()} onCommand={command} />
       ) : null}

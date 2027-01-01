@@ -117,9 +117,13 @@ impl Engine {
         let lock = self.lock()?;
         params["operation"] = json!(operation);
         params["_req_id"] = json!(request_id());
-        // Отчёт шлёт логи наружу, обновление качает пакет: оба дольше обычного вызова.
+        // Отчёт шлёт логи наружу, обновление качает пакет, импорт из Obsidian
+        // сканирует и переносит хранилище: все они дольше обычного вызова.
         let timeout = match operation {
-            "updater.download" | "report.submit" => Duration::from_secs(600),
+            "updater.download" | "report.submit" | "import.obsidian.run" => {
+                Duration::from_secs(600)
+            }
+            "import.obsidian.scan" => Duration::from_secs(60),
             _ => Duration::from_secs(10),
         };
         let mut response = self

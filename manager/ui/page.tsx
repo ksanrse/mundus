@@ -172,8 +172,11 @@ export function Page(props: {
   footer?: any;
   /** Optional extra air above the first card. */
   top?: number;
+  /** Optional horizontal gutter override (defaults to `PAGE_GUTTER`). */
+  gutter?: number;
   children: any;
 }) {
+  const gutter = props.gutter ?? PAGE_GUTTER;
   return (
     <View class="min-h-0 flex-1 flex-col" style={{ backgroundColor: props.colors.shell }}>
       <Scroll
@@ -184,8 +187,8 @@ export function Page(props: {
         <View
           class="w-full"
           style={{
-            paddingLeft: PAGE_GUTTER,
-            paddingRight: PAGE_GUTTER,
+            paddingLeft: gutter,
+            paddingRight: gutter,
             paddingTop: props.top ?? PAGE_BODY_TOP,
             paddingBottom: M.pageBottom,
           }}
@@ -201,8 +204,8 @@ export function Page(props: {
       {props.footer ? (
         <View
           style={{
-            paddingLeft: PAGE_GUTTER,
-            paddingRight: PAGE_GUTTER,
+            paddingLeft: gutter,
+            paddingRight: gutter,
             paddingBottom: M.sidebarTop,
           }}
         >

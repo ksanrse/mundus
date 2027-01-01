@@ -26,6 +26,8 @@ export const CARD_RADIUS = 14;
  * gap between a section's heading and its card. Atlas's numbers.
  */
 export const PAGE_GUTTER = 26;
+/** Horizontal gutter for standalone windows without a sidebar, aligned to the macOS traffic lights (`controlsOffset.x`). */
+export const STORE_GUTTER = 18;
 export const PAGE_TOP = CAPTION_INSET + CAPTION_BUTTON_SIZE;
 export const SECTION_GAP = 36;
 export const LABEL_GAP = 8;

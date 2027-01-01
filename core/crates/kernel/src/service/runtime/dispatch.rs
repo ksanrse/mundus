@@ -145,6 +145,9 @@ pub(crate) async fn handle_request(
         } => {
             objects::upsert_object(state, object, expected_snapshot, operation_id, device_id).await
         }
+        Request::UpsertObjectsBatch { objects, device_id } => {
+            objects::upsert_objects_batch(state, objects, device_id).await
+        }
         Request::DeleteObject {
             id,
             expected_snapshot,
@@ -168,6 +171,10 @@ pub(crate) async fn handle_request(
             object_link,
             device_id,
         } => types::upsert_object_link(state, object_link, device_id).await,
+        Request::UpsertObjectLinksBatch {
+            object_links,
+            device_id,
+        } => types::upsert_object_links_batch(state, object_links, device_id).await,
         Request::DeleteObjectLink { id, device_id } => {
             types::delete_object_link(state, id, device_id).await
         }

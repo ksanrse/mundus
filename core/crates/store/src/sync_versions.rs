@@ -118,7 +118,7 @@ impl LocalRevisionTarget {
 }
 
 mod local_revision;
-pub use local_revision::bump_sync_version_vector;
+pub use local_revision::{bump_sync_version_vector, VersionVectorBatch};
 
 pub fn bump_local_revision(
     connection: &Connection,

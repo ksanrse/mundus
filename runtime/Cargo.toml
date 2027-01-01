@@ -62,6 +62,7 @@ reqwest.workspace = true
 async-trait.workspace = true
 zip.workspace = true
 image.workspace = true
+pulldown-cmark.workspace = true
 tar.workspace = true
 flate2.workspace = true
 lnk.workspace = true

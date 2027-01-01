@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::Value;
+use std::sync::OnceLock;
 
 const DEFINITION_LITERALS: [&str; 11] = [
     CORE_TASK_DEFINITION,
@@ -15,12 +16,23 @@ const DEFINITION_LITERALS: [&str; 11] = [
     WORKOUT_DEFINITION,
 ];
 
+/// Return the current first-party registrations (cached after first parse).
+pub fn canonical_type_registrations_ref() -> Result<&'static [TypeRegistration], String> {
+    static CACHE: OnceLock<Result<Vec<TypeRegistration>, String>> = OnceLock::new();
+    match CACHE.get_or_init(|| {
+        DEFINITION_LITERALS
+            .into_iter()
+            .map(registration_from_literal)
+            .collect()
+    }) {
+        Ok(list) => Ok(list.as_slice()),
+        Err(err) => Err(err.clone()),
+    }
+}
+
 /// Return the current first-party registrations.
 pub fn canonical_type_registrations() -> Result<Vec<TypeRegistration>, String> {
-    DEFINITION_LITERALS
-        .into_iter()
-        .map(registration_from_literal)
-        .collect()
+    canonical_type_registrations_ref().map(|slice| slice.to_vec())
 }
 
 /// One author-declared version transition: a payload written at `from_version`

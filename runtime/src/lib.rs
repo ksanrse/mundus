@@ -57,6 +57,7 @@ pub mod legacy_sweep;
 pub mod macos_cli_shim;
 pub mod macos_dock;
 pub mod manager_api;
+pub mod obsidian_import;
 pub mod protocol_usage;
 pub mod report;
 pub mod storage_maintenance;

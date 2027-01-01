@@ -1,21 +1,17 @@
 import { Image, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
-import { SettingsSection, rowDivider } from "@/kit";
-import { Icon, PillButton } from "@/nsh-ui";
+import { Button, SettingsSection, rowDivider } from "@/kit";
+import { Icon } from "@/nsh-ui";
+import { STORE_GUTTER } from "@/chrome";
 import { Card, Page, SectionLabel } from "@/page";
 import { ConnectorSearchBar, EmptyExternalServicesCard } from "@/serviceBadges";
-import { Modal, note } from "@/modal";
 import type { PageProps } from "@/commands";
-import { TITLEBAR_HEIGHT } from "@/chrome";
 import { ServiceLogo, ServiceRow } from "@/serviceLogo";
-import { ConnectorRuntimeSection } from "@/pages/connectorRuntime";
 import registry from "@connectors/registry.json";
 
 /**
- * The connector store: one card per connector of `connectors/registry.json`,
- * each with the ways it can be connected — an API key stored locally, a CSV
- * import, a scraping session. The card says the type; «Подключить» opens the
- * dialog for the connector's first connection type.
+ * The connector store: one tile per built-in or registry connector (`Obsidian`,
+ * `Hevy`, `Huawei Health`). Clicking a tile navigates inside the same
+ * Connector Store window rather than spawning a modal or extra window.
  */
 
 export type ConnectorConnection = {
@@ -24,7 +20,7 @@ export type ConnectorConnection = {
   hint?: string;
   keyEnv?: string;
   keyFile?: string;
-  /** Where the service hands out its API key, opened by the dialog's link. */
+  /** Where the service hands out its API key, opened by the page's link button. */
   keyHelp?: string;
   run?: string;
 };
@@ -46,15 +42,18 @@ export type Connector = {
 
 export const CONNECTORS = registry.connectors as Connector[];
 
+const OBSIDIAN_STORE_ENTRY: Connector = {
+  id: "obsidian",
+  name: "Obsidian",
+  description: "Импорт хранилища: заметки, дневник, теги, связи и фото",
+  icon: "logbook",
+  logo: "manager/ui/assets/connectors/obsidian.svg",
+  sync: ["in"],
+  connection: [{ type: "vault", label: "Хранилище" }],
+};
+
 /** Search query filtering the connector store grid. */
 export const storeSearch = signal("");
-export const connectFor = signal<string | null>(null);
-export const keyDraft = signal("");
-export const checkNonce = signal(0);
-export const checkSaved = signal(false);
-export const keyEditing = signal(false);
-export const checking = signal(false);
-export const checkAnswer = signal<{ id: string; ok: boolean; nonce: number } | null>(null);
 
 /** Whether the Engine holds a credential for `id` (never the credential). */
 function connected(props: PageProps, id: string): boolean {
@@ -87,11 +86,11 @@ export function ConnectorStore(props: PageProps) {
             title={connector.name}
             last={index === enabled.length - 1}
             right={
-              <PillButton
+              <Button
+                compact
                 colors={colors}
-                tone="neutral"
                 label="Подключено"
-                onPress={() => openConnector(connector.id)}
+                onPress={() => props.onCommand("route", { route: "connectors", id: connector.id })}
               />
             }
           />
@@ -114,9 +113,6 @@ const ARROW_DOWN =
   "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%204v14M6%2012l6%206%206-6%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 const ARROW_UP =
   "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%2020V6M6%2012l6-6%206%206%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
-/** The pencil that unlocks the stored key's field. */
-const PENCIL =
-  "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M4%2020l1.2-4.2L16.5%204.5a2.1%202.1%200%200%201%203%203L8.2%2018.8 4%2020z%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E";
 
 /** How many of the row's four columns a tile takes, by how many tiles the row
  * holds: `[4]`, `[2, 2]`, `[1, 1, 2]`, `[1, 1, 1, 1]`. */
@@ -135,21 +131,20 @@ function rows(connectors: Connector[]): Connector[][] {
   return out;
 }
 
-/** The store page: search bar at the top plus the connectors as a grid of tiles.
- * The sidebar is slid away on this route (`App.tsx`), and the page starts below
- * the window's own chrome. */
-export function ConnectorStorePage(props: PageProps) {
+/** The store home view: search bar + grid of connector tiles (no runtime wall
+ * below). Clicking any tile navigates inside the Connector Store window. */
+export function ConnectorStoreGrid(props: PageProps & { onSelect: (id: string) => void }) {
   const colors = props.colors;
-  const open = (connector: Connector) => openConnector(connector.id);
+  const storeItems = [OBSIDIAN_STORE_ENTRY, ...CONNECTORS];
   const filtered = () => {
     const q = storeSearch().trim().toLowerCase();
-    if (!q) return CONNECTORS;
-    return CONNECTORS.filter(
+    if (!q) return storeItems;
+    return storeItems.filter(
       (c) => c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q),
     );
   };
   return (
-    <Page colors={colors} title="Магазин коннекторов" top={12}>
+    <Page colors={colors} top={10} gutter={STORE_GUTTER}>
       <ConnectorSearchBar
         colors={colors}
         value={storeSearch()}
@@ -175,7 +170,7 @@ export function ConnectorStorePage(props: PageProps) {
                     class="relative flex-col items-center justify-center"
                     role="button"
                     accessibilityLabel={connector.name}
-                    onPress={() => open(connector)}
+                    onPress={() => props.onSelect(connector.id)}
                     hoverStyle={{ backgroundColor: colors.raised }}
                     style={{
                       flexGrow: spans[cellIndex],
@@ -255,227 +250,6 @@ export function ConnectorStorePage(props: PageProps) {
           </View>
         )}
       </SettingsSection>
-      <ConnectorRuntimeSection {...props} connectors={CONNECTORS} />
     </Page>
-  );
-}
-
-/** Opens the connect dialog for `id` with a clean slate. */
-export function openConnector(id: string) {
-  keyDraft.set("");
-  checkNonce.set(0);
-  checkSaved.set(false);
-  keyEditing.set(false);
-  checking.set(false);
-  checkAnswer.set(null);
-  connectFor.set(id);
-}
-
-/** A dialog footer button, squared off on the left's request: «Отмена» wears
- * no radius. No hover while disabled — a disabled button that still answers
- * the pointer reads as pressable. */
-function dialogButton(
-  colors: PageProps["colors"],
-  label: string,
-  onPress: () => void,
-  opts: { accent?: boolean; success?: boolean; disabled?: boolean; icon?: any } = {},
-) {
-  const disabled = opts.disabled ?? false;
-  const background = opts.success ? colors.success : opts.accent ? colors.accent : colors.raised;
-  const ink =
-    opts.success || opts.accent
-      ? opts.success
-        ? colors.background
-        : colors.accentText
-      : colors.foreground;
-  return (
-    <View
-      onPress={disabled ? undefined : onPress}
-      role="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      hoverStyle={disabled ? undefined : { opacity: 0.9 }}
-      class="flex-row items-center justify-center rounded-md"
-      style={{
-        gap: 6,
-        paddingLeft: 12,
-        paddingRight: 12,
-        paddingTop: 7,
-        paddingBottom: 7,
-        backgroundColor: background,
-        opacity: disabled ? 0.5 : 1,
-        cursor: disabled ? "default" : "pointer",
-      }}
-    >
-      {opts.icon ?? null}
-      <Text
-        style={{
-          fontSize: 13,
-          lineHeight: 15,
-          fontWeight: "500",
-          color: ink,
-        }}
-      >
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-/** The connect dialog for one connector, called from the App's root while
- * `connectFor` names it: the connection type decides the body — an API key
- * field for an api type, the command for a file/offline one. */
-/** The dialog's right-hand button: «Проверить» — with a spinner while the
- * Engine is asking the service — until its answer for the nonce just sent
- * says the key is valid, then a green «Сохранить ключ». The reads stand in the
- * returned JSX, where nsh tracks them. */
-function verifyAction(props: {
-  colors: PageProps["colors"];
-  connector: Connector;
-  onVerify: () => void;
-  onSave: () => void;
-}) {
-  const answer = checkAnswer();
-  const mine = answer !== null && answer.id === props.connector.id && answer.nonce === checkNonce();
-  const busy = checking() && !mine;
-  const verified = mine && answer!.ok === true;
-  if (verified) {
-    return dialogButton(props.colors, "Сохранить ключ", props.onSave, { success: true });
-  }
-  return dialogButton(props.colors, busy ? "Проверка…" : "Проверить", props.onVerify, {
-    accent: true,
-    disabled: busy || !keyDraft().trim(),
-    icon: busy ? (
-      <View style={{ animationName: "spin" }}>
-        <Icon name="refresh" size={13} color={props.colors.accentText} />
-      </View>
-    ) : null,
-  });
-}
-
-export function ConnectorDialog(props: PageProps) {
-  const colors = props.colors;
-  const connector = CONNECTORS.find((entry) => entry.id === connectFor());
-  if (!connector) return null;
-  const api = connector.connection.find((way) => way.type === "api");
-  const other = connector.connection.find((way) => way.type !== "api");
-  const close = () => connectFor.set(null);
-  const verify = () => {
-    const key = keyDraft().trim();
-    if (!key) return;
-    checking.set(true);
-    checkNonce.set(Date.now());
-    props.onCommand("connector.auth.check", { id: connector.id, key, nonce: checkNonce() });
-  };
-  const save = () => {
-    const key = keyDraft().trim();
-    if (!key) return;
-    props.onCommand("connector.auth", { id: connector.id, key });
-    checkSaved.set(true);
-  };
-  return (
-    <Modal
-      title={`Подключить ${connector.name}`}
-      titleRight={
-        api?.keyHelp ? (
-          <View
-            role="button"
-            accessibilityLabel="Где взять API-ключ"
-            onPress={() => props.onCommand("link.open", { url: api.keyHelp })}
-            class="items-center justify-center rounded-md"
-            hoverStyle={{ backgroundColor: colors.raised }}
-            style={{ width: 24, height: 24, cursor: "pointer" }}
-          >
-            <Icon name="external" size={14} color={colors.muted} />
-          </View>
-        ) : null
-      }
-      colors={colors}
-      onDismiss={close}
-      footer={
-        <>
-          <View class="flex-1" />
-          {api ? (
-            checkSaved() ? (
-              dialogButton(colors, "Готово", close)
-            ) : (
-              <>
-                {dialogButton(colors, "Отмена", close)}
-                {verifyAction({ colors, connector, onVerify: verify, onSave: save })}
-              </>
-            )
-          ) : (
-            dialogButton(colors, "Готово", close)
-          )}
-        </>
-      }
-    >
-      {api ? (
-        <View style={{ gap: 8 }}>
-          {connected(props, connector.id) && !keyEditing() ? (
-            /* A stored key: masked and read-only, with the pencil to change it. */
-            <View
-              class="h-8 flex-1 flex-row items-center rounded-[10px] px-2.5"
-              style={{ backgroundColor: colors.input ?? colors.raised }}
-            >
-              <Text style={{ fontSize: 13, letterSpacing: 3, color: colors.muted }}>••••••••</Text>
-              <View class="flex-1" />
-              <View
-                role="button"
-                accessibilityLabel="Изменить ключ"
-                onPress={() => {
-                  keyDraft.set("");
-                  keyEditing.set(true);
-                }}
-                class="items-center justify-center rounded-md"
-                hoverStyle={{ backgroundColor: colors.raised }}
-                style={{ width: 24, height: 24, cursor: "pointer" }}
-              >
-                <Image src={PENCIL} style={{ width: 13, height: 13, tintColor: colors.muted }} />
-              </View>
-            </View>
-          ) : (
-            <Input
-              value={keyDraft()}
-              onChange={(event: { value?: string } | string) =>
-                keyDraft.set(typeof event === "string" ? event : (event.value ?? ""))
-              }
-              placeholder={api.keyEnv ?? "API key"}
-              masked
-              accessibilityLabel="API-ключ"
-              class="h-8 rounded-[10px] px-2.5 text-[13px]"
-              style={{
-                backgroundColor: colors.input ?? colors.raised,
-                color: colors.foreground,
-              }}
-            />
-          )}
-          {checkSaved() ? (
-            <Text class="text-[12px] leading-[18px]" style={{ color: colors.success }}>
-              Ключ сохранён — {connector.name} подключён.
-            </Text>
-          ) : !connected(props, connector.id) && !keyDraft().trim() ? (
-            <Text class="text-[12px] leading-[18px]" style={{ color: colors.muted }}>
-              Введите API-ключ — без него живая проверка невозможна.
-            </Text>
-          ) : checkAnswer()?.id === connector.id &&
-            checkAnswer()?.nonce === checkNonce() &&
-            checkAnswer()?.ok === false ? (
-            <Text class="text-[12px] leading-[18px]" style={{ color: colors.danger }}>
-              Ключ не подошёл — проверь его на странице сервиса.
-            </Text>
-          ) : null}
-        </View>
-      ) : other ? (
-        <View style={{ gap: 8 }}>
-          {note(colors, other.hint ?? "")}
-          {other.run && (
-            <Text class="font-mono" style={{ fontSize: 11, color: colors.muted }}>
-              {other.run}
-            </Text>
-          )}
-        </View>
-      ) : null}
-    </Modal>
   );
 }

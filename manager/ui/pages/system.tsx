@@ -121,8 +121,16 @@ export function PreferencesPage(props: PageProps) {
         onSelect={(value) => props.onCommand("settings.appIcon", { value })}
       />
 
-      <SettingsSection colors={props.colors} title="Конфиденциальность">
-        {toggle("Телеметрия", state().settings.telemetry, "settings.telemetry", undefined, true)}
+      <SettingsSection colors={props.colors} title="Способности">
+        {toggle(
+          "Активность",
+          state().settings.telemetry,
+          "settings.telemetry",
+          state().settings.telemetry
+            ? "Время работы в приложениях — хранится только на этом устройстве"
+            : "Сбор активности выключен",
+          true,
+        )}
       </SettingsSection>
     </Page>
   );

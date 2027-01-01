@@ -12,7 +12,7 @@
       "hosts": ["raw.githubusercontent.com"]
     },
     "windows": {
-      "max": 2
+      "max": 3
     }
   },
   "theme": "./theme.json",

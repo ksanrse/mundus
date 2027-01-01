@@ -1,4 +1,5 @@
 import type { ActivityPeriod, ManagerState, SyncPolicyRule } from "@/state";
+import type { PeriodicSelection } from "@/obsidianImportTypes";
 
 /** One rule of the remote policy wire document (`node.policy.set`): the
  * kernel's `SyncPolicyRuleWire`, snake_case, `deny_unknown_fields` — the
@@ -92,6 +93,10 @@ export type CommandArgs = {
   node?: string;
   /** The exact package version a remote `connectors.run` press activates. */
   version?: string;
+  /** Obsidian vault import fields (`obsidian.*` commands). */
+  vaultPath?: string;
+  journalPaths?: string[];
+  periodic?: PeriodicSelection;
 };
 
 export type Command = (name: string, args?: CommandArgs) => void;

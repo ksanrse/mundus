@@ -55,6 +55,7 @@ pub(super) fn snapshot() -> Value {
             "backupRetentionCount": 7,
             "appIcon": crate::icon::saved_app_icon(),
         },
+        "obsidianImport": crate::obsidian_import::initial_state(),
     })
 }
 

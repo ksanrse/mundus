@@ -111,6 +111,11 @@ pub(in crate::db::command) struct LocalObjectUpsertTask {
     pub reply: oneshot::Sender<Result<::store::object_mutation::ObjectUpsertOutcome, DbError>>,
 }
 
+pub(in crate::db::command) struct LocalObjectUpsertBatchTask {
+    pub writes: Vec<::store::object_mutation::LocalObjectUpsert>,
+    pub reply: oneshot::Sender<Result<Vec<::store::object_mutation::ObjectUpsertCommit>, DbError>>,
+}
+
 pub(in crate::db::command) struct LocalObjectDeleteTask {
     pub write: ::store::object_mutation::LocalObjectDelete,
     pub principal: String,
@@ -131,6 +136,12 @@ pub(in crate::db::command) struct ClearAllTask {
 
 pub(in crate::db::command) struct UpsertObjectLinkTask {
     pub object_link: ::domain::types::ObjectLink,
+    pub device_id: Option<String>,
+    pub reply: oneshot::Sender<Result<::store::type_mutation::TypeMutationCommit, DbError>>,
+}
+
+pub(in crate::db::command) struct UpsertObjectLinksBatchTask {
+    pub object_links: Vec<::domain::types::ObjectLink>,
     pub device_id: Option<String>,
     pub reply: oneshot::Sender<Result<::store::type_mutation::TypeMutationCommit, DbError>>,
 }
@@ -179,6 +190,32 @@ macro_rules! impl_object_link_task {
 
 impl_object_link_task!(UpsertObjectLinkTask, upsert_object_link);
 impl_object_link_task!(ReplaceObjectLinkTask, replace_object_link);
+
+impl WriterTask for UpsertObjectLinksBatchTask {
+    fn run(
+        self: Box<Self>,
+        writer: &mut SqliteWriter,
+        on_error: &mut dyn FnMut(&DbError),
+    ) -> (Result<(), DbError>, Publish) {
+        let Self {
+            object_links,
+            device_id,
+            reply,
+        } = *self;
+        let result = writer
+            .upsert_object_links_batch(object_links, device_id)
+            .map_err(map_application_transaction_failure);
+        settle(result, reply, on_error)
+    }
+
+    fn cancel_before_start(self: Box<Self>) {
+        let _ = self.reply.send(Err(DbError::CancelledBeforeStart));
+    }
+
+    fn receiver_closed(&self) -> bool {
+        self.reply.is_closed()
+    }
+}
 
 impl WriterTask for DeleteObjectLinkTask {
     fn run(
@@ -342,6 +379,32 @@ impl WriterTask for LocalObjectUpsertTask {
                     &principal,
                     operation_id.as_deref(),
                 )
+            })
+            .map_err(map_store_application_transaction_failure);
+        settle(result, reply, on_error)
+    }
+
+    fn cancel_before_start(self: Box<Self>) {
+        let _ = self.reply.send(Err(DbError::CancelledBeforeStart));
+    }
+
+    fn receiver_closed(&self) -> bool {
+        self.reply.is_closed()
+    }
+}
+
+impl WriterTask for LocalObjectUpsertBatchTask {
+    fn run(
+        self: Box<Self>,
+        writer: &mut SqliteWriter,
+        on_error: &mut dyn FnMut(&DbError),
+    ) -> (Result<(), DbError>, Publish) {
+        let Self { writes, reply } = *self;
+        let result = writer
+            .write_with_capabilities(|capabilities| {
+                capabilities
+                    .objects()
+                    .apply_local_object_upsert_batch(writes)
             })
             .map_err(map_store_application_transaction_failure);
         settle(result, reply, on_error)

@@ -1,5 +1,6 @@
 use super::super::executor::actor::{
-    DeleteObjectLinkTask, ReplaceObjectLinkTask, UpsertObjectLinkTask, WriterTask,
+    DeleteObjectLinkTask, ReplaceObjectLinkTask, UpsertObjectLinkTask, UpsertObjectLinksBatchTask,
+    WriterTask,
 };
 use super::*;
 
@@ -22,6 +23,29 @@ impl DbHandle {
             actor.admit(context.class, &context.source, weight, task)?;
             response.await.unwrap_or(Err(DbError::OutcomeUnknown))
         }
+    }
+
+    pub(crate) async fn submit_upsert_object_links_batch(
+        &self,
+        context: CommandContext,
+        object_links: Vec<::domain::types::ObjectLink>,
+        device_id: Option<String>,
+    ) -> Result<::store::type_mutation::TypeMutationCommit, DbError> {
+        let weight = validate(
+            &context,
+            "object_link.upsert_batch.v1",
+            &object_links,
+            &device_id,
+        )?;
+        let actor = &self.backend;
+        let (reply, response) = tokio::sync::oneshot::channel();
+        let task: Box<dyn WriterTask> = Box::new(UpsertObjectLinksBatchTask {
+            object_links,
+            device_id,
+            reply,
+        });
+        actor.admit(context.class, &context.source, weight, task)?;
+        response.await.unwrap_or(Err(DbError::OutcomeUnknown))
     }
 
     pub(crate) async fn submit_delete_object_link(

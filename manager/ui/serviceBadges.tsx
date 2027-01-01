@@ -202,12 +202,16 @@ export function EmptyExternalServicesCard(props: {
   );
 }
 
-/** Search input pinned above the full-width connector store grid. */
+/** Search input pinned above a full-width list or connector store grid. */
 export function ConnectorSearchBar(props: {
   colors: ApplicationTheme;
   value: string;
   onChange: (next: string) => void;
+  placeholder?: string;
+  autoFocus?: boolean;
+  testID?: string;
 }) {
+  const placeholder = props.placeholder ?? "Поиск сервисов…";
   return (
     <View
       class="flex-row items-center rounded-[10px]"
@@ -221,11 +225,12 @@ export function ConnectorSearchBar(props: {
     >
       <Icon name="search" size={15} color={props.colors.muted} />
       <Input
-        autoFocus
+        testID={props.testID}
+        autoFocus={props.autoFocus ?? true}
         value={props.value}
         onChange={(e) => props.onChange(e.value)}
-        placeholder="Поиск сервисов…"
-        accessibilityLabel="Поиск сервисов"
+        placeholder={placeholder}
+        accessibilityLabel={placeholder}
         style={{
           flex: 1,
           height: 32,

@@ -311,13 +311,13 @@ export function DevicesPage(props: PageProps) {
                 colors={props.colors}
                 label={codeCopied() ? "Скопировано" : "Копировать"}
                 style={{ backgroundColor: pillBg, paddingLeft: 14, paddingRight: 14 }}
-                onPress={() => copyOwnCode(ownCode() ?? '')}
+                onPress={() => copyOwnCode(ownCode() ?? "")}
               />
             </SettingsRow>
             <View
               role="button"
               accessibilityLabel="Скопировать код"
-              onPress={() => copyOwnCode(ownCode() ?? '')}
+              onPress={() => copyOwnCode(ownCode() ?? "")}
               style={{
                 marginLeft: 16,
                 marginRight: 16,
@@ -354,12 +354,11 @@ export function DevicesPage(props: PageProps) {
 }
 
 /**
- * Where Mundus gets what it knows: local activity tracking (with its live
- * Engine toggle) and connected external services.
+ * Where Mundus gets external data: connected external services and the entry
+ * point to the Connector Store (API services and vault/file importers).
  */
 export function SourcesPage(props: PageProps) {
   const state = () => props.state();
-  const activityOn = () => state().settings.telemetry;
   const hasExternal = () =>
     CONNECTORS.some((connector) => state().connectors?.[connector.id]?.connected === true);
 
@@ -367,7 +366,7 @@ export function SourcesPage(props: PageProps) {
     <Page
       colors={props.colors}
       title="Источники"
-      hint="Откуда Mundus берёт данные на этом компьютере"
+      hint="Внешние сервисы и импорт данных"
       footer={
         hasExternal() ? (
           <View
@@ -397,30 +396,6 @@ export function SourcesPage(props: PageProps) {
         ) : undefined
       }
     >
-      <SettingsSection colors={props.colors} title="На этом компьютере">
-        <SettingsRow
-          colors={props.colors}
-          first
-          leading={<DeviceTile colors={props.colors} icon="pulse" />}
-          title="Активность"
-          description={activityOn() ? "Время работы в приложениях" : "Сбор активности выключен"}
-        >
-          <View class="flex-row items-center" style={{ gap: 10 }}>
-            <Button
-              compact
-              colors={props.colors}
-              label="Открыть"
-              onPress={() => props.onCommand("route", { route: "activity" })}
-            />
-            <Toggle
-              colors={props.colors}
-              label="Активность"
-              on={activityOn()}
-              onPress={() => props.onCommand("settings.telemetry", { value: !activityOn() })}
-            />
-          </View>
-        </SettingsRow>
-      </SettingsSection>
       {ConnectorStore(props)}
     </Page>
   );

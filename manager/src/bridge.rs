@@ -310,6 +310,10 @@ impl Bridge {
             name if crate::connectors::COMMANDS.contains(&name) => {
                 crate::connectors::ask(&self.context, &self.state, name, args)
             }
+            // Obsidian vault importer window: answers land in `state.obsidianImport`.
+            name if crate::obsidian_import::COMMANDS.contains(&name) => {
+                crate::obsidian_import::ask(name, args, self.context.clone(), self.state.clone())
+            }
 
             // Backups: create, then restore the one the user picked.
             "backups.create" => {

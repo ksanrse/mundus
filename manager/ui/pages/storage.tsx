@@ -78,8 +78,8 @@ function lightSurface(background: string): boolean {
 }
 
 /** Biggest first, so the bar leads with what fills the disk. */
-function sorted(parts: StoragePart[]): StoragePart[] {
-  return [...parts].sort((left, right) => right.bytes - left.bytes);
+function sorted(parts: StoragePart[] | undefined): StoragePart[] {
+  return [...(parts ?? [])].sort((left, right) => right.bytes - left.bytes);
 }
 
 /** The bar's segments. In the database scope the bar shows the database's own

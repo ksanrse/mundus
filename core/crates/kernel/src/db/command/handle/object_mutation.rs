@@ -1,4 +1,6 @@
-use super::super::executor::actor::{LocalObjectDeleteTask, LocalObjectUpsertTask, WriterTask};
+use super::super::executor::actor::{
+    LocalObjectDeleteTask, LocalObjectUpsertBatchTask, LocalObjectUpsertTask, WriterTask,
+};
 use super::*;
 
 impl DbHandle {
@@ -61,6 +63,27 @@ impl DbHandle {
                 replayed: outcome.replayed,
             })
         }
+    }
+
+    pub(crate) async fn submit_local_object_upsert_batch(
+        &self,
+        context: CommandContext,
+        writes: Vec<::store::object_mutation::LocalObjectUpsert>,
+    ) -> Result<Vec<::store::object_mutation::ObjectUpsertCommit>, DbError> {
+        if context.class != CommandClass::Interactive {
+            return Err(DbError::Invalid("database command class mismatch".into()));
+        }
+        context.require_engine()?;
+        let weight = serde_json::to_vec(&("object.upsert_batch.v1", &writes))
+            .map_or(usize::MAX, |bytes| bytes.len());
+        if weight == 0 || weight > super::super::MAX_COMMAND_BYTES {
+            return Err(DbError::TooLarge);
+        }
+        let actor = &self.backend;
+        let (reply, response) = tokio::sync::oneshot::channel();
+        let task: Box<dyn WriterTask> = Box::new(LocalObjectUpsertBatchTask { writes, reply });
+        actor.admit(context.class, &context.source, weight, task)?;
+        response.await.unwrap_or(Err(DbError::OutcomeUnknown))
     }
 
     pub(crate) async fn submit_local_object_delete(
