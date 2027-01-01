@@ -33,6 +33,7 @@ function KindPill(props: {
   return (
     <Button
       compact
+      className="shrink-0"
       colors={props.colors}
       label={props.label ?? (props.isJournal ? "Дневник" : "Заметка")}
       textColor={props.isJournal ? "#ffffff" : undefined}
@@ -42,6 +43,9 @@ function KindPill(props: {
     />
   );
 }
+
+const FOLDER_PAGE_SIZE = 40;
+const MAYBE_PREVIEW_LIMIT = 8;
 
 export function StepJournal(props: {
   colors: ApplicationTheme;
@@ -57,6 +61,8 @@ export function StepJournal(props: {
   ) => void;
 }) {
   const expanded = signal<Record<string, boolean>>({});
+  const folderLimits = signal<Record<string, number>>({});
+  const showAllMaybe = signal(false);
 
   const journalGroups = () => {
     const scan = props.scan();
@@ -199,37 +205,66 @@ export function StepJournal(props: {
                     />
                   </SettingsRow>
 
-                  {open
-                    ? group.files.map((file) => {
-                        const checked = props.journalPaths().has(file.relPath);
-                        return (
-                          <View
-                            style={{
-                              paddingLeft: 18,
-                              borderTopWidth: 1,
-                              borderColor: rowDivider(props.colors),
-                            }}
-                          >
-                            <SettingsRow
-                              colors={props.colors}
-                              first
-                              title={file.title}
-                              description={
-                                file.reason
-                                  ? `${formatShortDate(file.resolvedDate)} · ${file.reason}`
-                                  : formatShortDate(file.resolvedDate)
-                              }
+                  {open ? (
+                    <View>
+                      {group.files
+                        .slice(0, folderLimits()[group.folder] ?? FOLDER_PAGE_SIZE)
+                        .map((file) => {
+                          const checked = props.journalPaths().has(file.relPath);
+                          return (
+                            <View
+                              style={{
+                                paddingLeft: 18,
+                                borderTopWidth: 1,
+                                borderColor: rowDivider(props.colors),
+                              }}
                             >
-                              <KindPill
+                              <SettingsRow
                                 colors={props.colors}
-                                isJournal={checked}
-                                onPress={() => props.onToggleFile(file.relPath, !checked)}
-                              />
-                            </SettingsRow>
-                          </View>
-                        );
-                      })
-                    : null}
+                                first
+                                title={file.title}
+                                description={
+                                  file.reason
+                                    ? `${formatShortDate(file.resolvedDate)} · ${file.reason}`
+                                    : formatShortDate(file.resolvedDate)
+                                }
+                              >
+                                <KindPill
+                                  colors={props.colors}
+                                  isJournal={checked}
+                                  onPress={() => props.onToggleFile(file.relPath, !checked)}
+                                />
+                              </SettingsRow>
+                            </View>
+                          );
+                        })}
+                      {group.files.length > (folderLimits()[group.folder] ?? FOLDER_PAGE_SIZE) ? (
+                        <View
+                          style={{
+                            paddingLeft: 34,
+                            paddingRight: 16,
+                            paddingTop: 10,
+                            paddingBottom: 10,
+                            borderTopWidth: 1,
+                            borderColor: rowDivider(props.colors),
+                            alignItems: "flex-start",
+                          }}
+                        >
+                          <Button
+                            compact
+                            colors={props.colors}
+                            label={`Показать ещё (осталось ${group.files.length - (folderLimits()[group.folder] ?? FOLDER_PAGE_SIZE)})`}
+                            onPress={() => {
+                              const cur = folderLimits();
+                              const next =
+                                (cur[group.folder] ?? FOLDER_PAGE_SIZE) + FOLDER_PAGE_SIZE;
+                              folderLimits.set({ ...cur, [group.folder]: next });
+                            }}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
                 </View>
               );
             })}
@@ -250,9 +285,8 @@ export function StepJournal(props: {
             colors={props.colors}
             title={`Не распознано как дневник, но похоже (${maybeFiles().length})`}
           >
-            {maybeFiles()
-              .slice(0, 8)
-              .map((file, idx) => {
+            {(showAllMaybe() ? maybeFiles() : maybeFiles().slice(0, MAYBE_PREVIEW_LIMIT)).map(
+              (file, idx) => {
                 const checked = props.journalPaths().has(file.relPath);
                 return (
                   <SettingsRow
@@ -268,60 +302,86 @@ export function StepJournal(props: {
                     />
                   </SettingsRow>
                 );
-              })}
+              },
+            )}
+            {maybeFiles().length > MAYBE_PREVIEW_LIMIT ? (
+              <View
+                style={{
+                  paddingLeft: 16,
+                  paddingRight: 16,
+                  paddingTop: 10,
+                  paddingBottom: 10,
+                  borderTopWidth: 1,
+                  borderColor: rowDivider(props.colors),
+                  alignItems: "flex-start",
+                }}
+              >
+                <Button
+                  compact
+                  colors={props.colors}
+                  label={
+                    showAllMaybe() ? "Свернуть список" : `Показать все (${maybeFiles().length})`
+                  }
+                  onPress={() => showAllMaybe.set(!showAllMaybe())}
+                />
+              </View>
+            ) : null}
           </SettingsSection>
         ) : null}
 
         {periodicBuckets().length > 0 ? (
           <SettingsSection colors={props.colors} title="Периодические заметки">
-            {periodicBuckets().map((bucket, idx) => {
-              if (bucket.kind === "daily") return null;
-              const kind = bucket.kind as Exclude<PeriodKind, "daily">;
-              const rule = props.periodic()[kind];
-              return (
-                <View
-                  style={{
-                    borderTopWidth: idx === 0 ? 0 : 1,
-                    borderColor: rowDivider(props.colors),
-                  }}
-                >
-                  <SettingsRow
-                    colors={props.colors}
-                    first
-                    title={`${periodLabel(bucket.kind)} (${bucket.count})`}
-                    description={`Например: ${bucket.sampleTitle}`}
+            {periodicBuckets()
+              .filter((bucket) => bucket.kind !== "daily")
+              .map((bucket, idx) => {
+                const kind = bucket.kind as Exclude<PeriodKind, "daily">;
+                const rule = props.periodic()[kind];
+                return (
+                  <View
+                    style={{
+                      borderTopWidth: idx === 0 ? 0 : 1,
+                      borderColor: rowDivider(props.colors),
+                    }}
                   >
-                    <Toggle
+                    <SettingsRow
                       colors={props.colors}
-                      label={`Считать дневником: ${periodLabel(bucket.kind)}`}
-                      on={rule.asJournal}
-                      onPress={() => props.onUpdatePeriodic(kind, !rule.asJournal, rule.placement)}
-                    />
-                  </SettingsRow>
-                  {rule.asJournal ? (
-                    <View
-                      class="flex-row items-center"
-                      style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 13, gap: 8 }}
+                      first
+                      title={`${periodLabel(bucket.kind)} (${bucket.count})`}
+                      description={`Например: ${bucket.sampleTitle}`}
                     >
-                      <Button
-                        compact
-                        selected={rule.placement === "start"}
+                      <Toggle
                         colors={props.colors}
-                        label={periodPlacementLabel(kind, "start")}
-                        onPress={() => props.onUpdatePeriodic(kind, true, "start")}
+                        label={`Считать дневником: ${periodLabel(bucket.kind)}`}
+                        on={rule.asJournal}
+                        onPress={() =>
+                          props.onUpdatePeriodic(kind, !rule.asJournal, rule.placement)
+                        }
                       />
-                      <Button
-                        compact
-                        selected={rule.placement === "end"}
-                        colors={props.colors}
-                        label={periodPlacementLabel(kind, "end")}
-                        onPress={() => props.onUpdatePeriodic(kind, true, "end")}
-                      />
-                    </View>
-                  ) : null}
-                </View>
-              );
-            })}
+                    </SettingsRow>
+                    {rule.asJournal ? (
+                      <View
+                        class="flex-row items-center"
+                        style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 13, gap: 8 }}
+                      >
+                        <Button
+                          compact
+                          selected={rule.placement === "start"}
+                          colors={props.colors}
+                          label={periodPlacementLabel(kind, "start")}
+                          onPress={() => props.onUpdatePeriodic(kind, true, "start")}
+                        />
+                        <Button
+                          compact
+                          selected={rule.placement === "end"}
+                          colors={props.colors}
+                          label={periodPlacementLabel(kind, "end")}
+                          onPress={() => props.onUpdatePeriodic(kind, true, "end")}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
           </SettingsSection>
         ) : null}
       </View>

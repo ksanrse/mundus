@@ -89,13 +89,16 @@ function VaultRow(props: {
         hoverStyle={!props.vault.exists ? undefined : pillHover()}
         role="button"
         accessibilityState={{ selected: chosen(), disabled: !props.vault.exists }}
-        class="items-center justify-center rounded-full"
+        class="shrink-0 items-center justify-center rounded-full"
         style={{
           height: 28,
           paddingHorizontal: 13,
           backgroundColor: pillFill(),
           cursor: !props.vault.exists ? "default" : "pointer",
           opacity: !props.vault.exists ? 0.5 : 1,
+          transitionProperty: "background-color",
+          transitionDuration: 160,
+          transitionTimingFunction: "ease-out",
         }}
       >
         <Text
@@ -106,7 +109,7 @@ function VaultRow(props: {
             color: chosen() ? "#ffffff" : props.colors.foreground,
           }}
         >
-          {chosen() ? "Выбрано" : "Выбрать"}
+          {!props.vault.exists ? "Не найдено" : chosen() ? "Выбрано" : "Выбрать"}
         </Text>
       </View>
     </SettingsRow>
@@ -225,6 +228,8 @@ export function StepVault(props: {
               style={{
                 fontSize: 12,
                 lineHeight: 16,
+                textAlign: "center",
+                maxWidth: 460,
                 color: props.imp().scanState === "error" ? props.colors.danger : props.colors.muted,
               }}
             >

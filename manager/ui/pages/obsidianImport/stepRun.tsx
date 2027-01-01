@@ -22,6 +22,25 @@ function phaseLabel(phase: string): string {
   }
 }
 
+function formatCount(n: number): string {
+  return n.toLocaleString("ru-RU");
+}
+
+function truncateMiddle(value: string, maxLen = 52): string {
+  if (value.length <= maxLen) return value;
+  const keep = Math.max(8, Math.floor((maxLen - 1) / 2));
+  return `${value.slice(0, keep)}…${value.slice(-keep)}`;
+}
+
+function pluralRu(n: number, one: string, few: string, many: string): string {
+  const mod100 = Math.abs(n) % 100;
+  const mod10 = mod100 % 10;
+  if (mod100 > 10 && mod100 < 20) return many;
+  if (mod10 > 1 && mod10 < 5) return few;
+  if (mod10 === 1) return one;
+  return many;
+}
+
 function ReportRow(props: {
   colors: ApplicationTheme;
   label: string;
@@ -30,7 +49,10 @@ function ReportRow(props: {
 }) {
   return (
     <SettingsRow colors={props.colors} first={props.first} title={props.label}>
-      <Text style={{ fontSize: 13.5, fontWeight: "500", color: props.colors.foreground }}>
+      <Text
+        class="shrink-0"
+        style={{ fontSize: 13.5, fontWeight: "500", color: props.colors.foreground }}
+      >
         {props.value}
       </Text>
     </SettingsRow>
@@ -44,6 +66,7 @@ export function StepRun(props: {
   onCancel: () => void;
 }) {
   const showUnresolved = signal(false);
+  const showAllUnresolved = signal(false);
   const orbit = createOrbitController();
 
   const isActive = () => {
@@ -69,7 +92,7 @@ export function StepRun(props: {
     const j = props.job();
     if (j.status === "running") {
       return j.total > 0
-        ? `${phaseLabel(j.phase)} · ${j.current} из ${j.total}`
+        ? `${phaseLabel(j.phase)} · ${formatCount(j.current)} из ${formatCount(j.total)}`
         : phaseLabel(j.phase);
     }
     if (j.status === "done" && j.report) {
@@ -115,7 +138,7 @@ export function StepRun(props: {
                   maxWidth: 360,
                 }}
               >
-                {props.job().currentFile}
+                {truncateMiddle(props.job().currentFile)}
               </Text>
             ) : null}
             <Button compact colors={props.colors} label="Отменить" onPress={props.onCancel} />
@@ -129,7 +152,7 @@ export function StepRun(props: {
             style={{
               gap: 12,
               opacity: rise(),
-              transform: [{ translateY: Math.round((1 - rise()) * 22) }],
+              transform: [{ translateY: Math.round((1 - rise()) * 16) }],
             }}
           >
             <SettingsSection colors={props.colors}>
@@ -137,36 +160,36 @@ export function StepRun(props: {
                 first
                 colors={props.colors}
                 label="Создано / обновлено / без изменений"
-                value={`${report()!.created} / ${report()!.updated} / ${report()!.unchanged}`}
+                value={`${formatCount(report()!.created)} / ${formatCount(report()!.updated)} / ${formatCount(report()!.unchanged)}`}
               />
               <ReportRow
                 colors={props.colors}
                 label="Обычные заметки"
-                value={String(report()!.notesImported)}
+                value={formatCount(report()!.notesImported)}
               />
               <ReportRow
                 colors={props.colors}
                 label="Записи дневника"
-                value={String(report()!.journalImported)}
+                value={formatCount(report()!.journalImported)}
               />
               <ReportRow
                 colors={props.colors}
                 label="Теги и связи между заметками"
-                value={`${report()!.tagsCreated} тегов · ${report()!.linksCreated} связей`}
+                value={`${formatCount(report()!.tagsCreated)} ${pluralRu(report()!.tagsCreated, "тег", "тега", "тегов")} · ${formatCount(report()!.linksCreated)} ${pluralRu(report()!.linksCreated, "связь", "связи", "связей")}`}
               />
               <ReportRow
                 colors={props.colors}
                 label="Изображения"
                 value={
                   report()!.imagesStored > 0
-                    ? `${report()!.imagesStored} шт. (${formatBytes(report()!.imagesStoredBytes)})`
+                    ? `${formatCount(report()!.imagesStored)} шт. (${formatBytes(report()!.imagesStoredBytes)})`
                     : "0"
                 }
               />
               <ReportRow
                 colors={props.colors}
                 label="Пропущено шаблонов / неподдерживаемых"
-                value={`${report()!.skippedTemplates} / ${report()!.skippedUnsupported}`}
+                value={`${formatCount(report()!.skippedTemplates)} / ${formatCount(report()!.skippedUnsupported)}`}
               />
               <ReportRow
                 colors={props.colors}
@@ -180,10 +203,11 @@ export function StepRun(props: {
                 <SettingsRow
                   colors={props.colors}
                   first
-                  title={`Неразрешённые ссылки (оставлены текстом без скобок): ${report()!.unresolvedLinks.length}`}
+                  title={`Неразрешённые ссылки (оставлены текстом без скобок): ${formatCount(report()!.unresolvedLinks.length)}`}
                 >
                   <Button
                     compact
+                    className="shrink-0"
                     colors={props.colors}
                     label={showUnresolved() ? "Скрыть" : "Показать"}
                     onPress={() => showUnresolved.set(!showUnresolved())}
@@ -194,11 +218,26 @@ export function StepRun(props: {
                     class="flex-col"
                     style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 14, gap: 4 }}
                   >
-                    {report()!
-                      .unresolvedLinks.slice(0, 30)
-                      .map((item) => (
-                        <Text style={{ fontSize: 12, color: props.colors.muted }}>{item}</Text>
-                      ))}
+                    {(showAllUnresolved()
+                      ? report()!.unresolvedLinks
+                      : report()!.unresolvedLinks.slice(0, 30)
+                    ).map((item) => (
+                      <Text style={{ fontSize: 12, color: props.colors.muted }}>{item}</Text>
+                    ))}
+                    {report()!.unresolvedLinks.length > 30 ? (
+                      <View style={{ paddingTop: 6, alignItems: "flex-start" }}>
+                        <Button
+                          compact
+                          colors={props.colors}
+                          label={
+                            showAllUnresolved()
+                              ? "Свернуть список"
+                              : `Показать все (${formatCount(report()!.unresolvedLinks.length)})`
+                          }
+                          onPress={() => showAllUnresolved.set(!showAllUnresolved())}
+                        />
+                      </View>
+                    ) : null}
                   </View>
                 ) : null}
               </SettingsSection>

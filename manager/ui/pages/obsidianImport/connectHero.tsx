@@ -1,6 +1,7 @@
 import { Image, Text, View, cleanup, effect, signal } from "nsh";
 import type { ApplicationTheme } from "@/nsh-ui";
 import { AppIconPreview } from "@/appIconPicker";
+import { darkColors } from "@/kit";
 import type { AppIconVariant } from "@/state";
 import { ServiceLogo } from "@/serviceLogo";
 
@@ -14,21 +15,33 @@ const OBSIDIAN_SIZE = 42;
 const ORBIT_RX = 88;
 const ORBIT_RY = 46;
 
-const ABSORB_MS = 400;
-const PULSE_START_MS = 300;
-const PULSE_UP_MS = 230;
-const PULSE_DOWN_MS = 310;
-const RISE_START_MS = 840;
-const RISE_MS = 480;
+// Choreographed completion wave (940 ms total, overlapping handoffs):
+// 0..320 ms: Obsidian spirals into Mundus (easeOutQuint — instant response on completion)
+// 250..640 ms: Mundus absorbs impact (1.0 -> 1.18 -> 1.0) + accent pulse ring
+// 600..940 ms: Stage compacts & Mundus glides up together with report entrance
+const ABSORB_MS = 320;
+const PULSE_START_MS = 250;
+const PULSE_UP_MS = 170;
+const PULSE_DOWN_MS = 220;
+const PULSE_END_MS = PULSE_START_MS + PULSE_UP_MS + PULSE_DOWN_MS;
+const PULSE_RING_MS = 420;
+const RISE_START_MS = 600;
+const RISE_MS = 340;
 const TOTAL_DONE_MS = RISE_START_MS + RISE_MS;
 
-const ORBIT_RING_SVG =
-  "data:image/svg+xml;utf8," +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 196" fill="none">` +
-      `<ellipse cx="125" cy="98" rx="88" ry="46" stroke="rgba(255,255,255,0.12)" stroke-width="1.25" stroke-dasharray="5 5"/>` +
-      `</svg>`,
+function makeOrbitRingSvg(stroke: string): string {
+  return (
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 196" fill="none">` +
+        `<ellipse cx="125" cy="98" rx="88" ry="46" stroke="${stroke}" stroke-width="1.25" stroke-dasharray="5 5"/>` +
+        `</svg>`,
+    )
   );
+}
+
+const ORBIT_RING_DARK_SVG = makeOrbitRingSvg("rgba(255,255,255,0.14)");
+const ORBIT_RING_LIGHT_SVG = makeOrbitRingSvg("rgba(20,24,33,0.15)");
 
 type AnimFrame = {
   theta: number;
@@ -38,14 +51,9 @@ type AnimFrame = {
 };
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-const easeInCubic = (t: number) => t * t * t;
+// Strong UI ease-out (matches cubic-bezier(0.23, 1, 0.32, 1) deceleration profile).
+const easeOutQuint = (t: number) => 1 - Math.pow(1 - t, 5);
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
-const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const easeOutBack = (t: number) => {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
-};
 
 export function createOrbitController() {
   const frame = signal<AnimFrame>({
@@ -58,7 +66,7 @@ export function createOrbitController() {
   const riseProgress = () => {
     const f = frame();
     if (!f.settling) return 0;
-    return easeOutCubic(clamp01((f.doneElapsed - RISE_START_MS) / RISE_MS));
+    return easeOutQuint(clamp01((f.doneElapsed - RISE_START_MS) / RISE_MS));
   };
 
   const settled = () => {
@@ -149,17 +157,17 @@ export function ConnectHero(props: {
   const mundusScale = () => {
     const f = props.controller.frame();
     if (!f.settling) {
-      return 1 + Math.sin(f.theta * 2) * 0.018;
+      return 1 + Math.sin(f.theta * 2) * 0.014;
     }
     const t = f.doneElapsed;
     if (t < PULSE_START_MS) return 1;
     if (t < PULSE_START_MS + PULSE_UP_MS) {
       const p = clamp01((t - PULSE_START_MS) / PULSE_UP_MS);
-      return 1 + 0.25 * easeOutBack(p);
+      return 1 + 0.18 * easeOutCubic(p);
     }
-    if (t < RISE_START_MS) {
+    if (t < PULSE_END_MS) {
       const p = clamp01((t - (PULSE_START_MS + PULSE_UP_MS)) / PULSE_DOWN_MS);
-      return 1.25 - 0.25 * easeInOutCubic(p);
+      return 1.18 - 0.18 * easeOutQuint(p);
     }
     const r = props.controller.riseProgress();
     return 1 - 0.24 * r;
@@ -169,11 +177,12 @@ export function ConnectHero(props: {
     const f = props.controller.frame();
     if (!f.settling) return { opacity: 0, scale: 1 };
     const t = f.doneElapsed - PULSE_START_MS;
-    if (t <= 0 || t >= 560) return { opacity: 0, scale: 1 };
-    const p = clamp01(t / 560);
+    if (t <= 0 || t >= PULSE_RING_MS) return { opacity: 0, scale: 1 };
+    const p = clamp01(t / PULSE_RING_MS);
+    const eased = easeOutQuint(p);
     return {
-      opacity: (1 - easeOutCubic(p)) * 0.55,
-      scale: 0.95 + 0.85 * easeOutCubic(p),
+      opacity: (1 - eased) * 0.5,
+      scale: 0.96 + 0.76 * eased,
     };
   };
 
@@ -190,23 +199,25 @@ export function ConnectHero(props: {
         visible: true,
         x,
         y,
-        scale: 0.82 + 0.24 * depth,
-        opacity: 0.65 + 0.35 * depth,
+        scale: 0.84 + 0.22 * depth,
+        opacity: 0.68 + 0.32 * depth,
         zIndex: depth >= 0.5 ? 4 : 1,
       };
     }
     if (f.doneElapsed >= ABSORB_MS) {
-      return { visible: false, x: 0, y: 0, scale: 0.15, opacity: 0, zIndex: 1 };
+      return { visible: false, x: 0, y: 0, scale: 0.42, opacity: 0, zIndex: 1 };
     }
-    const p = easeInCubic(clamp01(f.doneElapsed / ABSORB_MS));
-    const angle = f.absorbStartTheta + p * 1.45;
+    const raw = clamp01(f.doneElapsed / ABSORB_MS);
+    const p = easeOutQuint(raw);
+    const angle = f.absorbStartTheta + p * 1.25;
     const radius = 1 - p;
+    const fade = raw < 0.55 ? 1 : 1 - easeOutCubic((raw - 0.55) / 0.45);
     return {
       visible: true,
       x: Math.cos(angle) * ORBIT_RX * radius,
       y: Math.sin(angle) * ORBIT_RY * radius,
-      scale: 0.98 * (1 - 0.78 * p),
-      opacity: 1 - p,
+      scale: 0.98 - 0.56 * p,
+      opacity: fade,
       zIndex: 4,
     };
   };
@@ -215,12 +226,14 @@ export function ConnectHero(props: {
     const f = props.controller.frame();
     if (props.mode() === "error") return 0;
     if (!f.settling) return 0.9;
-    return 0.9 * (1 - easeOutCubic(clamp01(f.doneElapsed / 280)));
+    return 0.9 * (1 - easeOutCubic(clamp01(f.doneElapsed / 220)));
   };
 
   const obs = () => obsidianPose();
   const ring = () => pulseRing();
   const h = () => stageHeight();
+  const orbitRingSrc = () =>
+    darkColors(props.colors) ? ORBIT_RING_DARK_SVG : ORBIT_RING_LIGHT_SVG;
 
   return (
     <View
@@ -238,7 +251,7 @@ export function ConnectHero(props: {
       >
         {orbitRingOpacity() > 0.01 ? (
           <Image
-            src={ORBIT_RING_SVG}
+            src={orbitRingSrc()}
             style={{
               position: "absolute",
               left: 0,
@@ -262,7 +275,7 @@ export function ConnectHero(props: {
               height: MUNDUS_SIZE,
               borderRadius: Math.round(MUNDUS_SIZE * 0.28),
               borderWidth: 2,
-              borderColor: "#ff961f",
+              borderColor: props.colors.accent,
               opacity: ring().opacity,
               transform: [{ scale: ring().scale }],
               zIndex: 1,

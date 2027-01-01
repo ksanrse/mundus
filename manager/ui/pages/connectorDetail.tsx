@@ -101,10 +101,10 @@ export function ConnectorDetailPage(props: PageProps & { connector: Connector })
           title={connector.name}
           description={connector.description}
         >
-          <View class="flex-row items-center" style={{ gap: 8 }}>
+          <View class="shrink-0 flex-row items-center" style={{ gap: 8 }}>
             {isConnected() ? (
               <View
-                class="items-center justify-center rounded-full"
+                class="shrink-0 items-center justify-center rounded-full"
                 style={{
                   paddingHorizontal: 10,
                   paddingVertical: 4,
@@ -119,6 +119,7 @@ export function ConnectorDetailPage(props: PageProps & { connector: Connector })
             {connector.homepage ? (
               <Button
                 compact
+                className="shrink-0"
                 colors={colors}
                 label="Сайт"
                 onPress={() => props.onCommand("link.open", { url: connector.homepage })}
@@ -227,7 +228,7 @@ export function ConnectorDetailPage(props: PageProps & { connector: Connector })
               </Text>
             ) : failed() ? (
               <Text style={{ fontSize: 12, lineHeight: 18, color: colors.danger }}>
-                Ключ не подошёл — проверь его на странице сервиса.
+                Ключ не подошёл — проверьте его на странице сервиса.
               </Text>
             ) : !isConnected() && !keyDraft().trim() ? (
               <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>
