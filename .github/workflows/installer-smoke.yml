@@ -161,6 +161,8 @@ jobs:
         shell: bash
         run: |
           if [ "$EMIT_RELEASE" = "true" ]; then
+            # release-preflight requires branch `main` (checkout by SHA is detached HEAD).
+            git checkout -B main
             just build
           else
             just build-local
