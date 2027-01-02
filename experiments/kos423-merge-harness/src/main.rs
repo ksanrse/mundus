@@ -19,6 +19,7 @@ pub(crate) fn proposal_matches<T: Eq>(proposal_token: &T, current_token: &T) -> 
 
 mod automerge;
 mod loro;
+mod rust_crdt;
 mod yrs;
 
 fn main() {
@@ -42,6 +43,7 @@ fn main() {
     ));
     automerge::run();
     loro::run();
+    rust_crdt::run();
     yrs::run();
 }
 
@@ -65,9 +67,10 @@ mod tests {
     }
 
     #[test]
-    fn all_three_engines_run_the_concurrent_fixture_assertions() {
+    fn all_four_engines_run_the_concurrent_fixture_assertions() {
         automerge::run();
         loro::run();
+        rust_crdt::run();
         yrs::run();
     }
 }

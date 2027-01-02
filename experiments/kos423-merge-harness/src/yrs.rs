@@ -177,12 +177,14 @@ pub(crate) fn run() {
     assert_eq!(roundtrip_text.get_string(&roundtrip_txn), merged_text);
     println!(
         concat!(
-            "yrs version=0.28.0 bytes={} concurrent_priority={} text={:?} checklist={:?} ",
+            "yrs version=0.28.0 bytes={} update_bytes={} concurrent_priority={} ",
+            "text={:?} checklist={:?} ",
             "conflict_variants_accessible={} deleted_with_updated_project_name=true ",
             "dangling_project_link=true base_snapshot_readable=true order_converged=true ",
             "duplicate_update=ok roundtrip=ok stale_conflict_token_rejected=true"
         ),
         bytes.len(),
+        ua.len() + ub.len(),
         concurrent_priority,
         merged_text,
         checklist_value,
