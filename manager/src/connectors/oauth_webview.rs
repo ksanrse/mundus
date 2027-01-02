@@ -1,10 +1,15 @@
 //! Native macOS `WKWebView` OAuth helper for capturing custom-scheme callbacks (`hms://`).
 
+#[cfg(target_os = "macos")]
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
+#[cfg(target_os = "macos")]
+use std::process::Stdio;
 
 pub(super) enum WebviewOutcome {
+    #[cfg(target_os = "macos")]
     Callback(String),
+    #[cfg(target_os = "macos")]
     Cancelled,
     Unavailable(String),
 }
@@ -134,7 +139,11 @@ final class LoginDelegate:
         editMenu.addItem(NSMenuItem.separator())
         editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(
+            withTitle: "Paste",
+            action: #selector(NSText.paste(_:)),
+            keyEquivalent: "v"
+        )
         editMenu.addItem(
             withTitle: "Select All",
             action: #selector(NSText.selectAll(_:)),
@@ -176,7 +185,9 @@ final class LoginDelegate:
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         let url = urlSchemeTask.request.url?.absoluteString
         if !completeIfMatches(url) {
-            urlSchemeTask.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled))
+            urlSchemeTask.didFailWithError(
+                NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
+            )
         }
     }
 
@@ -200,7 +211,8 @@ final class LoginDelegate:
         withError error: Error
     ) {
         let nsError = error as NSError
-        _ = completeIfMatches((nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.absoluteString)
+        let failing = (nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.absoluteString
+        _ = completeIfMatches(failing)
     }
 
     func webView(

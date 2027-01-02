@@ -1,14 +1,8 @@
 //! Native OAuth login flow for connectors (Huawei Health).
 //!
-//! On macOS, opens a lightweight native `WKWebView` window (via `/usr/bin/swift`
-//! or a bundled `oauth-webview` helper) that loads the provider's authorize URL
-//! and intercepts `hms://redirect_url?...` automatically without OS scheme
-//! registration or copy-paste. On platforms without a native webview helper,
-//! falls back to opening the system browser and accepting the pasted callback URL.
-//!
-//! Tokens never touch the UI: the callback URL goes directly from this host
-//! thread to Engine `connectors.auth.oauth.complete`, and only non-secret status
-//! (`connected`, `dataOrigin`, `siteId`) is published to UI state.
+//! macOS uses a `WKWebView` helper to capture `hms://redirect_url?...`; other
+//! platforms open the system browser and accept the pasted callback URL.
+//! Tokens go straight to Engine `connectors.auth.oauth.complete`, never the UI.
 
 use std::sync::{Arc, Mutex};
 
@@ -85,9 +79,11 @@ fn run_login(id: &str, state: &Arc<Mutex<Value>>, context: &ComponentContext) {
     }
 
     match open_native_webview(&auth_url, &completion) {
+        #[cfg(target_os = "macos")]
         WebviewOutcome::Callback(callback_url) => {
             finish_exchange(&engine, id, &callback_url, &auth_url, state, context);
         }
+        #[cfg(target_os = "macos")]
         WebviewOutcome::Cancelled => {
             let _ = engine.rpc("connectors.auth.oauth.cancel", json!({ "id": id }));
             publish_oauth(state, context, json!({ "id": id, "status": "cancelled" }));
@@ -150,6 +146,15 @@ fn find_dist_dir(id: &str) -> Option<std::path::PathBuf> {
         .map(|path| std::fs::canonicalize(&path).unwrap_or(path))
 }
 
+fn ensure_dist_installed(client: &crate::node::NodeClient, id: &str) -> Result<(), String> {
+    match find_dist_dir(id) {
+        Some(dist) => client
+            .connectors_install(&dist.to_string_lossy())
+            .map(|_| ()),
+        None => Ok(()),
+    }
+}
+
 fn run_sync(id: &str, state: &Arc<Mutex<Value>>, context: &ComponentContext) {
     let started = std::time::Instant::now();
     publish_oauth_sync(
@@ -158,23 +163,18 @@ fn run_sync(id: &str, state: &Arc<Mutex<Value>>, context: &ComponentContext) {
         json!({ "id": id, "status": "running", "mode": "cloud" }),
     );
     let client = crate::node::NodeClient::new(crate::node::data_dir());
-    if let Some(dist_dir) = find_dist_dir(id) {
-        if let Err(error) = client.connectors_install(&dist_dir.to_string_lossy()) {
-            publish_oauth_sync(
-                state,
-                context,
-                json!({ "id": id, "status": "error", "mode": "cloud", "error": error }),
-            );
-            return;
-        }
+    if let Err(error) = ensure_dist_installed(&client, id) {
+        let err = json!({ "id": id, "status": "error", "mode": "cloud", "error": error });
+        publish_oauth_sync(state, context, err);
+        return;
     }
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let poller = spawn_progress_poller(id, state, context, Arc::clone(&done));
     let run_result = client.connectors_run(id, json!({ "mode": "sync" }));
     done.store(true, std::sync::atomic::Ordering::Relaxed);
     let _ = poller.join();
-    let duration_ms = started.elapsed().as_millis() as u64;
-    publish_run_result(id, "cloud", None, duration_ms, run_result, state, context);
+    let ms = started.elapsed().as_millis() as u64;
+    publish_run_result(id, "cloud", None, ms, run_result, state, context);
 }
 
 fn read_import_file(args: &Value) -> Result<(String, String), String> {
@@ -222,30 +222,16 @@ fn run_import_file(id: &str, args: &Value, state: &Arc<Mutex<Value>>, context: &
         json!({ "id": id, "status": "running", "mode": "file", "fileName": file_name }),
     );
     let client = crate::node::NodeClient::new(crate::node::data_dir());
-    if let Some(dist_dir) = find_dist_dir(id) {
-        if let Err(error) = client.connectors_install(&dist_dir.to_string_lossy()) {
-            publish_oauth_sync(
-                state,
-                context,
-                json!({
-                    "id": id, "status": "error", "mode": "file",
-                    "fileName": file_name, "error": error,
-                }),
-            );
-            return;
-        }
+    if let Err(error) = ensure_dist_installed(&client, id) {
+        let err = json!({
+            "id": id, "status": "error", "mode": "file", "fileName": file_name, "error": error,
+        });
+        publish_oauth_sync(state, context, err);
+        return;
     }
     let run_result = client.connectors_run(id, json!({ "fileName": file_name, "text": text }));
-    let duration_ms = started.elapsed().as_millis() as u64;
-    publish_run_result(
-        id,
-        "file",
-        Some(&file_name),
-        duration_ms,
-        run_result,
-        state,
-        context,
-    );
+    let ms = started.elapsed().as_millis() as u64;
+    publish_run_result(id, "file", Some(&file_name), ms, run_result, state, context);
 }
 
 fn run_sync_reset(id: &str, state: &Arc<Mutex<Value>>, context: &ComponentContext) {
@@ -269,7 +255,10 @@ fn publish_run_result(
                     .get("error")
                     .and_then(Value::as_str)
                     .unwrap_or("Синхронизация не удалась");
-                json!({ "id": id, "status": "error", "mode": mode, "error": clean_sync_error(error) })
+                json!({
+                    "id": id, "status": "error", "mode": mode,
+                    "error": clean_sync_error(error),
+                })
             } else {
                 json!({
                     "id": id, "status": "done", "mode": mode,
@@ -310,7 +299,8 @@ fn spawn_progress_poller(
                             &state,
                             &context,
                             json!({
-                                "id": id, "status": "running", "mode": "cloud", "progress": progress,
+                                "id": id, "status": "running", "mode": "cloud",
+                                "progress": progress,
                             }),
                         );
                     }
@@ -468,7 +458,12 @@ mod tests {
 
     #[test]
     fn clean_sync_error_unwraps_quickjs_host_envelope() {
-        let raw = "the local node answered HTTP 500: connector js failed: Exception generated by quickjs: String(Ok(\"host operation \\\"http.post\\\" failed: read dataQuery/sport/getSportsDataByVersion: error decoding response body\"))";
+        let raw = concat!(
+            "the local node answered HTTP 500: connector js failed: ",
+            "Exception generated by quickjs: String(Ok(\"host operation ",
+            "\\\"http.post\\\" failed: read dataQuery/sport/",
+            "getSportsDataByVersion: error decoding response body\"))",
+        );
         assert_eq!(
             clean_sync_error(raw),
             "read dataQuery/sport/getSportsDataByVersion: error decoding response body"
