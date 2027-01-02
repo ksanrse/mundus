@@ -7,27 +7,56 @@ async fn object_read(state: &ServiceState, query: db::ObjectReadQuery) -> Result
         .map_err(|error| error.to_string())
 }
 
-/// `objects.list`. The filters pick the read the six old operations did: ids,
-/// then a text query, then the plain listing narrowed by `type_id` and
-/// projected to summaries when asked. Two selectors at once is an error rather
-/// than a silent precedence rule.
+/// `objects.list`. Supports ids, text search (optionally scoped by `typeId`),
+/// pagination, and structured event-time/source/device/activity filters.
 pub(super) async fn list(
     state: &Arc<ServiceState>,
-    type_id: Option<String>,
-    ids: Option<Vec<String>>,
-    query: Option<String>,
-    summaries: bool,
+    params: ::domain::object_read::ObjectsListParams,
 ) -> Result<Value, String> {
-    if ids.is_some() && query.is_some() {
+    if params.ids.is_some() && params.query.is_some() {
         return Err("objects.list accepts ids or query, not both".to_string());
     }
-    let read = match (ids, query, type_id) {
-        (Some(ids), _, _) => db::ObjectReadQuery::GetByIds(ids),
-        (_, Some(query), _) => db::ObjectReadQuery::Search(query),
-        (_, _, Some(type_id)) if summaries => db::ObjectReadQuery::ListSummariesByType(type_id),
-        (_, _, Some(type_id)) => db::ObjectReadQuery::ListByType(type_id),
-        (_, _, None) if summaries => db::ObjectReadQuery::ListSummaries,
-        (_, _, None) => db::ObjectReadQuery::List,
+    if params.ids.is_some() && params.has_structured_filters() {
+        return Err("objects.list cannot combine ids with structured filters".to_string());
+    }
+    let read = if let Some(ids) = params.ids {
+        db::ObjectReadQuery::GetByIds(ids)
+    } else if let Some(query) = params.query {
+        if let Some(type_id) = params.type_id {
+            db::ObjectReadQuery::SearchFiltered {
+                query,
+                type_id: Some(type_id),
+            }
+        } else {
+            db::ObjectReadQuery::Search(query)
+        }
+    } else if params.has_structured_filters() {
+        if params.summaries {
+            db::ObjectReadQuery::ListSummariesFiltered(params)
+        } else {
+            db::ObjectReadQuery::ListFiltered(params)
+        }
+    } else {
+        match params.type_id {
+            Some(type_id) if params.summaries => db::ObjectReadQuery::ListSummariesByType {
+                type_id,
+                limit: params.limit,
+                offset: params.offset,
+            },
+            Some(type_id) => db::ObjectReadQuery::ListByType {
+                type_id,
+                limit: params.limit,
+                offset: params.offset,
+            },
+            None if params.summaries => db::ObjectReadQuery::ListSummaries {
+                limit: params.limit,
+                offset: params.offset,
+            },
+            None => db::ObjectReadQuery::List {
+                limit: params.limit,
+                offset: params.offset,
+            },
+        }
     };
     object_read(state, read).await
 }

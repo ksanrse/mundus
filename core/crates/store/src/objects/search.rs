@@ -6,24 +6,38 @@ use super::{
 };
 use domain::object_read::SearchResult;
 use domain::types::MundusCoreObject;
-use rusqlite::params;
 
 pub fn search_objects(conn: &Connection, query: &str) -> Result<Vec<SearchResult>, String> {
+    search_objects_filtered(conn, query, None)
+}
+
+pub fn search_objects_filtered(
+    conn: &Connection,
+    query: &str,
+    type_id: Option<&str>,
+) -> Result<Vec<SearchResult>, String> {
     if query.trim().is_empty() {
         return Ok(Vec::new());
     }
 
+    let type_ids = type_id
+        .map(|t| crate::type_registry::stored_type_ids_for_query(conn, t))
+        .transpose()?;
     let normalized_query = query.trim().to_lowercase();
     let query_terms = search_text::tokenize_search_text(query);
     if let Some(fts_query) = build_fts_match_query(&query_terms) {
-        if let Ok(results) =
-            search_objects_with_fts(conn, &fts_query, &normalized_query, &query_terms)
-        {
+        if let Ok(results) = search_objects_with_fts(
+            conn,
+            &fts_query,
+            &normalized_query,
+            &query_terms,
+            type_ids.as_deref(),
+        ) {
             return Ok(results);
         }
     }
 
-    search_objects_fallback(conn, &normalized_query, &query_terms)
+    search_objects_fallback(conn, &normalized_query, &query_terms, type_ids.as_deref())
 }
 
 fn search_objects_with_fts(
@@ -31,25 +45,40 @@ fn search_objects_with_fts(
     fts_query: &str,
     normalized_query: &str,
     query_terms: &[String],
+    type_ids: Option<&[String]>,
 ) -> Result<Vec<SearchResult>, String> {
     if !object_search_fts_exists(conn)? {
         return Err("object_search_fts is not available".to_string());
     }
 
-    let mut stmt = conn
-        .prepare(
-            "SELECT objects.id, objects.type_id, objects.type_version, objects.title,
-             objects.content_json,  objects.props_json
-             FROM object_search_fts
-             JOIN objects ON objects.id = object_search_fts.object_id
-             WHERE object_search_fts MATCH ?1
-             AND objects.deleted_at IS NULL
-             ORDER BY bm25(object_search_fts), objects.updated_at DESC, objects.created_at DESC
-             LIMIT 30",
-        )
-        .map_err(|e| e.to_string())?;
+    let mut values: Vec<rusqlite::types::Value> = vec![fts_query.to_string().into()];
+    let type_clause = match type_ids {
+        Some(ids) if !ids.is_empty() => {
+            let start = values.len() + 1;
+            let placeholders = (0..ids.len())
+                .map(|i| format!("?{}", start + i))
+                .collect::<Vec<_>>()
+                .join(", ");
+            for id in ids {
+                values.push(id.clone().into());
+            }
+            format!(" AND objects.type_id IN ({placeholders})")
+        }
+        _ => String::new(),
+    };
+    let sql = format!(
+        "SELECT objects.id, objects.type_id, objects.type_version, objects.title,
+         objects.content_json,  objects.props_json
+         FROM object_search_fts
+         JOIN objects ON objects.id = object_search_fts.object_id
+         WHERE object_search_fts MATCH ?1
+         AND objects.deleted_at IS NULL{type_clause}
+         ORDER BY bm25(object_search_fts), objects.updated_at DESC, objects.created_at DESC
+         LIMIT 30"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map(params![fts_query], |row| {
+        .query_map(rusqlite::params_from_iter(values), |row| {
             let content_json: String = row.get(4)?;
             let props_json: String = row.get(5)?;
             Ok(MundusCoreObject {
@@ -86,9 +115,13 @@ fn search_objects_fallback(
     conn: &Connection,
     normalized_query: &str,
     query_terms: &[String],
+    type_ids: Option<&[String]>,
 ) -> Result<Vec<SearchResult>, String> {
     let mut objects = list_objects(conn)?;
-    objects.retain(|object| object.deleted_at.is_none());
+    objects.retain(|object| {
+        object.deleted_at.is_none()
+            && type_ids.is_none_or(|ids| ids.iter().any(|id| id == &object.type_id))
+    });
 
     let mut matches = Vec::new();
 

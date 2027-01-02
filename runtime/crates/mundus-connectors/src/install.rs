@@ -44,6 +44,11 @@ impl ConnectorInstaller {
         }
     }
 
+    /// The `connectors/` root directory owned by this installer.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Install (or update) the connector packaged in `source_dir`.
     ///
     /// Verifies the manifest and the entry sha256 before copying anything;

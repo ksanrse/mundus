@@ -2,7 +2,7 @@ use super::*;
 use serde_json::Value;
 use std::sync::OnceLock;
 
-const DEFINITION_LITERALS: [&str; 11] = [
+const DEFINITION_LITERALS: [&str; 14] = [
     CORE_TASK_DEFINITION,
     NOTE_DEFINITION,
     PROJECT_DEFINITION,
@@ -14,6 +14,9 @@ const DEFINITION_LITERALS: [&str; 11] = [
     BOOK_DEFINITION,
     FILE_DEFINITION,
     WORKOUT_DEFINITION,
+    SLEEP_DEFINITION,
+    BODY_MEASUREMENT_DEFINITION,
+    BLOOD_PRESSURE_DEFINITION,
 ];
 
 /// Return the current first-party registrations (cached after first parse).

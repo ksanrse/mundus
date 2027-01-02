@@ -43,8 +43,25 @@ pub enum SdkAccess {
 pub const SDK_OPERATIONS: &[(&str, &str, SdkAccess)] = &[
     ("objects.list", "objects.list", SdkAccess::Read),
     ("kv.get", "kv.get", SdkAccess::Read),
+    ("kv.set", "kv.set", SdkAccess::Write),
     ("time.running", "time.running", SdkAccess::Read),
     ("objects.upsert", "objects.upsert", SdkAccess::Write),
+    ("metrics.append", "metrics.append", SdkAccess::Write),
+    ("metrics.query", "metrics.query", SdkAccess::Read),
+    ("metrics.series", "metrics.series", SdkAccess::Read),
+    ("metrics.catalog", "metrics.catalog", SdkAccess::Read),
+    (
+        "metrics.devices.list",
+        "metrics.devices.list",
+        SdkAccess::Read,
+    ),
+    (
+        "metrics.devices.upsert",
+        "metrics.devices.upsert",
+        SdkAccess::Write,
+    ),
+    ("auth.info", "auth.info", SdkAccess::Read),
+    ("http.post", "http.post", SdkAccess::Read),
 ];
 
 /// The JS prelude that builds the `mundus` global over the raw dispatch
@@ -61,7 +78,26 @@ globalThis.mundus = (() => {
       list: (params) => call("objects.list", params),
       upsert: (object) => call("objects.upsert", object),
     },
-    kv: { get: (key) => call("kv.get", { key }) },
+    metrics: {
+      append: (params) => call("metrics.append", params),
+      query: (params) => call("metrics.query", params),
+      series: (params) => call("metrics.series", params),
+      catalog: () => call("metrics.catalog", {}),
+      devices: {
+        list: (params) => call("metrics.devices.list", params),
+        upsert: (params) => call("metrics.devices.upsert", params),
+      },
+    },
+    kv: {
+      get: (key) => call("kv.get", { key }),
+      set: (key, value) => call("kv.set", { key, value }),
+    },
+    auth: {
+      info: () => call("auth.info", {}),
+    },
+    http: {
+      post: (params) => call("http.post", params),
+    },
     time: { running: (params) => call("time.running", params) },
   };
 })();

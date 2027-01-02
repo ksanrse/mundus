@@ -15,6 +15,8 @@ fn table_group(table: &str) -> (&'static str, String) {
         ("search_index", "Поиск по содержимому")
     } else if table.starts_with("usage_") || table == "tracked_apps" {
         ("usage_tracker", "История активности")
+    } else if matches!(table, "metric_days" | "source_devices") {
+        ("metrics", "Временные ряды измерений")
     } else if matches!(table, "objects" | "todos" | "projects" | "tags") {
         ("objects", "Задачи, проекты и другие записи")
     } else if table.starts_with("object_type") {

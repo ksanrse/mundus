@@ -123,6 +123,21 @@ pub(super) async fn dispatch_standard(
         crate::connectors_auth::status(manager_state.data_dir())
             .map(LocalResponse::ok)
             .unwrap_or_else(LocalResponse::err)
+    } else if operation == "connectors.auth.oauth.begin" {
+        match crate::connectors_auth::oauth_begin(manager_state.data_dir(), &params).await {
+            Ok(answer) => LocalResponse::ok(answer),
+            Err(error) => LocalResponse::err(error),
+        }
+    } else if operation == "connectors.auth.oauth.complete" {
+        match crate::connectors_auth::oauth_complete(manager_state.data_dir(), &params).await {
+            Ok(answer) => LocalResponse::ok(answer),
+            Err(error) => LocalResponse::err(error),
+        }
+    } else if operation == "connectors.auth.oauth.cancel" {
+        match crate::connectors_auth::oauth_cancel(manager_state.data_dir(), &params).await {
+            Ok(answer) => LocalResponse::ok(answer),
+            Err(error) => LocalResponse::err(error),
+        }
     } else if operation == "report.submit" {
         // Отчёт об ошибке или идее: логи, креши и мету сборки собирает Engine —
         // приложение не знает ни путей, ни ОС (AGENTS.md, «Границы»).

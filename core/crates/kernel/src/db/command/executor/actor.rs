@@ -39,10 +39,11 @@ pub(in crate::db::command) use task::TypedCommand;
 pub(in crate::db::command) use task::{
     AuthenticatedCoreTaskWriteTask, AuthenticatedInboundEntityTask, ClearAllTask,
     CommittedFeedProgressTask, DeleteObjectLinkTask, IrohIdentityKeyTask, LocalCoreTaskWriteTask,
-    LocalObjectDeleteTask, LocalObjectUpsertBatchTask, LocalObjectUpsertTask,
-    LocalSyncKeyValueWriteTask, LocalUsageWriteTask, Publish, RegisterApplicationTypeTask,
-    ReplaceObjectLinkTask, SyncPolicyWriteTask, SyncProgressWriteTask, TrackedAppMutationTask,
-    TypedMaintenance, UpsertObjectLinkTask, UpsertObjectLinksBatchTask, UsageCompactionTask,
+    LocalMetricAppendTask, LocalObjectDeleteTask, LocalObjectUpsertBatchTask,
+    LocalObjectUpsertTask, LocalSourceDeviceUpsertTask, LocalSyncKeyValueWriteTask,
+    LocalUsageWriteTask, Publish, RegisterApplicationTypeTask, ReplaceObjectLinkTask,
+    SyncPolicyWriteTask, SyncProgressWriteTask, TrackedAppMutationTask, TypedMaintenance,
+    UpsertObjectLinkTask, UpsertObjectLinksBatchTask, UsageCompactionTask,
     UsageSequenceMigrationTask, WriterTask,
 };
 pub(in crate::db::command) use task_merge_batch_task::ApplyTaskMergeBatchTask;

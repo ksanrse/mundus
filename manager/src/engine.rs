@@ -124,6 +124,9 @@ impl Engine {
                 Duration::from_secs(600)
             }
             "import.obsidian.scan" => Duration::from_secs(60),
+            "connectors.auth.oauth.complete" | "connectors.auth.oauth.begin" => {
+                Duration::from_secs(35)
+            }
             _ => Duration::from_secs(10),
         };
         let mut response = self

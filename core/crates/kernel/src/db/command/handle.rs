@@ -13,6 +13,7 @@ mod inbound_entity;
 mod inbox_receipt;
 mod iroh_identity;
 mod local_sync_key_value_write;
+mod metrics;
 mod object_link_mutation;
 mod object_mutation;
 mod registry_events;

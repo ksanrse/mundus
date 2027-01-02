@@ -20,6 +20,7 @@ export const WORKOUT_PROPS_KEYS = [
   "exercises",
   "source",
   "sourceId",
+  "deviceId",
 ];
 export const EXERCISE_KEYS = ["name", "sets"];
 export const SET_KEYS = ["weightKg", "reps"];

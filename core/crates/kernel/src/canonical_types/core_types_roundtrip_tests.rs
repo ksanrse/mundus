@@ -79,7 +79,34 @@ fn core_types() -> Vec<(&'static str, Value)> {
                 "durationSec": 2700, "distanceM": null, "avgHeartRate": null,
                 "calories": null,
                 "exercises": [{"name": "squat", "sets": [{"weightKg": 80.0, "reps": 5}]}],
-                "source": "hevy", "sourceId": "hevy-1"
+                "source": "hevy", "sourceId": "hevy-1", "deviceId": null
+            }),
+        ),
+        (
+            "core.sleep",
+            json!({
+                "startedAt": "2026-12-24T22:00:00.000Z", "endedAt": "2026-12-25T05:30:00.000Z",
+                "durationSec": 27000, "deepSec": 5400, "lightSec": 14400, "remSec": 6000,
+                "awakeSec": 1200, "isNap": false, "source": "huawei-health",
+                "sourceId": "huawei-health:sleep:1", "deviceId": "293816419"
+            }),
+        ),
+        (
+            "core.body-measurement",
+            json!({
+                "measuredAt": "2026-12-14T06:12:00.000Z", "weightKg": 98.15, "heightCm": 183.0,
+                "heartRateBpm": 85, "method": "bia", "bodyFatPct": null, "muscleMassKg": null,
+                "skeletalMuscleKg": null, "waterKg": null, "boneMassKg": null,
+                "source": "huawei-health", "sourceId": "huawei-health:body:1",
+                "deviceId": "217316360"
+            }),
+        ),
+        (
+            "core.blood-pressure",
+            json!({
+                "measuredAt": "2026-11-20T07:05:00.000Z", "systolicMmHg": 120,
+                "diastolicMmHg": 78, "pulseBpm": 72, "source": "huawei-health",
+                "sourceId": "huawei-health:bp:1", "deviceId": "181820492"
             }),
         ),
     ]

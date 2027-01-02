@@ -9,6 +9,7 @@ pub fn ensure_database_compatibility(conn: &Connection) -> Result<(), String> {
     ensure_authorized_node_transport_key(conn)?;
     ensure_sync_tombstone_type_id(conn)?;
     ensure_usage_runtime_ms(conn)?;
+    ensure_health_indexes_and_devices(conn)?;
     Ok(())
 }
 
@@ -142,6 +143,42 @@ fn ensure_sync_tombstone_type_id(conn: &Connection) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn ensure_health_indexes_and_devices(conn: &Connection) -> Result<(), String> {
+    let mut sql = String::from(
+        "CREATE TABLE IF NOT EXISTS source_devices (
+             source TEXT NOT NULL,
+             device_id TEXT NOT NULL,
+             display_name TEXT NOT NULL DEFAULT '',
+             vendor_model TEXT NOT NULL DEFAULT '',
+             device_kind TEXT NOT NULL DEFAULT 'unknown',
+             priority INTEGER NOT NULL DEFAULT 100,
+             first_seen_at TEXT NOT NULL,
+             last_seen_at TEXT NOT NULL,
+             updated_at TEXT NOT NULL,
+             PRIMARY KEY(source, device_id)
+         ) WITHOUT ROWID;",
+    );
+    if has_column(conn, "objects", "props_json")?
+        && has_column(conn, "objects", "created_at")?
+        && has_column(conn, "objects", "deleted_at")?
+    {
+        sql.push_str(
+            "CREATE INDEX IF NOT EXISTS idx_objects_event_time
+             ON objects(type_id, CASE WHEN json_valid(props_json) THEN
+                 COALESCE(json_extract(props_json, '$.startedAt'),
+                     json_extract(props_json, '$.measuredAt'), created_at)
+                 ELSE created_at END DESC)
+             WHERE deleted_at IS NULL;
+             CREATE INDEX IF NOT EXISTS idx_objects_source_device
+             ON objects(type_id,
+                 CASE WHEN json_valid(props_json) THEN json_extract(props_json, '$.source') END,
+                 CASE WHEN json_valid(props_json) THEN json_extract(props_json, '$.deviceId') END)
+             WHERE deleted_at IS NULL;",
+        );
+    }
+    conn.execute_batch(&sql).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

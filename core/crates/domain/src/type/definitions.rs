@@ -5,6 +5,9 @@ use super::{canonical_schema_hash, AliasRecord, TypeRegistration};
 // `registration_from_literal`) is what makes an accidental edit visible.
 mod registrations;
 
+pub(crate) const BLOOD_PRESSURE_DEFINITION: &str = include_str!("definitions/blood_pressure.json");
+pub(crate) const BODY_MEASUREMENT_DEFINITION: &str =
+    include_str!("definitions/body_measurement.json");
 pub(crate) const BOOK_DEFINITION: &str = include_str!("definitions/book.json");
 pub(crate) const CORE_TASK_DEFINITION: &str = include_str!("definitions/core_task.json");
 pub(crate) const FILE_DEFINITION: &str = include_str!("definitions/file.json");
@@ -13,6 +16,7 @@ pub(crate) const IMAGE_DEFINITION: &str = include_str!("definitions/image.json")
 pub(crate) const NOTE_DEFINITION: &str = include_str!("definitions/note.json");
 pub(crate) const PERSON_DEFINITION: &str = include_str!("definitions/person.json");
 pub(crate) const PROJECT_DEFINITION: &str = include_str!("definitions/project.json");
+pub(crate) const SLEEP_DEFINITION: &str = include_str!("definitions/sleep.json");
 pub(crate) const TAG_DEFINITION: &str = include_str!("definitions/tag.json");
 pub(crate) const TIME_ENTRY_DEFINITION: &str = include_str!("definitions/time_entry.json");
 pub(crate) const WORKOUT_DEFINITION: &str = include_str!("definitions/workout.json");

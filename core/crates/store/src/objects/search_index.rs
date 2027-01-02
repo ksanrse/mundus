@@ -22,10 +22,18 @@ struct Entry {
 
 /// `None` for an object search does not show.
 fn entry_of(object: &MundusCoreObject) -> Option<Entry> {
+    let body = if matches!(
+        object.type_id.as_str(),
+        "core.sleep" | "core.body-measurement" | "core.blood-pressure" | "core.workout"
+    ) {
+        String::new()
+    } else {
+        search_text::extract_plain_text_from_value(&object.content_json)
+    };
     object.deleted_at.is_none().then(|| Entry {
         object_id: object.id.clone(),
         title: object.title.clone(),
-        body: search_text::extract_plain_text_from_value(&object.content_json),
+        body,
         props: search_text::extract_plain_text_from_value(&object.props_json),
     })
 }

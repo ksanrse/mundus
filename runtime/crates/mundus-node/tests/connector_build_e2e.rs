@@ -76,18 +76,20 @@ fn renamed(input: &Value, file_name: &str) -> Value {
     renamed
 }
 
-/// Contract v2 id shape `^<connector>-workout-[0-9a-f]{16}$`, shape-only:
-/// digest values differ across entry versions, so none are pinned.
+/// Contract v2 id shape `^<connector>-workout-[0-9a-f]+$`, shape-only:
+/// huawei-health uses a 32-hex SHA-256 prefix aligned with Node CLI and cloud sync;
+/// hevy uses a 16-hex digest.
 fn assert_v2_object_id(id: &str, object: &Value) -> String {
     let prefix = format!("{id}-workout-");
     let object_id = object["id"].as_str().expect("object id string");
     let digest = object_id
         .strip_prefix(&prefix)
         .expect("object id carries the v2 identity-digest prefix");
+    let expected_len = if id == "huawei-health" { 32 } else { 16 };
     assert_eq!(
         digest.len(),
-        16,
-        "identity digest is 16 hex chars: {object_id}"
+        expected_len,
+        "identity digest is {expected_len} hex chars: {object_id}"
     );
     assert!(
         digest

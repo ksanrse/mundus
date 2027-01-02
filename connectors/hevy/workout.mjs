@@ -117,6 +117,7 @@ export function buildWorkoutDrafts(rows) {
         exercises: exercises.map(([name, sets]) => ({ name, sets })),
         source: SOURCE,
         sourceId: `${SOURCE}:${digest}`,
+        deviceId: null,
       },
       content: buildContent(ordered, { start, end }),
     });

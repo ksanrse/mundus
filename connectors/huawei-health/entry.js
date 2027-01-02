@@ -1,301 +1,243 @@
-// Huawei Health in-node entry: runs inside the node's QuickJS VM
-// (runtime/crates/mundus-connectors). Plain script, no Node APIs — the VM
-// has no require/process/fetch/TextEncoder, and the installer copies ONLY
-// connector.json + this file (install.rs), so the file is self-contained.
-//
-// RUN CONTRACT v2 (local run): main(input) receives {fileName, text} — the
-// raw export JSON text. There is NO id field: input.id is not read at all.
-// The entry parses it minimally in-entry (JSON.parse; mirrors
-// connectors/huawei-health/export.mjs). Documented limitations of the
-// in-node slice — the Node CLI path (connectors/huawei-health/cli.mjs)
-// keeps the full pipeline: the partTimeMap quoting repair is NOT applied
-// (such a file is refused with an honest parse problem), the summary inside
-// the `attribute` simplify marker is NOT read, and content carries the raw
-// entry instead of the canonical content shape. Handled in-node: BOM,
-// day-grouped (motionPathData) and flat shapes, summaryData as a JSON
-// string. fileName is METADATA only (content.huaweiHealth.fileName): it
-// rides in content, so a different file name refreshes it via update —
-// never a new object, because the id derives from the record identity alone.
-//
-// REMOTE RUN (activation) takes NO input: main(undefined) — or any input
-// without a string `text` — returns {status:"ready", connector, version}
-// without importing or calling the SDK. Activation is a health check, not
-// an import; real imports run locally where the data file is.
-//
-// IDS: derived ONLY from the record's own identity — startTime (epoch ms)
-// + sportType, both factual record fields a re-export does not edit (no
-// title/notes exist in this export) — via a compact built-in 53-bit hash:
-// "huawei-health-workout-<digest>". The hash is compact because the
-// 500-line single-file gate cannot fit a sha256 mirror alongside the
-// in-entry parser; ids therefore DIFFER from the Node CLI path's sha256
-// ids — do not mix the two paths for the same file.
-//
-// WRITES go through mundus.objects.upsert({id, typeId, title?, props,
-// content?}) — the connector-facing shape of PR #392
-// (runtime/crates/mundus-node/src/connector_writes.rs). The host owns the
-// envelope (typeVersion, createdAt/updatedAt) and validates props against
-// the closed core.workout schema (domain/src/type/definitions/workout.json);
-// this entry writes exactly that schema's fields. Declared permissions
-// (connector.json): objects.list, objects.upsert — exactly the ops called.
-//
-// File-sourced only — live cloud sync is not available in-node (no
-// network) and is not invented here.
-
+// Huawei Health QuickJS entry: cloud dry-fact sync, local export import, ready check.
 var SOURCE = "huawei-health";
 var TYPE_ID = "core.workout";
-// Must equal connector.json "version"; entry.test.mjs asserts the ready
-// response carries exactly it.
-var ENTRY_VERSION = "0.3.0";
-var SEPARATOR = "\u0000";
+var ENTRY_VERSION = "0.6.0";
+var MAX_PAGES = 5000;
+var SHA_H = [];
+var SHA_K = [];
+(function () {
+  var mark = {};
+  for (var n = 2, c = 0; c < 64; n += 1) {
+    if (mark[n]) continue;
+    for (var m = n * n; m < 320; m += n) mark[m] = 1;
+    if (c < 8) SHA_H.push(((Math.sqrt(n) - Math.floor(Math.sqrt(n))) * 4294967296) | 0);
+    SHA_K.push(((Math.cbrt(n) - Math.floor(Math.cbrt(n))) * 4294967296) | 0);
+    c += 1;
+  }
+})();
 
-// Deterministic 53-bit string hash (cyrb53-style, Math.imul-exact in every
-// JS engine). Not cryptographic — it only derives object ids.
+function rotr(x, n) {
+  return (x >>> n) | (x << (32 - n));
+}
+
+function utf8Bytes(s) {
+  var b = [];
+  for (var i = 0; i < s.length; i += 1) {
+    var c = s.charCodeAt(i);
+    if (c < 0x80) b.push(c);
+    else if (c < 0x800) b.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      var p = 0x10000 + ((c - 0xd800) << 10) + (s.charCodeAt(++i) - 0xdc00);
+      b.push(0xf0 | (p >> 18), 0x80 | ((p >> 12) & 63), 0x80 | ((p >> 6) & 63), 0x80 | (p & 63));
+    } else b.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  return b;
+}
+
+// Pure-JS SHA-256 prefix (32 hex chars) matching workout.mjs and huawei_objects.rs.
 function digestOf(text) {
-  var h1 = 0xdeadbeef;
-  var h2 = 0x41c6ce57;
-  for (var i = 0; i < text.length; i += 1) {
-    var ch = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
+  var b = utf8Bytes(text);
+  var bits = b.length * 8;
+  b.push(0x80);
+  while (b.length % 64 !== 56) b.push(0);
+  var hi = Math.floor(bits / 4294967296);
+  var lo = bits >>> 0;
+  b.push(hi >>> 24, hi >>> 16, hi >>> 8, hi, lo >>> 24, lo >>> 16, lo >>> 8, lo);
+  var h = SHA_H.slice();
+  var w = new Array(64);
+  for (var o = 0; o < b.length; o += 64) {
+    for (var i = 0; i < 16; i += 1) {
+      var j = o + i * 4;
+      w[i] = (b[j] << 24) | ((b[j + 1] & 255) << 16) | ((b[j + 2] & 255) << 8) | (b[j + 3] & 255);
+    }
+    for (i = 16; i < 64; i += 1) {
+      var s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      var s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    var x = h.slice();
+    for (i = 0; i < 64; i += 1) {
+      var sA = rotr(x[0], 2) ^ rotr(x[0], 13) ^ rotr(x[0], 22);
+      var sE = rotr(x[4], 6) ^ rotr(x[4], 11) ^ rotr(x[4], 25);
+      var t1 = (x[7] + sE + ((x[4] & x[5]) ^ (~x[4] & x[6])) + SHA_K[i] + w[i]) | 0;
+      var t2 = (sA + ((x[0] & x[1]) ^ (x[0] & x[2]) ^ (x[1] & x[2]))) | 0;
+      x = [(t1 + t2) | 0, x[0], x[1], x[2], (x[3] + t1) | 0, x[4], x[5], x[6]];
+    }
+    for (i = 0; i < 8; i += 1) h[i] = (h[i] + x[i]) | 0;
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+  return h
+    .slice(0, 4)
+    .map(function (v) {
+      return (v >>> 0).toString(16).padStart(8, "0");
+    })
+    .join("");
 }
 
-function stableStringify(value) {
-  if (Array.isArray(value)) return "[" + value.map(stableStringify).join(",") + "]";
-  if (value !== null && typeof value === "object") {
-    var parts = Object.keys(value)
-      .sort()
-      .map(function (key) {
-        return JSON.stringify(key) + ":" + stableStringify(value[key]);
-      });
-    return "{" + parts.join(",") + "}";
+function stableStringify(v) {
+  if (Array.isArray(v)) return "[" + v.map(stableStringify).join(",") + "]";
+  if (v !== null && typeof v === "object") {
+    var keys = Object.keys(v).sort();
+    return (
+      "{" +
+      keys
+        .map(function (k) {
+          return JSON.stringify(k) + ":" + stableStringify(v[k]);
+        })
+        .join(",") +
+      "}"
+    );
   }
-  return JSON.stringify(value == null ? null : value);
+  return JSON.stringify(v == null ? null : v);
 }
 
-function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function isObj(v) {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function round(value, digits) {
-  var factor = Math.pow(10, digits);
-  return Math.round(value * factor) / factor;
-}
-
-// --- sport codes (mirrors connectors/huawei-health/sport.mjs) ---
-
-var SPORT_TYPES = {
-  2: { activity: "hike", name: "Mountain hike" },
-  3: { activity: "cycle", name: "Cycle" },
-  4: { activity: "run", name: "Run" },
-  5: { activity: "walk", name: "Walk" },
-  101: { activity: "run", name: "Indoor run" },
-  102: { activity: "swim", name: "Pool swim" },
-  103: { activity: "cycle", name: "Indoor cycle" },
-  104: { activity: "swim", name: "Open water swim" },
-  111: { activity: "cross-trainer", name: "Cross trainer" },
-  117: { activity: "other", name: "Other" },
-  118: { activity: "run", name: "Cross-country run" },
-  145: { activity: "crossfit", name: "Crossfit" },
-  262: { activity: "swim", name: "Pool swim" },
-  282: { activity: "hike", name: "Hike" },
-};
-
+var SPORT_TYPES = JSON.parse(
+  '{"2":["hike","Mountain hike"],"3":["cycle","Cycle"],"4":["run","Run"],"5":["walk","Walk"],"101":["run","Indoor run"],"102":["swim","Pool swim"],"103":["cycle","Indoor cycle"],"104":["swim","Open water swim"],"111":["cross-trainer","Cross trainer"],"113":["strength","Strength"],"116":["walk","Indoor walk"],"117":["other","Other"],"118":["run","Cross-country run"],"145":["crossfit","Crossfit"],"146":["hiit","HIIT"],"257":["walk","Outdoor walk"],"258":["run","Outdoor run"],"259":["cycle","Outdoor cycle"],"262":["swim","Pool swim"],"281":["walk","Outdoor walk"],"282":["hike","Hike"]}',
+);
 function sportTypeInfo(code) {
-  var known = SPORT_TYPES[code];
-  if (known !== undefined) return { activity: known.activity, name: known.name, known: true };
-  return { activity: "other", name: "Other", known: false };
+  var k = SPORT_TYPES[code];
+  return k
+    ? { activity: k[0], name: k[1], known: true }
+    : { activity: "other", name: "Other", known: false };
 }
 
-// --- export parsing (minimal mirror of connectors/huawei-health/export.mjs) ---
-
-function parseExportRoot(text) {
-  var source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  var root;
-  try {
-    root = JSON.parse(source);
-  } catch (error) {
-    return {
-      error:
-        "export is not readable JSON in-node (" +
-        error.message +
-        "); the partTimeMap" +
-        " repair is Node-path only — import with connectors/huawei-health/cli.mjs",
-    };
-  }
-  if (!Array.isArray(root)) return { error: "export root is not an array of entries" };
-  return { root: root };
-}
-
-function summaryOf(entry, label, problems) {
-  if (typeof entry.summaryData !== "string") return {};
-  try {
-    return JSON.parse(entry.summaryData);
-  } catch (error) {
-    problems.push(label + ": summaryData is not readable JSON");
-    return null;
-  }
-}
-
-function numberField(merged, field, label, problems) {
-  var value = merged[field];
-  if (value === undefined || value === null) return { present: false, value: null };
-  if (typeof value !== "number" || !isFinite(value) || value < 0) {
+function numField(m, field, label, problems) {
+  var v = m[field];
+  if (v === undefined || v === null) return { ok: true, has: false, v: null };
+  if (typeof v !== "number" || !isFinite(v) || v < 0) {
     problems.push(label + ": " + field + " is not a number >= 0");
-    return { present: true, value: null, invalid: true };
+    return { ok: false };
   }
-  return { present: true, value: value };
+  return { ok: true, has: true, v: v };
 }
 
-// One activity entry as plain data; the entry wins over its summary on the
-// fields both carry. A missing duration is refused rather than defaulted —
-// a guessed duration would be invented data.
 function readActivity(entry, label, recordDay, problems) {
-  if (!isPlainObject(entry)) {
-    problems.push(label + ": not an object");
-    return null;
+  if (!isObj(entry)) return (problems.push(label + ": not an object"), null);
+  var summary = {};
+  if (typeof entry.summaryData === "string") {
+    try {
+      summary = JSON.parse(entry.summaryData);
+    } catch (e) {
+      return (problems.push(label + ": summaryData is not readable JSON"), null);
+    }
   }
-  var summary = summaryOf(entry, label, problems);
-  if (summary === null) return null;
-  var merged = {};
-  var keys = Object.keys(summary);
-  for (var i = 0; i < keys.length; i += 1) merged[keys[i]] = summary[keys[i]];
-  keys = Object.keys(entry);
-  for (i = 0; i < keys.length; i += 1) merged[keys[i]] = entry[keys[i]];
-  var sportType = merged.sportType;
+  var m = Object.assign({}, summary, entry);
   if (
-    typeof sportType !== "number" ||
-    !isFinite(sportType) ||
-    Math.floor(sportType) !== sportType
-  ) {
-    problems.push(label + ": sportType is not an integer");
-    return null;
-  }
-  var startTime = merged.startTime;
-  if (typeof startTime !== "number" || !isFinite(startTime)) {
-    problems.push(label + ": startTime is not a number");
-    return null;
-  }
-  var start = new Date(startTime);
-  var year = start.getUTCFullYear();
-  if (isNaN(start.getTime()) || year < 2000 || year > 2100) {
-    // A seconds-vs-milliseconds confusion would land in 1970; refuse it
-    // instead of importing a workout nobody ran.
-    problems.push(label + ": startTime is not a plausible epoch milliseconds");
-    return null;
-  }
-  var totalTime = numberField(merged, "totalTime", label, problems);
-  if (!totalTime.present || totalTime.invalid) {
-    if (!totalTime.present) problems.push(label + ": totalTime is missing");
-    return null;
-  }
-  var distance = numberField(merged, "totalDistance", label, problems);
-  if (distance.invalid) return null;
-  var calories = numberField(merged, "totalCalories", label, problems);
-  if (calories.invalid) return null;
+    typeof m.sportType !== "number" ||
+    !isFinite(m.sportType) ||
+    Math.floor(m.sportType) !== m.sportType
+  )
+    return (problems.push(label + ": sportType is not an integer"), null);
+  if (typeof m.startTime !== "number" || !isFinite(m.startTime))
+    return (problems.push(label + ": startTime is not a number"), null);
+  var d = new Date(m.startTime);
+  if (isNaN(d.getTime()) || d.getUTCFullYear() < 2000 || d.getUTCFullYear() > 2100)
+    return (problems.push(label + ": startTime is not a plausible epoch milliseconds"), null);
+  var tt = numField(m, "totalTime", label, problems);
+  if (!tt.ok) return null;
+  if (!tt.has) return (problems.push(label + ": totalTime is missing"), null);
+  var dist = numField(m, "totalDistance", label, problems);
+  var cal = numField(m, "totalCalories", label, problems);
+  if (!dist.ok || !cal.ok) return null;
   return {
     label: label,
-    sportType: sportType,
-    startTimeMs: startTime,
-    startedAt: start.toISOString(),
-    timeZone: typeof merged.timeZone === "string" ? merged.timeZone : null,
-    durationMs: totalTime.value,
-    durationSec: Math.round(totalTime.value / 1000),
-    distanceM: distance.present ? round(distance.value, 2) : null,
-    totalDistance: distance.present ? distance.value : null,
-    calories: calories.present ? Math.round(calories.value / 1000) : null,
-    totalCalories: calories.present ? calories.value : null,
+    sportType: m.sportType,
+    startTimeMs: m.startTime,
+    startedAt: d.toISOString(),
+    timeZone: typeof m.timeZone === "string" ? m.timeZone : null,
+    durationMs: tt.v,
+    durationSec: Math.round(tt.v / 1000),
+    distanceM: dist.has ? Math.round(dist.v * 100) / 100 : null,
+    totalDistance: dist.has ? dist.v : null,
+    calories: cal.has ? Math.round(cal.v / 1000) : null,
+    totalCalories: cal.has ? cal.v : null,
     raw: entry,
     recordDay: typeof recordDay === "number" ? recordDay : null,
   };
 }
 
 function readExport(text) {
-  var parsed = parseExportRoot(text);
-  if (parsed.error) return { error: parsed.error };
-  var root = parsed.root;
+  var root;
+  try {
+    root = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+  } catch (e) {
+    return {
+      error: "export is not readable JSON in-node (" + e.message + "); use cli.mjs",
+    };
+  }
+  if (!Array.isArray(root)) return { error: "export root is not an array of entries" };
   var rows = [];
   var problems = [];
   for (var i = 0; i < root.length; i += 1) {
-    var entry = root[i];
-    var label = "entry " + (i + 1);
-    if (isPlainObject(entry) && Array.isArray(entry.motionPathData)) {
-      for (var j = 0; j < entry.motionPathData.length; j += 1) {
-        var row = readActivity(
-          entry.motionPathData[j],
-          label + " activity " + (j + 1),
-          entry.recordDay,
+    var e = root[i];
+    var lbl = "entry " + (i + 1);
+    if (isObj(e) && Array.isArray(e.motionPathData)) {
+      for (var j = 0; j < e.motionPathData.length; j += 1) {
+        var r = readActivity(
+          e.motionPathData[j],
+          lbl + " activity " + (j + 1),
+          e.recordDay,
           problems,
         );
-        if (row !== null) rows.push(row);
+        if (r) rows.push(r);
       }
-      continue;
+    } else {
+      var s = readActivity(e, lbl, null, problems);
+      if (s) rows.push(s);
     }
-    var single = readActivity(entry, label, null, problems);
-    if (single !== null) rows.push(single);
   }
   return { rows: rows, problems: problems };
 }
-
-// --- drafts (minimal mirror of connectors/huawei-health/workout.mjs) ---
 
 function buildWorkoutDrafts(rows, fileName) {
   var problems = [];
   var claimed = {};
   var drafts = [];
   for (var i = 0; i < rows.length; i += 1) {
-    var row = rows[i];
-    var identity = row.startTimeMs + SEPARATOR + row.sportType;
-    if (claimed[identity] !== undefined) {
-      problems.push(row.label + ": duplicates " + claimed[identity] + " (same start and sport)");
+    var r = rows[i];
+    var key = r.startTimeMs + "\u0000" + r.sportType;
+    if (claimed[key]) {
+      problems.push(r.label + ": duplicates " + claimed[key] + " (same start and sport)");
       continue;
     }
-    claimed[identity] = row.label;
-    var sport = sportTypeInfo(row.sportType);
-    var digest = digestOf(identity);
-    var objectId = "huawei-health-workout-" + digest;
+    claimed[key] = r.label;
+    var sp = sportTypeInfo(r.sportType);
+    var digest = digestOf(key);
     var sourceId = SOURCE + ":" + digest;
     drafts.push({
-      objectId: objectId,
+      objectId: "huawei-health-workout-" + digest,
       sourceId: sourceId,
-      title: sport.name + " " + row.startedAt.slice(0, 10),
+      title: sp.name + " " + r.startedAt.slice(0, 10),
       props: {
-        activity: sport.activity,
-        startedAt: row.startedAt,
-        durationSec: row.durationSec,
-        distanceM: row.distanceM,
+        activity: sp.activity,
+        startedAt: r.startedAt,
+        durationSec: r.durationSec,
+        distanceM: r.distanceM,
         avgHeartRate: null,
-        calories: row.calories,
+        calories: r.calories,
         exercises: [],
         source: SOURCE,
         sourceId: sourceId,
+        deviceId: null,
       },
-      // Content carries the raw entry — nothing the file said is dropped;
-      // the canonical content shape is a Node-path product (documented
-      // limitation).
       content: {
         huaweiHealth: {
           version: 1,
           fileName: fileName,
-          sport: {
-            code: row.sportType,
-            name: sport.name,
-            activity: sport.activity,
-            known: sport.known,
-          },
+          sport: { code: r.sportType, name: sp.name, activity: sp.activity, known: sp.known },
           workout: {
-            startTimeMs: row.startTimeMs,
-            startedAt: row.startedAt,
-            timeZone: row.timeZone,
-            durationMs: row.durationMs,
-            totalDistance: row.totalDistance,
-            totalCalories: row.totalCalories,
+            startTimeMs: r.startTimeMs,
+            startedAt: r.startedAt,
+            timeZone: r.timeZone,
+            durationMs: r.durationMs,
+            totalDistance: r.totalDistance,
+            totalCalories: r.totalCalories,
           },
-          recordDay: row.recordDay,
-          raw: row.raw,
+          recordDay: r.recordDay,
+          raw: r.raw,
         },
       },
     });
@@ -303,101 +245,246 @@ function buildWorkoutDrafts(rows, fileName) {
   return { drafts: drafts, problems: problems };
 }
 
-// --- convergence (mirrors connectors/lib/converge.mjs) ---
-
 function classifyExisting(existing, draft) {
-  if (existing === undefined || existing === null) return { action: "create", reason: "" };
-  if (existing.typeId !== TYPE_ID) {
+  if (!existing) return { action: "create", reason: "" };
+  if (existing.typeId !== TYPE_ID)
     return { action: "conflict", reason: "id is already a " + existing.typeId + " object" };
-  }
-  var props = existing.propsJson || {};
-  if (props.source !== SOURCE) {
-    return { action: "conflict", reason: "id belongs to source " + String(props.source) };
-  }
-  if (props.sourceId !== draft.sourceId) {
+  var p = existing.propsJson || {};
+  if (p.source !== SOURCE)
+    return { action: "conflict", reason: "id belongs to source " + String(p.source) };
+  if (p.sourceId !== draft.sourceId)
     return { action: "conflict", reason: "id was imported from another export" };
-  }
   var same =
     stableStringify(existing.propsJson) === stableStringify(draft.props) &&
     stableStringify(existing.contentJson) === stableStringify(draft.content);
-  if (same) return { action: "skip", reason: "unchanged" };
-  return { action: "update", reason: "" };
+  return same ? { action: "skip", reason: "unchanged" } : { action: "update", reason: "" };
 }
 
 function runConvergence(drafts) {
-  var ids = [];
-  for (var i = 0; i < drafts.length; i += 1) ids.push(drafts[i].objectId);
-  var listed = ids.length === 0 ? [] : mundus.objects.list({ ids: ids });
+  var ids = drafts.map(function (d) {
+    return d.objectId;
+  });
+  var list = ids.length ? mundus.objects.list({ ids: ids }) || [] : [];
   var existing = {};
-  var list = listed || [];
-  for (i = 0; i < list.length; i += 1) existing[list[i].id] = list[i];
+  for (var i = 0; i < list.length; i += 1) existing[list[i].id] = list[i];
   var counts = { create: 0, update: 0, skip: 0, conflict: 0, failed: 0 };
   var items = [];
   for (i = 0; i < drafts.length; i += 1) {
-    var draft = drafts[i];
-    var stored = existing[draft.objectId];
-    var decision = classifyExisting(stored, draft);
-    var action = decision.action;
-    var reason = decision.reason;
+    var d = drafts[i];
+    var st = existing[d.objectId];
+    var dec = classifyExisting(st, d);
+    var action = dec.action;
+    var reason = dec.reason;
     if (action === "create" || action === "update") {
-      // The host owns the envelope (typeVersion, timestamps) and validates
-      // props against the closed core.workout schema (PR #392).
-      var renamed = stored && typeof stored.title === "string" && stored.title !== "";
       try {
+        var title = st && typeof st.title === "string" && st.title !== "" ? st.title : d.title;
         mundus.objects.upsert({
-          id: draft.objectId,
+          id: d.objectId,
           typeId: TYPE_ID,
-          title: renamed ? stored.title : draft.title,
-          props: draft.props,
-          content: draft.content,
+          title: title,
+          props: d.props,
+          content: d.content,
         });
-      } catch (error) {
+      } catch (e) {
         action = "failed";
-        reason = String(error && error.message ? error.message : error);
+        reason = String(e && e.message ? e.message : e);
       }
     }
     counts[action] += 1;
-    items.push({ id: draft.objectId, title: draft.title, action: action, reason: reason });
+    items.push({ id: d.objectId, title: d.title, action: action, reason: reason });
   }
   return { counts: counts, items: items };
 }
 
-// --- entry point ---
+var CLOUD_LEGACY = [1, 2, 7, 9, 11, 16];
+var CLOUD_POINT = [10002, 10006, 200003, 400012, 500010];
+function cpKey(account, stream) {
+  return "mundus.connector.huawei-health.v2." + account + "." + stream;
+}
+function readCheckpoint(account, stream) {
+  var raw = mundus.kv.get(cpKey(account, stream));
+  if (!raw) return { cursor: 0, expected: 0 };
+  var p = JSON.parse(raw);
+  if (p.account !== account || p.stream !== stream) throw new Error("corrupt checkpoint " + stream);
+  return { cursor: p.cursor || 0, expected: p.expected || 0 };
+}
+function nextStreamVersion(reply, prev, expected) {
+  if (reply.resultCode !== 0) throw new Error("Huawei stream resultCode " + reply.resultCode);
+  var v = reply.currentVersion;
+  if (typeof v === "number" && v > prev) return v;
+  if (reply.count === 0 && prev >= expected && (!v || v === prev)) return null;
+  throw new Error("Huawei stream cursor did not advance");
+}
+function streamPath(group, kind) {
+  if (group === "legacy" && kind === 1) return "sport/getSportsDataByVersion";
+  if (group === "legacy" && kind === 2) return "path/getMotionPathByVersion";
+  return "health/getHealthDataByVersion";
+}
+function writeProgress(p) {
+  mundus.kv.set("mundus.connector.huawei-health.progress", JSON.stringify(p));
+}
+
+function syncOneStream(account, group, kind, target, res, prog) {
+  var stream = group + "-" + kind;
+  var prev = readCheckpoint(account, stream);
+  if (target < prev.cursor || target < prev.expected)
+    throw new Error("version regressed " + stream);
+  var cursor = prev.cursor;
+  if (cursor >= target && prev.expected >= target) return "ok";
+  var path = streamPath(group, kind);
+  var advanced = false;
+  var completed = false;
+  prog.stream = stream;
+  writeProgress(prog);
+  for (var page = 0; page < MAX_PAGES; page += 1) {
+    var req = { version: cursor, dataType: 2 };
+    if (!(group === "legacy" && (kind === 1 || kind === 2))) req.type = kind;
+    var reply = mundus.http.post({ path: path, params: req, ingest: { stream: stream } });
+    if (reply.resultCode === 101) return "archived";
+    var next = nextStreamVersion(reply, cursor, target);
+    res.pagesSynced += 1;
+    res.metricsWritten += reply.metricsWritten || 0;
+    res.objectsWritten += reply.objectsWritten || 0;
+    res.recordsCount += reply.count || 0;
+    Object.assign(prog, {
+      pagesSynced: res.pagesSynced,
+      metricsWritten: res.metricsWritten,
+      objectsWritten: res.objectsWritten,
+      recordsCount: res.recordsCount,
+    });
+    writeProgress(prog);
+    cursor = next !== null ? next : cursor;
+    advanced = true;
+    mundus.kv.set(
+      cpKey(account, stream),
+      JSON.stringify({
+        account: account,
+        stream: stream,
+        cursor: cursor,
+        expected: target,
+        complete: next === null,
+      }),
+    );
+    if (next === null) {
+      completed = true;
+      break;
+    }
+  }
+  if (!completed) throw new Error("Huawei stream " + stream + " exceeded " + MAX_PAGES + " pages");
+  if (advanced) res.streamsSynced += 1;
+  return "ok";
+}
+
+function runCloudSync() {
+  var res = {
+    ok: false,
+    connector: SOURCE,
+    mode: "sync",
+    error: "",
+    account: null,
+    dataOrigin: null,
+    streamsChecked: 0,
+    streamsSynced: 0,
+    pagesSynced: 0,
+    metricsWritten: 0,
+    objectsWritten: 0,
+    recordsCount: 0,
+    archivedPending: [],
+  };
+  var auth = mundus.auth.info();
+  if (
+    !auth ||
+    auth.connected !== true ||
+    typeof auth.account !== "string" ||
+    auth.account.length !== 64
+  )
+    return fail(res, "Аккаунт Huawei Health не подключён — выполните вход в окне подключения");
+  var account = auth.account;
+  res.account = account;
+  res.dataOrigin = auth.dataOrigin || null;
+  var groups = [
+    ["legacy", CLOUD_LEGACY],
+    ["point", CLOUD_POINT],
+  ];
+  var prog = {
+    group: "legacy",
+    groupIndex: 0,
+    groupTotal: 2,
+    stream: "",
+    streamsDone: 0,
+    streamsTotal: 0,
+    pagesSynced: 0,
+    metricsWritten: 0,
+    objectsWritten: 0,
+    recordsCount: 0,
+  };
+  var archivedQueue = [];
+  for (var g = 0; g < groups.length; g += 1) {
+    var group = groups[g][0];
+    var kinds = groups[g][1];
+    Object.assign(prog, { group: group, groupIndex: g + 1, stream: group + "-versions" });
+    writeProgress(prog);
+    var syncKeys = kinds.map(function (k) {
+      return { type: k, dataType: 2 };
+    });
+    var verRes = mundus.http.post({
+      path: "common/getSyncVersions",
+      params: { syncKeys: syncKeys },
+      ingest: { stream: group + "-versions" },
+    });
+    if (verRes.resultCode !== 0 || !verRes.body || !Array.isArray(verRes.body.versions))
+      return fail(res, "Huawei getSyncVersions failed for " + group);
+    prog.streamsTotal += verRes.body.versions.filter(function (v) {
+      return v.version > 0;
+    }).length;
+    for (var vi = 0; vi < verRes.body.versions.length; vi += 1) {
+      var kind = verRes.body.versions[vi].type;
+      var target = verRes.body.versions[vi].version;
+      res.streamsChecked += 1;
+      if (!target || target <= 0) continue;
+      if (syncOneStream(account, group, kind, target, res, prog) === "archived")
+        archivedQueue.push([group, kind, target]);
+      prog.streamsDone += 1;
+      writeProgress(prog);
+    }
+  }
+  for (var aq = 0; aq < archivedQueue.length; aq += 1) {
+    var item = archivedQueue[aq];
+    if (syncOneStream(account, item[0], item[1], item[2], res, prog) === "archived")
+      res.archivedPending.push(item[0] + "-" + item[1]);
+  }
+  mundus.kv.set(cpKey(account, "last_success"), JSON.stringify({ at: new Date().toISOString() }));
+  res.ok = true;
+  return res;
+}
 
 function ready() {
-  // Remote activation (no input) and any input without a string `text`:
-  // a health/status answer, never an import, no SDK calls.
   return { status: "ready", connector: SOURCE, version: ENTRY_VERSION };
 }
-
-function fail(result, error, problems) {
-  result.error = error;
-  if (problems) result.problems = problems;
-  return result;
+function fail(r, error, problems) {
+  r.error = error;
+  if (problems) r.problems = problems;
+  return r;
 }
-
 function main(input) {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return ready();
+  if (input.mode === "sync" || input.sync === true) return runCloudSync();
   if (typeof input.text !== "string") return ready();
   var result = { ok: false, connector: SOURCE, error: "", problems: [], counts: null, items: [] };
-  if (typeof mundus === "undefined" || !mundus || !mundus.objects) {
+  if (typeof mundus === "undefined" || !mundus || !mundus.objects)
     return fail(result, "the mundus SDK global is not installed");
-  }
-  var fileName = typeof input.fileName === "string" ? input.fileName : null;
   var read = readExport(input.text);
   if (read.error) return fail(result, read.error);
-  if (read.problems.length > 0) {
+  if (read.problems.length > 0)
     return fail(result, read.problems.length + " entr(y/ies) cannot be imported", read.problems);
-  }
   if (read.rows.length === 0) return fail(result, "the file holds no activity");
-  var built = buildWorkoutDrafts(read.rows, fileName);
-  if (built.problems.length > 0) {
+  var built = buildWorkoutDrafts(
+    read.rows,
+    typeof input.fileName === "string" ? input.fileName : null,
+  );
+  if (built.problems.length > 0)
     return fail(result, built.problems.length + " activity cannot be imported", built.problems);
-  }
   if (built.drafts.length === 0) return fail(result, "the file holds no activity");
   var converged = runConvergence(built.drafts);
-  result.ok = true;
-  result.counts = converged.counts;
-  result.items = converged.items;
-  return result;
+  return Object.assign(result, { ok: true, counts: converged.counts, items: converged.items });
 }

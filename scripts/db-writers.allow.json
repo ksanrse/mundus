@@ -132,6 +132,16 @@
       "count": 3
     },
     {
+      "path": "core/crates/store/src/metrics.rs",
+      "category": "SQLite mutation API",
+      "count": 1
+    },
+    {
+      "path": "core/crates/store/src/metrics/devices.rs",
+      "category": "SQLite mutation API",
+      "count": 2
+    },
+    {
       "path": "core/crates/store/src/object_mutation.rs",
       "category": "SQLite mutation API",
       "count": 1
@@ -204,7 +214,7 @@
     {
       "path": "core/crates/store/src/schema/migrations.rs",
       "category": "SQLite mutation API",
-      "count": 11
+      "count": 12
     },
     {
       "path": "core/crates/store/src/snapshot.rs",

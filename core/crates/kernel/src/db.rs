@@ -18,7 +18,7 @@ pub(crate) use command::{
     CrdtEnrollCommand, CrdtMutateCommand, DbError, DbHandle, DbOwner, EnrollPairedDeviceCommand,
     GetSyncKeyValueQuery, LoadAcceptedPeerSyncPolicyQuery, LoadActiveLocalSyncProfileQuery,
     LoadDeviceRegistryQuery, LoadEntitiesQuery, LoadPolicyBoundEntitiesPageQuery,
-    LoadRegistryEventsQuery, LoadSyncProfileForSyncQuery, LocalCoreTaskWrite,
+    LoadRegistryEventsQuery, LoadSyncProfileForSyncQuery, LocalCoreTaskWrite, MetricReadQuery,
     MissingContentFilesQuery, ObjectReadQuery, PolicyBoundFeedDeliveryPageQuery,
     PrepareAmOutboundBatchesQuery, PrepareTaskMergeBatchCommand, ReconcileAmHelloCommand,
     RegistryDeviceEnabledQuery, RegistryPeerAdmissionQuery, RemoteCoreTaskOutcome,

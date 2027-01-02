@@ -148,15 +148,10 @@ test("a local run parses the raw export text in-entry and writes workouts", () =
   for (const draft of drafts) {
     const stored = [...store.values()].find((object) => object.title === draft.title);
     assert.ok(stored, `missing workout titled ${draft.title}`);
-    assert.match(stored.id, /^huawei-health-workout-[0-9a-f]{16}$/);
+    assert.equal(stored.id, draft.objectId);
     assert.equal(stored.typeId, "core.workout");
     assert.equal(stored.typeVersion, workoutDefinition.version);
-    // Props parity with the Node path, sourceId excepted (its digest
-    // differs from the Node path's sha256 — the documented id divergence).
-    const expectedProps = JSON.parse(JSON.stringify(draft.props));
-    assert.match(stored.propsJson.sourceId, /^huawei-health:[0-9a-f]{16}$/);
-    expectedProps.sourceId = stored.propsJson.sourceId;
-    assert.deepEqual(stored.propsJson, expectedProps);
+    assert.deepEqual(stored.propsJson, JSON.parse(JSON.stringify(draft.props)));
   }
   const run = [...store.values()].find((object) => object.propsJson.activity === "run");
   assert.equal(run.propsJson.durationSec, 44 * 60);
@@ -183,7 +178,7 @@ test("same content under two different file names: no new objects, same ids", ()
   // fileName is metadata: it lands in content and never affects the id.
   for (const object of store.values()) {
     assert.equal(object.contentJson.huaweiHealth.fileName, "first.json");
-    assert.match(object.id, /^huawei-health-workout-[0-9a-f]{16}$/);
+    assert.match(object.id, /^huawei-health-workout-[0-9a-f]{32}$/);
   }
   // Proof (a): the same records under a DIFFERENT file name create nothing
   // and keep the same object ids. fileName rides in content, so the import
@@ -208,7 +203,7 @@ test("same content under two different file names: no new objects, same ids", ()
   assert.equal(third.counts.create, 0);
   assert.deepEqual([...store.keys()].sort(), idsBefore);
   assert.equal(store.size, 2);
-  for (const id of store.keys()) assert.match(id, /^huawei-health-workout-[0-9a-f]{16}$/);
+  for (const id of store.keys()) assert.match(id, /^huawei-health-workout-[0-9a-f]{32}$/);
 });
 
 test("overlapping exports converge: shared records keep their objects", () => {
@@ -340,15 +335,88 @@ test("a foreign object at a draft id is a conflict, never taken over", () => {
   assert.equal(store.get(targetId).propsJson.source, "manual");
 });
 
-test("the inline digest is deterministic (pinned vectors)", () => {
+test("the inline digest matches SHA-256 prefix (pinned vectors)", () => {
   const { context } = harness();
   const vectors = [
-    ["", "488bdcb81aee8d83"],
-    ["abc", "7a91f9f91ac18c8d"],
-    [`${START_RUN}\u00004`, "3e1b1091b0c6477e"],
-    ["Привет, мир", "21dcc05d54b44d04"],
+    ["", "e3b0c44298fc1c149afbf4c8996fb924"],
+    ["abc", "ba7816bf8f01cfea414140de5dae2223"],
+    [`${START_RUN}\u00004`, "ebd0349711c7b8666482720cadd1c1ac"],
+    ["Привет, мир", "2a2e76364df5ab8f0441d9c88bf7688f"],
   ];
   for (const [input, expected] of vectors) {
     assert.equal(context.digestOf(input), expected, `vector ${JSON.stringify(input)}`);
   }
+});
+
+test("cloud sync mode refuses cleanly when account is not connected", () => {
+  const { context } = harness();
+  const result = runMain(context, { mode: "sync" });
+  assert.equal(result.ok, false);
+  assert.equal(result.mode, "sync");
+  assert.match(result.error, /не подключён/i);
+});
+
+test("cloud sync mode ingests dry-fact legacy and point streams and skips archive and derived streams", () => {
+  const account = "a".repeat(64);
+  const store = makeStore();
+  const calls = [];
+  const kv = new Map();
+  const seenPaths = [];
+  const seenIngest = [];
+  const mock = makeMockMundus({
+    store,
+    permissions: manifest.permissions,
+    connectorId: manifest.id,
+    calls,
+    kv,
+    authInfo: {
+      id: "huawei-health",
+      connected: true,
+      account,
+      dataOrigin: "sportdata-dre.things.dbankcloud.com",
+      siteId: 7,
+    },
+    httpPost: (req) => {
+      seenPaths.push(req.path);
+      seenIngest.push(req.ingest && req.ingest.stream);
+      if (req.path === "common/getSyncVersions") {
+        const versions = req.params.syncKeys.map((k, idx) => ({
+          type: k.type,
+          version: idx === 0 ? 10 : 0,
+        }));
+        return { resultCode: 0, body: { resultCode: 0, versions }, size: 128 };
+      }
+      const cursor = req.params.version;
+      return {
+        resultCode: 0,
+        currentVersion: 10,
+        count: cursor === 0 ? 3 : 0,
+        metricsWritten: cursor === 0 ? 5 : 0,
+        objectsWritten: cursor === 0 ? 1 : 0,
+        size: 1024,
+      };
+    },
+  });
+  const { context } = loadEntry(entryPath, mock.mundus);
+  const first = runMain(context, { mode: "sync" });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.mode, "sync");
+  assert.equal(first.account, account);
+  assert.equal(first.streamsSynced, 2);
+  assert.equal(first.pagesSynced, 4);
+  assert.equal(first.metricsWritten, 10);
+  assert.equal(first.objectsWritten, 2);
+  assert.equal(first.recordsCount, 6);
+  assert.ok(seenPaths.includes("sport/getSportsDataByVersion"));
+  assert.ok(seenPaths.includes("health/getHealthDataByVersion"));
+  assert.ok(!seenPaths.includes("sequence/getSampleSequenceByVersion"));
+  assert.ok(!seenPaths.includes("health/getHealthStatisticsByVersion"));
+  assert.ok(!seenPaths.includes("report/getPersonalReport"));
+  assert.ok(seenIngest.includes("legacy-1"));
+  assert.ok(seenIngest.includes("point-10002"));
+  assert.ok(kv.has(`mundus.connector.huawei-health.v2.${account}.last_success`));
+  // Second run skips streams whose checkpoint already reached target version.
+  const second = runMain(context, { mode: "sync" });
+  assert.equal(second.ok, true, second.error);
+  assert.equal(second.pagesSynced, 0);
 });

@@ -93,6 +93,12 @@ export type CommandArgs = {
   node?: string;
   /** The exact package version a remote `connectors.run` press activates. */
   version?: string;
+  /** Manual OAuth redirect callback URL fallback (`hms://redirect_url?...`). */
+  callbackUrl?: string;
+  /** Local JSON file import fields for OAuth connectors (`connector.oauth.importFile`). */
+  fileName?: string;
+  text?: string;
+  filePath?: string;
   /** Obsidian vault import fields (`obsidian.*` commands). */
   vaultPath?: string;
   journalPaths?: string[];

@@ -197,6 +197,53 @@ fn read_operation_never_reaches_the_write_path() {
 }
 
 #[test]
+fn types_register_is_no_longer_allowlisted_and_metrics_ops_are_wired() {
+    let host = Arc::new(FakeHost::default());
+    let err = dispatch_sdk_call(
+        host.as_ref(),
+        "demo",
+        &["types.register".to_owned()],
+        "types.register",
+        "{}",
+    )
+    .expect_err("types.register must be refused");
+    assert!(
+        err.contains("not in the connector SDK allowlist"),
+        "got: {err}"
+    );
+
+    let vm = sdk_vm(
+        Arc::clone(&host),
+        &[
+            "metrics.append",
+            "metrics.query",
+            "metrics.series",
+            "metrics.catalog",
+            "metrics.devices.list",
+            "metrics.devices.upsert",
+        ],
+    );
+    vm.eval::<String>("JSON.stringify(mundus.metrics.append({ samples: [] }))")
+        .expect("metrics.append");
+    vm.eval::<String>("JSON.stringify(mundus.metrics.query({ metric: \"steps\" }))")
+        .expect("metrics.query");
+    vm.eval::<String>("JSON.stringify(mundus.metrics.series({}))")
+        .expect("metrics.series");
+    vm.eval::<String>("JSON.stringify(mundus.metrics.catalog())")
+        .expect("metrics.catalog");
+    vm.eval::<String>("JSON.stringify(mundus.metrics.devices.list({}))")
+        .expect("metrics.devices.list");
+    vm.eval::<String>(
+        "JSON.stringify(mundus.metrics.devices.upsert({ source: \"s\", deviceId: \"d\" }))",
+    )
+    .expect("metrics.devices.upsert");
+    assert_eq!(host.writes().len(), 2);
+    assert_eq!(host.writes()[0].0, "metrics.append");
+    assert_eq!(host.writes()[1].0, "metrics.devices.upsert");
+    assert_eq!(host.calls().len(), 4);
+}
+
+#[test]
 fn host_that_does_not_opt_into_writes_refuses_them() {
     struct ReadOnlyHost;
     impl HostOps for ReadOnlyHost {

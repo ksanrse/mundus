@@ -85,12 +85,15 @@ pub(crate) async fn handle_request(
                 .await
         }
 
-        Request::ObjectsList {
-            type_id,
-            ids,
-            query,
-            summaries,
-        } => objects::list(state, type_id, ids, query, summaries).await,
+        Request::ObjectsList(params) => objects::list(state, params).await,
+        Request::MetricsAppend { samples } => metrics::append_metrics(state, samples).await,
+        Request::MetricsQuery(params) => metrics::query_metrics(state, params).await,
+        Request::MetricsSeries { source, device_id } => {
+            metrics::list_metric_series(state, source, device_id).await
+        }
+        Request::MetricsCatalog => metrics::metrics_catalog().await,
+        Request::MetricsDevicesList { source } => metrics::list_source_devices(state, source).await,
+        Request::MetricsDevicesUpsert(input) => metrics::upsert_source_device(state, input).await,
         Request::EstimateDataVolume { scopes } => {
             objects::estimate_data_volume(state, scopes).await
         }

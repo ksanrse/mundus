@@ -3,7 +3,7 @@ use crate::object_adapter::ObjectTypeAdapter;
 use domain::r#type::definitions::canonical_type_registrations;
 use std::collections::BTreeMap;
 
-pub const PHASE2_BUILTIN_OBJECT_TYPES: [&str; 10] = [
+pub const PHASE2_BUILTIN_OBJECT_TYPES: [&str; 13] = [
     "core.note",
     "core.project",
     "core.tag",
@@ -12,6 +12,9 @@ pub const PHASE2_BUILTIN_OBJECT_TYPES: [&str; 10] = [
     "core.time-entry",
     "core.file",
     "core.workout",
+    "core.sleep",
+    "core.body-measurement",
+    "core.blood-pressure",
     "core.image",
     "core.game",
 ];

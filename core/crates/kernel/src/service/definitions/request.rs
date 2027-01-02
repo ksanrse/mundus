@@ -9,12 +9,7 @@ impl Request {
     /// `objects.list` with no filters — the plain listing the old
     /// `list_objects` operation was.
     pub(crate) fn objects_list_all() -> Self {
-        Self::ObjectsList {
-            type_id: None,
-            ids: None,
-            query: None,
-            summaries: false,
-        }
+        Self::ObjectsList(::domain::object_read::ObjectsListParams::default())
     }
 }
 
@@ -140,19 +135,32 @@ pub(crate) enum Request {
         #[serde(default)]
         include_titles: bool,
     },
-    /// One read door for objects: these filters select what the six old
-    /// list/search operations did.
+    /// One read door for objects: supports ids, text search, pagination, and
+    /// structured event-time/source/device/activity filtering.
     #[serde(rename = "objects.list")]
-    ObjectsList {
-        #[serde(default, rename = "typeId")]
-        type_id: Option<String>,
-        #[serde(default)]
-        ids: Option<Vec<String>>,
-        #[serde(default)]
-        query: Option<String>,
-        #[serde(default)]
-        summaries: bool,
+    ObjectsList(::domain::object_read::ObjectsListParams),
+    #[serde(rename = "metrics.append")]
+    MetricsAppend {
+        samples: Vec<::domain::metrics::MetricSampleInput>,
     },
+    #[serde(rename = "metrics.query")]
+    MetricsQuery(::domain::metrics::MetricQueryParams),
+    #[serde(rename = "metrics.series")]
+    MetricsSeries {
+        #[serde(default)]
+        source: Option<String>,
+        #[serde(default, rename = "deviceId")]
+        device_id: Option<String>,
+    },
+    #[serde(rename = "metrics.catalog")]
+    MetricsCatalog,
+    #[serde(rename = "metrics.devices.list")]
+    MetricsDevicesList {
+        #[serde(default)]
+        source: Option<String>,
+    },
+    #[serde(rename = "metrics.devices.upsert")]
+    MetricsDevicesUpsert(::domain::metrics::SourceDeviceUpsert),
     #[serde(rename = "objects.volume")]
     EstimateDataVolume { scopes: Vec<DataVolumeScope> },
     #[serde(rename = "time.running")]

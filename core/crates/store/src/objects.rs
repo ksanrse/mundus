@@ -5,9 +5,15 @@ use serde_json::{json, Value};
 mod compatibility;
 mod identity;
 mod links;
+mod paged;
 mod search;
 mod search_index;
 mod search_text;
+pub use paged::{
+    list_object_summaries_by_type_paged, list_object_summaries_filtered,
+    list_object_summaries_paged, list_objects_by_type_paged, list_objects_filtered,
+    list_objects_paged, MAX_OBJECT_LIST_LIMIT,
+};
 pub use search_index::{
     ensure_object_search_fts, index_object_for_search, object_search_fts_exists,
     refresh_object_search_index, remove_object_from_search,
@@ -22,7 +28,7 @@ pub use links::{
     delete_object_link, list_object_links, list_object_links_for_source, upsert_object_link,
     upsert_object_link_preserving_created_at,
 };
-pub use search::search_objects;
+pub use search::{search_objects, search_objects_filtered};
 pub use state::{
     delete_migration_quarantine, get_migration_quarantine_fields_json, get_object_local_state_json,
     upsert_migration_quarantine, upsert_object_local_state_json,

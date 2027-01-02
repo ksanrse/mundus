@@ -19,7 +19,21 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 
-export const SDK_OPERATIONS = ["objects.list", "objects.upsert", "kv.get", "time.running"];
+export const SDK_OPERATIONS = [
+  "objects.list",
+  "objects.upsert",
+  "metrics.append",
+  "metrics.query",
+  "metrics.series",
+  "metrics.catalog",
+  "metrics.devices.list",
+  "metrics.devices.upsert",
+  "kv.get",
+  "kv.set",
+  "auth.info",
+  "http.post",
+  "time.running",
+];
 
 // The host's writable-type allowlist in this slice (connector_writes.rs).
 export const WRITABLE_TYPE_ID = "core.workout";
@@ -52,7 +66,16 @@ export function makeStore() {
   return new Map();
 }
 
-export function makeMockMundus({ store, permissions, connectorId, calls = [] }) {
+export function makeMockMundus({
+  store,
+  permissions,
+  connectorId,
+  calls = [],
+  kv = new Map(),
+  types = new Map(),
+  authInfo = { id: connectorId, connected: false },
+  httpPost = null,
+}) {
   const allow = (op) => {
     if (!SDK_OPERATIONS.includes(op)) {
       throw new Error(`operation "${op}" is not in the connector SDK allowlist`);
@@ -64,6 +87,8 @@ export function makeMockMundus({ store, permissions, connectorId, calls = [] }) 
   const normalize = (value) => JSON.parse(JSON.stringify(value === undefined ? null : value));
   return {
     calls,
+    kv,
+    types,
     mundus: {
       objects: {
         list: (params) => {
@@ -80,11 +105,75 @@ export function makeMockMundus({ store, permissions, connectorId, calls = [] }) 
           return true;
         },
       },
+      types: {
+        register: (params) => {
+          allow("types.register");
+          calls.push({ op: "types.register", params: normalize(params) });
+          types.set(params.typeId, normalize(params));
+          return { typeId: params.typeId, version: params.version };
+        },
+      },
+      metrics: {
+        append: (params) => {
+          allow("metrics.append");
+          calls.push({ op: "metrics.append", params: normalize(params) });
+          const count = Array.isArray(params && params.samples) ? params.samples.length : 0;
+          return { daysUpdated: count > 0 ? 1 : 0, samplesStored: count };
+        },
+        query: (params) => {
+          allow("metrics.query");
+          calls.push({ op: "metrics.query", params: normalize(params) });
+          return { metric: params && params.metric, unit: "", samples: [] };
+        },
+        series: (params) => {
+          allow("metrics.series");
+          calls.push({ op: "metrics.series", params: normalize(params) });
+          return [];
+        },
+        catalog: () => {
+          allow("metrics.catalog");
+          calls.push({ op: "metrics.catalog", params: {} });
+          return { metrics: [], workoutActivities: [], deviceKinds: [] };
+        },
+        devices: {
+          list: (params) => {
+            allow("metrics.devices.list");
+            calls.push({ op: "metrics.devices.list", params: normalize(params) });
+            return [];
+          },
+          upsert: (params) => {
+            allow("metrics.devices.upsert");
+            calls.push({ op: "metrics.devices.upsert", params: normalize(params) });
+            return normalize(params);
+          },
+        },
+      },
       kv: {
         get: (key) => {
           allow("kv.get");
           calls.push({ op: "kv.get", params: { key } });
-          return null;
+          return kv.has(key) ? kv.get(key) : null;
+        },
+        set: (key, value) => {
+          allow("kv.set");
+          calls.push({ op: "kv.set", params: { key, value } });
+          kv.set(key, String(value));
+          return true;
+        },
+      },
+      auth: {
+        info: () => {
+          allow("auth.info");
+          calls.push({ op: "auth.info", params: {} });
+          return normalize(authInfo);
+        },
+      },
+      http: {
+        post: (params) => {
+          allow("http.post");
+          calls.push({ op: "http.post", params: normalize(params) });
+          if (!httpPost) throw new Error("mock httpPost handler not provided");
+          return normalize(httpPost(normalize(params)));
         },
       },
       time: {

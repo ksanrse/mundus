@@ -1,13 +1,8 @@
-// The sportType codes of the Huawei Health export, mapped to the activity
-// tokens Mundus Core stores and to the names the export's own UI uses.
-//
-// The codes are properties of the export format, not of any one parser: the
-// same integers appear in every public description of the "motion path
-// detail" JSON. A code this table does not know is not an error — the
-// workout still imports as `other` and the raw code stays in the content,
-// because an unknown sport is still the user's data.
+// The sportType codes of Huawei Health mapped to canonical Mundus Core
+// activity tokens and display names. Unknown codes import as `other` with the
+// raw code preserved in `content`.
 
-/** `{ activity, name, known }` for one exported sportType code. */
+/** `{ activity, name, known }` for one Huawei sportType code. */
 export function sportTypeInfo(code) {
   const known = SPORT_TYPES.get(code);
   if (known !== undefined) return { ...known, known: true };
@@ -24,9 +19,16 @@ const SPORT_TYPES = new Map([
   [103, { activity: "cycle", name: "Indoor cycle" }],
   [104, { activity: "swim", name: "Open water swim" }],
   [111, { activity: "cross-trainer", name: "Cross trainer" }],
+  [113, { activity: "strength", name: "Strength" }],
+  [116, { activity: "walk", name: "Indoor walk" }],
   [117, { activity: "other", name: "Other" }],
   [118, { activity: "run", name: "Cross-country run" }],
   [145, { activity: "crossfit", name: "Crossfit" }],
+  [146, { activity: "hiit", name: "HIIT" }],
+  [257, { activity: "walk", name: "Outdoor walk" }],
+  [258, { activity: "run", name: "Outdoor run" }],
+  [259, { activity: "cycle", name: "Outdoor cycle" }],
   [262, { activity: "swim", name: "Pool swim" }],
+  [281, { activity: "walk", name: "Outdoor walk" }],
   [282, { activity: "hike", name: "Hike" }],
 ]);
