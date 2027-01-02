@@ -41,6 +41,8 @@ pub fn clear_all(conn: &Connection) -> Result<(), String> {
          system_locked = 0);
          DELETE FROM object_types WHERE system_locked = 0;
          DELETE FROM usage_days;
+         DELETE FROM metric_days;
+         DELETE FROM source_devices;
          DELETE FROM usage_events;
          DELETE FROM usage_sessions;
          DELETE FROM usage_sync_log;

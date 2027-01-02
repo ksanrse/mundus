@@ -137,3 +137,39 @@ fn a_damaged_index_is_built_again_instead_of_refusing_the_database() {
     assert_eq!(found(&conn, "quasar"), ["a"]);
     crate::open::check_integrity(&conn).unwrap();
 }
+
+#[test]
+fn health_telemetry_content_json_is_excluded_from_fts_body() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = open(&dir);
+    let sleep_type = ObjectType {
+        id: "core.sleep".into(),
+        name: "Сон".into(),
+        schema_json: "{}".into(),
+        ui_schema_json: "{}".into(),
+        created_at: "2026-01-01T00:00:00Z".into(),
+        updated_at: "2026-01-01T00:00:00Z".into(),
+        system_locked: false,
+    };
+    crate::type_registry::upsert_object_type(&conn, &sleep_type).unwrap();
+    let sleep = MundusCoreObject {
+        id: "sleep-1".into(),
+        type_id: "core.sleep".into(),
+        type_version: "0.1.0".into(),
+        title: "Sleep 2026-12-25".into(),
+        content_json: json!({
+            "stages": [{
+                "stage": "noisyphase",
+                "startedAt": "2026-12-24T22:00:00.000Z",
+                "endedAt": "2026-12-24T23:00:00.000Z"
+            }]
+        }),
+        props_json: json!({ "source": "huawei-health", "startedAt": "2026-12-24T22:00:00.000Z" }),
+        created_at: "2026-12-24T22:00:00.000Z".into(),
+        updated_at: "2026-12-24T22:00:00.000Z".into(),
+        deleted_at: None,
+    };
+    upsert_object_compat(&conn, &sleep).unwrap();
+    assert_eq!(found(&conn, "Sleep"), ["sleep-1"]);
+    assert!(found(&conn, "noisyphase").is_empty());
+}

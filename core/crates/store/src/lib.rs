@@ -7,6 +7,7 @@ pub mod data_volume;
 pub mod database;
 pub mod device_registry;
 pub mod load_all;
+pub mod metrics;
 pub mod object_link_mutation;
 pub mod object_mutation;
 pub mod object_types;
@@ -43,9 +44,9 @@ pub mod writer;
 pub mod test_support;
 
 pub use read_capabilities::{
-    CrdtReadCapabilities, ObjectReadCapabilities, ReadCapabilities, SyncReadCapabilities,
-    SystemReadCapabilities, TaskMergeReadCapabilities, TypeRegistryReadCapabilities,
-    UsageReadCapabilities,
+    CrdtReadCapabilities, MetricReadCapabilities, ObjectReadCapabilities, ReadCapabilities,
+    SyncReadCapabilities, SystemReadCapabilities, TaskMergeReadCapabilities,
+    TypeRegistryReadCapabilities, UsageReadCapabilities,
 };
 
 pub const VERSION_VECTOR_KEY: &str = "lan_sync.version_vector";

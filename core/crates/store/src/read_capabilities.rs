@@ -1,6 +1,7 @@
 mod content_files;
 mod crdt;
 mod device_registry;
+mod metrics;
 mod objects;
 mod storage;
 mod sync;
@@ -20,6 +21,10 @@ pub struct ObjectReadCapabilities<'snapshot> {
 }
 
 pub struct UsageReadCapabilities<'snapshot> {
+    connection: &'snapshot Connection,
+}
+
+pub struct MetricReadCapabilities<'snapshot> {
     connection: &'snapshot Connection,
 }
 
@@ -69,6 +74,12 @@ impl<'snapshot> ReadCapabilities<'snapshot> {
 
     pub fn usage(&self) -> UsageReadCapabilities<'_> {
         UsageReadCapabilities {
+            connection: self.connection,
+        }
+    }
+
+    pub fn metrics(&self) -> MetricReadCapabilities<'_> {
+        MetricReadCapabilities {
             connection: self.connection,
         }
     }

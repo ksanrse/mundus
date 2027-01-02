@@ -35,6 +35,8 @@ pub(in crate::db::command) use type_mutation::RegisterApplicationTypeTask;
 pub(in crate::db::command) mod task_merge_append;
 mod tracked_app_mutation;
 pub(in crate::db::command) use tracked_app_mutation::TrackedAppMutationTask;
+mod metrics;
+pub(in crate::db::command) use metrics::{LocalMetricAppendTask, LocalSourceDeviceUpsertTask};
 /// Delivers replies only after the writer releases its slot.
 pub(in crate::db::command) type Publish = Box<dyn FnOnce()>;
 

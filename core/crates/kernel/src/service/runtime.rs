@@ -193,6 +193,7 @@ pub(super) async fn broadcast_local_change(state: &ServiceState, entity: SyncEnt
 
 mod crdt_objects;
 mod dispatch;
+mod metrics;
 mod objects;
 mod system;
 mod types;

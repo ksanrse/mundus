@@ -1,10 +1,58 @@
 use super::ObjectReadCapabilities;
 use crate::data_volume::{DataVolumeEstimate, DataVolumeQuery};
-use domain::object_read::SearchResult;
+use domain::object_read::{ObjectsListParams, SearchResult};
 use domain::object_write::ObjectWriteSnapshot;
 use domain::types::{MundusCoreObject, MundusCoreObjectSummary};
 
 impl ObjectReadCapabilities<'_> {
+    pub fn list_paged(
+        &self,
+        limit: Option<u32>,
+        offset: Option<u64>,
+    ) -> Result<Vec<MundusCoreObject>, String> {
+        crate::objects::list_objects_paged(self.connection, limit, offset)
+    }
+
+    pub fn list_summaries_paged(
+        &self,
+        limit: Option<u32>,
+        offset: Option<u64>,
+    ) -> Result<Vec<MundusCoreObjectSummary>, String> {
+        crate::objects::list_object_summaries_paged(self.connection, limit, offset)
+    }
+
+    pub fn list_by_type_paged(
+        &self,
+        type_id: &str,
+        limit: Option<u32>,
+        offset: Option<u64>,
+    ) -> Result<Vec<MundusCoreObject>, String> {
+        crate::objects::list_objects_by_type_paged(self.connection, type_id, limit, offset)
+    }
+
+    pub fn list_summaries_by_type_paged(
+        &self,
+        type_id: &str,
+        limit: Option<u32>,
+        offset: Option<u64>,
+    ) -> Result<Vec<MundusCoreObjectSummary>, String> {
+        crate::objects::list_object_summaries_by_type_paged(self.connection, type_id, limit, offset)
+    }
+
+    pub fn list_filtered(
+        &self,
+        params: &ObjectsListParams,
+    ) -> Result<Vec<MundusCoreObject>, String> {
+        crate::objects::list_objects_filtered(self.connection, params)
+    }
+
+    pub fn list_summaries_filtered(
+        &self,
+        params: &ObjectsListParams,
+    ) -> Result<Vec<MundusCoreObjectSummary>, String> {
+        crate::objects::list_object_summaries_filtered(self.connection, params)
+    }
+
     pub fn list(&self) -> Result<Vec<MundusCoreObject>, String> {
         crate::objects::list_objects(self.connection)
     }
@@ -42,6 +90,14 @@ impl ObjectReadCapabilities<'_> {
 
     pub fn search(&self, query: &str) -> Result<Vec<SearchResult>, String> {
         crate::objects::search_objects(self.connection, query)
+    }
+
+    pub fn search_filtered(
+        &self,
+        query: &str,
+        type_id: Option<&str>,
+    ) -> Result<Vec<SearchResult>, String> {
+        crate::objects::search_objects_filtered(self.connection, query, type_id)
     }
 
     pub fn get(&self, id: &str) -> Result<Option<MundusCoreObject>, String> {

@@ -56,6 +56,10 @@ pub struct ObjectWrites<'scope, 'connection> {
     transaction: &'scope Transaction<'connection>,
 }
 
+pub struct MetricWrites<'scope, 'connection> {
+    transaction: &'scope Transaction<'connection>,
+}
+
 impl WriteCapabilities<'_, '_> {
     #[cfg(feature = "test-support")]
     pub fn test_support(&mut self) -> crate::test_support::ActorTestWrites<'_, '_> {
@@ -64,6 +68,12 @@ impl WriteCapabilities<'_, '_> {
 
     pub fn usage(&mut self) -> UsageWrites<'_, '_> {
         UsageWrites {
+            transaction: self.transaction,
+        }
+    }
+
+    pub fn metrics(&mut self) -> MetricWrites<'_, '_> {
+        MetricWrites {
             transaction: self.transaction,
         }
     }
@@ -78,6 +88,22 @@ impl WriteCapabilities<'_, '_> {
         TaskObjectWrites {
             transaction: self.transaction,
         }
+    }
+}
+
+impl MetricWrites<'_, '_> {
+    pub fn append_samples(
+        &mut self,
+        samples: &[domain::metrics::MetricSampleInput],
+    ) -> Result<domain::metrics::MetricAppendResult, String> {
+        crate::metrics::append_samples(self.transaction, samples)
+    }
+
+    pub fn upsert_source_device(
+        &mut self,
+        input: &domain::metrics::SourceDeviceUpsert,
+    ) -> Result<domain::metrics::SourceDevice, String> {
+        crate::metrics::upsert_source_device(self.transaction, input)
     }
 }
 

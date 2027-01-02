@@ -3,8 +3,10 @@
 pub mod app_identity;
 pub mod canonical_game;
 pub mod device_registry;
+pub mod health;
 pub mod hlc;
 pub mod load_all_data;
+pub mod metrics;
 pub mod object_read;
 pub mod object_write;
 pub mod registry_admission;

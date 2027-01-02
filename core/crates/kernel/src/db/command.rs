@@ -21,13 +21,13 @@ pub(crate) use commands::{
     CrdtEnrollCommand, CrdtMutateCommand, EnrollPairedDeviceCommand, GetSyncKeyValueQuery,
     LoadAcceptedPeerSyncPolicyQuery, LoadActiveLocalSyncProfileQuery, LoadDeviceRegistryQuery,
     LoadEntitiesQuery, LoadPolicyBoundEntitiesPageQuery, LoadRegistryEventsQuery,
-    LoadSyncProfileForSyncQuery, LocalCoreTaskWrite, MissingContentFilesQuery, ObjectReadQuery,
-    PolicyBoundFeedDeliveryPageQuery, PrepareAmOutboundBatchesQuery, PrepareTaskMergeBatchCommand,
-    ReconcileAmHelloCommand, RegistryDeviceEnabledQuery, RegistryPeerAdmissionQuery,
-    RemoteCoreTaskOutcome, RestoreSnapshotCommand, SaveLocalSyncProfileCommand,
-    SignPeerTicketQuery, SystemReadQuery, TaskConflictSetQuery, TaskWriteOperationResult,
-    TypeReadQuery, UsageCompleteThroughQuery, UsageReadQuery, VerifyPeerTicketQuery,
-    VerifyRegistryHandshakeQuery,
+    LoadSyncProfileForSyncQuery, LocalCoreTaskWrite, MetricReadQuery, MissingContentFilesQuery,
+    ObjectReadQuery, PolicyBoundFeedDeliveryPageQuery, PrepareAmOutboundBatchesQuery,
+    PrepareTaskMergeBatchCommand, ReconcileAmHelloCommand, RegistryDeviceEnabledQuery,
+    RegistryPeerAdmissionQuery, RemoteCoreTaskOutcome, RestoreSnapshotCommand,
+    SaveLocalSyncProfileCommand, SignPeerTicketQuery, SystemReadQuery, TaskConflictSetQuery,
+    TaskWriteOperationResult, TypeReadQuery, UsageCompleteThroughQuery, UsageReadQuery,
+    VerifyPeerTicketQuery, VerifyRegistryHandshakeQuery,
 };
 #[cfg(test)]
 pub(crate) use operation_receipt::OperationResult;
