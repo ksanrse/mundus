@@ -153,7 +153,11 @@ function lintManifest(entry, dir) {
         `${where}: an api connection must name a keyFile or keyEnv, never a literal key`,
       );
     }
-    if (way?.type !== "api" && (typeof way?.run !== "string" || way.run === "")) {
+    if (
+      way?.type !== "api" &&
+      way?.type !== "oauth" &&
+      (typeof way?.run !== "string" || way.run === "")
+    ) {
       problems.push(`${where}: a file/offline connection needs a run command`);
     }
   }

@@ -28,6 +28,10 @@ data-guard = { path = "../../../core/crates/data-guard" }
 mundus-connectors = { path = "../mundus-connectors" }
 # Semver for the remote-run exact-version check in src/connectors.rs.
 semver.workspace = true
+reqwest.workspace = true
+flate2 = { workspace = true, features = ["rust_backend"] }
+sha2.workspace = true
+uuid.workspace = true
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "macros",

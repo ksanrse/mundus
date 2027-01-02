@@ -63,6 +63,7 @@ export function buildWorkoutDrafts(rows) {
         exercises: [],
         source: SOURCE,
         sourceId: `${SOURCE}:${digest}`,
+        deviceId: null,
       },
       content: buildContent(row, sport),
     });

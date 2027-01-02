@@ -2616,19 +2616,23 @@ dependencies = [
  "data-guard",
  "domain",
  "engine-base",
+ "flate2",
  "http-body-util",
  "hyper",
  "hyper-util",
  "kernel",
  "mundus-connectors",
+ "reqwest",
  "semver",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

@@ -41,8 +41,9 @@
 //! happen on a `spawn_blocking` thread while SDK calls bridge back to the
 //! async host through [`NodeConnectorHost`].
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use hyper::StatusCode;
 use mundus_connectors::{ConnectorInstaller, ConnectorVm, HostOps, LoadedConnector, VmLimits};
@@ -83,12 +84,37 @@ pub(crate) fn route_for_path(path: &str) -> Option<ConnectorsOp> {
 struct NodeConnectorHost {
     mundus_core: Arc<MundusCoreHost>,
     handle: tokio::runtime::Handle,
+    data_dir: PathBuf,
+    connector_id: String,
 }
 
 impl HostOps for NodeConnectorHost {
     fn call(&self, operation: &str, params: Value) -> Result<Value, String> {
-        self.handle
-            .block_on(self.mundus_core.call(operation, params))
+        match operation {
+            "auth.info" => {
+                if self.connector_id == crate::huawei_auth::CONNECTOR_ID {
+                    Ok(crate::huawei_auth::status_info(&self.data_dir))
+                } else {
+                    Ok(json!({ "id": self.connector_id, "connected": false }))
+                }
+            }
+            "http.post" => {
+                if self.connector_id != crate::huawei_auth::CONNECTOR_ID {
+                    return Err(format!(
+                        "connector {:?} has no brokered http.post policy",
+                        self.connector_id
+                    ));
+                }
+                self.handle.block_on(crate::huawei_http::post_data_query(
+                    &self.data_dir,
+                    &self.mundus_core,
+                    params,
+                ))
+            }
+            _ => self
+                .handle
+                .block_on(self.mundus_core.call(operation, params)),
+        }
     }
 
     fn call_write(&self, operation: &str, params: Value) -> Result<Value, String> {
@@ -268,15 +294,30 @@ pub(crate) async fn run_vm(
     }
     let entry_source = loaded.entry_source.clone();
     let manifest = loaded.manifest.clone();
+    let data_dir = installer
+        .root()
+        .parent()
+        .unwrap_or(installer.root())
+        .to_path_buf();
+    let limits = if manifest.permits("http.post") {
+        VmLimits {
+            memory_limit_bytes: 64 * 1024 * 1024,
+            execution_timeout: Duration::from_secs(1800),
+        }
+    } else {
+        VmLimits::default()
+    };
     let handle = tokio::runtime::Handle::current();
     // The VM is !Send and confined to its thread: create, wire and run it
     // on this one blocking thread, bridging SDK calls back to the async
     // host through NodeConnectorHost.
     tokio::task::spawn_blocking(move || {
-        let vm = ConnectorVm::new(VmLimits::default()).map_err(|error| error.to_string())?;
+        let vm = ConnectorVm::new(limits).map_err(|error| error.to_string())?;
         let host = NodeConnectorHost {
             mundus_core: host,
             handle,
+            data_dir,
+            connector_id: manifest.id.clone(),
         };
         vm.install_sdk(Arc::new(host), &manifest.id, &manifest.permissions)
             .map_err(|error| error.to_string())?;

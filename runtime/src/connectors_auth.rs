@@ -42,6 +42,9 @@ pub fn set(data_dir: &Path, params: &Value) -> Result<Value, String> {
         .map_err(|e| format!("connectors dir: {e}"))?;
     if key.is_empty() {
         let _ = fs::remove_file(&file);
+        if id == mundus_node::huawei_auth::CONNECTOR_ID {
+            mundus_node::huawei_auth::clear_auxiliary_files(data_dir);
+        }
         return Ok(json!({ "connected": false }));
     }
     let body = json!({ "id": id, "key": key });
@@ -164,20 +167,64 @@ async fn key_valid(spec: &VerifySpec, key: &str) -> bool {
     }
 }
 
-/// `connectors.auth.status`: which connectors hold a key — never the key itself.
+/// `connectors.auth.oauth.begin { id }`: starts an OAuth login flow and returns
+/// `{ id, authUrl, completionUrl }`.
+pub async fn oauth_begin(data_dir: &Path, params: &Value) -> Result<Value, String> {
+    let id = params.get("id").and_then(Value::as_str).unwrap_or("");
+    if id != mundus_node::huawei_auth::CONNECTOR_ID {
+        return Err(format!("OAuth login is not supported for connector {id:?}"));
+    }
+    mundus_node::huawei_auth::begin_login(data_dir).await
+}
+
+/// `connectors.auth.oauth.complete { id, callbackUrl }`: validates the callback,
+/// exchanges the code for a verified session, stores it `0600`, and returns
+/// non-secret connection metadata.
+pub async fn oauth_complete(data_dir: &Path, params: &Value) -> Result<Value, String> {
+    let id = params.get("id").and_then(Value::as_str).unwrap_or("");
+    if id != mundus_node::huawei_auth::CONNECTOR_ID {
+        return Err(format!("OAuth login is not supported for connector {id:?}"));
+    }
+    let callback_url = params
+        .get("callbackUrl")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    mundus_node::huawei_auth::complete_login(data_dir, callback_url).await
+}
+
+/// `connectors.auth.oauth.cancel { id }`: clears any pending OAuth attempt.
+pub async fn oauth_cancel(data_dir: &Path, params: &Value) -> Result<Value, String> {
+    let id = params.get("id").and_then(Value::as_str).unwrap_or("");
+    if id != mundus_node::huawei_auth::CONNECTOR_ID {
+        return Err(format!("OAuth login is not supported for connector {id:?}"));
+    }
+    mundus_node::huawei_auth::cancel_login(data_dir).await
+}
+
+/// `connectors.auth.status`: which connectors hold a key or OAuth session — never secrets.
 pub fn status(data_dir: &Path) -> Result<Value, String> {
     let dir = data_dir.join("connectors");
     let mut connected = Vec::new();
     if let Ok(entries) = fs::read_dir(&dir) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".json") {
-                if let Ok(body) = fs::read_to_string(entry.path()) {
-                    if let Some(id) = serde_json::from_str::<Value>(&body)
-                        .ok()
-                        .and_then(|v| v.get("id").and_then(Value::as_str).map(str::to_owned))
-                    {
-                        connected.push(json!({ "id": id, "connected": true }));
+            if !name.ends_with(".json")
+                || name.ends_with(".pending.json")
+                || name.ends_with(".refresh.json")
+            {
+                continue;
+            }
+            if let Ok(body) = fs::read_to_string(entry.path()) {
+                if let Ok(parsed) = serde_json::from_str::<Value>(&body) {
+                    if let Some(id) = parsed.get("id").and_then(Value::as_str) {
+                        if parsed.get("kind").and_then(Value::as_str) == Some("huawei_oauth") {
+                            let info = mundus_node::huawei_auth::status_info(data_dir);
+                            if info["connected"] == true {
+                                connected.push(info);
+                            }
+                        } else {
+                            connected.push(json!({ "id": id, "connected": true }));
+                        }
                     }
                 }
             }

@@ -387,6 +387,7 @@ function buildWorkoutDrafts(rows, headers, fileName) {
         exercises: exercises,
         source: SOURCE,
         sourceId: sourceId,
+        deviceId: null,
       },
       content: { hevy: { version: 1, fileName: fileName, rows: contentRows } },
     });
