@@ -66,7 +66,12 @@ impl NodeClient {
         } else {
             json!({ "id": id, "input": input })
         };
-        let (status, value) = self.exchange(RUN, Some(body))?;
+        let timeout = if input.get("mode").and_then(Value::as_str) == Some("sync") {
+            std::time::Duration::from_secs(1800)
+        } else {
+            std::time::Duration::from_secs(30)
+        };
+        let (status, value) = self.exchange_with_timeout(RUN, Some(body), timeout)?;
         interpret(status, &value)
     }
 }
@@ -221,6 +226,8 @@ fn input_arg(args: &Value) -> Value {
     args.get("input").cloned().unwrap_or(Value::Null)
 }
 
+pub mod oauth;
+mod oauth_webview;
 mod remote;
 
 #[cfg(test)]

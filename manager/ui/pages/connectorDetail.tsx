@@ -7,6 +7,7 @@ import { STORE_GUTTER } from "@/chrome";
 import { Page } from "@/page";
 import { ServiceLogo } from "@/serviceLogo";
 import type { Connector } from "@/pages/connectors";
+import { ConnectorOAuthPage, resetOAuthSectionState } from "@/pages/connectorOAuth";
 
 export const keyDraft = signal("");
 export const checkNonce = signal(0);
@@ -26,6 +27,7 @@ export function resetConnectorDetailState() {
   checking.set(false);
   checkAnswer.set(null);
   copiedCmd.set(false);
+  resetOAuthSectionState();
 }
 
 function copyCommand(cmd: string) {
@@ -43,8 +45,22 @@ export function ConnectorDetailPage(props: PageProps & { connector: Connector })
   const colors = props.colors;
   const connector = props.connector;
   const isConnected = () => props.state().connectors?.[connector.id]?.connected === true;
+  const oauth = connector.connection.find((way) => way.type === "oauth");
+  if (oauth) {
+    return (
+      <ConnectorOAuthPage
+        colors={colors}
+        state={props.state}
+        onCommand={props.onCommand}
+        connector={connector}
+        oauth={oauth}
+      />
+    );
+  }
   const api = connector.connection.find((way) => way.type === "api");
-  const offlineWays = connector.connection.filter((way) => way.type !== "api");
+  const offlineWays = connector.connection.filter(
+    (way) => way.type !== "api" && way.type !== "oauth",
+  );
 
   const verify = () => {
     const key = keyDraft().trim();
@@ -270,7 +286,7 @@ export function ConnectorDetailPage(props: PageProps & { connector: Connector })
         </SettingsSection>
       ))}
 
-      {!api && offlineWays.length === 0 ? (
+      {!oauth && !api && offlineWays.length === 0 ? (
         <SettingsSection colors={colors}>
           <View class="flex-row items-center" style={{ padding: 16, gap: 10 }}>
             <Icon name="plug" size={16} color={colors.muted} />

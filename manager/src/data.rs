@@ -364,8 +364,23 @@ fn shape(key: &str, data: Value) -> Value {
         "updates" => updates(&data),
         "storage" => storage(&data),
         "settings" => settings(&data),
+        "connectors" => connectors_map(data),
         _ => data,
     }
+}
+
+/// Convert `connectors.auth.status` (`{ connectors: [{ id, connected, ... }] }`)
+/// into the `{ [id]: { connected, ... } }` map pages read.
+pub(crate) fn connectors_map(data: Value) -> Value {
+    let mut map = Map::new();
+    if let Some(items) = data.get("connectors").and_then(Value::as_array) {
+        for item in items {
+            if let Some(id) = item.get("id").and_then(Value::as_str) {
+                map.insert(id.to_owned(), item.clone());
+            }
+        }
+    }
+    Value::Object(map)
 }
 
 /// The whole sync surface: peers for the Devices page and the pairing requests

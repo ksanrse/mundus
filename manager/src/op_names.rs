@@ -24,6 +24,9 @@
 /// fails the test below.
 const ENGINE_LOCAL: &[&str] = &[
     "connectors.auth.check",
+    "connectors.auth.oauth.begin",
+    "connectors.auth.oauth.cancel",
+    "connectors.auth.oauth.complete",
     "connectors.auth.set",
     "connectors.auth.status",
     "engine.autostart.get",

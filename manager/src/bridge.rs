@@ -466,6 +466,10 @@ impl Bridge {
                     None,
                 );
             }
+            name if crate::connectors::oauth::COMMANDS.contains(&name) => {
+                let (st, ctx) = (self.state.clone(), self.context.clone());
+                crate::connectors::oauth::dispatch(name, args, st, ctx);
+            }
             // A link out of the app (where a service's key is taken): the OS
             // opens it, the app never embeds a browser.
             "link.open" => {

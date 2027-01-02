@@ -5,6 +5,7 @@
  * readable instead of blank.
  */
 import { signal } from "nsh";
+import type { ConnectorsStateMap } from "@/connectorOAuthTypes";
 import { emptyObsidianImportState, type ObsidianImportState } from "@/obsidianImportTypes";
 
 /** What the bridge and the poller report: a stopped Engine simply stops
@@ -207,12 +208,8 @@ export type ManagerState = {
   registry: DeviceRegistry;
   /** What the Activity page last read, for the period it last asked for. */
   activity: ActivityState;
-  /** Which connectors hold a local credential (never the credential itself):
-   * `{ [id]: { connected: true } }`. */
-  connectors?: Record<string, { connected: boolean }> & {
-    /** The answer to the last `connectors.auth.check`, with its nonce. */
-    check?: { id: string; ok: boolean; nonce: number };
-  };
+  /** Which connectors hold a local credential (never the credential itself). */
+  connectors?: ConnectorsStateMap;
   /** `parts` is the Engine's own list of what the data folder holds. */
   storage: { size: string; parts: StoragePart[] };
   backups: BackupRow[];

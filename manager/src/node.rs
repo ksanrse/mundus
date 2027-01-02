@@ -81,6 +81,17 @@ impl NodeClient {
     /// before interpretation (`None` is a GET, `Some` a POST). Interpretation
     /// is the caller's: coded relay errors here, plain messages in `connectors.rs`.
     pub(crate) fn exchange(&self, path: &str, body: Option<Value>) -> Result<(u16, Value), String> {
+        self.exchange_with_timeout(path, body, TIMEOUT)
+    }
+
+    /// Control-API exchange with an explicit timeout (cloud sync connector runs
+    /// can span minutes across many streams).
+    pub(crate) fn exchange_with_timeout(
+        &self,
+        path: &str,
+        body: Option<Value>,
+        timeout: Duration,
+    ) -> Result<(u16, Value), String> {
         let lock = self.lock()?;
         let url = format!("http://127.0.0.1:{}{path}", lock.http_port);
         let authorization = format!("Bearer {}", lock.auth_token);
@@ -89,10 +100,16 @@ impl NodeClient {
             Some(body) => agent
                 .post(url)
                 .header("Authorization", &authorization)
+                .config()
+                .timeout_global(Some(timeout))
+                .build()
                 .send_json(body),
             None => agent
                 .get(url)
                 .header("Authorization", &authorization)
+                .config()
+                .timeout_global(Some(timeout))
+                .build()
                 .call(),
         };
         let mut response = result.map_err(|error| {

@@ -7,6 +7,22 @@ import { ServiceLogo } from "@/serviceLogo";
 
 export type HeroMode = "idle" | "busy" | "done" | "error";
 
+export type ConnectHeroBadge = {
+  logoPath?: string;
+  fallback: string;
+  fallbackColor: string;
+  tileBg: string;
+  logoSize?: number;
+};
+
+const DEFAULT_OBSIDIAN_BADGE: ConnectHeroBadge = {
+  logoPath: "manager/ui/assets/connectors/obsidian.svg",
+  fallback: "logbook",
+  fallbackColor: "#a78bfa",
+  tileBg: "#1c1233",
+  logoSize: 26,
+};
+
 const STAGE_W = 250;
 const STAGE_FULL_H = 196;
 const STAGE_COMPACT_H = 72;
@@ -89,7 +105,10 @@ export function ConnectHero(props: {
   mode: () => HeroMode;
   subtitle: () => string;
   controller: ReturnType<typeof createOrbitController>;
+  badge?: ConnectHeroBadge;
+  testID?: string;
 }) {
+  const badge = props.badge ?? DEFAULT_OBSIDIAN_BADGE;
   let latestTheta = -0.6;
 
   effect(() => {
@@ -237,7 +256,7 @@ export function ConnectHero(props: {
 
   return (
     <View
-      testID="obsidian-connect-hero"
+      testID={props.testID ?? "obsidian-connect-hero"}
       class="w-full flex-col items-center justify-center"
       style={{ gap: 10 }}
     >
@@ -306,17 +325,17 @@ export function ConnectHero(props: {
               top: (h() - OBSIDIAN_SIZE) / 2,
               width: OBSIDIAN_SIZE,
               height: OBSIDIAN_SIZE,
-              backgroundColor: "#1c1233",
+              backgroundColor: badge.tileBg,
               opacity: obs().opacity,
               zIndex: obs().zIndex,
               transform: [{ translateX: obs().x }, { translateY: obs().y }, { scale: obs().scale }],
             }}
           >
             <ServiceLogo
-              path="manager/ui/assets/connectors/obsidian.svg"
-              fallback="logbook"
-              fallbackColor="#a78bfa"
-              size={26}
+              path={badge.logoPath}
+              fallback={badge.fallback}
+              fallbackColor={badge.fallbackColor}
+              size={badge.logoSize ?? 26}
               radius={6}
             />
           </View>
